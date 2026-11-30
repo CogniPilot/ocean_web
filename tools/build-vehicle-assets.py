@@ -243,8 +243,7 @@ def hobie_frame(stations):
 
     def fore_beam(y):
         crown = max(0,1-(y/1.02)**2)
-        tip = min(1,max(0,(abs(y)-.88)/.14))
-        return .405+.035*crown,.410+.033*crown-.035*tip*tip*(3-2*tip)
+        return .405+.035*crown,corner_z+.068*crown
 
     def aft_beam(y):
         return -1.40,corner_z+.035*max(0,1-(y/1.02)**2)
@@ -268,14 +267,16 @@ def hobie_frame(stations):
         loft(rings,(1,0,0),(0,0,1),alloy,16,caps=(False,False))
         if bow:
             for side in (-1,1):
-                track = []
+                track,web = [],[]
                 for y in np.linspace(.16,.90,17):
                     x,z = fore_beam(y)
                     crown = 1-(y/1.02)**2
                     rail_z = .460+.033*crown
-                    # Keep the traveler seat aligned with the modeled sheet lead.
-                    track.append((x,side*y,(z+.045+rail_z+.007)/2,.014,
-                                  (rail_z+.007-z-.045)/2))
+                    # Seat the track on a narrow web above the constant-section beam.
+                    bottom,top = z+.043,rail_z-.004
+                    web.append((x,side*y,(bottom+top)/2,.014,(top-bottom)/2))
+                    track.append((x,side*y,rail_z,.014,.007))
+                loft(web,(1,0,0),(0,0,1),alloy,8)
                 loft(track,(1,0,0),(0,0,1),steel,8)
         else:
             # A contoured mounting web seats the straight mainsheet track.

@@ -38,6 +38,15 @@ for(const [x,height] of [[.44,.493],[-1.40,.460]]){
   assert(frame.some(p=>close(p[0],x)&&close(p[1],height)&&close(p[2],0)),
     'crossbeam crown at the centre');
 }
+// Sample the bow extrusion around the former steep bend and across the crown.
+for(const step of [0,13,22,24,25,26]){
+  const y=1.02*step/26,crown=1-(y/1.02)**2;
+  const x=.405+.035*crown,z=.375+.068*crown;
+  for(const side of [-1,1])for(const [dx,dz] of [[0,.050],[0,-.050],[.057,0],[-.057,0]]){
+    assert(frame.some(p=>close(p[0],x+dx)&&close(p[1],z+dz)&&close(p[2],side*y)),
+      'constant bow beam section at '+side*y);
+  }
+}
 for(const [x,bottom] of [[1.96,-.25766],[.018,-.37],[-1.829,-.19662]]){
   assert(close(Math.min(...hulls.filter(p=>close(p[0],x)).map(p=>p[1])),bottom),'rocker at '+x);
 }

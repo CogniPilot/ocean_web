@@ -2,7 +2,7 @@ import {sailTelltales} from './sail-telltale.mjs';
 import {battenTexturePaths,clothTopology,jibTelltalePockets,sailPanelTexture,sailTopology} from './sail-battens.mjs';
 import {vehicleShell} from '../vehicle-assets.mjs';
 import {showInLowWaterCapture} from '../render-layers.mjs';
-import {hobieTrampoline,forwardBeam} from './trampoline.mjs';
+import {hobieTrampoline,forwardTravelerSeat} from './trampoline.mjs';
 import {routeMastSheet} from './mast-sheet-route.mjs';
 import {loadInstance} from '../fmi3/instance.mjs?api=3';
 export function advanceHullWake(model,wake){
@@ -238,8 +238,9 @@ const deckCleatScale=.60;
 const mainSheetColor=0x818187;
 const jibSheaveRadius=.015,jibLineRadius=.004,jibSwivelLength=.031;
 const jibShackleEyes=[[-.010,-.024,-.012],[-.010,-.024,.012]];
-// The straight-ahead tiller tube clears the rear beam by one inch.
-const hobieTillerArm=1.0416,hobieTillerHeight=.468;
+// With rudders down and centered, the tiller tube sits 18 inches aft of
+// the deck beam and 54 mm above its crown.
+const hobieTillerArm=.6098,hobieTillerHeight=.535;
 // Matches the unloaded standing-rig anchor in Sailboat.mo.
 const hobieSidestay=[-.30,1.15,.329];
 const defaultTravelerMounts=[-1.3546,0,.499,-1.378,0,.495,-1.427,0,.493,-1.469,0,.434];
@@ -721,18 +722,33 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    group.add(hulls);
    const identifiers=new T.MeshStandardMaterial({map:numberMap,roughness:.72,side:T.DoubleSide,alphaTest:.42});
    showInLowWaterCapture(mesh(bowNumbers(T,hulls),identifiers)).name='Bow race numbers';
+   const cheek=new T.Shape();
+   cheek.moveTo(-.054,.128);
+   cheek.quadraticCurveTo(.004,.132,.006,.084);
+   cheek.lineTo(.006,-.045);
+   cheek.quadraticCurveTo(.004,-.057,-.014,-.053);
+   cheek.quadraticCurveTo(-.115,-.024,-.181,.054);
+   cheek.quadraticCurveTo(-.206,.084,-.177,.099);
+   cheek.quadraticCurveTo(-.131,.122,-.054,.128);
+   const cheekGeometry=new T.ExtrudeGeometry(cheek,{depth:.012,curveSegments:8,
+     bevelEnabled:true,bevelSize:.003,bevelThickness:.0025,bevelSegments:2})
+     .rotateX(Math.PI/2).translate(0,.006,0);
    for(const side of [-1,1]){
      const blade=new T.Group();group.add(blade);blade.position.set(-2.545,side*1.02,.16);
      showInLowWaterCapture(mesh(foilShape,white,blade));
      const casting=[];
      for(const y of [-.025,.025]){
-       casting.push(rod([-.18,y,.08],[-.035,y,.13],.027,black,blade),
-         rod([-.035,y,.13],[-.018,y,-.045],.024,black,blade),
-         rod([-.018,y,-.045],[-.18,y,.08],.022,black,blade));
+       const plate=mesh(cheekGeometry.clone(),black,blade);
+       plate.position.y=y;
+       casting.push(plate);
      }
-     casting.push(rod([-.16,0,.09],[-.13,0,.24],.027,black,blade),
-       rod([-.13,0,.24],[hobieTillerArm,0,hobieTillerHeight-.16],.023,black,blade));
-     mergeFittings(T,blade,casting,black);
+     const armAft=new T.Vector3(-.15,0,.094);
+     const armFore=new T.Vector3(hobieTillerArm,0,hobieTillerHeight-.16);
+     const socketEnd=armAft.clone().lerp(armFore,.24);
+     const tubeStart=armAft.clone().lerp(armFore,.23);
+     casting.push(rod(armAft.toArray(),socketEnd.toArray(),.032,black,blade),
+       rod(tubeStart.toArray(),armFore.toArray(),.023,black,blade));
+     mergeFittings(T,blade,casting,black).name='Hobie rudder casting and inclined tiller arm';
      mergeFittings(T,blade,[rod([-.15,-.06,.072],[-.15,.06,.072],.017,pin,blade),
        rod([0,0,-.05],[0,0,.145],.018,pin,blade)],pin);
      if(side===1)rudder=blade;else otherRudder=blade;
@@ -761,6 +777,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      yarn.position.copy(bridle.position);
      yarn.visible=false;streamers[side===1?0:1]=yarn;
    }
+   cheekGeometry.dispose();
    group.add(hobieTrampoline(T));
    carriage=ballastMarker(T);group.add(carriage);carriage.position.set(-.425,0,.52);
    rightingLine=sheetRope(0xc65845);
@@ -1250,8 +1267,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    if(cars){
      crossTiller.position.set(-2.545+hobieTillerArm*Math.cos(s[7]),-hobieTillerArm*Math.sin(s[7]),hobieTillerHeight);
      deckCars[0].position.y=cars[0];for(const [i,side] of [[1,1],[2,-1]]){
-       const y=side*cars[1],beam=forwardBeam(y);
-       deckCars[i].position.set(beam.x,y,beam.z+.067);
+       const y=side*cars[1],seat=forwardTravelerSeat(y);
+       deckCars[i].position.set(seat.x,y,seat.z);
      }
      travelerForward.y=travelerAft.y=cars[0];
      travelerCam.rotation.z=Math.atan2(travelerForward.y-travelerCleat.y,travelerForward.x-travelerCleat.x);

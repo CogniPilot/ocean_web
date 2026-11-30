@@ -39,16 +39,14 @@ function trampolineMaterials(T){
   return materials;
 }
 
-// Jib traveler seat, in hull coordinates. The beam drops beyond the car's range.
-export function forwardBeam(y){
-  const crown=Math.max(0,1-(y/1.02)**2);
-  return {x:.405+.035*crown,z:.410+.033*crown};
+function beamCrown(y){
+  return Math.max(0,1-(y/1.02)**2);
 }
 
-function frontClothSeat(y){
-  const beam=forwardBeam(y);
-  const tip=Math.min(1,Math.max(0,(Math.abs(y)-.88)/.14));
-  return beam.z-.035*tip*tip*(3-2*tip)+.004;
+// The forward extrusion and its raised track share the same plan-view sweep.
+export function forwardTravelerSeat(y){
+  const crown=beamCrown(y);
+  return {x:.405+.035*crown,z:.477+.033*crown};
 }
 
 export function hobieTrampoline(T){
@@ -59,10 +57,10 @@ export function hobieTrampoline(T){
   // The front edge feeds into the bowed crossbeam and the two outer hems feed
   // into the side rails. The aft edge and centre seam are laced under tension.
   function clothPoint(u,y){
-    const fore=forwardBeam(y).x-.049;
+    const crown=beamCrown(y),fore=.405+.035*crown-.049;
     const span=(Math.abs(y)-seam)/(edge-seam);
     const aft=.414+(sideSeat-.414)*span**2;
-    const height=aft+u**3*(frontClothSeat(y)-aft);
+    const height=aft+u**3*(.379+.068*crown-aft);
     const sag=.024*Math.sin(Math.PI*u)*Math.sin(Math.PI*span);
     return [rear+(fore-rear)*u,y,height-sag];
   }
