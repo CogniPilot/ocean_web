@@ -1,17 +1,17 @@
 // Adapt the diver's full skeletal frames to the common model training view.
 import {trainingReplay} from './training-replay.mjs';
 
-export const diverTask={id:'diver',label:'Scuba diver',plant:'ScubaDiverOpenWater',pretrained:true,
+export const diverTask={id:'diver',label:'Scuba diver',plant:'ScubaDiverOpenWater',policyShape:[8,15],
+  async pretrained(){
+    const response=await fetch(new URL('./assets/diver-policy/swim-pretrained.json',import.meta.url));
+    if(!response.ok)throw Error('Cannot load the initial diver policy.');
+    return (await response.json()).weights;
+  },
+  async createRollout(options){
+    const {createDiverRollout}=await import('./diver-training-rollout.mjs');
+    return createDiverRollout(options);
+  },
   summary:'Train the swimmer to follow translation and attitude commands while maintaining trim.'};
-
-export function diverCheckpoint(record){
-  const bestRound=record?.bestRound??record?.round;
-  if((record?.task!=null&&record.task!=='diver')||(record?.version!=null&&record.version!==1)||
-     !Number.isSafeInteger(bestRound)||bestRound<0||!Number.isFinite(record?.score)||
-     !Array.isArray(record.weights)||record.weights.length!==8||!Array.from(record.weights).every(row=>
-       Array.isArray(row)&&row.length===15&&Array.from(row).every(Number.isFinite)))throw Error('Invalid scuba diver checkpoint.');
-  return {task:'diver',version:1,score:record.score,bestRound,weights:record.weights};
-}
 
 export async function diverTrainingView(canvas,signal,onStatus){
   const {trainingView}=await import('./diver-training-view.mjs');

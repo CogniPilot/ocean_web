@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import {padLayout} from '../viewer/landing-tags.mjs';
 import {committeePad,islandPad} from '../viewer/spawn-sites.mjs';
 
+const markerLayout=(site,{width,length})=>padLayout(site,width,length).map(({x,y,size})=>[x,y,size]);
+assert.deepEqual(markerLayout('island',islandPad),markerLayout('committee',committeePad),
+  'Use the same physical marker footprint and arrangement on both helipads');
+
 const cases=[
   ['committee',1.60,1.24], // T-top dimensions exported by Shore.
   ['committee',committeePad.width,committeePad.length],

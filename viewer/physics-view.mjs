@@ -628,6 +628,18 @@ export function physicsView(T,canvas,status,viewport,select,signal){
     const {group}=body;
     camera=viewCamera;camera.updateMatrixWorld();group.updateMatrixWorld(true);
     const captions=[];
+    if(body.kind==='microduck'){
+      picker.reset();
+      const shapes=group.userData.microduckCollision;
+      if(shapes?.groundShapes)captions.push('Green · '+shapes.groundShapes.length/4+' ground-contact spheres'+
+        (shapes.headGroundWire?' and fitted head hull':''));
+      if(shapes?.selfShapes)captions.push('Amber · '+shapes.selfShapes.length/7+' self-contact capsules');
+      if(shapes?.status?.[0]>0)captions.push('Self-contact · '+shapes.status[0]+' pairs · '+(1000*shapes.status[1]).toFixed(1)+' mm compression');
+      const caption=captions.join(' | ');
+      if(status.textContent!==caption)status.textContent=caption;
+      status.hidden=!caption;
+      return;
+    }
     const probes=body.probes;
     if(probes?.points&&hull?.separation>0&&hull.stations.length===6*probes.sections){
       if(pontoonPoints?.length!==probes.points.length)pontoonPoints=new Float64Array(probes.points.length);

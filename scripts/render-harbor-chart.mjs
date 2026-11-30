@@ -13,13 +13,13 @@ try{
   page.on('pageerror',error=>console.error(error));
   await page.route('http://chart.local/**',async route=>{
     const name=new URL(route.request().url()).pathname.slice(1);
-    if(!name)return route.fulfill({contentType:'text/html',body:'<script src="./vendor/three.min.js"></script><script src="./island-landscape.js"></script><script src="./bathymetry.js"></script><script src="./visuals.js"></script>'});
+    if(!name)return route.fulfill({contentType:'text/html',body:'<script src="./island-landscape.js"></script><script src="./bathymetry.js"></script><script src="./visuals.js"></script>'});
     const contentType=/\.m?js$/.test(name)?'text/javascript':name.endsWith('.webp')?'image/webp':'application/octet-stream';
     try{await route.fulfill({body:await readFile(new URL(name,root)),contentType});}catch{await route.fulfill({status:404});}
   });
   await page.goto('http://chart.local/');
   const tiles=await page.evaluate(async()=>{
-    const T=window.THREE,{GLTFLoader}=await import('./vendor/gltf-loader.mjs');
+    const [{default:T},{GLTFLoader}]=await Promise.all([import('./vendor/three-browser.mjs'),import('./vendor/gltf-loader.mjs')]);
     const {wreckSites}=await import('./red-sea-sites.mjs');
     const {fringingReef}=await import('./coral-reef.mjs');
     const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});

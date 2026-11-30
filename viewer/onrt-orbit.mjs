@@ -1,7 +1,8 @@
+import T from './vendor/three-browser.mjs';
 // Drag in the image plane. A pixel of pan spans the same visual angle at every zoom.
 export function installOrbit(canvas,camera,offset,distance,orbit,zoom,redraw){
   const touches=new Map();
-  const right=new window.THREE.Vector3(),up=new window.THREE.Vector3();
+  const right=new T.Vector3(),up=new T.Vector3();
   canvas.oncontextmenu=e=>e.preventDefault();
   canvas.onpointerdown=e=>{
     if(e.button!==0&&e.button!==2)return;

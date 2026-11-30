@@ -1,0 +1,91 @@
+import {GLTFLoader} from './vendor/gltf-loader.mjs';
+import {attachSkates,setMicroduckPose} from './microduck-skates.mjs';
+
+const assets=new URL('./microduck/',import.meta.url);
+const names=['trunk_base','yaw2roll','hip_l','upper_leg_left','leg','ankle_left','neck','neck_pitch',
+  'yaw_roll_motion','jaw_soft','bearing_roll','hip_l_2','upper_leg_right','leg_2','ankle_right'];
+const vector=(element,attribute,fallback)=>{
+  const raw=element.getAttribute(attribute);
+  return raw===null?fallback:raw.trim().split(/\s+/).map(Number);
+};
+let resources;
+async function loadResources(){
+  const [gltf,response]=await Promise.all([new GLTFLoader().loadAsync(new URL('microduck.glb',assets).href),
+    fetch(new URL('robot.xml',assets))]);
+  if(!response.ok)throw Error('Could not load MicroDuck robot geometry');
+  const xml=new DOMParser().parseFromString(await response.text(),'application/xml');
+  if(xml.querySelector('parsererror'))throw Error('Invalid MicroDuck robot geometry');
+  const geometries=new Map();
+  gltf.scene.traverse(node=>{
+    if(node.isMesh){
+      if(!node.geometry.hasAttribute('normal'))node.geometry.computeVertexNormals();
+      geometries.set(node.name,node.geometry);
+      if(node.userData.meshFile)geometries.set(node.userData.meshFile,node.geometry);
+    }
+  });
+  const meshes=new Map([...xml.querySelectorAll('asset > mesh')].map(mesh=>{
+    const file=mesh.getAttribute('file').split('/').at(-1);
+    return [mesh.getAttribute('name')??file.replace(/\.[^.]+$/,''),{file,scale:vector(mesh,'scale',[1,1,1])}];
+  }));
+  return {xml,geometries,meshes};
+}
+export async function loadMicroduckModel(T){
+  resources??=loadResources().catch(error=>{resources=null;throw error;});
+  const {xml,geometries,meshes}=await resources;
+  const group=new T.Group(),matrix=new T.Matrix4();
+  const jawMeshes=[];
+  group.name='MicroDuck';
+  const materials=new Map([...xml.querySelectorAll('asset > material')].map(material=>{
+    const [r,g,b]=vector(material,'rgba',[.6,.65,.55,1]);
+    return [material.getAttribute('name'),new T.MeshStandardMaterial({color:new T.Color(r,g,b),roughness:.67})];
+  }));
+  const fallback=new T.MeshStandardMaterial({color:0x9da8a8});
+  const bodies=names.map(name=>{
+    const body=xml.querySelector('body[name="'+name+'"]');
+    if(!body)throw Error('Missing MicroDuck body '+name);
+    const part=new T.Group();
+    part.name=name;
+    group.add(part);
+    for(const entry of body.children){
+      if(entry.tagName!=='geom'||entry.getAttribute('class')!=='visual')continue;
+      const definition=meshes.get(entry.getAttribute('mesh'));
+      if(!definition)continue;
+      const geometry=geometries.get(definition.file)??geometries.get(definition.file.replace(/\.[^.]+$/,''));
+      if(!geometry)throw Error('Missing MicroDuck mesh '+definition.file);
+      const mesh=new T.Mesh(geometry,materials.get(entry.getAttribute('material'))??fallback);
+      mesh.name=definition.file;
+      mesh.scale.fromArray(definition.scale);
+      mesh.position.fromArray(vector(entry,'pos',[0,0,0]));
+      const [w,x,y,z]=vector(entry,'quat',[1,0,0,0]);
+      mesh.quaternion.set(x,y,z,w).normalize();
+      part.add(mesh);
+      if(definition.file==='jaw.stl'||definition.file==='jaw_soft.stl'){
+        jawMeshes.push(mesh);
+        mesh.userData.rigidJaw=definition.file==='jaw.stl';
+      }
+    }
+    return part;
+  });
+  let jawPivot,jawAxis,jawSign;
+  if(jawMeshes.length){
+    const reference=jawMeshes.find(mesh=>mesh.userData.rigidJaw)??jawMeshes[0];
+    reference.updateMatrix();
+    jawPivot=new T.Group();jawPivot.name='MicroDuck jaw pivot';
+    // Pollen's fitted hinge centre and shaft axis in jaw mesh coordinates.
+    jawPivot.position.set(0,.00004,.0075).applyMatrix4(reference.matrix);
+    jawAxis=new T.Vector3(1,0,0).applyQuaternion(reference.quaternion).normalize();
+    reference.parent.add(jawPivot);
+    for(const mesh of jawMeshes){mesh.position.sub(jawPivot.position);jawPivot.add(mesh);}
+  }
+  let skates;
+  return {group,pose(values,x=0,y=0,z=0){
+    bodies.forEach((body,i)=>setMicroduckPose(body,matrix,values,i,x,y,z));
+    if(jawPivot&&jawSign===undefined){
+      const worldAxis=jawAxis.clone().applyQuaternion(jawPivot.parent.quaternion);
+      jawSign=worldAxis.y<0?-1:1;
+    }
+  },setMouth(open){if(jawPivot)jawPivot.quaternion.setFromAxisAngle(jawAxis,.32*(jawSign??1)*open);},
+  async prepareRollers(signal){skates??=await attachSkates(T,group,[bodies[5],bodies[14]],signal);},
+  rollerPose(values){skates?.pose(values);},
+  dispose(){materials.forEach(material=>material.dispose());fallback.dispose();skates?.dispose();}};
+}

@@ -5,7 +5,7 @@ import {join} from 'node:path';
 
 const root=process.argv[2];
 const scripts=(await readdir(root)).filter(name=>/\.m?js$/.test(name)).sort();
-const files=['index.html','onrt.html','onrt-propeller.html',...scripts,'board/boat.mjs','board/sail-battens.mjs','board/sail-telltale.mjs','fmi3/instance.mjs'];
+const files=['index.html','onrt.html','onrt-propeller.html',...scripts,'board/boat.mjs','board/sail-battens.mjs','board/sail-telltale.mjs','board/mast-sheet-route.mjs','fmi3/instance.mjs'];
 const sources=await Promise.all(files.map(name=>readFile(join(root,name),'utf8')));
 for(const kind of ['turn','lobby']){
   const variable='OCEAN_'+kind.toUpperCase()+'_ENDPOINT';
@@ -29,7 +29,7 @@ if(electrode){
 }
 const hash=createHash('sha256');
 for(const source of sources)hash.update(source).update('\0');
-for(const name of ['trystero.mjs','names.js','apriltag-wasm.mjs','apriltag-wasm.wasm'])
+for(const name of ['three-browser.mjs','three.module.mjs','gltf-loader.mjs','trystero.mjs','names.js','apriltag-wasm.mjs','apriltag-wasm.wasm'])
   hash.update(await readFile(join(root,'vendor',name))).update('\0');
 for(const asset of ['hobie-hulls','whale','shark'])hash.update(await readFile(join(root,'assets',asset+'.glb')));
 for(const surface of ['island','subsea','chart','landing-tags'])for(const asset of (await readdir(join(root,'assets',surface))).sort())

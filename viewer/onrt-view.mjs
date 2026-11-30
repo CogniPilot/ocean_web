@@ -1,3 +1,5 @@
+import T from './vendor/three-browser.mjs';
+import {createMusicRadio} from './music-radio.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 import {sampleTrial,bowGaugeComparison} from './onrt-trial.mjs';
@@ -12,7 +14,8 @@ import {wakeSamplingGLSL,createDeckHeightMap} from './onrt-wake-display.mjs';
 import {createWakePlayback} from './onrt-playback.mjs';
 
 const $=id=>document.getElementById(id);
-const T=window.THREE, canvas=$('view');
+const canvas=$('view');
+createMusicRadio($('theme')).mount();
 async function start() {
   const filter=$('crtFilter');
   try{filter.checked=localStorage.getItem('ocean-crt-filter')!=='off';}catch{filter.checked=true;}

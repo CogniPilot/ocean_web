@@ -33,11 +33,16 @@ try{
   assert.ok(result.weightError<1e-6);assert.ok(result.gradientError<1e-5);
   console.log(JSON.stringify(result));
   if(process.env.DIVER_BENCH){
+    const weights=await page.evaluate(async()=>{
+      const response=await fetch('./assets/diver-policy/swim-weights.json');
+      if(!response.ok)throw Error('Cannot load the reference diver policy');
+      return (await response.json()).weights;
+    });
     for(let run=0;run<3;run++){
       const order=run%2?['gpu','cpu']:['cpu','gpu'];
       for(const backend of order){
-        const report=await page.evaluate(backend=>new Promise((resolve,reject)=>{
-          const start=performance.now(),worker=new Worker('./diver-training-worker.mjs',{type:'module'});
+        const report=await page.evaluate(({backend,weights})=>new Promise((resolve,reject)=>{
+          const start=performance.now(),worker=new Worker('./live-training-worker.mjs',{type:'module'});
           const limit=setTimeout(()=>{worker.terminate();reject(Error('Training timed out after five minutes'));},300000);
           const finish=(callback,value)=>{clearTimeout(limit);worker.terminate();callback(value);};
           worker.onerror=e=>finish(reject,Error(e.message));
@@ -48,8 +53,9 @@ try{
               finish(resolve,{backend,adapter,dispatches,steps,score,candidateScore,updateMs,roundMs,wallMs:performance.now()-start});
             }
           };
-          worker.postMessage({type:'start',backend,lanes:4,rounds:1,seed:58429});
-        }),backend);
+          const checkpoint={version:1,task:'diver',bestRound:0,score:0,weights};
+          worker.postMessage({type:'start',task:'diver',backend,lanes:4,rounds:1,seed:58429,initialization:'current',checkpoint});
+        }),{backend,weights});
         assert.equal(report.steps,2880);assert.equal(report.dispatches,backend==='gpu'?1:0);
         console.log(JSON.stringify({run:run+1,...report}));
       }

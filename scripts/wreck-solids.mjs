@@ -1,9 +1,10 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Rasterize actual occupied survey triangles, including their inferred keels, for FMI ray queries.
 import {createRequire} from 'node:module';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {caveSurface} from '../viewer/abyss-cave.mjs';
 import {wreckSites} from '../viewer/red-sea-sites.mjs';
-const require=createRequire(import.meta.url),T=require('../viewer/vendor/three.min.js'),bed=require('../viewer/bathymetry.js');
+const require=createRequire(import.meta.url),bed=require('../viewer/bathymetry.js');
 const spacing=.24,sites=[];
 for(const site of [...wreckSites,{id:"abyssCave"}]){
   const name=site.id;

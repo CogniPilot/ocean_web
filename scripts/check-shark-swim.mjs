@@ -1,7 +1,7 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Compare the rigid torso to the moving tail in steady cruise and sustained sprint.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 const read = async url => new Response(await readFile(url));
 const degrees = 180 / Math.PI;
@@ -49,7 +49,7 @@ assert(fast.yawExcursion < 4 && fast.yawExcursion < slow.yawExcursion);
 assert(slow.maxAnterior > 1 && fast.maxAnterior < .1 && fast.maxPeduncle > 15);
 console.log({slow, fast});
 
-globalThis.THREE=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+globalThis.THREE=T;
 const {interpolateSharkTail}=await import('../viewer/harbor-traffic.mjs');
 const burst=await loadInstance('HarborTraffic',{
   initialState:[0,-28,6,0,2,-25,2,6,0,-200,-160,-5,0,-.06,0,0,0],

@@ -2,9 +2,9 @@ import {openTrainingUpdate} from './diver-training-update.mjs';
 import {trainingPhysics} from './training-physics.mjs';
 import {calibrateCount} from './training-count.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
-import {getTrainingTask,validateTrainingCheckpoint,validateWeights} from './live-training-tasks.mjs';
+import {getTrainingTask,trainingPolicyShape,validateTrainingCheckpoint,validateWeights} from './live-training-tasks.mjs';
 
-const decisions=6,sigma=.20;
+const decisions=6;
 function generator(seed){
   return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return (seed+.5)/4294967296;};
 }
@@ -21,42 +21,13 @@ function observation(model,fields){
   },set:(key,value)=>model.set(key,value)};
 }
 
-export async function trainLivePolicy(request,send,active=()=>true){
-  const task=getTrainingTask(request.task),automatic=request.lanes==='auto',seed=request.seed??58429;
-  const backend=request.backend??'cpu',physicsBackend=request.physics??'cpu';
-  const maximizeThroughput=physicsBackend==='cuda';
-  if(!['cuda','cpu'].includes(physicsBackend))throw Error('Unknown physics backend');
-  if(!Number.isSafeInteger(seed)||seed<0||seed>4294967295)throw Error('Seed must be a 32-bit unsigned integer');
-  if(request.rounds!=null&&(!Number.isSafeInteger(request.rounds)||request.rounds<1))throw Error('Round count must be positive');
-  let lanes=automatic?4:Number(request.lanes??4),round=0,steps=0,learner,physics;
-  if(!Number.isSafeInteger(lanes)||lanes<1)throw Error('Count must be a positive whole number');
-  const publish=(type,fields={})=>{
-    if(active())send({type,task:task.id,lanes,backend,adapter:learner?.adapter,dispatches:learner?.dispatches??0,...fields});
-  };
-  const stage=message=>publish('stage',{message});
-  const zeros=()=>task.actionNames.map(()=>task.featureNames.map(()=>0));
-  try{
-    learner=await openTrainingUpdate(backend,stage);
-    if(!active())return;
-    const actor=await openPolicyActor();
-    stage('Loading '+task.plant+' physics…');
-    physics=await trainingPhysics(physicsBackend,task.plant,id=>publish('deviceSession',{id}));
-    if(!active())return;
-    const outputs=task.optionalOutputs?await physics.resolveOutputs(task.outputs,task.optionalOutputs):task.outputs;
-    if(!automatic&&lanes>physics.maxLanes)throw Error('Count exceeds the physics backend capacity of '+physics.maxLanes);
-    let initial;
-    switch(request.initialization??'scratch'){
-      case 'scratch':initial=zeros();break;
-      case 'current':initial=validateTrainingCheckpoint(task,request.checkpoint).weights;break;
-      case 'pretrained':
-        if(!task.pretrained)throw Error(task.label+' has no shipped training checkpoint.');
-        initial=typeof task.pretrained==='function'?await task.pretrained():task.pretrained;break;
-      default:throw Error('Unknown policy initialization');
-    }
-    validateWeights(task,initial);
-    let state={weights:initial,m:zeros(),v:zeros(),step:0};
-    const draw=generator(seed),fixedInputs=await task.fixedInputs?.(),scenarios=await task.prepareScenarios?.();
-    async function rollout(weights,phase){
+async function createStandardRollout({task,request,physics,publish,active}){
+  const actor=await openPolicyActor(),sigma=.20;
+  const maximizeThroughput=request.physics==='cuda';
+  const outputs=task.optionalOutputs?await physics.resolveOutputs(task.outputs,task.optionalOutputs):task.outputs;
+  const draw=generator(request.seed),fixedInputs=await task.fixedInputs?.(),scenarios=await task.prepareScenarios?.();
+  return {sigma,stepSeconds:task.dt,stepsToUpdate:2*decisions*task.ticksPerDecision,
+    async rollout(weights,phase,{lanes,round,recordSteps,getSteps}){
       const probe=phase==='sizing',explore=phase==='exploration';
       // The optimizer needs four histories per group even when the user
       // selects one, two, or an odd number of simultaneous physics instances.
@@ -87,7 +58,7 @@ export async function trainLivePolicy(request,send,active=()=>true){
           if(!rows.every(row=>row.length===6&&row.every(Number.isFinite)))throw Error('Invalid rollout pose for '+task.label);
           const seconds=(performance.now()-batchStart)/1000;
           publish('frames',{frames:rows,realTime:tick&&seconds>0?tick*task.dt/seconds:0,
-            stepsPerSecond:tick&&seconds>0?tick*lanes/seconds:0,kernelMs:physics.kernelMs,rig:task.rigPose?actors.map(a=>task.rigPose(a.view,a.visual)):undefined,tick:wave*perWave+tick,total:waves*perWave,batchSeconds:models[0].time,round,phase,steps});
+            stepsPerSecond:tick&&seconds>0?tick*lanes/seconds:0,kernelMs:physics.kernelMs,rig:task.rigPose?actors.map(a=>task.rigPose(a.view,a.visual)):undefined,tick:wave*perWave+tick,total:waves*perWave,batchSeconds:models[0].time,round,phase,steps:getSteps()});
         };
         frames(0);
         let lastFrame=performance.now();
@@ -106,7 +77,7 @@ export async function trainLivePolicy(request,send,active=()=>true){
             const sample=tick===Math.ceil(task.ticksPerDecision/2)||tick===task.ticksPerDecision;
             const observe=emit||sample||probe;
             await physics.advance(models,task.dt,observe?outputs:[]);
-            if(!probe)steps+=lanes;
+            if(!probe)recordSteps(lanes);
             if(observe){
               for(const a of actors){
                 a.view=observation(a.model,outputs);
@@ -133,40 +104,85 @@ export async function trainLivePolicy(request,send,active=()=>true){
       const score=rewards.reduce((sum,r)=>sum+r,0)/rewards.length;
       if(!Number.isFinite(score))throw Error('Nonfinite '+task.label+' rollout score');
       return {histories,score};
+    }};
+}
+
+export async function trainLivePolicy(request,send,active=()=>true){
+  const task=getTrainingTask(request.task),automatic=request.lanes==='auto',seed=request.seed??58429;
+  const backend=request.backend??'cpu',physicsBackend=request.physics??'cpu';
+  const maximizeThroughput=physicsBackend==='cuda';
+  if(!['cuda','cpu'].includes(physicsBackend))throw Error('Unknown physics backend');
+  if(!Number.isSafeInteger(seed)||seed<0||seed>4294967295)throw Error('Seed must be a 32-bit unsigned integer');
+  if(request.rounds!=null&&(!Number.isSafeInteger(request.rounds)||request.rounds<1))throw Error('Round count must be positive');
+  let lanes=automatic?4:Number(request.lanes??4),round=0,steps=0,learner,physics,runner;
+  if(!Number.isSafeInteger(lanes)||lanes<1)throw Error('Count must be a positive whole number');
+  const publish=(type,fields={})=>{
+    if(active())send({type,task:task.id,lanes,backend,adapter:learner?.adapter,dispatches:learner?.dispatches??0,
+      cpuWorkers:physics?.cpuWorkers,...fields});
+  };
+  const stage=message=>publish('stage',{message});
+  const [actions,features]=trainingPolicyShape(task);
+  const zeros=()=>Array.from({length:actions},()=>Array(features).fill(0));
+  try{
+    learner=await openTrainingUpdate(backend,stage);
+    if(!active())return;
+    stage('Loading '+task.plant+' physics…');
+    if(physicsBackend==='cuda'&&task.cpuOnly)throw Error(task.label+' physics is available on CPU');
+    physics=await trainingPhysics(physicsBackend,task.plant,id=>publish('deviceSession',{id}),request.cpuWorkers,task.createCpuPlant);
+    if(!active())return;
+    if(!automatic&&lanes>physics.maxLanes)throw Error('Count exceeds the physics backend capacity of '+physics.maxLanes);
+    let initial;
+    switch(request.initialization??'scratch'){
+      case 'scratch':initial=zeros();break;
+      case 'current':
+        initial=request.checkpoint?validateTrainingCheckpoint(task,request.checkpoint).weights:request.weights;
+        break;
+      case 'pretrained':
+        if(!task.pretrained)throw Error(task.label+' has no shipped training checkpoint.');
+        initial=typeof task.pretrained==='function'?await task.pretrained():task.pretrained;break;
+      default:throw Error('Unknown policy initialization');
     }
+    validateWeights(task,initial);
+    let state={weights:initial,m:zeros(),v:zeros(),step:0};
+    runner=await (task.createRollout??createStandardRollout)({
+      task,request:{...request,seed,physics:physicsBackend},initial,physics,publish,active,stage
+    });
+    const recordSteps=count=>{steps+=count;},getSteps=()=>steps;
+    const rollout=(weights,phase)=>runner.rollout(weights,phase,{lanes,round,recordSteps,getSteps});
     if(automatic){
       const memory=globalThis.navigator?.deviceMemory;
       const limit=physicsBackend==='cpu'&&memory&&memory<=4?Math.min(physics.maxLanes,4*memory):physics.maxLanes;
-      const capacity=await calibrateCount({groupSize:maximizeThroughput&&limit>=4?4:1,stepSeconds:task.dt,maximum:limit,
-        stepsToUpdate:2*decisions*task.ticksPerDecision,maximizeThroughput,onProbe:(count,best)=>publish('sizing',{count,best}),
+      const capacity=await calibrateCount({groupSize:maximizeThroughput&&limit>=4?4:1,stepSeconds:runner.stepSeconds,maximum:limit,
+        stepsToUpdate:runner.stepsToUpdate,maximizeThroughput,onProbe:(count,best)=>publish('sizing',{count,best}),
         probe:async count=>{lanes=count;const sample=await rollout(initial,'sizing');if(!sample)throw Error('Stopped');return sample;}});
       lanes=capacity;
     }
     if(!active())return;
-    publish('ready',{actions:task.actionNames.length,features:task.featureNames.length,steps,round,physics:physics.label,update:backend});
+    publish('ready',{actions,features,steps,round,physics:physics.label,update:backend});
     const start=performance.now(),baselineRollout=await rollout(initial,'validation');
     if(!baselineRollout)return;
     const baseline=baselineRollout.score;
     const checkpoint=(weights,score,bestRound)=>validateTrainingCheckpoint(task,{version:1,task:task.id,weights,score,bestRound});
     let best=checkpoint(initial,baseline,0);
-    publish('progress',{round,steps,baseline,score:baseline,candidateScore:baseline,bestRound:0,improved:false,checkpoint:best,phase:'baseline'});
+    publish('progress',{round,steps,baseline,score:baseline,candidateScore:baseline,bestRound:0,improved:false,
+      checkpoint:best,metrics:baselineRollout.metrics,phase:'baseline'});
     while(active()){
       round++;
       const roundStart=performance.now(),episodes=await rollout(state.weights,'exploration');
       if(!episodes||!active())return;
       stage('Updating policy weights…');
       const updateStart=performance.now();
-      state=await learner.update(episodes.histories,state,{sigma});
+      state=await learner.update(episodes.histories,state,{sigma:runner.sigma});
       const updateMs=performance.now()-updateStart,validation=await rollout(state.weights,'validation');
       if(!validation||!active())return;
       const score=validation.score,improved=score>best.score;
       if(improved)best=checkpoint(state.weights,score,round);
       publish('progress',{phase:'round',round,steps,candidateScore:score,score:best.score,baseline,improved,
-        checkpoint:best,bestRound:best.bestRound,physicsDispatches:physics.dispatches,
+        checkpoint:best,bestRound:best.bestRound,metrics:validation.metrics,commands:episodes.commands,physicsDispatches:physics.dispatches,
         stepsPerSecond:1000*steps/(performance.now()-start),roundMs:performance.now()-roundStart,updateMs});
       if(round===request.rounds){publish('done',{round,steps,checkpoint:best});return;}
     }
-  }finally{await physics?.close();learner?.close();}
+  }finally{runner?.close?.();await physics?.close();learner?.close();}
 }
 
 if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){

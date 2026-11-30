@@ -68,10 +68,12 @@ function nightLights(T,group){
     for(const lamp of strobe)lamp.visible=flash;
   };
 }
-export async function surveyDrone(T,scene,world){
-  const [flight,{scene:model}]=await Promise.all([
-    world?.flight??loadInstance('Rdd2Survey',{pilot:1,stationEast:-5,stationNorth:0,currentENU:[.2,.04,0]}),
-    loadAirframe()
+export async function surveyDrone(T,scene,world,spawnOnPad=false,localOrigin){
+  const [east,north]=localOrigin??[-5,0];
+  const [flight,{scene:model},telemetry]=await Promise.all([
+    world?.flight??loadInstance('Rdd2Survey',{pilot:1,stationEast:east,stationNorth:north,currentENU:[.2,.04,0]},fetch,localOrigin?{origin:localOrigin}:undefined),
+    loadAirframe(),
+    loadInstance('Rdd2Telemetry',{})
   ]);
   const hubs=flight.get('aircraft.rotorGeometry.positionBodyFlu_m');
   const {group,props}=assembleAirframe(T,model,hubs);
@@ -79,10 +81,15 @@ export async function surveyDrone(T,scene,world){
   updateLights(false,false,0);
   scene.add(group);
   const hasNavigation=flight.has('estimatedPosition'),hasRotorSpeeds=flight.has('rotorSpeed');
+  const maxRotorSpeed=flight.has('aircraft.omegaMax')?flight.get('aircraft.omegaMax'):0;
+  const base=Array.from(flight.get('position'));
+  if(!spawnOnPad)base[2]=0;
+  let telemetryTime,lampOverride,autoLights=false;
   const hasRotorWake=world?.hasRotorWake??flight.has('rotorWakeTraffic');
   const hasDroneContact=world?.hasDroneContact??flight.has('droneTraffic');
   const hasVesselDecks=world?.hasVesselDecks??flight.has('vesselDecks');
   const hasAutoland=flight.has('landingState');
+  const canTrackTakeoff=world?world.hasControl('stationUp'):flight.has('stationUp');
   const rotorFields=['aircraft.thrustCoefficient_N_s2','aircraft.hoverRotorSpeed_rad_s','aircraft.omegaMax','propellerRadius'];
   const wakeGeometry=rotorFields.every(name=>flight.has(name))?{hubs,parameters:flight.getMany(rotorFields)}:null;
   const bladeCount=flight.has('aircraft.bladeCount')?flight.get('aircraft.bladeCount'):2;
@@ -125,20 +132,51 @@ export async function surveyDrone(T,scene,world){
       display.load(group,'Airframe · wake moment',true,null,w.slice(3),true);
     }
   }
+  function updateTelemetry(time){
+    if(time===telemetryTime)return;
+    const [position,speeds]=hasRotorSpeeds&&maxRotorSpeed>0?flight.getMany(['position','rotorSpeed']):[flight.get('position'),null];
+    telemetry.set('position',position.map((value,i)=>value-base[i]));
+    if(speeds)telemetry.set('rotorFraction',speeds.map(value=>value/maxRotorSpeed));
+    const elapsed=time-(telemetryTime??time);
+    telemetryTime=time;
+    if(elapsed>0)telemetry.advance(elapsed);
+  }
   return {group,instruments,drawLoads,hasNavigation,covariance,bladeCount,hasRotorWake,hasDroneContact,hasVesselDecks,wakeGeometry,
     hasAutoland,get landing(){return landing;},get disarmed(){return disarmed;},get learned(){return learned;},
     get takingOff(){return takeoffTarget!==null;},
+    get lights(){return lampOverride??autoLights;},set lights(enabled){lampOverride=enabled;},
+    updateTelemetry,
+    hudTelemetry(){
+      const [batteryVoltage,baseStationRssi]=telemetry.getMany(['batteryVoltage','baseStationRssi']);
+      return {batteryVoltage,baseStationRssi};
+    },
     get onCarrier(){return flight.has('onCarrier')&&flight.get('onCarrier')>.5;},
     get landingState(){return hasAutoland?flight.get('landingState'):0;},
     autoland(value){if(hasAutoland){landing=value;flight.set('autoLand',Number(value));}},
     landingRange(value){if(flight.has('landingRange'))flight.set('landingRange',value?[1,value.height]:[0,0]);},
-    takeoff(value){
-      takeoffTarget=value?flight.get('position')[2]+2.5:null;
-      if(value){learned=false;flight.set('turn',0);flight.set('left',0);flight.set('forward',0);}
+    takeoff(value,center){
+      if(!value){
+        const exiting=takeoffTarget!==null;
+        takeoffTarget=null;
+        if(exiting)input(()=>0);
+        return;
+      }
+      const [east,north,height]=center??this.estimatedPosition;
+      takeoffTarget={east,north,height:height+2.5};
+      learned=false;
+      flight.set('turn',0);flight.set('left',0);flight.set('forward',0);
+      if(canTrackTakeoff){
+        this.manual=false;
+        flight.set('stationUp',takeoffTarget.height);
+        this.station(east,north);
+      }
     },
-    climbToTakeoffHeight(){
-      const remaining=takeoffTarget-flight.get('position')[2];
-      if(!this.onCarrier&&remaining<.07)return false;
+    climbToTakeoffHeight(center){
+      const position=this.estimatedPosition;
+      const remaining=takeoffTarget.height-position[2];
+      const east=center?.[0]??takeoffTarget.east,north=center?.[1]??takeoffTarget.north;
+      if(!this.onCarrier&&remaining<.12&&(!canTrackTakeoff||Math.hypot(position[0]-east,position[1]-north)<.40))return false;
+      if(canTrackTakeoff)this.station(east,north);
       flight.set('climb',this.onCarrier?.95:Math.max(.18,Math.min(.95,.75*remaining)));
       return true;
     },
@@ -165,7 +203,10 @@ export async function surveyDrone(T,scene,world){
     raceNavigation(value){if(!world&&flight.has('raceNavigation'))flight.set('raceNavigation',Number(value));},
     select(value){active=value;if(!value)takeoffTarget=null;input(()=>0);},
     cut(value){disarmed=value;flight.set('motorCut',Number(value));},
-    station(east,north){flight.set('stationEast',east);flight.set('stationNorth',north);},
+    station(east,north,up){
+      flight.set('stationEast',east);flight.set('stationNorth',north);
+      if(up!==undefined&&canTrackTakeoff)flight.set('stationUp',up);
+    },
     sailDeck(state,cat){flight.set('sailDeckState',state);flight.set('sailDeckEnabled',1);flight.set('isCatamaran',Number(cat));},
     surfaceDecks(rows){if(hasVesselDecks)flight.set('vesselDecks',rows);},
     vesselLandingLoad(slot){return hasVesselDecks?flight.get('vesselDeckWrenches').slice(12*slot+6,12*slot+12):null;},
@@ -174,9 +215,11 @@ export async function surveyDrone(T,scene,world){
     get deckReaction(){return flight.get('deckWrench').slice(6);},
     wind(velocity){flight.set('windENU',velocity);},
     input,step(dt){flight.advance(dt);},
+    remove(){group.removeFromParent();if(!world)flight.close();telemetry.close();},
     draw(night=false,seconds=0){group.position.fromArray(flight.get('position'));
       const [w,x,y,z]=flight.get('quaternion');group.quaternion.set(x,y,z,w);
       const angle=flight.get('rotorAngle');props.forEach((p,i)=>p.rotation.z=angle[i]);
-      updateLights(night,!disarmed,seconds);}
+      autoLights=night;
+      updateLights(this.lights,!disarmed,seconds);}
   };
 }

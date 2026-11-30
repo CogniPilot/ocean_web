@@ -1,16 +1,37 @@
 import {gullTask,mantaTask,sharkTask,whaleTask} from './wildlife-training-tasks.mjs';
-import {basinTask,droneTask,motorboatTask,submarineTask} from './vehicle-training-tasks.mjs';
+import {basinTask,droneTask,motorboatTask,submarineTask,whalerTask} from './vehicle-training-tasks.mjs';
 import {sailTrainingTasks} from './sail-training-tasks.mjs';
-import {diverCheckpoint} from './diver-training.mjs';
+import {diverTask} from './diver-training.mjs';
+import {microduckTask} from './microduck-training.mjs';
+import {vehicleCatalog} from './vehicle-catalog.mjs';
 
-export const trainingTasks=[sharkTask,gullTask,mantaTask,whaleTask,...sailTrainingTasks,submarineTask,droneTask,motorboatTask,basinTask];
+export function trainingPolicyShape(task){
+  return task.policyShape??[task.actionNames.length,task.featureNames.length];
+}
+const tasksById=new Map();
+for(const task of [sharkTask,gullTask,mantaTask,whaleTask,...sailTrainingTasks,submarineTask,droneTask,
+  motorboatTask,whalerTask,basinTask,microduckTask,diverTask]){
+  if(tasksById.has(task.id))throw Error('Duplicate training model '+task.id);
+  if(!task.id||!task.plant||trainingPolicyShape(task).length!==2||
+    !trainingPolicyShape(task).every(size=>Number.isSafeInteger(size)&&size>0))
+    throw Error('Invalid training model '+task.id);
+  if(!task.createRollout&&(!(task.dt>0)||!Number.isSafeInteger(task.ticksPerDecision)||task.ticksPerDecision<1||
+    !task.outputs?.length||['scenario','observe','act','reward','pose'].some(name=>typeof task[name]!=='function')))
+    throw Error('Incomplete training rollout for '+task.id);
+  tasksById.set(task.id,Object.freeze(task));
+}
+for(const vehicle of Object.values(vehicleCatalog)){
+  if(vehicle.trainingTask&&!tasksById.has(vehicle.trainingTask))
+    throw Error('Unknown training model '+vehicle.trainingTask+' for '+vehicle.id);
+}
+export const trainingTasks=Object.freeze([...tasksById.values()]);
 export function getTrainingTask(id){
-  const task=trainingTasks.find(task=>task.id===id);
+  const task=tasksById.get(id);
   if(!task)throw Error('Unknown training task '+id);
   return task;
 }
 export function validateWeights(task,weights){
-  const rows=task.actionNames.length,cols=task.featureNames.length;
+  const [rows,cols]=trainingPolicyShape(task);
   if(!Array.isArray(weights)||weights.length!==rows||!Array.from(weights).every(row=>
     Array.isArray(row)&&row.length===cols&&Array.from(row).every(Number.isFinite))){
     throw Error(task.label+' requires a finite '+rows+' × '+cols+' policy matrix.');
@@ -34,7 +55,6 @@ function parseCheckpoint(id,raw){
   const score=raw?.score??raw?.validationReward??raw?.validation?.trained??raw?.validation?.score;
   const weights=id==='shark'&&raw?.weights?.every?.(Number.isFinite)?raw.weights.map(value=>[value]):raw?.weights;
   const checkpoint={task:raw?.task??id,version:raw?.version??1,bestRound:round,score,weights};
-  if(id==='diver')return diverCheckpoint(checkpoint);
   return validateTrainingCheckpoint(getTrainingTask(id),checkpoint);
 }
 export function importTrainingCheckpoint(raw,selected){

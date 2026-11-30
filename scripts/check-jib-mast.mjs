@@ -1,10 +1,28 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Drive both crossings under the FMI solver. A separating plane for every
 // vertex also separates the interiors of the jib triangles from the spar.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {sailTopology} from '../viewer/board/sail-battens.mjs';
-const T=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+import {routeMastSheet} from '../viewer/board/mast-sheet-route.mjs';
+
+// A routed render strand keeps its fittings and clears a leaning mast on
+// either side, including the chords between its sampled rope rings.
+for(const side of [-1,1]){
+  const from={x:-.37,y:.004,z:.65},to={x:.39,y:-.009,z:.81},stations=[0,0,.4,.04,-.01,1.1];
+  const points=new Float64Array(51);
+  assert.equal(routeMastSheet(from,to,.03,stations,.085,points,side),side);
+  assert.deepEqual([...points.subarray(0,3)],Object.values(from));
+  assert.deepEqual([...points.subarray(-3)],Object.values(to));
+  for(let ring=0;ring<16;ring++)for(let sample=0;sample<=10;sample++){
+    const u=sample/10;
+    const [x,y,z]=[0,1,2].map(axis=>points[3*ring+axis]*(1-u)+points[3*(ring+1)+axis]*u);
+    const height=(z-.4)/.7;
+    assert(Math.hypot(x-.04*height,y+.01*height)>.08);
+  }
+  assert.equal(routeMastSheet(from,{...to,y:.9},0,stations,.085,points,side),0);
+}
+
 const indices=sailTopology(6);
 const points=Array.from({length:24},()=>new T.Vector3());
 const mast=Array.from({length:8},()=>new T.Vector3());

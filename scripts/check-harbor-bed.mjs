@@ -1,12 +1,11 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import bed from '../viewer/bathymetry.js';
 import {caveSurface} from '../viewer/abyss-cave.mjs';
 import {bedEcho} from './bed-oracle.mjs';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 
-const require=createRequire(import.meta.url),T=require('../viewer/vendor/three.min.js');
 const v=(x,y,z)=>new T.Vector3(x,y,z),read=async url=>new Response(await readFile(url));
 const nav=await loadInstance('Wreck_Navigation',{idleCamera:1,useSonar:0},read);
 const beams=nav.get('beam').slice(0,12);

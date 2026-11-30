@@ -1,6 +1,6 @@
 // Regressions for finite triangles, actual skin pose, and the public host query.
 import assert from 'node:assert/strict';
-import T from '../viewer/vendor/three.min.js';
+import * as T from '../viewer/vendor/three.module.mjs';
 import bed from '../viewer/bathymetry.js';
 import {diverSkin} from '../viewer/scuba-triangles.mjs';
 import {diverContactRig} from '../viewer/scuba-diver.mjs';

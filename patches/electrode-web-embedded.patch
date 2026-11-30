@@ -155,7 +155,7 @@ index 5bd5f32..9620571 100644
    if (runtimeRefreshTimer !== null) clearTimeout(runtimeRefreshTimer);
    runtimeRefreshTimer = null;
 diff --git a/apps/web/src/routes/+page.svelte b/apps/web/src/routes/+page.svelte
-index dbb5eaf..09869e5 100644
+index dbb5eaf..db75daf 100644
 --- a/apps/web/src/routes/+page.svelte
 +++ b/apps/web/src/routes/+page.svelte
 @@ -57,6 +57,8 @@
@@ -175,11 +175,12 @@ index dbb5eaf..09869e5 100644
      | { type: 'runtimeCommandStatus'; status: 'sent' | 'error'; message: string }
      | { type: 'runtimeParameterValue'; name: string; value: number }
      | { type: 'replay'; replay: ReplayState };
-@@ -252,6 +255,11 @@
+@@ -252,6 +255,12 @@
    }
  
    let worker: Worker | null = null;
 +  let oceanEmbedded = false;
++  let oceanIslandLanding = false;
 +  let oceanWaypoints = '';
 +  let oceanCommandPending = false;
 +  let oceanCommandOk = true;
@@ -187,7 +188,7 @@ index dbb5eaf..09869e5 100644
    let theme: ThemeName = 'dark';
    let activePage: GroundStationPage = initialGroundStationPage();
    let dashboardProfile: DashboardProfile = initialDashboardProfile();
-@@ -398,24 +406,28 @@
+@@ -398,24 +407,28 @@
            ? `${vehicle.localization.source} · ${vehicle.localization.fresh ? 'fresh' : 'stale'}`
            : 'no mocap source';
    $: mission = vehicle.mission;
@@ -229,7 +230,7 @@ index dbb5eaf..09869e5 100644
    $: yawDeg = attitude?.yawDeg ?? 0;
    $: rollDeg = attitude?.rollDeg ?? 0;
    $: pitchDeg = attitude?.pitchDeg ?? 0;
-@@ -804,22 +816,52 @@
+@@ -804,22 +817,53 @@
      }
    }
  
@@ -262,6 +263,7 @@ index dbb5eaf..09869e5 100644
      theme = stored === 'light' ? 'light' : 'dark';
 +    const parameters = new URLSearchParams(window.location.search);
 +    oceanEmbedded = isOceanEmbed(parameters);
++    oceanIslandLanding = oceanEmbedded && parameters.get('islandLanding') === '1';
 +    if (oceanEmbedded) showMocapView = false;
  
 -    // Unlock Ground Station (hardware) features when a local backend answers on
@@ -292,7 +294,7 @@ index dbb5eaf..09869e5 100644
  
      worker = new Worker(new URL('$lib/workers/comms.worker.ts', import.meta.url), { type: 'module' });
      worker.addEventListener('message', (event: MessageEvent<WorkerOut>) => {
-@@ -836,6 +878,10 @@
+@@ -836,6 +880,10 @@
          plotState = message.plotState;
        } else if (message.type === 'topicCatalog') {
          topicCatalog = message.catalog;
@@ -303,7 +305,7 @@ index dbb5eaf..09869e5 100644
        } else if (message.type === 'runtimeCommandStatus') {
          runtimeCommandStatus = message.message;
        } else if (message.type === 'runtimeParameterValue') {
-@@ -846,10 +892,28 @@
+@@ -846,10 +894,28 @@
        }
      });
  
@@ -334,7 +336,7 @@ index dbb5eaf..09869e5 100644
        clearInterval(autopilotTimer);
        clearInterval(manualBridgeTimer);
        window.removeEventListener('keydown', keydown);
-@@ -883,13 +947,19 @@
+@@ -883,13 +949,19 @@
      worker?.postMessage({ type: 'connect', mode: runtimeMode, url, vehicleId });
    }
  
@@ -356,7 +358,7 @@ index dbb5eaf..09869e5 100644
    }
  
    function initialGroundStationPage(): GroundStationPage {
-@@ -1253,6 +1323,7 @@
+@@ -1253,6 +1325,7 @@
      </div>
  
      <div class="header-actions">
@@ -364,7 +366,7 @@ index dbb5eaf..09869e5 100644
        <div class="airframe-switch" aria-label="Airframe dashboard">
          {#each dashboardProfiles as entry}
            <button
-@@ -1267,6 +1338,7 @@
+@@ -1267,6 +1340,7 @@
            </button>
          {/each}
        </div>
@@ -372,7 +374,7 @@ index dbb5eaf..09869e5 100644
        <details class="settings-menu">
          <summary class="icon-button quiet" aria-label="Settings" title="Settings">
            <Settings size={18} />
-@@ -1483,7 +1555,38 @@
+@@ -1483,7 +1557,42 @@
        </div>
      </section>
  
@@ -381,7 +383,7 @@ index dbb5eaf..09869e5 100644
 +      <section class="panel telemetry-panel ocean-mission-panel">
 +        <div class="panel-heading">
 +          <div>
-+            <h2>RDD2 mission</h2>
++            <h2>{oceanIslandLanding ? 'NPC drone mission' : 'RDD2 mission'}</h2>
 +            <p>{vehicle.connected ? 'Live simulation telemetry' : 'Waiting for Ocean Web'}</p>
 +            {#if mission?.total}
 +              <p>Waypoint {mission.currentSeq + 1}/{mission.total} · {mission.state}</p>
@@ -405,6 +407,10 @@ index dbb5eaf..09869e5 100644
 +            disabled={!vehicle.connected || oceanCommandPending || !mission?.total || mission.state === 'active'}>Start mission</button>
 +          <button type="button" class="icon-button" onclick={() => sendOceanCommand('hold')}
 +            disabled={!vehicle.connected || oceanCommandPending || mission?.state !== 'active'}>Hold position</button>
++          {#if oceanIslandLanding}
++            <button type="button" class="icon-button primary" onclick={() => sendOceanCommand('land-island')}
++              disabled={!vehicle.connected || oceanCommandPending}>Land on island helipad</button>
++          {/if}
 +        </div>
 +        <output class:warn={!oceanCommandOk}>{oceanCommandMessage}</output>
 +      </section>
@@ -412,7 +418,7 @@ index dbb5eaf..09869e5 100644
        <section class="panel telemetry-panel">
          <div class="panel-heading">
            <div>
-@@ -1629,7 +1732,7 @@ vehicle built -S mocap-gnss; the default build drops injected fixes."
+@@ -1629,7 +1738,7 @@ vehicle built -S mocap-gnss; the default build drops injected fixes."
  
      <!-- Both airframes fly on mocap indoors, so the capture link is configured
           from either dashboard rather than only the one it was asked for on. -->
@@ -421,7 +427,7 @@ index dbb5eaf..09869e5 100644
        <div class="panel-heading">
          <div>
            <h2>Mocap</h2>
-@@ -1753,13 +1856,13 @@ disconnects the link."
+@@ -1753,13 +1862,13 @@ disconnects the link."
          <div>
            <h2>Map</h2>
            <p>
@@ -437,7 +443,7 @@ index dbb5eaf..09869e5 100644
              <!-- Two independent toggles, not a two-way switch: comparing the
                   sources means seeing both. Also drives Control Surfaces, so it
                   stays available in 2D. -->
-@@ -1845,7 +1948,7 @@ disconnects the link."
+@@ -1845,7 +1954,7 @@ disconnects the link."
                </g>
              </svg>
            </div>
@@ -446,7 +452,7 @@ index dbb5eaf..09869e5 100644
          </div>
        {:else}
          <IndoorScene
-@@ -1868,7 +1971,7 @@ disconnects the link."
+@@ -1868,7 +1977,7 @@ disconnects the link."
        {/if}
      </section>
  
@@ -455,7 +461,7 @@ index dbb5eaf..09869e5 100644
        <div class="panel-heading">
          <div>
            <h2>Control Surfaces</h2>
-@@ -2248,7 +2351,7 @@ disconnects the link."
+@@ -2248,7 +2357,7 @@ disconnects the link."
        </div>
      </section>
  
@@ -464,7 +470,7 @@ index dbb5eaf..09869e5 100644
        <div class="panel-heading">
          <div>
            <h2>Discovery</h2>
-@@ -2337,6 +2440,27 @@ disconnects the link."
+@@ -2337,6 +2446,36 @@ disconnects the link."
  </main>
  
  <style>
@@ -487,6 +493,15 @@ index dbb5eaf..09869e5 100644
 +  .telemetry-panel.ocean-mission-panel {
 +    grid-row: span 38;
 +    align-content: start;
++  }
++
++  @media (max-width: 820px) {
++    .dashboard .telemetry-panel.ocean-mission-panel {
++      grid-column: 1;
++      grid-row: auto;
++      height: auto;
++      order: -31;
++    }
 +  }
 +
    :global(html) {
@@ -550,7 +565,7 @@ index 0000000..f64cbba
 +});
 diff --git a/packages/electrode-sdk/src/ocean-rdd2.ts b/packages/electrode-sdk/src/ocean-rdd2.ts
 new file mode 100644
-index 0000000..3c261b1
+index 0000000..f55c8e1
 --- /dev/null
 +++ b/packages/electrode-sdk/src/ocean-rdd2.ts
 @@ -0,0 +1,173 @@
@@ -576,7 +591,7 @@ index 0000000..3c261b1
 +import type { GcsFrame, MessageHeader } from './types';
 +
 +export type OceanEnu = [number, number, number];
-+export type OceanRdd2Command = 'upload' | 'start' | 'hold';
++export type OceanRdd2Command = 'upload' | 'start' | 'hold' | 'land-island';
 +export type OceanRdd2MissionState = 'idle' | 'active' | 'paused' | 'complete';
 +
 +export interface OceanRdd2Telemetry {

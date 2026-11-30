@@ -47,6 +47,14 @@ Drone by Cafitz3D, CC BY 4.0. See DRONE.md and CC-BY-4.0.txt.
 Music (Pirate1_Theme1.mp3) by Olivier Bérubé.
 The project contributor confirmed the source permits use with attribution.
 
+“Tiki Bar Mixer”, “Moonlight Beach”, “Thief in the Night”, “Maccary Bay”,
+“Mandeville”, “Vibing Over Venus”, and “Wholesome” by Kevin MacLeod
+(incompetech.com), distributed unmodified under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+“Maccary Bay” features guitar by Brett VanDonsel.
+“Secret of Tiki Island” was co-written by Kevin MacLeod and Bryan Teoh and
+is distributed unmodified under the same license.
+
 Storm ambience (dark-rainy-night.mp3) is “rain and thunders” by kindland,
 CC0 1.0. The full stereo recording was loudness-matched and encoded as MP3.
 https://opengameart.org/content/rain-and-thunders

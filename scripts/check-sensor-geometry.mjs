@@ -1,5 +1,5 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {bedEcho} from './bed-oracle.mjs';
 import {scanRangeOracle} from './scan-range-oracle.mjs';
@@ -7,8 +7,8 @@ import {loadInstance} from '../viewer/fmi3/instance.mjs';
 
 // Independent exhaustive ray/mesh oracle for the native range model. This runs
 // only during verification; the simulation worker has no graphics dependency.
-const require=createRequire(import.meta.url);
-const T=require('../viewer/vendor/three.min.js');
+
+
 const nav=await loadInstance('Wreck_Navigation',{},async url=>new Response(await readFile(url)));
 const scanEcho=await scanRangeOracle(T);
 const array=nav.get('beam');

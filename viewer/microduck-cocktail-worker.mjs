@@ -1,0 +1,28 @@
+import {loadInstance} from './fmi3/instance.mjs';
+
+const outputs=['position','quaternion','liquidFraction','spill','puddle','pieces'];
+let model,origin;
+
+function readFrame(){
+  const [position,quaternion,liquidFraction,spill,puddle,pieces]=model.getMany(outputs);
+  for(const values of [position,spill,puddle])for(let i=0;i<3;i++)values[i]+=origin[i];
+  for(let row=0;row<pieces.length;row+=7)for(let i=0;i<3;i++)pieces[row+i]+=origin[i];
+  return {position,quaternion,liquidFraction,spill,puddle,pieces};
+}
+
+self.onmessage=async({data})=>{
+  try{
+    let shapes;
+    if(data.anchor){
+      origin=data.anchor;
+      model=await loadInstance('MicroduckCocktail',{});
+      const [capsules,foot,lip,pieces]=model.getMany(['glassCapsules','glassFoot','glassLip','pieceRadii']);
+      shapes={capsules,foot,lip,pieces};
+    }else{
+      if(data.spheres)model.set('duckSpheres',data.spheres);
+      model.set('floor',data.floor);
+      model.advance(data.dt);
+    }
+    self.postMessage({frame:readFrame(),shapes});
+  }catch(error){self.postMessage({error:error.message});}
+};

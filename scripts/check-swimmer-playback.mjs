@@ -1,7 +1,7 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // A 10 Hz authority delivers packets in irregular bursts to a 30 Hz renderer.
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
-globalThis.THREE=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+globalThis.THREE=T;
 const {SwimmerTrack}=await import('../viewer/harbor-traffic.mjs');
 const track=new SwimmerTrack(),travel=[];
 const arrivals=[0,160,240,360,400,540,660,710,790,960];

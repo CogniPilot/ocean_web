@@ -1,14 +1,14 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Run from a configured build tree after compiling the probe with the same Rumoca used for HarborTraffic.
 // "$RUMOCA" compile scripts/fixtures/swimmer-skin/SkinProbe.mo -m SkinProbe --source-root build/world-libs --source-root viewer/board/SwimmerCollision.mo --target fmi3 -o build/swimmer-skin-probe
 // python scripts/browser-fmi3.py build/swimmer-skin-probe/SkinProbe build/swimmer-skin-probe
 // cp viewer/fmi3/instance.mjs build/swimmer-skin-probe/ && node scripts/check-swimmer-skin.mjs
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 const root=new URL('../',import.meta.url);
 const {loadInstance}=await import(new URL('build/swimmer-skin-probe/instance.mjs',root));
 const read=async u=>new Response(await readFile(u));
-const T=globalThis.THREE=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+globalThis.THREE=T;
 globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});
 const {GLTFLoader}=await import(new URL('viewer/vendor/gltf-loader.mjs',root));
 for(const name of ['whale','shark']){

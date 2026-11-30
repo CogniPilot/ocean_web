@@ -1,9 +1,9 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Convert the official CC0 Standard glTF with its adjacent .bin into the game rig.
 // node scripts/prepare-scuba-diver.mjs /path/to/Superhero_Male_FullBody.gltf
 import fs from 'node:fs';
 import path from 'node:path';
-import {createRequire} from 'node:module';
-const T=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+
 const src=process.argv[2];
 if(!src)throw Error('Pass the glTF from Universal Base Characters[Standard]/Base Characters/Godot - UE');
 const data=JSON.parse(fs.readFileSync(src)),bin=fs.readFileSync(path.join(path.dirname(src),data.buffers[0].uri));

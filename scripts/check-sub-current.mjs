@@ -1,6 +1,6 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {marineSnow} from '../viewer/marine-snow.mjs';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {sampleCurrent} from '../viewer/physics-view.mjs';
@@ -21,7 +21,7 @@ for(const position of [[-5,0,-8],[14,0,-8],[14,7,-2]]){
 }
 console.log('Three 125-point water-current volumes match the ambient velocity used for Piccard drag at the vehicle.');
 
-const T=createRequire(import.meta.url)('../viewer/vendor/three.min.js'),scene=new T.Scene();
+const scene=new T.Scene();
 const env=[.21,7,.5,.12];
 for(const mobile of [true,false]){
   const eye=new T.Vector3(2,4,-9),sediment=marineSnow(T,scene,mobile);

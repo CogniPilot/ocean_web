@@ -1,33 +1,31 @@
 // Each worker owns independent FMI instances and one copy of the compiled plant.
-import {prepareInstance} from './fmi3/instance.mjs';
+import {createFmiTrainingPlant} from './training-physics.mjs';
 
-let factory,instances=[];
-function release(){
-  for(const instance of instances)instance.close();
-  instances=[];
+let physics,instances=[];
+async function openPlant({module,name,metadata}){
+  if(module){
+    const {createLocalTrainingPlant}=await import(module);
+    return createLocalTrainingPlant();
+  }
+  return createFmiTrainingPlant(name,metadata);
 }
 
 self.onmessage=async({data})=>{
   try{
     if(data.op==='reset'){
-      release();
-      if(!factory){
-        const {metadata}=data;
-        const read=(url,options)=>url.pathname.endsWith('.json')
-          ?Promise.resolve({json:()=>metadata}):fetch(url,options);
-        factory=await prepareInstance(data.name,read,true);
-      }
-      for(const inputs of data.inputs)instances.push(await factory(inputs));
+      physics??=await openPlant(data.setup);
+      instances=await physics.reset(data.inputs,data.outputs);
     }else if(data.op==='advance'){
       if(data.inputs.length!==instances.length)throw Error('Incomplete worker physics step');
       for(const [index,instance] of instances.entries()){
         for(const [key,value] of Object.entries(data.inputs[index]))instance.set(key,value);
-        instance.advance(data.dt);
       }
+      await physics.advance(instances,data.dt,data.outputs);
     }else throw Error('Unknown worker physics operation');
     postMessage({rows:instances.map(instance=>instance.getMany(data.outputs))});
   }catch(error){
-    release();
+    physics?.close();
+    instances=[];
     postMessage({error:error.message});
   }
 };

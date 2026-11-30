@@ -14,9 +14,13 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
   input Real jibHalyardInput=.55;
   input Real sailingManual(start=1),rudder,trim,vang(start=.5),downhaul(start=.5),outhaul(start=.65),deckManual,mainCar,jibCar,jibSheet;
   input Real manualJibAssist(start=1);
+  input Real sailVortexLattice=0 "Use steady vortex-lattice aerodynamics for the local boat";
   input Real ballastManual,ballastX,ballastY,traffic[4,9];
   input Real trafficTilt[4,2]=zeros(4,2),npcTilt[5,2]=zeros(5,2);
   input Real npcVessels[5,9]=zeros(5,9);
+  input Real collisionRank=0 "Stable tie breaker for exactly coincident boats";
+  input Real trafficRigCapsules[4,28,7]=zeros(4,28,7),trafficRigVertices[4,64,3]=zeros(4,64,3),trafficRigRates[4,3]=zeros(4,3);
+  input Real sceneRigCapsules[6,28,7]=zeros(6,28,7),sceneRigVertices[6,64,3]=zeros(6,64,3),sceneRigRates[6,3]=zeros(6,3);
   Real fleetTraffic[10,9],raceMarks[3,2],penaltyTarget[2],upwind;
   Real clearingPenalty,penaltyTurning;
   Real sailLandingWrench[6],committeeLandingWrench[6],windProbe[2];
@@ -32,7 +36,6 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
     centerMassX=if hobie then -.28 else -.14846,
     stationX=if hobie then {-2.520,-1.9,-.9,.15,1.12,1.95,2.520} else {-1.1,-.82,-.3,.18,.63,.98,1.22},
     beamHalf=if hobie then {.09,.156,.185,.184,.155,.093,.009} else {.22,.29,.335,.32,.235,.12,.01},
-    spans=if hobie then {7.36,4.56} else {2.6,2.12},feet=if hobie then {2.78,1.98} else {1.28,.60},
     forestaySlope=if hobie then 1.82/5.1 else 1.04/2.69,
     yawInertia=if hobie then 315 else 19,
     rollInertia=if hobie then 520 else 28,pitchInertia=if hobie then 625 else 12,
@@ -43,9 +46,12 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
     raceGoal=cat(1,{1},if clearingPenalty>.5 then penaltyTarget else race.pilotTarget),
     tacticalCourse={penaltyTurning,boat.heading+.64*vmgPenaltySide,1},
     manualHelm=sailingManual,rudderInput=rudder,trimInput=trim,vangInput=vang,downhaulInput=downhaul,outhaulInput=outhaul,
+    sailVortexLattice=sailVortexLattice,
     deckManual=deckManual,jibHalyardInput=jibHalyardInput,mainCarInput=mainCar,jibCarInput=jibCar,jibTrimInput=jibSheet,manualJibAssist=manualJibAssist,reachTrial=0,
     ballastManual=ballastManual,ballastCmdX=ballastX,ballastCmdY=ballastY,traffic=traffic,
-    trafficTilt=trafficTilt,sceneTilt=cat(1,npcTilt,[race.launchPose[2],-race.launchPose[3]]),
+    trafficTilt=trafficTilt,sceneTilt=cat(1,npcTilt,[race.launchPose[2],-race.launchPose[3]]),collisionRank=collisionRank,
+    trafficRigCapsules=trafficRigCapsules,trafficRigVertices=trafficRigVertices,trafficRigRates=trafficRigRates,
+    sceneRigCapsules=sceneRigCapsules,sceneRigVertices=sceneRigVertices,sceneRigRates=sceneRigRates,
     sceneTraffic=cat(1,npcVessels,[1,race.committeeEast,race.committeeNorth,race.deckState[4],race.deckState[7],race.deckState[8],race.deckState[12],race.launchPose[1],3]),
     windEast=wind.localEast,windNorth=wind.localNorth,currentEast=boatWater.meanFlow[1],currentNorth=boatWater.meanFlow[2],
     orbitalEast=boatWater.velocity[1]-boatWater.meanFlow[1],orbitalNorth=boatWater.velocity[2]-boatWater.meanFlow[2],orbitalUp=boatWater.velocity[3],

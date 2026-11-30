@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import T from '../viewer/vendor/three.min.js';
+import * as T from '../viewer/vendor/three.module.mjs';
 import {diverContactRig} from '../viewer/scuba-diver.mjs';
 import {divePacket} from '../viewer/npc-room.mjs';
 

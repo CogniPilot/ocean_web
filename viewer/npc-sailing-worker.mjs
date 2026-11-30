@@ -2,6 +2,7 @@ import {loadInstance} from './fmi3/instance.mjs';
 import {readRacerFrame} from './npc-sailing-frame.mjs';
 
 import {raceController} from './hobie-race-policies.mjs';
+import {sailContactSlots,readSailContact,sailCollisionRank} from './sail-contact-data.mjs';
 
 const models=new Map();
 self.onmessage=async({data})=>{
@@ -19,21 +20,24 @@ self.onmessage=async({data})=>{
         const pilot=await raceController(kind,racer.weights);
         const model=await loadInstance('HobieFleetPilot',{...racer.initial,learnedHelm:Number(kind==='rl'),predictiveHelm:Number(kind==='mppi'||kind==='nmpc'),...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
           undefined,courseGateEnds?{courseGateEnds}:{});
-        entry={model,pilot};models.set(racer.id,entry);
+        if(model.has('collisionRank'))model.set('collisionRank',sailCollisionRank(racer.id));
+        entry={model,pilot,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
       }
       const started=performance.now();
-      const {model,pilot}=entry;
+      const {model,pilot,rigSlots}=entry;
       const nearby=new Float64Array(90),attitude=new Float64Array(20);
-      let index=0;
+      let index=0;rigSlots?.clear();
       for(const row of traffic){
         if(row.id===racer.id||index===10)continue;
         nearby.set(row.pose,9*index);
         attitude.set(row.tilt,2*index);
+        rigSlots?.set(index,row.rig);
         index++;
       }
       if(coursePoints){model.set('coursePoints',coursePoints);model.set('externalCourse',1);}
       if(courseGateEnds&&model.has('courseGateEnds'))model.set('courseGateEnds',courseGateEnds);
       model.set('traffic',nearby);model.set('trafficTilt',attitude);
+      rigSlots?.write(model,'traffic');
       model.set('raceStart',racer.raceStart);
       model.set('seaRoll',racer.roll);model.set('seaPitch',racer.pitch);
       for(const [name,value] of Object.entries(incident))model.set(name,value);
@@ -46,7 +50,9 @@ self.onmessage=async({data})=>{
         pilot.step(model);
         model.advance(.05);
       }
+      const rig=readSailContact(model,'boat.');
       const frame={id:racer.id,data:readRacerFrame(model),
+        rig:rig&&Array.from(rig,value=>Math.round(value*1000)/1000),
         forestay:model.has('boat.forestayPath')?model.get('boat.forestayPath'):undefined,
         mastRotation:model.has('boat.mastRotation')?model.get('boat.mastRotation'):undefined};
       frames.push({...frame,computeMs:performance.now()-started});

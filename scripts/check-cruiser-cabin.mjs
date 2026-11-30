@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 import {cabinCruiser,cruiserUnderwaterViews} from '../viewer/motorboat.mjs';
-const env={console};
-vm.runInNewContext(await readFile(new URL('../viewer/vendor/three.min.js',import.meta.url),'utf8'),env);
-const T=env.THREE;
+import * as T from '../viewer/vendor/three.module.mjs';
 const {group}=cabinCruiser(T);
 group.updateMatrixWorld(true);
 const cabin=group.getObjectByName('Forward cabin');

@@ -1,10 +1,9 @@
+import * as T from '../../../viewer/vendor/three.module.mjs';
 // Convert the geometry-only collision GLB into the ENU triangle soup indexed by the physics worker.
 import assert from 'node:assert/strict';
 import {readFile,writeFile,rename} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 
-const require=createRequire(import.meta.url);
-const T=require('../../../viewer/vendor/three.min.js');
+
 globalThis.THREE=T;
 globalThis.self=globalThis;
 const {GLTFLoader}=await import('../../../viewer/vendor/gltf-loader.mjs');

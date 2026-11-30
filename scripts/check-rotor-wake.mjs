@@ -1,6 +1,6 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {physicsView,sampleAirflow} from '../viewer/physics-view.mjs';
 
@@ -52,7 +52,7 @@ const own=sampleAirflow(probe,[east,north,up],[0,0,0],{rotors:{
 assert(Math.abs(own.thrust-4*geometry.parameters[0]*800**2)<1e-8);
 assert(own.velocity[index(3,3,3)+2]<-4);
 assert.equal(own.velocity[index(3,3,6)+2],0);
-const T=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+
 const strokes=new Set(),noop=()=>{};
 const ink={setTransform:noop,clearRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,arc:noop,fill:noop,
   stroke(){strokes.add(this.strokeStyle);}};

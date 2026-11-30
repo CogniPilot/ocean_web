@@ -2,6 +2,7 @@ import {validLoads} from './wildlife-loads.mjs';
 import {validSchoolSnapshot} from './fish-schools.mjs';
 import {racerFrameSize} from './npc-sailing-frame.mjs';
 import {oceanVehicles,vehicleCatalog} from './vehicle-catalog.mjs';
+import {validSailContact} from './sail-contact-data.mjs';
 export function gullIndex(id){
   if(id==='gull')return 0;
   const numbered=typeof id==='string'&&/^gull-([1-6])$/.exec(id);
@@ -25,7 +26,8 @@ export function npcRoom(){
   const randomBetween=(low,high)=>low+(high-low)*Math.random();
   const validSpawn=(point,kind)=>Array.isArray(point)&&(point.length===2||kind==='diver'&&point.length===4)&&point.every(v=>Number.isFinite(v)&&Math.abs(v)<1000);
   let channel,self,joined,owner,last,lastPing=-Infinity,pingRound=0,issued=0,localRtt;
-  const members=new Map();
+  const members=new Map(),excluded=new Set(),pendingKicks=new Set(),gullKeys=[];
+  let nextGullKey=0,onModeration;
   let inspectId=null,inspectHost,latestLoads;
   function inspectLoads(id){
     id=id??null;
@@ -42,14 +44,24 @@ export function npcRoom(){
     if(id===inspectId)latestLoads=values;
     for(const [peer,m] of members)if(m.inspectId===id)send({type:'bodyLoads',id,values},peer);
   }
-  const vesselFrames=new Map(),vesselForestays=new Map(),vesselMastRotations=new Map();
+  const vesselFrames=new Map(),vesselForestays=new Map(),vesselMastRotations=new Map(),vesselRigContacts=new Map();
   let appointed,hostRevision=0;
   const maxGulls=npcGullLimit;
   const gullSeed=i=>[4+i*2,-12+i*2,8+i*.6,.6*i,13.4,0,2*i,0,.1,0,0,0];
   const emptyHabitat=()=>({restock:Array(fishCount).fill(0),gulls:[],gullSeats:[],vessels:[],sounds:[],sequence:0,time:0,raceStart:0});
   let habitat=emptyHabitat(),habitatOwner,receivedHabitat=false,session=0,lastCall=-Infinity,callRequested=null;
   const finiteRow=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite);
+  const validPatrolPose=value=>finiteRow(value,5)&&value.every(component=>Math.abs(component)<10000);
   const validStart=time=>Number.isSafeInteger(time)&&time>0;
+  const vesselId=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('');
+  function parkedVessel(outgoing){
+    if(!outgoing||!Object.hasOwn(vesselNpcNames,outgoing.kind)||!Number.isFinite(outgoing.started)||
+      !validPatrolPose(outgoing.patrolPose))return;
+    const {kind,started,patrolPose}=outgoing;
+    const row={kind,started,patrolPose:patrolPose.slice()};
+    if(vehicleCatalog[kind].capabilities.npcRace)row.raceId=vesselId();
+    return row;
+  }
   function validHobieWeights(w){return Array.isArray(w)&&w.length===10&&w.every(row=>Array.isArray(row)&&row.length===14&&row.every(Number.isFinite));}
   function acceptHabitat(h){
     return h&&(h.schoolSnapshot===undefined||validSchoolSnapshot(h.schoolSnapshot))&&(finiteRow(h.restock,fishCount)||finiteRow(h.restock,legacyFishCount))&&Array.isArray(h.gulls)&&h.gulls.length<=maxGulls&&h.gulls.every(r=>[12,19,22,25,86,91,92,98].includes(r?.length)&&finiteRow(r,r.length))&&
@@ -61,6 +73,8 @@ export function npcRoom(){
           (v.raceAt===undefined||validStart(v.raceAt))&&
           (v.lane===undefined||Number.isInteger(v.lane)&&v.lane>=0&&v.lane<5)&&
           (v.patrol===undefined||Number.isInteger(v.patrol)&&v.patrol>=0&&v.patrol<5)&&
+          (v.patrolSlot===undefined||Number.isInteger(v.patrolSlot)&&v.patrolSlot>=0&&v.patrolSlot<npcVesselLimit)&&
+          (v.patrolPose===undefined||validPatrolPose(v.patrolPose))&&
           (v.phase===undefined||Number.isFinite(v.phase)&&Math.abs(v.phase)<=Math.PI*2)&&
           (v.raceId===undefined||typeof v.raceId==='string'&&/^[a-f0-9]{16}$/.test(v.raceId))&&
           (v.raceWind===undefined||Number.isFinite(v.raceWind)&&v.raceWind>=0&&v.raceWind<=22))))&&
@@ -81,20 +95,26 @@ export function npcRoom(){
     if(auto&&f)animal.patrol=[f[1],f[2],f[3],f[7],f[0]];
     controls.delete(animal.id);
   }
-  function release(animal){
-    if(animal.player){
+  function release(animal,keep=false){
+    if(animal.player&&!keep){
       animals.delete(animal.id);
       if(!animals.size)last=undefined;
-    }else{if(animal.kind==='diver'&&!animal.auto)setDiverMode(animal,true);animal.seat=null;animal.feedAt=undefined;}
+    }else{
+      if(animal.kind==='diver'&&!animal.auto)setDiverMode(animal,true);
+      delete animal.player;animal.seat=null;animal.feedAt=undefined;
+    }
     controls.delete(animal.id);revision++;
   }
   const gullId=index=>'gull-'+(index+1);
+  function gullKey(index){
+    if(index>=0&&index<habitat.gulls.length)return gullKeys[index]??=++nextGullKey;
+  }
   function releaseGull(index){
     habitat.gullSeats[index]=null;
     controls.delete(gullId(index));revision++;
   }
-  function releaseSeats(who){
-    for(const a of animals.values())if(a.seat===who)release(a);
+  function releaseSeats(who,keep=false){
+    for(const a of animals.values())if(a.seat===who)release(a,keep);
     habitat.gullSeats.forEach((seat,index)=>{if(seat===who)releaseGull(index);});
   }
   function steer(id,msg){
@@ -111,6 +131,7 @@ export function npcRoom(){
   function addGull(){
     const index=habitat.gulls.length;
     habitat.gulls.push(gullSeed(index));habitat.gullSeats.push(null);revision++;
+    gullKey(index);
     return gullId(index);
   }
   function act(who,msg){
@@ -126,7 +147,7 @@ export function npcRoom(){
       if(index===0&&msg.type==='occupy'&&habitat.gulls.length===0)addGull();
       if(index>=habitat.gulls.length)return;
       const seat=habitat.gullSeats[index];
-      if(msg.type==='occupy'&&!seat){releaseSeats(who);habitat.gullSeats[index]=who;revision++;}
+      if(msg.type==='occupy'&&!seat){releaseSeats(who,msg.keep===true);habitat.gullSeats[index]=who;revision++;}
       if(seat===who){
         if(msg.type==='release')releaseGull(index);
         if(msg.type==='steer')steer(gullId(index),msg);
@@ -140,7 +161,7 @@ export function npcRoom(){
     }
     if(!a)return;
     if(msg.type==='occupy'&&!a.seat){
-      releaseSeats(who);
+      releaseSeats(who,msg.keep===true);
       if(a.kind==='diver'&&a.player&&validSpawn(msg.spawn,'diver')){
         a={...a,spawn:msg.spawn.slice(),frame:undefined};animals.set(a.id,a);
       }
@@ -158,7 +179,7 @@ export function npcRoom(){
     if(msg.type==='diverMode'&&a.kind==='diver'&&typeof msg.auto==='boolean'&&(msg.auto!==a.auto||(!msg.auto&&Boolean(a.learned)!==(msg.learned===true)))){
       setDiverMode(a,msg.auto,msg.learned===true);revision++;
     }
-    if(msg.type==='release')release(a);
+    if(msg.type==='release')release(a,msg.keep===true);
     if(msg.type==='steer'&&!a.auto)steer(a.id,msg);
     if(msg.type==='breach'&&a.kind!=='diver'){const command=controls.get(a.id)??{axes:[0,0,0],at:performance.now()};command.breach=true;controls.set(a.id,command);}
   }
@@ -208,7 +229,34 @@ export function npcRoom(){
     owner=appointed&&(appointed===self||members.has(appointed))?appointed:elected;
   }
   function canTransferTo(id){
-    return Boolean(channel&&owner===self&&members.has(id)&&[...members.values()].every(m=>m.hostTransfer));
+    return Boolean(channel&&owner===self&&!pendingKicks.size&&members.has(id)&&[...members.values()].every(m=>m.hostTransfer));
+  }
+  const peerIdValid=id=>typeof id==='string'&&id.length>0&&id.length<=128;
+  function canKick(id){
+    return Boolean(channel&&owner===self&&peerIdValid(id)&&id!==self&&members.has(id)&&!pendingKicks.has(id)&&!excluded.has(id));
+  }
+  function applyKick(id){
+    if(excluded.has(id))return;
+    excluded.add(id);
+    members.delete(id);
+    releaseSeats(id);
+    onModeration?.(id);
+  }
+  async function kick(id){
+    if(!canKick(id))return false;
+    const current=channel;
+    pendingKicks.add(id);
+    let timer;
+    try{
+      await Promise.race([send({type:'moderation',ids:[id]}),new Promise(resolve=>{timer=setTimeout(resolve,1500);})]);
+      if(channel!==current||owner!==self)return false;
+      applyKick(id);
+      sync();
+      return true;
+    }finally{
+      clearTimeout(timer);
+      if(channel===current)pendingKicks.delete(id);
+    }
   }
   function receiveHost(data,peerId,m){
     const {host,hostRevision:sequence}=data;
@@ -224,29 +272,42 @@ export function npcRoom(){
   function send(data,target){return channel?.send(data,target?{target}:undefined).catch(()=>{});}
   function hello(target){send([joined],target);send({type:'hello',version:2,hostTransfer:true,host:appointed,hostRevision,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,joined},target);}
   return {
-    vesselFrames,vesselForestays,vesselMastRotations,
+    vesselFrames,vesselForestays,vesselMastRotations,vesselRigContacts,
     publishVessels(frames){
       if(owner!==self)return;
-      for(const {id,data,forestay,mastRotation} of frames){
+      for(const {id,data,forestay,mastRotation,rig} of frames){
         vesselFrames.set(id,data);
         if(finiteRow(forestay,9))vesselForestays.set(id,forestay);
         if(Number.isFinite(mastRotation)&&Math.abs(mastRotation)<2)vesselMastRotations.set(id,mastRotation);
+        if(validSailContact(rig))vesselRigContacts.set(id,rig);
+        else vesselRigContacts.delete(id);
       }
       if(members.size)send({type:'vessel-frames',frames});
     },
-    connect(action,id){
-      channel=action;self=id;appointed=undefined;hostRevision=0;habitatOwner=id;receivedHabitat=false;session++;vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();animals=new Map();habitat=emptyHabitat();callRequested=null;lastCall=-Infinity;controls.clear();last=undefined;revision++;joined=Date.now();members.clear();localRtt=undefined;lastPing=-Infinity;elect();
+    connect(action,id,moderation){
+      onModeration=moderation;excluded.clear();pendingKicks.clear();gullKeys.length=0;
+      channel=action;self=id;appointed=undefined;hostRevision=0;habitatOwner=id;receivedHabitat=false;session++;vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();animals=new Map();habitat=emptyHabitat();callRequested=null;lastCall=-Infinity;controls.clear();last=undefined;revision++;joined=Date.now();members.clear();localRtt=undefined;lastPing=-Infinity;elect();
       if(!action)return;
       action.onMessage=(data,{peerId})=>{
-        if(action!==channel||!data)return;
+        if(action!==channel||!data||excluded.has(peerId))return;
         let m=members.get(peerId);
         if((data.type==='hello'||data.type==='harbor')&&data.version===2&&Number.isSafeInteger(data.joined)&&data.joined>0){
           if(!m){m={joined:data.joined,samples:[]};members.set(peerId,m);elect();hello(peerId);}
           m.version=2;m.schooling=data.schooling===true;m.manta=data.manta===true;m.mantaJoints=data.mantaJoints===true;m.diver=data.diver===true;m.diveComputer=data.diveComputer===true;m.diveMeter=data.diveMeter===true;m.diverJoints=data.diverJoints===true;m.diverLateral=data.diverLateral===true;m.diverAxial=data.diverAxial===true;m.diverVest=data.diverVest===true;m.hostTransfer=data.hostTransfer===true;m.extendedGulls=data.extendedGulls===true;m.gullWater=data.gullWater===true;m.gullSwimMode=data.gullSwimMode===true;m.gullFlightDynamics=data.gullFlightDynamics===true;m.gullPaddleDynamics=data.gullPaddleDynamics===true;m.gullTailDynamics=data.gullTailDynamics===true;m.sharkBank=data.sharkBank===true;m.swimReserve=data.swimReserve===true;m.shapeFrames=data.shapeFrames===true;m.pairedFins=data.pairedFins===true;m.sharkForebody=data.sharkForebody===true;m.expandedFish=data.expandedFish===true;
-          if(data.type==='hello'){receiveHost(data,peerId,m);sync(peerId);return;}
+          if(data.type==='hello'){
+            receiveHost(data,peerId,m);
+            if(owner===self&&excluded.size)send({type:'moderation',ids:[...excluded].slice(-256)},peerId);
+            sync(peerId);return;
+          }
         }
         if(!Array.isArray(data)){
           if(!m)return;
+          if(data.type==='moderation'){
+            if(peerId!==owner||!Array.isArray(data.ids)||data.ids.length>256||!data.ids.every(id=>peerIdValid(id)&&id!==peerId))return;
+            if(data.ids.includes(self)){applyKick(self);return;}
+            for(const id of data.ids)applyKick(id);
+            return;
+          }
           if(data.type==='inspectLoads'){
             if(owner===self)m.inspectId=typeof data.id==='string'&&data.id.length<40?data.id:null;
             return;
@@ -264,6 +325,8 @@ export function npcRoom(){
                   if(finiteRow(frame.forestay,9))vesselForestays.set(frame.id,frame.forestay);
                   if(Number.isFinite(frame.mastRotation)&&Math.abs(frame.mastRotation)<2)
                     vesselMastRotations.set(frame.id,frame.mastRotation);
+                  if(Array.isArray(frame.rig)&&validSailContact(frame.rig))vesselRigContacts.set(frame.id,frame.rig);
+                  else vesselRigContacts.delete(frame.id);
                 }
               }
             }
@@ -323,11 +386,12 @@ export function npcRoom(){
       send({type:'ping',round:pingRound,rtt:localRtt??null,host:appointed,hostRevision});elect();
     },
     join:hello,leave(id){
+      if(excluded.has(id))return;
       members.delete(id);
       if(appointed===id)appointed=undefined;
       elect();releaseSeats(id);if(owner===self)sync();
     },
-    canTransferTo,
+    canTransferTo,canKick,kick,
     async handoffOnLeave(){
       const candidates=[...members].sort((a,b)=>a[1].joined-b[1].joined||a[0].localeCompare(b[0]));
       const id=candidates.find(([peer])=>canTransferTo(peer))?.[0];
@@ -364,13 +428,61 @@ export function npcRoom(){
       sync();
       return true;
     },
-    removeVessel(vessel){
+    removeVessel(vessel){return this.takeVessel(vessel);},
+    removeAnimal(animal){
+      if(owner!==self||!animal||animal.seat||animals.get(animal.id)!==animal)return false;
+      animals.delete(animal.id);controls.delete(animal.id);
+      if(!animals.size)last=undefined;
+      revision++;sync();
+      return true;
+    },
+    removeGull(index,key){
+      if(owner!==self||key===undefined||gullKey(index)!==key||habitat.gullSeats[index])return false;
+      habitat.gulls.splice(index,1);habitat.gullSeats.splice(index,1);gullKeys.splice(index,1);
+      for(let i=index;i<habitat.gulls.length;i++){
+        const command=controls.get(gullId(i+1));
+        if(command)controls.set(gullId(i),command);else controls.delete(gullId(i));
+      }
+      controls.delete(gullId(habitat.gulls.length));
+      if(callRequested===index)callRequested=null;
+      else if(callRequested>index)callRequested--;
+      revision++;sync();
+      return true;
+    },
+    controlTarget(id){
+      const index=gullIndex(id);
+      if(index>=0&&habitat.gulls[index]){
+        return {id,vehicle:vehicleCatalog.gull,seat:habitat.gullSeats[index]};
+      }
+      const animal=animals.get(id);
+      if(animal)return {id,vehicle:vehicleCatalog[animal.kind],seat:animal.seat,animal};
+      const vesselIndex=typeof id==='string'&&/^npc-([1-9][0-9]*)$/.exec(id);
+      const vessel=vesselIndex&&habitat.vessels[Number(vesselIndex[1])-1];
+      if(vessel)return {id,vehicle:vehicleCatalog[vessel.kind],vessel};
+    },
+    parkVessel(outgoing){
+      if(!outgoing||!this.canSpawn(outgoing.kind))return false;
+      const row=parkedVessel(outgoing);
+      if(!row)return false;
+      habitat.vessels.push(row);
+      revision++;sync();
+      return true;
+    },
+    takeVessel(vessel,outgoing){
       if(owner!==self)return false;
       const index=habitat.vessels.indexOf(vessel);
       if(index<0)return false;
+      const replacement=outgoing&&parkedVessel(outgoing);
+      if(outgoing&&!replacement)return false;
       const id=vessel.raceId??'v-'+index+'-'+Math.round(vessel.started*1000);
-      vesselFrames.delete(id);vesselForestays.delete(id);vesselMastRotations.delete(id);
-      habitat.vessels.splice(index,1);revision++;sync();
+      vesselFrames.delete(id);vesselForestays.delete(id);vesselMastRotations.delete(id);vesselRigContacts.delete(id);
+      if(replacement){
+        habitat.vessels[index]=replacement;
+      }else{
+        habitat.vessels.forEach((row,i)=>{if(row.kind!=='hobie'&&!row.patrolPose)row.patrolSlot??=i;});
+        habitat.vessels.splice(index,1);
+      }
+      revision++;sync();
       return true;
     },
     roster(){return {vessels:habitat.vessels.map(v=>v.kind),hobiePilots:habitat.vessels.map(v=>({controller:v.controller,weights:v.weights})),gulls:habitat.gulls.length,animals:[...animals.values()].filter(a=>!a.player).map(({kind,id})=>({kind,id})),raceStart:habitat.raceStart};},
@@ -382,8 +494,9 @@ export function npcRoom(){
         if(kind!=='hobie')return {kind,started,patrol,phase};
         const [lane]=available.splice(Math.floor(Math.random()*available.length),1);
         return {...roster.hobiePilots?.[patrol],kind,started,raceAt:boundary,raceWind:wind,lane,
-          raceId:Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('')};
+          raceId:vesselId()};
       });
+      gullKeys.length=0;
       habitat.gulls=Array.from({length:Math.min(maxGulls,roster.gulls)},(_,i)=>{
         if(habitat.gullSeats[i]&&habitat.gullSeats[i]!==self)return habitat.gulls[i];
         const row=gullSeed(i);
@@ -403,15 +516,20 @@ export function npcRoom(){
       }
       if(!next.get('whale')?.seat&&!next.get('shark')?.seat)last=undefined;
       animals=next;
-      vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();
+      vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();
       controls.clear();
       session++;revision++;
       return sync();
     },
     get owner(){return owner;},get host(){return owner===self;},get latest(){return last;},
     get animals(){return animals;},get revision(){return revision;},get self(){return self??'local';},
+    gullKey,
+    occupiedGull(){
+      const index=habitat.gullSeats.indexOf(self??'local');
+      return index<0?undefined:index===0?'gull':gullId(index);
+    },
     seat(id){const index=gullIndex(id);return index<0?animals.get(id)?.seat:habitat.gullSeats[index];},
-    select(id,spawn){request({type:'occupy',id,spawn});},release(id){request({type:'release',id});},
+    select(id,spawn,keep=false){request({type:'occupy',id,spawn,keep});},release(id,keep=false){request({type:'release',id,keep});},
     diverMode(id,auto,learned=false,weights){request({type:'diverMode',id,auto,learned,weights});},
     steer(id,axes,bank=0,sprint=false,vest=0,strafe=0,torch=false,shark){request({type:'steer',id,axes,bank,sprint,vest,strafe,torch,shark});},breach(id){request({type:'breach',id});},
     command(id){
@@ -459,8 +577,11 @@ export function npcRoom(){
             if(typeof policyName==='string'&&policyName.trim())vessel.policyName=policyName.trim().slice(0,80);
           }
           if(validStart(raceAt))vessel.raceAt=raceAt;
-          vessel.raceId=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('');
+          vessel.raceId=vesselId();
           if(Number.isFinite(raceWind))vessel.raceWind=Math.max(0,Math.min(22,raceWind));
+        }else if(habitat.vessels.some(row=>row.patrolSlot!==undefined)){
+          const used=new Set(habitat.vessels.map((row,i)=>row.patrolSlot??i));
+          for(let i=0;i<npcVesselLimit;i++)if(!used.has(i)){vessel.patrolSlot=i;break;}
         }
         habitat.vessels.push(vessel);revision++;sync();return 'npc-'+habitat.vessels.length;
       }

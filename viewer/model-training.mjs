@@ -1,10 +1,11 @@
-import {diverTask,diverCheckpoint,diverTrainingView} from './diver-training.mjs';
+import {diverTask,diverTrainingView} from './diver-training.mjs';
 import {requestTrainingAdapter} from './diver-training-update.mjs';
 import {trainingChart} from './training-chart.mjs';
 import {trainingPaths} from './model-training-paths.mjs';
-import {trainingDevices,trainingDeviceFor,releaseTrainingDevice} from './training-physics.mjs';
+import {defaultTrainingCpuWorkers,maxTrainingCpuWorkers,trainingDevices,trainingDeviceFor,releaseTrainingDevice} from './training-physics.mjs';
 import {trainingTasks,getTrainingTask,importTrainingCheckpoint,getAppliedPolicy,setAppliedPolicy,
   rememberTrainingPolicy,savedTrainingPolicies} from './live-training-tasks.mjs';
+import {vehicleCatalog} from './vehicle-catalog.mjs';
 
 let openedLinkedTask=false;
 
@@ -12,6 +13,9 @@ export function modelTraining(signal,controlledSwimmer){
   const element=suffix=>document.getElementById('modelTraining'+suffix);
   const dialog=element(''),model=element('Task'),init=element('Init'),physics=element('Physics');
   const backend=element('Backend'),lanes=element('Lanes'),count=element('Count'),run=element('Run');
+  const cpuWorkers=element('CpuWorkers');
+  cpuWorkers.max=maxTrainingCpuWorkers();
+  cpuWorkers.value=defaultTrainingCpuWorkers();
   const file=element('File'),load=element('Load'),save=element('Save'),apply=element('Apply'),restore=element('Restore');
   const saved=element('Saved');
   const status=element('Status'),step=element('Step'),progress=element('Progress'),metrics=element('Metrics');
@@ -20,12 +24,11 @@ export function modelTraining(signal,controlledSwimmer){
   const reward=trainingChart(element('Reward'),new Map([['score','#f9bd7c'],['candidate','#76ddcf']]));
   const speedError=trainingChart(element('Error'),new Map([['speed','#76ddcf']]));
   const refresh=element('Refresh'),local=element('Local');
-  const choices=new Map(),controls=[model,init,physics,backend,lanes,load,refresh,saved];
+  const choices=new Map(),controls=[model,init,physics,backend,lanes,cpuWorkers,load,refresh,saved];
   const on=(target,event,fn)=>target.addEventListener(event,fn,{signal});
   const option=(select,value)=>select.querySelector('[value="'+value+'"]');
-  const taskFor=id=>id==='diver'?diverTask:getTrainingTask(id);
-  const selected=()=>taskFor(model.value);
-  const entries=[...trainingTasks,diverTask];
+  const selected=()=>getTrainingTask(model.value);
+  const entries=trainingTasks;
   model.replaceChildren(...entries.map(task=>new Option(task.label,task.id)));
   let swimmer,runBest,runEntry,runName,stopMessage,savedEntries=[];
   let devices={},devicesPending=true,gpuAvailable=false,gpuPending=true;
@@ -72,7 +75,7 @@ export function modelTraining(signal,controlledSwimmer){
   on(wave,'change',()=>fleet?.waveView?.(wave.checked));
 
   function limits(){
-    const task=selected(),device=trainingDeviceFor(devices,task.plant);
+    const task=selected(),device=task.cpuOnly?undefined:trainingDeviceFor(devices,task.plant);
     if(!worker){
       option(physics,'cuda').disabled=!device;
       physics.value=device?preferredPhysics:'cpu';
@@ -80,12 +83,15 @@ export function modelTraining(signal,controlledSwimmer){
       backend.value=gpuAvailable?preferredBackend:'cpu';
       run.disabled=stopping||(preferredPhysics==='cuda'&&devicesPending)||(preferredBackend==='gpu'&&gpuPending);
     }
-    const maximum=physics.value==='cuda'?(device?.maxCount??Number(count.max)):256;
+    const maximum=physics.value==='cuda'?(device?.maxCount??Number(count.max)):(task.maxCpuLanes??256);
     count.max=maximum;
     for(const choice of lanes.options)if(Number(choice.value)>0)choice.disabled=Number(choice.value)>maximum;
     if(lanes.selectedOptions[0]?.disabled)lanes.value='auto';
     count.disabled=Boolean(worker)||lanes.value!=='manual';
     element('CountLabel').hidden=lanes.value!=='manual';
+    const cpu=physics.value==='cpu';
+    cpuWorkers.disabled=Boolean(worker)||!cpu;
+    element('CpuWorkersLabel').hidden=!cpu;
     const availability=[];
     if(devicesPending)availability.push('Checking CUDA…');
     else if(!devices.local)availability.push('CUDA physics uses the training service on your computer');
@@ -168,8 +174,7 @@ export function modelTraining(signal,controlledSwimmer){
   function start(){
     const task=selected();
     const diver=task===diverTask;
-    const url=diver?new URL('./diver-training-worker.mjs',import.meta.url):new URL('./live-training-worker.mjs',import.meta.url);
-    const next=new Worker(url,{type:'module'});
+    const next=new Worker(new URL('./live-training-worker.mjs',import.meta.url),{type:'module'});
     worker=next;clearPlots();backendSummary='';
     runBest=null;runEntry=null;runName='Training '+new Date().toLocaleString();
     for(const control of controls)control.disabled=true;
@@ -181,6 +186,8 @@ export function modelTraining(signal,controlledSwimmer){
       if(data.type==='done'){finish(stopping?stopMessage:'Training complete');return;}
       if(data.type==='error'){finish(data.message);return;}
       if(stopping)return;
+      const workerSummary=()=>backendSummary+(data.cpuWorkers
+        ?' · '+data.cpuWorkers+' CPU worker'+(data.cpuWorkers===1?'':'s'):'');
       switch(data.type){
         case 'stage':status.textContent=data.message;break;
         case 'sizing':
@@ -194,7 +201,7 @@ export function modelTraining(signal,controlledSwimmer){
           break;
         }
         case 'frames':{
-          if(backendSummary&&status.textContent!==backendSummary)status.textContent=backendSummary;
+          if(backendSummary&&status.textContent!==workerSummary())status.textContent=workerSummary();
           plots.hidden=false;paths.add(data,diver?1:0);void showFleet(data);
           step.textContent='Round '+data.round+' · '+data.phase+' · step '+data.tick+' / '+data.total;
           if(data.realTime>0)step.textContent+=' · '+data.realTime.toFixed(data.realTime<.1?3:2)+'× realtime per instance';
@@ -205,14 +212,14 @@ export function modelTraining(signal,controlledSwimmer){
         }
         case 'progress':{
           const candidate=data.candidateScore??data.score;
-          status.textContent=backendSummary;
+          status.textContent=workerSummary();
           const rate=Number.isFinite(data.stepsPerSecond)?' · '+Math.round(data.stepsPerSecond)+' aggregate steps/s':'';
           metrics.textContent='Round '+data.round+' · reward '+candidate.toFixed(3)+' · best '+data.score.toFixed(3)+' (round '+data.bestRound+') · '+data.steps+' physics steps'+rate;
           plots.hidden=chart.hidden=false;reward.add({round:data.round,candidate,score:data.score});
           if(diver){
             element('ErrorChart').hidden=false;speedError.add({round:data.round,speed:data.metrics?.[1]});
           }
-          const checkpoint=diver?diverCheckpoint(data):data.checkpoint;
+          const checkpoint=data.checkpoint;
           if(checkpoint&&data.round>0&&(!runBest||checkpoint.bestRound!==runBest.bestRound)){
             runBest=checkpoint;runEntry=rememberTrainingPolicy(task.id,checkpoint,runName,runEntry?.id??null);
             choices.set(task.id,runEntry.id);showCheckpoint();
@@ -224,7 +231,7 @@ export function modelTraining(signal,controlledSwimmer){
     const instances=lanes.value==='manual'?count.valueAsNumber:lanes.value==='auto'?'auto':Number(lanes.value);
     const checkpoint=init.value==='current'?selectedPolicy()?.checkpoint:undefined;
     next.postMessage({type:'start',task:task.id,physics:physics.value,backend:backend.value,
-      lanes:instances,initialization:init.value,checkpoint,
+      lanes:instances,cpuWorkers:cpuWorkers.valueAsNumber,initialization:init.value,checkpoint,
       weights:diver&&init.value==='current'?(checkpoint?.weights??swimmer?.weights()):undefined});
   }
   on(element('Form'),'submit',event=>{
@@ -292,7 +299,7 @@ export function modelTraining(signal,controlledSwimmer){
     if(dialog.open)return;
     dialog.showModal();
     if(worker||stopping)return;
-    const suggested=({hobie:'hobie16',sloop:'sailboat',sub:'submarine'})[vehicle]??vehicle;
+    const suggested=vehicleCatalog[vehicle]?.trainingTask??vehicle;
     if(entries.some(task=>task.id===suggested))model.value=suggested;
     gpuPending=true;selectTask();void checkAdapter();
   }

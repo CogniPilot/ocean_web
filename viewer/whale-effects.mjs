@@ -9,7 +9,7 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float billow(vec2 p){return .56*noise(p)+.28*noise(2.1*p+7.)+.16*noise(4.3*p-2.);}
 `;
 
-function mistCloud(T,scene,name,n,color){
+export function mistCloud(T,scene,name,n,color){
   const geo=new T.BufferGeometry(),buffer=new T.InterleavedBuffer(new Float32Array(n*5),5).setUsage(T.DynamicDrawUsage);
   geo.setAttribute('position',new T.InterleavedBufferAttribute(buffer,3,0));
   geo.setAttribute('sprite',new T.InterleavedBufferAttribute(buffer,2,3));

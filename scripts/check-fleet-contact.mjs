@@ -73,6 +73,6 @@ async function launchContact(x,y,z,yaw){
   return boat.get('sceneForce');
 }
 assert.deepEqual(await launchContact(5.8,1.02,0,Math.PI),[0,0,0]);
-assert((await launchContact(5.35,1.02,0,Math.PI))[0]<-100);
+assert((await launchContact(4.83,1.02,0,Math.PI))[0]<-100);
 assert((await launchContact(-.5,2.10,0,0))[1]<-100);
 assert.deepEqual(await launchContact(4.9,1.02,2,Math.PI),[0,0,0]);

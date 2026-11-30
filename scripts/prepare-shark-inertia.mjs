@@ -1,8 +1,8 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Integrate shark.glb in its rendered, 4.8 m rest pose. The material density is
 // taken uniform and normalized to the plant's 870 kg reference animal.
 import {readFile,writeFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
-const T=globalThis.THREE=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+globalThis.THREE=T;
 globalThis.self=globalThis;
 const {GLTFLoader}=await import('../viewer/vendor/gltf-loader.mjs');
 const data=await readFile(new URL('../viewer/assets/shark.glb',import.meta.url));

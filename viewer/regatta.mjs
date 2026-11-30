@@ -3,7 +3,7 @@ import {droneMixer} from './drone-audio.mjs';
 import {piccardImpactDetector,piccardKnock,piccardMixer} from './piccard-audio.mjs';
 import {showInLowWaterCapture} from './render-layers.mjs';
 import {committeePad} from './spawn-sites.mjs';
-import {padMaterial} from './landing-tags.mjs';
+import {padLayout,padMaterial} from './landing-tags.mjs';
 import {vehicleShell} from './vehicle-assets.mjs';
 import {boatAnchorView} from './boat-anchor.mjs';
 
@@ -176,13 +176,20 @@ export function courseScene(T,scene,race){
     const o=mesh(parent,new T.CylinderGeometry(r,r,d.length(),8),material,0,0,0);
     o.position.copy(v).lerp(w,.5);o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());return o;
   }
-  const padMaterials=[];
-  function addHelipad(parent,width,length,site){
+  const landingPads=[],landingTags=[],padWorldPosition=new T.Vector3();
+  function addHelipad(parent,width,length,site,roof){
     const pad=new T.Group();parent.add(pad);
     pad.name='Helipad marking';
-    const material=padMaterial(T,site,width,length);
-    padMaterials.push(material);
-    mesh(pad,new T.PlaneGeometry(width,length),material,0,0,.0025);
+    const tags=padLayout(site,width,length);
+    pad.userData.landingTags=tags;
+    const material=padMaterial(T,tags,width,length,roof?.width,roof?.length);
+    landingTags.push(...tags);
+    landingPads.push({pad,material});
+    if(roof){
+      const {thickness}=roof,edge=mat(0xf3efde,.78);
+      mesh(pad,new T.BoxGeometry(roof.width,roof.length,thickness),
+        [edge,edge,edge,edge,material,edge],0,0,-thickness/2).name='Island helipad roof';
+    }else mesh(pad,new T.PlaneGeometry(width,length),material,0,0,.0025);
     pad.traverse(showInLowWaterCapture);
     return pad;
   }
@@ -194,7 +201,8 @@ export function courseScene(T,scene,race){
   const mastTop=race.has('committeeMastTop')?race.get('committeeMastTop'):4;
   const bowMast=race.has('committeeMastX'),mastX=bowMast?race.get('committeeMastX'):0;
   rod(boat,[mastX,0,bowMast?.99:2.34],[mastX,0,mastTop],.033,metal);
-  addHelipad(boat,padWidth,padLength,'committee').position.set(padX,padY,padZ);
+  const committeeHelipad=addHelipad(boat,padWidth,padLength,'committee');
+  committeeHelipad.position.set(padX,padY,padZ);
   batchScenery(T,boat);
   boat.traverse(showInLowWaterCapture);
   // Keep the hoist attached to the mast while the free edge streams downwind.
@@ -290,8 +298,17 @@ export function courseScene(T,scene,race){
     ctx.font='bold 35px monospace';ctx.fillText('S – 1p – 2p – F',256,99);
     ctx.fillStyle='#ffbe52';ctx.font='bold 43px monospace';ctx.fillText(label,256,151);texture.needsUpdate=true;
   }
-  return {update,setDeckPose,committee:boat,marks,addHelipad,createWhaler:()=>createWhaler(T,scene),flag,padSize:[padWidth,padLength],
-    setPadIllumination(intensity){for(const material of padMaterials)material.emissiveIntensity=intensity;}};
+  return {update,setDeckPose,committee:boat,committeeHelipad,marks,addHelipad,createWhaler:()=>createWhaler(T,scene),flag,padSize:[padWidth,padLength],landingTags,
+    setPadIllumination(intensity,aircraft){
+      for(const {pad,material} of landingPads){
+        let closest=Infinity;
+        if(intensity&&aircraft.length){
+          const {x,y,z}=pad.getWorldPosition(padWorldPosition);
+          for(const [east,north,up] of aircraft)closest=Math.min(closest,Math.hypot(east-x,north-y,up-z));
+        }
+        material.emissiveIntensity=intensity*(1-T.MathUtils.smoothstep(closest,9,26));
+      }
+    }};
 }
 export function sailFlapRate(){
   const sampleRate=32,windowSize=96,firstFrequency=.5,frequencyStep=.25,binCount=47;
@@ -1073,6 +1090,24 @@ export function raceAudio(T){
     engines??=inboardMixer(audio,effects,decodeRecording);
     engines(local,peers,camera,underwater,running,throttle,simulationRate);
   }
+  function footstep([x,y,z],wood,load,camera){
+    if(!enabled||!level||audio.state!=='running')return;
+    const dx=x-camera.position.x,dy=y-camera.position.y,dz=z-camera.position.z;
+    const distance=Math.hypot(dx,dy,dz);
+    const amplitude=Math.min(.68,.20*Math.sqrt(load))/(1+(distance/4)**2);
+    if(amplitude<.002)return;
+    const t=audio.currentTime,duration=wood?.09:.12;
+    const source=audio.createBufferSource(),band=audio.createBiquadFilter(),gain=audio.createGain(),pan=audio.createStereoPanner();
+    const right=camera.matrixWorld.elements;
+    pan.pan.value=Math.max(-1,Math.min(1,(dx*right[0]+dy*right[1]+dz*right[2])/Math.max(.01,distance)));
+    band.type='bandpass';band.frequency.value=wood?560+160*Math.random():1500+600*Math.random();
+    band.Q.value=wood?1.9:.55;source.buffer=noise;
+    gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(amplitude,t+(wood?.003:.009));
+    gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
+    source.connect(band).connect(gain).connect(pan).connect(effects);
+    source.onended=()=>{for(const node of [source,band,gain,pan])node.disconnect();};
+    source.start(t,Math.random()*Math.max(0,noise.duration-duration),duration);
+  }
   const mixer={get enabled(){return enabled;},get audible(){return enabled&&level>0;},
     setEnabled,setVolume,connectCabinRadio,onOutputError:undefined,
     dispose(){
@@ -1081,7 +1116,7 @@ export function raceAudio(T){
       if(audio&&audio.state!=='closed')void audio.close().catch(()=>{});
     }};
   let outputFailed=false;
-  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap};
+  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,footstep};
   for(const [name,mix] of Object.entries(effectsMethods)){
     mixer[name]=(...args)=>{
       if(outputFailed)return;

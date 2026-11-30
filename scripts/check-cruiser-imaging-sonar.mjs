@@ -1,10 +1,10 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {nearestSonarContact,imagingBeepInterval} from '../viewer/cruiser-sonar.mjs';
 import {sonarFaces,sonarHalfBearing,sonarMount,sonarRanges} from '../viewer/cruiser-sonar-view.mjs';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
-const require=createRequire(import.meta.url),T=require('../viewer/vendor/three.min.js');
+
 const model=await loadInstance('CruiserImagingSonar',{},async url=>new Response(await readFile(url)));
 const fish=new Float64Array(model.get('fish').length),animals=new Float64Array(40),tolerance=1e-6;
 function largeContact(rows){

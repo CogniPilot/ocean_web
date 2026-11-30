@@ -1,3 +1,4 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Exercise the integrated guest with its onboard estimator and survey controller.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -39,7 +40,7 @@ try {
   const geometry=process.argv.includes('--clearance');
   let measure,minBed=Infinity,minHull=Infinity,backwardDistance=0,forwardDistance=0,attitudeErrorSquared=0;
   if(geometry){
-    const require=createRequire(import.meta.url),T=require('../viewer/vendor/three.min.js');
+    const require=createRequire(import.meta.url);
     const bed=require('../viewer/bathymetry.js');
     const sites=await Promise.all(wreckSites.map(async site=>({
       mesh:collisionSurface(JSON.parse(await readFile(new URL('../viewer/assets/red-sea/'+site.id+'/collision.json',import.meta.url)))),

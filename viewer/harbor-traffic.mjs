@@ -229,7 +229,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
   const visuals=new Map(),started=new Set();
   let worker,pending,session,lastTime,lastEnvironment,acc=0,gullDebt=0;
   let current,lastPacket,arrival=0,interval=100;
-  let localActor,localVessel,breakwater,loadingBreakwater,breakwaterState;
+  let localActor,localVessel,breakwater,loadingBreakwater,breakwaterState,mouthOverride;
   const breakwaterRig=new Float64Array(203);
   function showBreakwater(row,time){
     breakwaterState=row;
@@ -611,7 +611,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
         continue;
       }
       if(animal.kind==='manta'){v.articulate(row);continue;}
-      v.mouth(entry.track.gape);
+      v.mouth(id===localActor&&animal.kind==='shark'?(mouthOverride??entry.track.gape):entry.track.gape);
       if(animal.kind==='whale'){
         v.group.position.fromArray(row,17);v.group.rotation.set(row[35],-row[21],row[20],'ZYX');v.articulate(row,24);
         entry.effects.update(row,row[0],v,wind);
@@ -711,7 +711,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
     }
     return nearest;
   }
-  return {nearbyActors:()=>perceived,fishSchools:feeding.fishSchools,update,advanceHost,wakes,nearestHumpback,showBreakwater,fish(){return feeding.fish(lastTime??current?.[0]??0);},ping(a){return current?feeding.ping(a,a.frame??current,current[0]):null;},surfaceWakes,contacts,animalJoints,cameraSubject,watch(id){localActor=id;},frame(id){
+  return {nearbyActors:()=>perceived,fishSchools:feeding.fishSchools,update,advanceHost,wakes,nearestHumpback,showBreakwater,fish(){return feeding.fish(lastTime??current?.[0]??0);},ping(a){return current?feeding.ping(a,a.frame??current,current[0]):null;},surfaceWakes,contacts,animalJoints,cameraSubject,watch(id){localActor=id;mouthOverride=undefined;},setMouthOverride(value){mouthOverride=value;},frame(id){
     const index=gullIndex(id);
     return index>=0?room.habitat.gulls[index]:room.animals.get(id)?.frame??(individualSwimmer(room.animals.get(id)?.kind)?null:current);
   }};

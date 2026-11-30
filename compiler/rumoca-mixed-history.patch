@@ -1,8 +1,8 @@
 diff --git a/crates/rumoca-ir-solve/src/fmi/c_codegen.rs b/crates/rumoca-ir-solve/src/fmi/c_codegen.rs
-index 048358b..d3b39e1 100644
+index 9954c53..eafbac4 100644
 --- a/crates/rumoca-ir-solve/src/fmi/c_codegen.rs
 +++ b/crates/rumoca-ir-solve/src/fmi/c_codegen.rs
-@@ -434,11 +434,12 @@ impl FmiCCodegenView {
+@@ -446,11 +446,12 @@ impl FmiCCodegenView {
                      .problem()
                      .projection_valid_after_history_copy(&self.artifacts().continuous.structural)),
          )?;
@@ -18,7 +18,7 @@ index 048358b..d3b39e1 100644
          entries.serialize_entry("binding_execution", self.binding_execution.programs())?;
          entries.serialize_entry("discrete_equations", &self.discrete_order.equations)?;
 diff --git a/crates/rumoca-ir-solve/src/refresh/history.rs b/crates/rumoca-ir-solve/src/refresh/history.rs
-index a5e691d..8d6ad5f 100644
+index da47ca0..c66a2c1 100644
 --- a/crates/rumoca-ir-solve/src/refresh/history.rs
 +++ b/crates/rumoca-ir-solve/src/refresh/history.rs
 @@ -7,10 +7,18 @@ pub(crate) struct HistoryRun {
@@ -62,11 +62,10 @@ index a5e691d..8d6ad5f 100644
                  });
              }
          }
-@@ -76,3 +90,51 @@ fn overlapping_history_runs_replay_the_ordered_scalar_copies() {
-         }
+@@ -51,6 +65,54 @@ fn overlapping_history_runs_replay_the_ordered_scalar_copies() {
      }
  }
-+
+
 +#[test]
 +fn repeated_interval_preserves_live_and_chained_history_in_order() {
 +    use crate::PreParamBinding;
@@ -114,11 +113,15 @@ index a5e691d..8d6ad5f 100644
 +        assert_eq!(reused, full);
 +    }
 +}
++
+ /// Four bindings from `src` to `dst`: the runs must leave what the ordered
+ /// scalar copies leave.
+ #[cfg(test)]
 diff --git a/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_kernel.jinja b/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_kernel.jinja
-index 1757314..eae4d0f 100644
+index 6024395..23f572a 100644
 --- a/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_kernel.jinja
 +++ b/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_kernel.jinja
-@@ -661,9 +661,9 @@ void rmc_finish_assertion_observation(RmcModelAssertionContext* context, int sta
+@@ -704,9 +704,9 @@ RMC_API void rmc_finish_assertion_observation(RmcModelAssertionContext* context,
  {% endmacro %}
  
  
@@ -130,7 +133,7 @@ index 1757314..eae4d0f 100644
        double* target = {{ dest }} + {{ run.dst }};
  {%- if compare %}
        if (!history && memcmp(target, source, {{ run.count }} * sizeof(double)) != 0)
-@@ -750,10 +750,10 @@ static {{ prefix }}Status update_discrete_equations(ModelInstance* m) {
+@@ -822,10 +822,10 @@ static {{ prefix }}Status update_discrete_equations(ModelInstance* m) {
  }
  /* The condition memories after the algebraic refresh, then the event commit:
     every pre() history takes the value its source settled to. */
@@ -144,7 +147,7 @@ index 1757314..eae4d0f 100644
      return {{ prefix }}OK;
  }
  {%- endmacro %}
-@@ -784,7 +784,7 @@ static {{ prefix }}Status settle_derivative_values(ModelInstance* m) {
+@@ -856,7 +856,7 @@ static {{ prefix }}Status settle_derivative_values(ModelInstance* m) {
  }
  {%- if not scalar_events %}
  static {{ prefix }}Status initialize_assertions(ModelInstance* m) {
@@ -152,10 +155,10 @@ index 1757314..eae4d0f 100644
 +    if (refresh_algebraics(m) != {{ prefix }}OK || update_assertion_memory(m, true) != {{ prefix }}OK) return {{ prefix }}Error;
      m->assertions_initialized = true;
      if (check_assertions(m) != {{ prefix }}OK) return {{ prefix }}Error;
-     return report_warnings(m);
-@@ -793,7 +793,7 @@ static {{ prefix }}Status initialize_assertions(ModelInstance* m) {
- static {{ prefix }}Status settle_assertion_event(ModelInstance* m, bool update_history) {
-     if (settle_values(m) != {{ prefix }}OK) return {{ prefix }}Error;
+ {%- if accepted %}
+@@ -871,7 +871,7 @@ static {{ prefix }}Status settle_assertion_event(ModelInstance* m, bool update_h
+     if (m->assertions_initialized && check_accepted_assertions_at(m, false) != {{ prefix }}OK) return {{ prefix }}Error;
+ {%- endif %}
      if (m->assertions_initialized && report_warnings(m) != {{ prefix }}OK) return {{ prefix }}Error;
 -    return update_history ? update_assertion_memory(m) : {{ prefix }}OK;
 +    return update_assertion_memory(m, update_history);

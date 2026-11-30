@@ -1,6 +1,6 @@
 // Exercise the production floating tree with gravity and known contact loads.
 import assert from 'node:assert/strict';
-import T from '../viewer/vendor/three.min.js';
+import * as T from '../viewer/vendor/three.module.mjs';
 import {diverContactRig} from '../viewer/scuba-diver.mjs';
 import {divePacket} from '../viewer/npc-room.mjs';
 import {readFile} from 'node:fs/promises';

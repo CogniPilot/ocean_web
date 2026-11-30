@@ -50,15 +50,17 @@ export async function trainingDevices(plant){
 export async function releaseTrainingDevice(id){
   if(id)await fetch('/api/training/sessions/'+encodeURIComponent(id),{method:'DELETE',keepalive:true}).catch(()=>{});
 }
-function cpuWorkerLimit(){
+export function maxTrainingCpuWorkers(){
+  return typeof Worker==='undefined'?1:Math.max(1,globalThis.navigator?.hardwareConcurrency??2);
+}
+export function defaultTrainingCpuWorkers(){
   const cpu=globalThis.navigator;
-  if(typeof Worker==='undefined')return 1;
   const mobile=cpu?.userAgentData?.mobile||/Android|iPhone|iPad|Mobile/i.test(cpu?.userAgent??'');
   const constrained=mobile||(cpu?.deviceMemory&&cpu.deviceMemory<=4);
-  return Math.min(constrained?2:16,Math.max(1,(cpu?.hardwareConcurrency??2)-1));
+  return Math.min(constrained?2:16,Math.max(1,maxTrainingCpuWorkers()-1));
 }
 
-function openPhysicsWorker(metadata){
+function openPhysicsWorker(setup){
   const worker=new Worker(new URL('./training-physics-worker.mjs',import.meta.url),{type:'module'});
   let pending,failure;
   function close(error=Error('Physics worker closed')){
@@ -81,8 +83,7 @@ function openPhysicsWorker(metadata){
     return new Promise((resolve,reject)=>{
       pending={resolve,reject};
       try{
-        // Give every reactor the same manifest, even across a viewer deployment.
-        if(metadata){worker.postMessage({...data,metadata});metadata=undefined;}
+        if(setup){worker.postMessage({...data,setup});setup=undefined;}
         else worker.postMessage(data);
       }catch(error){close(error);}
     });
@@ -108,65 +109,93 @@ function workerLane(variables){
   };
 }
 
-function cpuPhysics(name){
-  let limit=(name==='ScubaDiver'||name==='ScubaDiverOpenWater')?cpuWorkerLimit():1;
-  let local=[],workers=[],shards=[],factory,metadata;
-  function releaseLocal(){for(const instance of local)instance.close();local=[];}
+export function createFmiTrainingPlant(name,metadata){
+  let instances=[],factory;
+  const read=(url,options)=>metadata&&url.pathname.endsWith('.json')
+    ?Promise.resolve({json:()=>metadata}):fetch(url,options);
   function close(){
-    releaseLocal();
+    for(const instance of instances)instance.close();
+    instances=[];
+  }
+  return {label:'CPU WASM',maxLanes:256,
+    async reset(inputs){
+      close();
+      factory??=await prepareInstance(name,read,true);
+      try{
+        for(const values of inputs)instances.push(await factory(values));
+        return instances;
+      }catch(error){close();throw error;}
+    },
+    advance(models,dt){for(const model of models)model.advance(dt);},
+    close
+  };
+}
+
+// The adapter owns each independent plant. The same transport can shard an FMI
+// plant directly or a plant that runs its own controller before each step.
+export function cpuTrainingPhysics(local,limit,setupWorker,defaultOutputs){
+  let workers=[],shards=[];
+  function closeWorkers(){
     for(const worker of workers)worker.close();
     workers=[];shards=[];
   }
-  async function resetLocal(inputs){
-    close();
-    factory??=await prepareInstance(name,fetch,true);
-    for(const values of inputs)local.push(await factory(values));
-    return local;
-  }
+  function close(){closeWorkers();local.close();}
   async function dispatch(op,inputs,outputs,dt){
     try{
       await Promise.all(shards.map(async({worker,start,models})=>{
-        const rows=await worker.request({op,name,outputs,dt,inputs:inputs.slice(start,start+models.length)});
+        const rows=await worker.request({op,outputs,dt,inputs:inputs.slice(start,start+models.length)});
         if(rows.length!==models.length)throw Error('Incomplete worker physics batch');
         models.forEach((model,i)=>{model.observe(outputs,rows[i]);model.time+=dt;});
       }));
     }catch(error){close();throw error;}
   }
-  return {label:'CPU WASM',maxLanes:256,dispatches:0,
-    async resolveOutputs(required,optional){
-      metadata??=await plantMetadata(name);
-      return availableOutputs(metadata,required,optional);
-    },async reset(inputs,outputs){
-    releaseLocal();
+  return {label:local.label,maxLanes:local.maxLanes,dispatches:0,get cpuWorkers(){return workers.length||1;},
+    async reset(inputs,outputs=defaultOutputs){
+      if(inputs.length>local.maxLanes)throw Error('Count exceeds the physics backend capacity of '+local.maxLanes);
     try{
       const count=Math.min(limit,inputs.length);
       // Single-instance training and callers requesting unrestricted FMI access
       // can use the coordinator's reactor without a worker round trip.
-      if(count<=1||!outputs)return await resetLocal(inputs);
-      metadata??=await plantMetadata(name);
+      if(count<=1||!outputs){closeWorkers();return await local.reset(inputs,outputs);}
+      local.close();
+      const {setup,variables}=await setupWorker();
       while(workers.length>count)workers.pop().close();
       try{
-        while(workers.length<count)workers.push(openPhysicsWorker(metadata));
+        while(workers.length<count)workers.push(openPhysicsWorker(setup));
       }catch(error){
         if(error.name!=='SecurityError'&&error.name!=='NotSupportedError')throw error;
-        limit=1;return await resetLocal(inputs);
+        closeWorkers();limit=1;return await local.reset(inputs,outputs);
       }
-      const lanes=inputs.map(()=>workerLane(metadata.variables));
+      const lanes=inputs.map(()=>workerLane(variables));
       shards=workers.map((worker,i)=>{
         const start=Math.floor(i*lanes.length/count);
         return {worker,start,models:lanes.slice(start,Math.floor((i+1)*lanes.length/count))};
       });
       await dispatch('reset',inputs,outputs,0);
       return lanes;
-    }catch(error){close();throw error;}
-  },async advance(models,dt,outputs){
-    if(!shards.length){for(const model of models)model.advance(dt);return;}
-    await dispatch('advance',models.map(model=>model.takeInputs()),outputs,dt);
-  },close};
+      }catch(error){close();throw error;}
+    },async advance(models,dt,outputs=defaultOutputs){
+      if(!shards.length)return local.advance(models,dt,outputs);
+      await dispatch('advance',models.map(model=>model.takeInputs()),outputs,dt);
+    },close};
 }
 
-export async function trainingPhysics(backend,name,onSession){
-  if(backend!=='cuda')return cpuPhysics(name);
+function cpuPhysics(name,limit){
+  let metadata;
+  const readMetadata=()=>metadata??=plantMetadata(name);
+  const local=createFmiTrainingPlant(name);
+  const physics=cpuTrainingPhysics(local,limit,async()=>{
+    const manifest=await readMetadata();
+    return {setup:{name,metadata:manifest},variables:manifest.variables};
+  });
+  physics.resolveOutputs=async(required,optional)=>availableOutputs(await readMetadata(),required,optional);
+  return physics;
+}
+
+export async function trainingPhysics(backend,name,onSession,cpuWorkers=defaultTrainingCpuWorkers(),createCpuPlant){
+  if(backend==='cpu'&&(!Number.isSafeInteger(cpuWorkers)||cpuWorkers<1||cpuWorkers>maxTrainingCpuWorkers()))
+    throw Error('Choose between 1 and '+maxTrainingCpuWorkers()+' CPU workers.');
+  if(backend==='cpu')return createCpuPlant?createCpuPlant(cpuWorkers):cpuPhysics(name,cpuWorkers);
   let id,endpoint;
   function close(){
     const released=releaseTrainingDevice(id);

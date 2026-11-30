@@ -4,7 +4,7 @@ import {npcRoom,vesselNpcNames} from '../viewer/npc-room.mjs';
 import {oceanVehicles,vehicleCatalog,vehicleForRole} from '../viewer/vehicle-catalog.mjs';
 
 assert.deepEqual(oceanVehicles.map(vehicle=>vehicle.id).sort(),
-  ['diver','drone','gull','hobie','manta','motorboat','shark','sloop','sub','whale','whaler']);
+  ['diver','drone','gull','hobie','manta','microduck','motorboat','shark','sloop','sub','whale','whaler']);
 assert.equal(vehicleCatalog.onrt.world,'basin');
 assert.equal(vehicleForRole('boat',true),vehicleCatalog.hobie);
 assert.equal(vehicleForRole('boat',false),vehicleCatalog.sloop);

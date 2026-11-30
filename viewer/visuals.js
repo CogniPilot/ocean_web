@@ -359,11 +359,20 @@ function marineLife(T,scene,webgl2,schoolState,sites,shore,weed,baitfishSurface,
 // Sparse palms share two indexed meshes and each has its own wind sample.
 function islandPalms(T,land,terrain,center,textures){
  const trees=[[-9.5,.7,6.8],[-4.7,4.1,8.2],[-.8,4.6,6.4],[4.2,3.8,5.8],[9.4,1.5,7.2]];
+ const crowns=[
+   {fronds:12,upright:2,aged:3,length:1.17,width:.86,drop:1.34,phase:1.1,tone:.36},
+   {fronds:19,upright:7,aged:2,length:1.06,width:1.19,drop:.64,phase:2.5,tone:.73},
+   {fronds:14,upright:4,aged:2,length:.76,width:1.04,drop:.83,phase:.5,tone:.81},
+   {fronds:17,upright:3,aged:6,length:1.01,width:.71,drop:1.35,phase:3.4,tone:.21},
+   {fronds:10,upright:4,aged:1,length:.91,width:1.24,drop:.74,phase:5.1,tone:.58},
+ ];
  let seed=2897;
  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
  const tau=2*Math.PI,palmTime={value:0},palmWind={value:trees.map(()=>new T.Vector2())};
  const makeBatch=()=>({positions:[],colors:[],flex:[],indices:[],uv:[]});
  const trunks=makeBatch(),fronds=makeBatch();
+ const trunkCapsules=[];
+ const trunkBands=[0,.03,.08,.17,.32,.51,.74,1];
  function vertex(batch,p,color,tree,flex,tip,shade){
    const index=batch.positions.length/3;
    batch.positions.push(p.x,p.y,p.z);batch.colors.push(color.r*shade,color.g*shade,color.b*shade);
@@ -408,13 +417,23 @@ function islandPalms(T,land,terrain,center,textures){
    const z=terrain(x,y)-.13;
    const lean=(i===0?.40:.09+.22*random())*height,az=random()*tau;
    const dx=Math.cos(az)*lean,dy=Math.sin(az)*lean,thickness=.16+.085*random();
+   const trunkRadius=u=>thickness*(1-.43*u+.46*Math.exp(-24*u)+.18*u**8);
+   const trunkCenter=u=>[x+dx*u**1.65,y+dy*u**1.65,z+height*u];
+   const worldTrunkCenter=u=>{
+     const [east,north,up]=trunkCenter(u);
+     return [center[0]+east,center[1]+north,up];
+   };
+   for(let band=1;band<trunkBands.length;band++){
+     const a=trunkBands[band-1],b=trunkBands[band];
+     trunkCapsules.push([...worldTrunkCenter(a),...worldTrunkCenter(b),trunkRadius((a+b)/2)]);
+   }
    const sides=9,stride=sides+1,rings=Math.ceil(height*11),first=trunks.positions.length/3;
    for(let row=0;row<=rings;row++){
-     const u=row/rings,curve=u**1.65;
-     const radius=thickness*(1-.43*u+.46*Math.exp(-24*u)+.18*u**8)*(row%3===0?1.065:1);
+     const u=row/rings,[east,north,up]=trunkCenter(u);
+     const radius=trunkRadius(u)*(row%3===0?1.065:1);
      for(let edge=0;edge<=sides;edge++){
        const a=tau*edge/sides;
-       vertex(trunks,new T.Vector3(x+dx*curve+Math.cos(a)*radius,y+dy*curve+Math.sin(a)*radius,z+height*u),
+       vertex(trunks,new T.Vector3(east+Math.cos(a)*radius,north+Math.sin(a)*radius,up),
          bark,i,u,0,(row%3===0?.83:.97)+.08*Math.sin(a*3.+i));
        trunks.uv.push(edge/sides+i*.37,height*u*.7);
        if(row&&edge){
@@ -423,16 +442,19 @@ function islandPalms(T,land,terrain,center,textures){
        }
      }
    }
-   const head=new T.Vector3(x+dx,y+dy,z+height),phase=random()*tau;
-   for(let j=0;j<16;j++){
-     const upright=j<5,weathered=j>=12,a=phase+j*2.39996+.30*random();
+   const head=new T.Vector3(x+dx,y+dy,z+height),crown=crowns[i],phase=crown.phase+.25*random();
+   for(let j=0;j<crown.fronds;j++){
+     const upright=j<crown.upright,weathered=j>=crown.fronds-crown.aged;
+     const a=phase+j*2.39996+(random()-.5)*.79;
      const forward=new T.Vector3(Math.cos(a),Math.sin(a),0),side=new T.Vector3(-forward.y,forward.x,0);
-     const length=(upright?1.4:2)+1.3*random(),rise=(upright?1.18:.38)+.42*random();
-     const fall=upright?.05:weathered?1.70+.55*random():.82+.65*random();
-     const shade=matureLeaf.clone().lerp(weathered?oldLeaf:newLeaf,.25+.60*random());
+     const length=crown.length*((upright?1.12:1.8)+1.47*random())*(.9+.19*Math.cos(a-phase));
+     const rise=(upright?1.01:.22)+.66*random();
+     const fall=crown.drop*(upright?.05:weathered?1.65+.64*random():.69+.81*random());
+     const shade=matureLeaf.clone().lerp(weathered?oldLeaf:newLeaf,
+       weathered?.61+.34*random():Math.min(1,crown.tone*(.70+.46*random())));
      const point=u=>head.clone().addScaledVector(forward,length*u)
        .addScaledVector(side,.22*Math.sin(a+j)*u*u).addScaledVector(up,rise*Math.sin(Math.PI*u*.77)-fall*u**3);
-     const ribs=18,stemStart=fronds.positions.length/3;
+     const ribs=Math.round(15+5*crown.width+2*random()),stemStart=fronds.positions.length/3;
      for(let step=0;step<=ribs;step++){
        const u=step/ribs,p=point(u),stem=.017*(1-u)+.002;
        vertex(fronds,p.clone().addScaledVector(side,stem),oldLeaf,i,1,u,.88);
@@ -441,10 +463,11 @@ function islandPalms(T,land,terrain,center,textures){
      }
      for(let step=0;step<ribs;step++)for(const flip of [-1,1]){
        const u=.12+.84*(step+(flip===1?.34:0))/ribs,p=point(u);
-       const spread=(.36+.47*Math.sin(Math.PI*u))*(1-u)**.63*(.82+.34*random());
+       if(weathered&&random()<.12)continue;
+       const spread=crown.width*(.36+.47*Math.sin(Math.PI*u))*(1-u)**.63*(.82+.34*random());
        const tip=p.clone().addScaledVector(forward,.42*spread+.10*u).addScaledVector(side,flip*spread);
        tip.z-=spread*(upright?.11:.44)+.16*u*u;
-       blade(p,tip,.085*(1-.51*u)*(.84+.32*random()),shade,i,u);
+       blade(p,tip,.085*crown.width*(1-.51*u)*(.84+.32*random()),shade,i,u);
      }
    }
  }
@@ -466,6 +489,7 @@ function islandPalms(T,land,terrain,center,textures){
    material.onBeforeCompile=bendPalm;
    const mesh=new T.Mesh(geometry,material);mesh.name=name;land.add(mesh);
  }
+ land.userData.palmTrunkCapsules=trunkCapsules;
  const gust=new T.Vector2();
  let previousTime;
  return (time,sampleWind)=>{

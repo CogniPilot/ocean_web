@@ -8,6 +8,14 @@ import {sailPanelFields} from './board/sail-battens.mjs';
 import {boatInertiaFields,cruiserInertiaFields,droneInertiaFields,subInertiaFields} from './inertia-view.mjs';
 import {hullInspectionFields,refinedHullInspectionFields,cruiserInspectionFields,battenInspectionFields} from './physics-view.mjs';
 const group=(prefix,names)=>names.split(' ').map(name=>prefix+'.'+name);
+function flightStartParameters({position,quaternion,velocity,angularVelocity}){
+  const parameters={'drone.airborneStartAltitude':position[2]};
+  for(const [name,values] of Object.entries({origin:position.slice(0,2),airborneStartQuaternion:quaternion,
+    airborneStartVelocity:velocity,airborneStartAngularVelocity:angularVelocity})){
+    values.forEach((value,index)=>{parameters['drone.'+name+'['+(index+1)+']']=value;});
+  }
+  return parameters;
+}
 const sailingOutputs=[
  ...new Set([...boatFields,...'noGo tack leg windEast windNorth currentEast currentNorth foilX ballastX ballastY swellK swellBearing swellAmplitude swellPhase mainCar jibCar ve vn yawRate exposedSheetSag shroudTail sailTail sailLuff mainClewOffset stayPath downhaulTension vangTension leechSpeed mainTension rigForce foilLoad foilArm peerContact waterFraction waterStamp'.split(' ')].map(n=>'boat.'+n)),
 ];
@@ -28,7 +36,10 @@ const submarineOutputs=[...group('sub','surveyTelemetry position orientation pro
 const boatInputs={manualHelm:'sailingManual',rudderInput:'rudder',trimInput:'trim',vangInput:'vang',downhaulInput:'downhaul',outhaulInput:'outhaul',deckManual:'deckManual',
  mainCarInput:'mainCar',jibCarInput:'jibCar',jibTrimInput:'jibSheet',manualJibAssist:'manualJibAssist',
  jibHalyardInput:'jibHalyardInput',ballastManual:'ballastManual',ballastCmdX:'ballastX',ballastCmdY:'ballastY',traffic:'traffic',trafficTilt:'trafficTilt'};
+const rigInputs=['trafficRigCapsules','trafficRigVertices','trafficRigRates','sceneRigCapsules','sceneRigVertices','sceneRigRates'];
+const rigOutputs=group('boat','rigContactCapsules rigContactVertices rigContactRates');
 export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1,options={}){
+ options.signal?.throwIfAborted();
  const vehicle=oceanVehicles.find(item=>item.runtime===mode),capabilities=vehicle?.capabilities;
  const hasBoat=mode==='world'||vehicle?.category==='sailboat';
  const hasSub=mode==='world'||vehicle?.category==='submarine',hasFlight=mode==='world'||vehicle?.category==='aircraft';
@@ -36,16 +47,19 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const workerUrl=new URL('./'+mode+'/ocean-world-worker.mjs',import.meta.url);
  workerUrl.search=new URL(import.meta.url).search;
  const worker=new Worker(workerUrl,{type:'module'});
- (options.signal??window).addEventListener(options.signal?'abort':'pagehide',()=>worker.terminate(),{once:true});
  let id=0,error,time=0;
  const pending=new Map();
  const state=new Map();
- const surveyView={camera:false,dvl:false,map:false,wakeSource:false,wakeSurface:!omitWake,physics:false,loads:false};
+ const surveyView={camera:false,dvl:false,map:false,wakeSource:false,wakeSurface:!omitWake,physics:false,loads:false,rigContacts:false};
  function fail(reason){
    error=reason;
    for(const reply of pending.values())reply.reject(reason);
    pending.clear();
  }
+ (options.signal??window).addEventListener(options.signal?'abort':'pagehide',()=>{
+   worker.terminate();
+   fail(options.signal?.reason??Error('Ocean view closed'));
+ },{once:true});
  worker.onmessage=({data})=>{
    if(data.progress){options.onProgress?.(data.progress);return;}
    if(data.error){fail(Error(data.error));return;}
@@ -96,6 +110,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  if(powered&&options.motorStart){
    parameters.initialEast=options.motorStart.launchEast;
    parameters.initialNorth=options.motorStart.launchNorth;
+   if(Number.isFinite(options.motorStart.launchHeading))parameters.initialHeading=options.motorStart.launchHeading;
  }
  const outputs=[...environmentOutputs,...(hasBoat?sailingOutputs:['focus','swell','waterStamp','waterFraction']),
    ...(powered?['boatPose','engine','starterRemaining']:[]),...(hasSub?submarineOutputs:[]),...(hasFlight?flightOutputs:[])];
@@ -106,9 +121,9 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const frame=await send({type:'open',outputs,inputs:controlsToBind,initial,parameters,omitWake,stepTicks,surveyMap:hasSub,sampledFields:true,surveyView,
    breakingBows:mode==='world'||Boolean(wake),singleBow:wake==='single'||wake==='planing',bowLength:hasCabin?cruiserBowLength:8,warmSolver:options.warmSolver,
    reportProgress:Boolean(options.onProgress),
-   optionalInputs:[...(hasSub?['peerCruisers','peerLiftStates','subFlood','subBallastTrim']:[]),...(hasCabin?['peerSubs']:[]),...(hasBoat&&mode!=='sloop'?['jibHalyardInput','vmgPenaltySide']:[]),...(capabilities?.anchor?['lowerAnchor']:[]),...(capabilities?.bilge?['bilgePump']:[]),...(hasCabin?['startEncounter','encounterTargets','wiperSwitch','droneLandingLoad','sternLiftGoal','sternLiftOccupied']:[]),...(hasFlight?['rotorWakeTraffic','droneTraffic','vesselDecks','autoLand','landingCue','landingRange','stationUp']:[]),'animalJoints','animalTraffic','swimmerWater','animals','seaClockOffset','windAnchor','peerWake','idleCamera','imagingSonar','omitWake','subMode','subAttitudePilot','subHoist','subHoistUp','subHoistQuaternion','subHoistAngularVelocity'],
-   optionalOutputs:[...(hasBoat?group('boat','origin rigMoment'):[]),...(hasSub?group('sub','contactMoment wetTorque velocity yawRate'):[]),...(hasCabin?group('propulsion','propellerCenter rudderCenter propellerForce rudderForce shaftReaction'):[]),...(hasCabin?['sternLiftState','sternLiftPose','sternLiftBottomPose','sternLiftWrench','sternHoistCable','sternHoistSeated']:[]),'swellOmega','wind.gustEast','wind.gustNorth','waves.sourceStrips','bowSources','bowSpeed','bowFrame','sternFoamTrail',...inertiaOutputs,
-     ...launchContactOutputs,...(powered?['contactHull','contactFaces','engineIdleTime','engineOffAfter','engineRunning',
+   optionalInputs:[...(hasSub?['peerCruisers','peerLiftStates','subFlood','subBallastTrim']:[]),...(hasCabin?['peerSubs']:[]),...(hasBoat&&mode!=='sloop'?['jibHalyardInput','vmgPenaltySide','collisionRank',...rigInputs]:[]),...(hasBoat?['sailVortexLattice']:[]),...(capabilities?.anchor?['lowerAnchor']:[]),...(capabilities?.bilge?['bilgePump']:[]),...(hasCabin?['startEncounter','encounterTargets','wiperSwitch','droneLandingLoad','sternLiftGoal','sternLiftOccupied']:[]),...(hasFlight?['rotorWakeTraffic','droneTraffic','vesselDecks','autoLand','landingCue','landingRange','stationUp','droneStationHold']:[]),'animalJoints','animalTraffic','swimmerWater','animals','seaClockOffset','windAnchor','peerWake','idleCamera','imagingSonar','omitWake','subMode','subAttitudePilot','subHoist','subHoistUp','subHoistQuaternion','subHoistAngularVelocity'],
+   optionalOutputs:[...(hasBoat?[...group('boat','origin rigMoment activeVortexWakeRows activeSailAerodynamics'),...rigOutputs]:[]),...(hasSub?group('sub','contactMoment wetTorque velocity yawRate'):[]),...(hasCabin?group('propulsion','propellerCenter rudderCenter propellerForce rudderForce shaftReaction'):[]),...(hasCabin?['sternLiftState','sternLiftPose','sternLiftBottomPose','sternLiftWrench','sternHoistCable','sternHoistSeated']:[]),'swellOmega','wind.gustEast','wind.gustNorth','waves.sourceStrips','bowSources','bowSpeed','bowFrame','sternFoamTrail',...inertiaOutputs,
+     ...launchContactOutputs,...(mode==='whaler'?['boat.yawRate','boat.slip']:[]),...(powered?['contactHull','contactFaces','engineIdleTime','engineOffAfter','engineRunning',
        'propellerWetFraction','shaftRpmAhead','propulsorLoads','buoyancyLoads','inertiaState']:[]),
      ...(capabilities?.fuel?['fuelState']:[]),...(capabilities?.bilge?['bilgeState']:[]),
      ...(capabilities?.anchor?['anchorState','anchorHolding','anchor.horizontalSpeed','anchorGuide']:[]),
@@ -172,15 +187,16 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
      const revision=wakeRevision,started=performance.now();
      const hoistCommand=hoistOffset===undefined?0:controls[hoistOffset];
      send({type:'advance',steps,values:controls,surveyView}).then(f=>{
+       const wallMs=performance.now()-started;
        appliedHoistCommand=hoistCommand;
        outstanding-=steps;
        // A second queued request also waits for the first one and browser
        // presentation. Only the worker service time predicts the next batch.
-       const serviceMs=f.serviceMs??(performance.now()-started);
+       const serviceMs=f.serviceMs??wallMs;
        workerMilliseconds+=serviceMs;
        wallMsPerTick=.8*wallMsPerTick+.2*serviceMs/steps;
        receive(f,revision);
-       afterAdvance?.(time);
+       afterAdvance?.(time,wallMs,serviceMs,steps);
        dispatch();
      }).catch(e=>{queued=0;fail(e);});
    }
@@ -197,7 +213,15 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const flight=view('drone',(n,v)=>{const i=axes.indexOf(n);if(i>=0)controls[offsets.get('flightPilot')+i]=v;
    else if(n==='stationEast'||n==='stationNorth')controls[offsets.get('station')+Number(n==='stationNorth')]=v;
    else set(n==='pilot'?'flightManual':n,v);});
- return {advance,get workerMilliseconds(){return workerMilliseconds;},get appliedHoistCommand(){return appliedHoistCommand;},get scheduledSteps(){return outstanding+queued;},setAfterAdvance(callback){afterAdvance=callback;},setLoadInspection(enabled){surveyView.loads=enabled;},setPhysicsRequested(enabled){surveyView.physics=enabled;},setWakeSourceRequested(enabled){
+ async function seedFlight(start){
+   const [east,north,altitude]=start.position;
+   const initial=[['station[1]',east],['station[2]',north],['stationUp',altitude]];
+   const started=await send({type:'seedFlight',parameters:flightStartParameters(start),initial,surveyView});
+   receive(started,wakeRevision);
+   set('station',[east,north]);
+   set('stationUp',altitude);
+ }
+ return {advance,seedFlight,get workerMilliseconds(){return workerMilliseconds;},get appliedHoistCommand(){return appliedHoistCommand;},get scheduledSteps(){return outstanding+queued;},setAfterAdvance(callback){afterAdvance=callback;},setLoadInspection(enabled){surveyView.loads=enabled;},setPhysicsRequested(enabled){surveyView.physics=enabled;},setRigContactRequested(enabled){surveyView.rigContacts=enabled;},setWakeSourceRequested(enabled){
    surveyView.wakeSource=enabled;
    if(!enabled)state.delete('waves.sourceStrips');
   },setWakeEnabled(enabled){
@@ -210,5 +234,5 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
    const separateSonar=offsets.has('imagingSonar');
    if(separateSonar)set('imagingSonar',Number(showSonar));
    if(offsets.has('idleCamera'))set('idleCamera',acquireSurvey||(!separateSonar&&showSonar)?-1:1);
- },clearQueued:()=>{queued=0;},set,hasControl:name=>offsets.has(name),flight:hasFlight?flight:null,boat:hasBoat?view('boat',(n,v)=>set(boatInputs[n],v)):null,race:view('race'),wind:view('wind'),get:n=>state.get(n),get time(){return time;}};
+ },clearQueued:()=>{queued=0;},set,hasControl:name=>offsets.has(name),flight:hasFlight?flight:null,boat:hasBoat?view('boat',(n,v)=>set(n==='sailVortexLattice'||rigInputs.includes(n)?n:boatInputs[n],v)):null,race:view('race'),wind:view('wind'),get:n=>state.get(n),get time(){return time;}};
 }

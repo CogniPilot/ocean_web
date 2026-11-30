@@ -1,11 +1,10 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Replay the skipper's measured rider pose against a separately interpolated
 // cruiser. This is also the pose given to the mounted Piccard's FMU.
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {measuredPoseInCarrier,hookAbovePiccard} from '../viewer/piccard-hoist.mjs';
 import {liftMechanism,seatRider} from '../viewer/stern-lift.mjs';
 
-const T=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
 const V=(...xyz)=>new T.Vector3(...xyz);
 const boat=new T.Object3D(),rider=new T.Object3D();
 const sample=new T.Object3D();

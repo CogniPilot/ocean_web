@@ -104,6 +104,8 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   input Real droneTraffic[4,14]=zeros(4,14) "Active, ENU position, WXYZ quaternion, ENU linear and angular velocity";
   discrete output Real droneContactWrench[6](each start=0,each fixed=true) "Drone contact force and moment in ENU";
   LaunchAircraft aircraft(initialGroundClearance_m=initialAltitude-.10-bedHeight,groundAltitude=bedHeight,
+    dynamics(q_start=airborneStartQuaternion,v_b_start=transpose(initialRotation)*airborneStartVelocity,
+      omega_start=transpose(initialRotation)*airborneStartAngularVelocity),
     release=launchRise>=launchClearance,releasePosition=carrierPosition-{activeOrigin[1],activeOrigin[2],0},
     releaseVelocity=transpose(carrierAttitude)*carrierVelocity,releaseQuaternion=carrierQuaternion,
     releaseRate=transpose(carrierAttitude)*deckState[10:12],
@@ -115,7 +117,12 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   parameter Boolean carrierLaunch=false "Initialize on the committee launch";
   parameter Boolean islandLaunch=false "Initialize on the island helipad";
   final parameter Real islandPad[3]={36,34,Shore.sandHeightUpperBound(36,34,1.5)+.05};
-  final parameter Real initialAltitude=if islandLaunch then islandPad[3]+.10 else 5;
+  parameter Real airborneStartAltitude=5 "Free-flight starting altitude in ENU metres";
+  parameter Real airborneStartQuaternion[4]={1,0,0,0} "Free-flight starting body orientation, WXYZ";
+  parameter Real airborneStartVelocity[3]=zeros(3) "Free-flight starting velocity in ENU m/s";
+  parameter Real airborneStartAngularVelocity[3]=zeros(3) "Free-flight starting angular velocity in ENU rad/s";
+  final parameter Real initialAltitude=if islandLaunch then islandPad[3]+.10 else airborneStartAltitude;
+  final parameter Real initialRotation[3,3]=LieGroups.SO3.Quat.to_DCM(airborneStartQuaternion);
   parameter Real launchClearance=.90 "Deck-normal distance flown before release";
   output Real onCarrier=if noEvent(launchRise>=0 and launchRise<launchClearance) then 1.0 else 0.0;
   Real launchRise(start=if carrierLaunch then 0 else -1,fixed=true),launchSpeed;
@@ -365,7 +372,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     final parameter Real launch[42,3]=Shore.committeeVertices();
     final parameter Integer launchFaces[80,3]=Shore.committeeFaces();
     Real A[3,3],B[3,3],r[3],delta[3],w[3],f[3],m[3],fb[3],mb[3],y,a,b;
-    Real local[3],center[3],gap[4],deckBox[8,3];
+    Real local[3],center[3],gap[4],deckBox[8,3],roofTop[3],roofOffset[3];
     Boolean aboveDeck,nearRoof;
     Geometry.Material rubber(k=650,d=5,mu=.9,eps=.0003,v_eps=.08);
     Geometry.ContactPoint pt;
@@ -377,20 +384,21 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
       B[2,:]:={cos(y)*sin(b)*sin(a)-sin(y)*cos(a),sin(y)*sin(b)*sin(a)+cos(y)*cos(a),cos(b)*sin(a)};
       B[3,:]:=cross(B[1,:],B[2,:]);
       center:=B*delta;
-      if (surfaceKind<.5 and center[3]<4.35 and center[3]>-.6 and abs(center[2])<1.55) or
+      roofTop:=if surfaceKind<.5 then Shore.committeePadCenter else zeros(3);
+      roofOffset:=center-roofTop;
+      nearRoof:=(surfaceKind<.5 or surfaceKind>3.5) and abs(roofOffset[3]+Shore.landingRoofThickness/2)<.35 and
+        max(abs(roofOffset[1:2])-Shore.landingRoofHalf)<.31;
+      if nearRoof or (surfaceKind<.5 and center[3]<4.35 and center[3]>-.6 and abs(center[2])<1.55) or
          (surfaceKind>=.5 and surfaceKind<2.5 and abs(center[3]-(if surfaceKind<1.5 then .40 else .154))<.39) or
-         (surfaceKind>=2.5 and surfaceKind<3.5 and center[3]>.15 and center[3]<2.58 and abs(center[2])<1.45) or
-         (surfaceKind>=3.5 and center[3]>-.12 and center[3]<.45 and max(abs(center[1:2]))<1.8) then
+         (surfaceKind>=2.5 and surfaceKind<3.5 and center[3]>.15 and center[3]<2.58 and abs(center[2])<1.45) then
         A:=transpose(MultiBodyLie.Math.quaternionToT(quat));
         w:=A*bodyRate;
-        nearRoof:=surfaceKind<.5 and abs(center[3]-Shore.committeePadCenter[3]+.04)<.35 and
-          abs(center[1])<Shore.committeeRoofHalf[1]+.31 and abs(center[2])<Shore.committeeRoofHalf[2]+.31;
         if surfaceKind<.5 then
           result:=committeeObstacleContact(B,A,center,v,w,deck,parts,atan2(wind[2],wind[1])-y);
         end if;
         // Above the hull crown plus the airframe radius, only fittings can touch.
         if surfaceKind>=.5 or center[3]<=1.409 or nearRoof then
-          deckBox:=if nearRoof then Shore.boxVertices(Shore.committeePadCenter-{0,0,.04},cat(1,Shore.committeeRoofHalf,{.04}))
+          deckBox:=if nearRoof then Shore.landingRoofVertices(roofTop)
             elseif surfaceKind<1.5 then Shore.boxVertices({-.425,0,.40},{.975,.97,.014})
             else Shore.boxVertices({-.27,0,.154},{.37,.20,.0045});
           aboveDeck:=center[3]>deckBox[8,3];
@@ -408,9 +416,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
                 else
                   gap:=Shore.committeeGap(local,launch,.004,launchFaces);
                 end if;
-              elseif surfaceKind>3.5 then
-                gap:=if max(abs(local[1:2]))<=1.35 then {local[3],0,0,1} else {1,0,0,1};
-              elseif surfaceKind>2.5 then
+              elseif surfaceKind>2.5 and surfaceKind<3.5 then
                 gap:=cruiserDeckGap(local,center);
               else
                 // Use the upper triangle while descending onto a thin deck.
@@ -578,18 +584,20 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   final parameter Real maxThrust=4*aircraft.thrustCoefficient_N_s2*aircraft.omegaMax^2;
   final parameter Real hoverFraction=aircraft.vehicleMass_kg*9.80665/maxThrust;
   Real throttle(start=hoverFraction,fixed=true) "Manual collective fraction; R/F adjust and release retains";
-  Real gyroQ[4](start={1,0,0,0},each fixed=true),rotation[3,3],bodyRate[3];
+  Real gyroQ[4](start=airborneStartQuaternion,each fixed=true),rotation[3,3],bodyRate[3];
   output Real position[3],quaternion[4],rotorSpeed[4];
   output Real rotorAngle[4](each start=0,each fixed=true);
   final parameter Real launchPosition[3]={activeOrigin[1],activeOrigin[2],initialAltitude};
-  Real target[3](start=launchPosition,each fixed=true),yawTarget(start=0,fixed=true);
+  Real target[3](start=launchPosition,each fixed=true),
+    yawTarget(start=atan2(initialRotation[2,1],initialRotation[1,1]),fixed=true);
   Real attitude[3];
   input Real gpsDropout(start=0) "Suppress simulated GNSS fixes when greater than .5";
   Real gps[3],gpsVelocity[3];
   final parameter Real navigationStep=.02 "Inertial prediction interval [s]";
   final parameter Real navigationPrior[8]={0,0,.04,0,0,.01,0,.01};
-  final parameter Real estimatorStart[37]=cat(1,{launchPosition[1]},navigationPrior,{launchPosition[2]},
-    navigationPrior,{launchPosition[3]},navigationPrior,launchPosition,{0,0,0,0,0,64,0});
+  final parameter Real estimatorStart[37]=cat(1,{launchPosition[1],airborneStartVelocity[1]},navigationPrior[2:8],
+    {launchPosition[2],airborneStartVelocity[2]},navigationPrior[2:8],{launchPosition[3],airborneStartVelocity[3]},
+    navigationPrior[2:8],launchPosition,airborneStartVelocity,{0,0,64,0});
   discrete Real estimator[37](start=estimatorStart,each fixed=true);
   output Real estimatedPosition[3],estimatedVelocity[3];
   output Real positionCovariance[3],velocityCovariance[3] "Marginal variances in East, North, Up order";
@@ -601,16 +609,22 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   parameter Real holdIntegralGain=.36 "Position-loop integral gain [1/s3]";
   parameter Real maxIntegralAcceleration=6 "Bound on sustained disturbance rejection [m/s2]";
   parameter Real tiltLimit=.72 "Maximum roll or pitch for station keeping [rad]";
-  parameter Real raceSpeed=8 "Maximum commanded horizontal speed [m/s]";
+  parameter Real raceSpeed=14 "Maximum commanded ground speed on a clear race leg [m/s]";
   parameter Real raceBraking=2.5 "Deceleration used to plan the waypoint approach [m/s2]";
-  Real raceError[2],raceDistance,raceVelocity[2];
+  parameter Real raceAcceleration=3 "Horizontal velocity setpoint slew limit [m/s2]";
+  parameter Real raceCollectiveLimit=.8 "Fraction of maximum thrust available before reserving attitude authority";
+  Boolean racing;
+  Real raceError[2],raceDistance,raceBearing,raceSpeedScale,raceVelocity[2];
+  Real raceCommand[2](each start=0,each fixed=true),raceCommandRate[2];
+  Real raceAccelerationLimit,requestedHorizontal,horizontalScale;
   Real integralAcceleration[3](each start=0,each fixed=true);
   Real forwardAcceleration,leftAcceleration,upAcceleration;
   Real minimumTargetHeight;
   Real desired[3],acceleration[3],rollTarget,pitchTarget,collective,holdCollective,contactUnload,torque[3],motorThrust[4];
 
 equation
-  nearbySand=if noEvent(max(abs(position[1:2]-islandPad[1:2]))<1.35) then islandPad[3] else Shore.seabed(position[1],position[2]);
+  nearbySand=if noEvent(max(abs(position[1:2]-islandPad[1:2])-Shore.landingRoofHalf)<0) then islandPad[3]
+    else Shore.seabed(position[1],position[2]);
   launchSpeed=if deckEnabled>.5 and motorCut<=.5 then max(0,min(1,climb)) else 0;
   der(launchRise)=if onCarrier>.5 then launchSpeed else 0;
   when launchRise>=launchClearance then
@@ -707,22 +721,33 @@ equation
   landingState=if not landing then 0 elseif landingDwell>.30 then 4 elseif not locked then 1 elseif aligned then 3 else 2;
   positionHold=landing or pilot<=.5 or flightMode<.5;
   acro=not landing and pilot>.5 and flightMode>1.5;
-  der(yawTarget)=if not positionHold then 12*atan2(sin(attitude[3]-yawTarget),cos(attitude[3]-yawTarget)) elseif pilot>.5 then turn else 0;
+  racing=not landing and pilot<=.5 and raceNavigation>.5 and motorCut<=.5;
+  der(yawTarget)=if not positionHold then 12*atan2(sin(attitude[3]-yawTarget),cos(attitude[3]-yawTarget))
+    elseif pilot>.5 then turn
+    elseif racing and raceDistance>1 then max(-maxYawRate,min(maxYawRate,2*atan2(sin(raceBearing-yawTarget),cos(raceBearing-yawTarget))))
+    else 0;
   der(throttle)=if positionHold then 8*(max(0,min(1,collective/maxThrust))-throttle)
     elseif (throttle>=1 and climb>0) or (throttle<=0 and climb<0) then 0 else .45*climb;
-  raceError={stationEast,stationNorth}-target[1:2];
+  raceError={stationEast,stationNorth}-estimatedPosition[1:2];
   raceDistance=sqrt(raceError*raceError);
-  // Use a radial speed limit. The braking curve becomes proportional near the waypoint.
-  raceVelocity=noEvent(min(raceSpeed/max(.001,raceDistance),
+  raceBearing=if noEvent(raceDistance>1) then atan2(raceError[2],raceError[1]) else yawTarget;
+  // Slow down if the aircraft is losing height or approaching motor saturation.
+  raceSpeedScale=noEvent(max(.15,1-.65*max(0,stationUp-estimatedPosition[3]-.35)
+    -.20*max(0,-estimatedVelocity[3]-.25)-1.8*max(0,max(rotorSpeed)/aircraft.omegaMax-.88)));
+  // Keep cruise speed on long legs and retain the braking approach to the waypoint.
+  raceVelocity=noEvent(min(raceSpeed*raceSpeedScale/max(.001,raceDistance),
     2*raceBraking/(raceBraking+sqrt(raceBraking^2+2*raceBraking*raceDistance))))*raceError;
+  raceCommandRate=4*(raceVelocity-raceCommand);
+  der(raceCommand)=if racing then noEvent(min(1,raceAcceleration/max(.001,sqrt(raceCommandRate*raceCommandRate))))*raceCommandRate
+    else -8*raceCommand;
   desired=if landing then (if locked then {landingCue[5]+max(-.85,min(.85,.7*landingCue[2])),
     landingCue[6]+max(-.85,min(.85,.7*landingCue[3])),-descendingSpeed} else zeros(3))
     elseif pilot>.5 then {2*(forward*cos(yawTarget)-left*sin(yawTarget)),2*(forward*sin(yawTarget)+left*cos(yawTarget)),climb}
-    elseif raceNavigation>.5 then cat(1,raceVelocity,{max(-1,min(1,stationUp-target[3]))})
+    elseif racing then cat(1,raceCommand,{max(-1,min(1,stationUp-target[3]))})
     else {max(-2,min(2,stationEast-target[1])),max(-2,min(2,stationNorth-target[2])),max(-1,min(1,stationUp-target[3]))};
   der(target[1:2])=if landing then estimatedVelocity[1:2]+5*(estimatedPosition[1:2]+
     (if locked then landingCue[2:3] else zeros(2))-target[1:2])
-    elseif positionHold then desired[1:2] else estimatedVelocity[1:2]+10*(estimatedPosition[1:2]-target[1:2]);
+    elseif positionHold and not racing then desired[1:2] else estimatedVelocity[1:2]+10*(estimatedPosition[1:2]-target[1:2]);
   minimumTargetHeight=max(max(minimumVesselHeight),if deckEnabled>.5 and (position[1]-deckState[1])^2+(position[2]-deckState[2])^2<16 then deckState[3]+.35 elseif sailDeckEnabled>.5 and (position[1]-sailDeckState[1])^2+(position[2]-sailDeckState[2])^2<9 then sailDeckState[3]-.15 elseif nearbySand>-.3 then nearbySand-.12 elseif max(minimumVesselHeight)>-20 then -20 else 1);
   der(target[3])=if landing then (if aligned then max(desired[3],4*(estimatedPosition[3]-landingCue[4]-.07-target[3]))
     else 5*(estimatedPosition[3]-target[3]))
@@ -730,14 +755,21 @@ equation
     else max(desired[3],-4*max(0,target[3]-minimumTargetHeight));
   for i in 1:3 loop
     der(integralAcceleration[i])=if landingDwell>.30 or not positionHold or motorCut>.5 or immersed>.5 then -integralAcceleration[i]
+      elseif racing and i<3 then noEvent(max(-maxIntegralAcceleration,min(maxIntegralAcceleration,
+        integralAcceleration[i]+.9*(desired[i]-estimatedVelocity[i]))))-integralAcceleration[i]
       elseif (integralAcceleration[i]>=maxIntegralAcceleration and target[i]>estimatedPosition[i]) or
              (integralAcceleration[i]<=-maxIntegralAcceleration and target[i]<estimatedPosition[i]) then 0
       else holdIntegralGain*(target[i]-estimatedPosition[i]);
   end for;
   acceleration=1.4*(target-estimatedPosition)+2.4*(desired-estimatedVelocity)+integralAcceleration;
-  forwardAcceleration=cos(attitude[3])*acceleration[1]+sin(attitude[3])*acceleration[2];
-  leftAcceleration=-sin(attitude[3])*acceleration[1]+cos(attitude[3])*acceleration[2];
   upAcceleration=max(1,9.80665+acceleration[3]);
+  // Allocate lift first and keep thrust available for attitude corrections.
+  raceAccelerationLimit=noEvent(min(upAcceleration*tan(tiltLimit),
+    sqrt(max(0,(raceCollectiveLimit*maxThrust/aircraft.vehicleMass_kg)^2-upAcceleration^2))));
+  requestedHorizontal=sqrt(acceleration[1]^2+acceleration[2]^2);
+  horizontalScale=if racing then noEvent(min(1,raceAccelerationLimit/max(.001,requestedHorizontal))) else 1;
+  forwardAcceleration=horizontalScale*(cos(attitude[3])*acceleration[1]+sin(attitude[3])*acceleration[2]);
+  leftAcceleration=horizontalScale*(-sin(attitude[3])*acceleration[1]+cos(attitude[3])*acceleration[2]);
   pitchTarget=if not positionHold then tiltLimit*max(-1,min(1,forward)) else max(-tiltLimit,min(tiltLimit,atan2(forwardAcceleration,upAcceleration)));
   rollTarget=if not positionHold then -tiltLimit*max(-1,min(1,left)) else max(-tiltLimit,min(tiltLimit,atan2(-leftAcceleration,sqrt(forwardAcceleration^2+upAcceleration^2))));
   holdCollective=aircraft.vehicleMass_kg*(9.80665+acceleration[3])/max(.5,cos(attitude[1])*cos(attitude[2]));

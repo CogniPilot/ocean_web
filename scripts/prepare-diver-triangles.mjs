@@ -1,8 +1,8 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Reduce the dressed, posed GLB to a material-free collision LOD in bone-local metres.
 import {readFile,writeFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {diverBind} from '../viewer/scuba-bind.mjs';
-const T=globalThis.THREE=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+globalThis.THREE=T;
 globalThis.self=globalThis;
 const {GLTFLoader}=await import('../viewer/vendor/gltf-loader.mjs');
 const bytes=await readFile(new URL('../viewer/assets/subsea/scuba-diver.glb',import.meta.url));

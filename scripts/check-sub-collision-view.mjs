@@ -1,13 +1,12 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {loadWreckContacts} from '../viewer/wreck-contact.mjs';
 import {wreckSites} from '../viewer/red-sea-sites.mjs';
 import terrain from '../viewer/bathymetry.js';
 import {piccardParts,piccardWireframe,viewport} from '../viewer/piccard-geometry.mjs';
 import {subCollisionShapes} from '../viewer/sub-collision-view.mjs';
 
-const require=createRequire(import.meta.url),T=require('../viewer/vendor/three.min.js');
 const contactSource=await readFile(new URL('../Wreck/PiccardSolids.mo',import.meta.url),'utf8');
 function geometryRows(source){
   const table=source.match(/constant Real primitives\[count,7\]=\[([^\]]+)\]/);

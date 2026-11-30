@@ -1,9 +1,8 @@
 // Measure the actual animated mesh joints against the model's equilibrium
 // waterline, and verify that a spectator receives the same presentation.
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {birdMesh,GullTrack} from '../viewer/gull.mjs';
-const three=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+import * as three from '../viewer/vendor/three.module.mjs';
 // Pose tests use the real Three.js geometry. Image decoding is covered in the browser.
 const T={...three,TextureLoader:class {load(){return new three.Texture();}}};
 const rest=[0,0,.043,0,0,0,0,0,.095,-.07,.2,0,0,0,.23,0,0,0,0,1,3,0,2,0,0];

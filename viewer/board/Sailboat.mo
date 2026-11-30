@@ -1,6 +1,131 @@
 model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   function jibMastPlane = Marine.Sailing.jibMastPlane;
 
+  function sailLatticeCells "Native deformed panels and incident flow in level heading axes"
+    input Real points[:,3], velocity[size(points,1),3], axes[3,3], origin[3], air[3], omega[3], t;
+    input Real waterPlane[4];
+    output Real corners[3*(div(size(points,1),4)-1),4,3];
+    output Real incoming[size(corners,1),3];
+    output Boolean attached[size(corners,1)];
+    output Real circulationLimit[size(corners,1)];
+  protected
+    Integer left,cell;
+    Real center[3],motion[3],relative[3],normal[3],chord[3],gust,speed,chordLength,panelArea,bandChord[3];
+  algorithm
+    corners:=zeros(size(corners,1),4,3);
+    incoming:=zeros(size(corners,1),3);
+    attached:=fill(false,size(corners,1));
+    circulationLimit:=zeros(size(corners,1));
+    for row in 0:div(size(points,1),4)-2 loop
+      for col in 1:3 loop
+        left:=4*row+col;
+        cell:=3*row+col;
+        corners[cell,1,:]:=origin+axes*points[left,:];
+        corners[cell,2,:]:=origin+axes*points[left+1,:];
+        corners[cell,3,:]:=origin+axes*points[left+5,:];
+        corners[cell,4,:]:=origin+axes*points[left+4,:];
+        // Control point at three-quarter chord and half span.
+        center:=.125*(points[left,:]+points[left+4,:])+.375*(points[left+1,:]+points[left+5,:]);
+        motion:=.125*(velocity[left,:]+velocity[left+4,:])+.375*(velocity[left+1,:]+velocity[left+5,:]);
+        gust:=.09*sin(2.1*t+.8*center[3])+.055*sin(4.7*t-1.6*center[3])+.035*sin(7.2*t+2.9*center[3]);
+        relative:=air+gust*{-air[2],air[1],0}-cross(omega,center)-motion;
+        incoming[cell,:]:=axes*relative;
+        chord:=.5*(points[left+1,:]-points[left,:]+points[left+5,:]-points[left+4,:]);
+        normal:=.5*cross(points[left+5,:]-points[left,:],points[left+4,:]-points[left+1,:]);
+        speed:=sqrt(relative*relative);chordLength:=sqrt(chord*chord);panelArea:=sqrt(normal*normal);
+        attached[cell]:=speed>.05 and panelArea>1e-5 and relative*chord>.15*speed*chordLength and
+          abs(relative*normal)<.45*speed*panelArea and waterPlane[4]+waterPlane[1:3]*center<0;
+        // A resolved sail band has a finite chord. Several times the ideal
+        // section circulation leaves room for a strong attached transient.
+        bandChord:=.5*(points[4*row+4,:]-points[4*row+1,:]+points[4*row+8,:]-points[4*row+5,:]);
+        circulationLimit[cell]:=2.2*speed*sqrt(bandChord*bandChord);
+      end for;
+    end for;
+  end sailLatticeCells;
+
+  function credibleSailCirculation
+    input Real gamma[:], limit[size(gamma,1)];
+    output Boolean plausible;
+  algorithm
+    plausible:=true;
+    for i in 1:size(gamma,1) loop
+      plausible:=plausible and abs(gamma[i])<=limit[i]+1e-8;
+    end for;
+  end credibleSailCirculation;
+
+  function solveSailLattice "Couple both sails in one circulation solve before returning their local loads"
+    input Real main[:,3], jib[:,3], mainVelocity[size(main,1),3], jibVelocity[size(jib,1),3];
+    input Real axes[2,3,3], origin[2,3], mainAir[3], jibAir[3], mainOmega[3], jibOmega[3], t, mainWater[4], jibWater[4];
+    input Boolean unsteady;
+    input Real position[3], heading, ambientWind[3], dt;
+    input Integer nextChord[:], trailingPanels[:], previousRows;
+    input Real previousCirculation[size(nextChord,1)];
+    input Real previousWake[size(trailingPanels,1),:,4,3], previousStrength[size(previousWake,1),size(previousWake,2)];
+    output Real force[3*(div(size(main,1)+size(jib,1),4)-2),3], flowAtBound[size(force,1),3];
+    output Real circulation[size(force,1)];
+    output Real wake[size(previousWake,1),size(previousWake,2),4,3];
+    output Real wakeStrength[size(previousWake,1),size(previousWake,2)];
+    output Integer wakeRows;
+    output Integer methodUsed;
+  protected
+    Real mainCorners[3*(div(size(main,1),4)-1),4,3], jibCorners[3*(div(size(jib,1),4)-1),4,3];
+    Real mainIn[size(mainCorners,1),3], jibIn[size(jibCorners,1),3];
+    Boolean mainAttached[size(mainCorners,1)],jibAttached[size(jibCorners,1)],activePanels[size(force,1)];
+    Real mainLimit[size(mainCorners,1)],jibLimit[size(jibCorners,1)],limit[size(force,1)];
+    Real frameForce[size(force,1),3], frameFlow[size(force,1),3], pressureForce[size(force,1),3];
+    Real axesMain[3,3],axesJib[3,3],footMain[3],footJib[3],yawFrame[3,3],wakeDirection[3],toLocal[3,3];
+  algorithm
+    yawFrame:=if unsteady then [cos(heading),-sin(heading),0;sin(heading),cos(heading),0;0,0,1] else identity(3);
+    axesMain:=yawFrame*axes[1,:,:];axesJib:=yawFrame*axes[2,:,:];
+    footMain:=yawFrame*origin[1,:]+(if unsteady then position else zeros(3));
+    footJib:=yawFrame*origin[2,:]+(if unsteady then position else zeros(3));
+    (mainCorners,mainIn,mainAttached,mainLimit):=sailLatticeCells(main,mainVelocity,axesMain,footMain,mainAir,mainOmega,t,mainWater);
+    (jibCorners,jibIn,jibAttached,jibLimit):=sailLatticeCells(jib,jibVelocity,axesJib,footJib,jibAir,jibOmega,t,jibWater);
+    activePanels:=cat(1,mainAttached,jibAttached);
+    limit:=cat(1,mainLimit,jibLimit);
+    methodUsed:=if unsteady then 2 else 1;
+    frameForce:=zeros(size(force,1),3);
+    frameFlow:=cat(1,mainIn,jibIn);
+    circulation:=zeros(size(force,1));
+    wake:=previousWake;
+    wakeStrength:=previousStrength;
+    wakeRows:=0;
+    if unsteady then
+      (frameForce,pressureForce,frameFlow,circulation,wake,wakeStrength,wakeRows):=
+        SailUnsteadyVortexLattice.advance(cat(1,mainCorners,jibCorners),nextChord,trailingPanels,
+          cat(1,mainIn,jibIn),ambientWind,previousCirculation,previousWake,previousStrength,previousRows,dt,
+          vortexCore=.025,activePanels=activePanels);
+      // Entering an existing flow initializes circulation without an impulsive startup load.
+      if previousRows==0 then
+        frameForce:=frameForce-pressureForce;
+      end if;
+      if wakeRows==0 or not credibleSailCirculation(circulation,limit) then
+        methodUsed:=1;
+      end if;
+    end if;
+    if methodUsed==1 then
+      wakeDirection:=.5*(axesMain*mainAir+axesJib*jibAir);
+      (frameForce,frameFlow,circulation):=
+        SailVortexLattice.solve(cat(1,mainCorners,jibCorners),cat(1,mainIn,jibIn),wakeDirection,activePanels=activePanels);
+      wake:=previousWake;
+      wakeStrength:=previousStrength;
+      wakeRows:=0;
+      if not credibleSailCirculation(circulation,limit) then
+        methodUsed:=0;
+        frameForce:=zeros(size(force,1),3);
+        frameFlow:=cat(1,mainIn,jibIn);
+        circulation:=zeros(size(force,1));
+      end if;
+    end if;
+    force:=zeros(size(force,1),3);
+    flowAtBound:=zeros(size(force,1),3);
+    for i in 1:size(force,1) loop
+      toLocal:=if i<=size(mainCorners,1) then transpose(axesMain) else transpose(axesJib);
+      force[i,:]:=toLocal*frameForce[i,:];
+      flowAtBound[i,:]:=toLocal*frameFlow[i,:];
+    end for;
+  end solveSailLattice;
+
   function rigCapsules "Mast, sagging stays and three strips per rudder blade"
     input Real mast[8,3],stays[3,3,3],helm;
     output Real shapes[19,7] "Capsule endpoints and radius in hull axes";
@@ -260,14 +385,66 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
       max(extents[3]*vertical,extents[4]*vertical)+side};
   end contactHeightRange;
 
+  function pontoonPenetration "Confirm deep crossings even when the hull surface samples miss each other"
+    input Real separation[3],axesA[3,3],axesB[3,3];
+    output Real depth;
+  protected
+    // Inner boxes follow the measured Shore.pontoonVertices loft. The inset
+    // trapezoidal shell around them continues to drive first-touch contact.
+    constant Real sections[5,5]=[-2.00,.088,.45,.068,.080;
+      -1.175,-.005,.375,.125,.120; -.04,-.06,.76,.132,.130;
+      1.135,-.044,.415,.100,.130; 1.84,.035,.29,.057,.085];
+    Real centresA[10,3],centresB[10,3],half[10,3];
+    Real centre[3];
+    Integer section;
+  algorithm
+    centresA:=zeros(10,3);centresB:=zeros(10,3);half:=zeros(10,3);
+    for hull in 1:10 loop
+      section:=1+mod(hull-1,5);
+      centre:={sections[section,1],if hull<=5 then 1.02 else -1.02,sections[section,2]};
+      half[hull,:]:=sections[section,3:5];
+      centresA[hull,:]:=axesA*centre;
+      centresB[hull,:]:=separation+axesB*centre;
+    end for;
+    depth:=Collision.boxSetOverlapDepth(centresA,half,transpose(axesA),centresB,half,transpose(axesB),.015);
+  end pontoonPenetration;
+
+  function hullRecovery "A bounded, centre-to-centre separating force for already intersecting pontoons"
+    input Real a[7],b[7],tiltA[2],tiltB[2],meshForce[2],rankDifference;
+    output Real added[2];
+  protected
+    Real depth,delta[2],axis[2],displacement,speed;
+  algorithm
+    added:=zeros(2);
+    delta:=a[1:2]-b[1:2];
+    if delta*delta<40 then
+      depth:=pontoonPenetration({-delta[1],-delta[2],b[7]-a[7]},
+        frameToWorld(a[3],tiltA[1],tiltA[2]),frameToWorld(b[3],tiltB[1],tiltB[2]));
+      if depth>.025 then
+        // Once initial mesh witnesses cancel or point into a crossing,
+        // move the two centres apart without choosing a different hull face.
+        axis:=if delta*delta>1e-12 then delta elseif abs(sin((a[3]-b[3])/2))>1e-6
+          then {cos(a[3])-cos(b[3]),sin(a[3])-sin(b[3])}
+          else sign(rankDifference)*{-sin(a[3]),cos(a[3])};
+        displacement:=sqrt(axis*axis);
+        if displacement>1e-8 then
+          axis:=axis/displacement;
+          speed:=(a[4:5]-b[4:5])*axis;
+          added:=Collision.boundedRecoveryLoad(depth,speed,meshForce*axis,.025,11,1.9,930,950,.055)*axis;
+        end if;
+      end if;
+    end if;
+  end hullRecovery;
+
   function contactWrench "Horizontal compliant vessel contact at sampled hull surfaces"
     input Real pose[7],traffic[:,9],kind;
     input Real tilt[2]=zeros(2),trafficTilt[size(traffic,1),2]=zeros(size(traffic,1),2);
+    input Real collisionRank=0 "Distinct only for exactly coincident boats";
     output Real wrench[3],contact[size(traffic,1)],committeeReaction[3];
   protected
     Real otherPose[7],fa[2],fb[2],ma,mb,qa,qb,pa,pb;
     Real sliceA[3],sliceB[3],x,y,u,v,dx,dy,d,r,rate,f,armX,armY,otherX,otherY,mass,otherMass,scale;
-    Real localHeight[2],peerHeight[2];
+    Real localHeight[2],peerHeight[2],recovery[2],meshForce[2];
   algorithm
     wrench:=zeros(3);contact:=zeros(size(traffic,1));committeeReaction:=zeros(3);
     mass:=if kind>1.5 then 3250 elseif kind>.5 then 206 else 64;
@@ -283,8 +460,11 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
             (fa,ma,qa,pa):=againstHull(pose,tilt,kind,otherPose,trafficTilt[p,:],traffic[p,9],scale);
             if traffic[p,9]>.5 then
               (fb,mb,qb,pb):=againstHull(otherPose,trafficTilt[p,:],traffic[p,9],pose,tilt,kind,scale);
-              wrench:=wrench+.5*cat(1,fa-fb,{ma+qb});
-              contact[p]:=max(pa,pb);
+              meshForce:=.5*(fa-fb);
+              recovery:=if kind<1.5 and traffic[p,9]<1.5 then hullRecovery(pose,otherPose,tilt,
+                trafficTilt[p,:],meshForce,collisionRank-max(0,traffic[p,1]-1)) else zeros(2);
+              wrench:=wrench+cat(1,meshForce+recovery,{.5*(ma+qb)});
+              contact[p]:=max(max(pa,pb),sqrt(recovery*recovery));
               if traffic[p,9]>2.5 then committeeReaction:=.5*cat(1,fb-fa,{qa+mb});end if;
             else
               wrench:=wrench+cat(1,fa,{ma});
@@ -431,6 +611,12 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   end standingRig;
   input Real traffic[4,9] "Active, east, north, yaw, east/north velocity, yaw rate, height, hull type (0 sloop, 1 Hobie, 2 cruiser)";
   input Real trafficTilt[4,2]=zeros(4,2),sceneTilt[6,2]=zeros(6,2);
+  input Real trafficRigCapsules[4,28,7]=zeros(4,28,7),trafficRigVertices[4,64,3]=zeros(4,64,3),trafficRigRates[4,3]=zeros(4,3);
+  input Real sceneRigCapsules[6,28,7]=zeros(6,28,7),sceneRigVertices[6,64,3]=zeros(6,64,3),sceneRigRates[6,3]=zeros(6,3);
+  input Real collisionRank=0 "Fleet ordering key for exactly coincident boats";
+  discrete output Real rigPeerContact[4](each start=0,each fixed=true),rigSceneContact[6](each start=0,each fixed=true);
+  discrete Real rigPeerWrench[6](each start=0,each fixed=true),rigSceneWrench[6](each start=0,each fixed=true);
+  Real surfaceContactWrench[6];
   final parameter Real platformContactCorners[32,4,3]=Shore.hobiePlatform();
   final parameter Real pontoonContactVertices[96,3]=Shore.pontoonVertices();
   final parameter Integer pontoonContactFaces[188,3]=Shore.pontoonFaces();
@@ -495,13 +681,13 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   output Real travelerTension(unit="N") "Line tension through the traveler car";
   output Real travelerSag(unit="m") "Sag of each exposed traveler rope reach";
   parameter Integer sailOf[3]={1,2,2};
-  parameter Real attachRadius[2]={if catamaran then 1.84 else .44,feet[2]};
+  parameter Real attachRadius[2]={if catamaran then 1.96 else .44,feet[2]} "Distance from the sail axis to the sheet attachments [m]";
   Real fairlead[3,3],attachment[2,3],tipLocal[2,3],tipVel[2,3],leadVel[3,3];
   Real sheetForce[3,3],lineDirection[3,3],ropeTorque[3,3],lineSpan[3],lineRate[3],lineTension[3],lineTarget[3];
   parameter Real travelerRiser(unit="m")=.05 "Traveler pin height above the rail datum";
   final parameter Real mainBailDrop=if catamaran then .085 else 0 "Mainsheet attachment below the boom track [m]";
   final parameter Real initialBailReach=attachRadius[1]*cos(.04)+mainBailDrop*sin(.04);
-  final parameter Real mainInitialSpan=sqrt((attachRadius[1]-initialBailReach*cos(.17))^2+
+  final parameter Real mainInitialSpan=sqrt((mastStep[1]-travelerPinX-initialBailReach*cos(.17))^2+
     (initialBailReach*sin(.17))^2+(.50-travelerRiser+attachRadius[1]*sin(.04)-mainBailDrop*cos(.04))^2);
   Real linePaid[3](start={if catamaran then mainInitialSpan else .32,.32,.32},each fixed=true),trimRate[2](each start=0,each fixed=true),hingeLoad[2],sheetYaw[3],sheetLift;
   parameter Real mastEI(unit="N.m2")=11000 "Effective fore-aft rigidity of the aluminium spar and flexible composite tip";
@@ -526,6 +712,9 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   output Real mastBend "Largest fore-aft distance from the tack-to-head chord [m]";
   output Real mastStations[8,3] "Mast step, six luff stations and masthead in hull axes";
   output Real rigCollision[19,7] "Modelica collision capsules for mast, stays and rudder blades";
+  output Real rigContactCapsules[28,7] "Rig capsule endpoints and radii in hull axes";
+  output Real rigContactVertices[64,3] "Native main (40) and jib (24) collision vertices in hull axes";
+  output Real rigContactRates[3] "Up velocity, roll rate and pitch rate";
   discrete Real rockShoreWrench[6](each start=0,each fixed=true);
   discrete Real rigShoreWrench[6](each start=0,each fixed=true);
   output Real mainGooseneck[3] "Actual main boom hinge in hull axes";
@@ -551,10 +740,17 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real blockContact,mainTension,jibTension;
   Real jibTrimTarget,jibReach,jibDepower,apparentWindAngle;
   final parameter Integer jibPurchase=2 "Two sheet legs through each clew block";
+  // Sailrite stock dimensions, measured between the sail corners.
+  parameter Real hobieJibLuff(unit="m")=4.877,hobieJibFoot(unit="m")=1.753,hobieJibLeech(unit="m")=4.801;
+  final parameter Real jibTackAngle=acos((hobieJibLuff^2+hobieJibFoot^2-hobieJibLeech^2)/(2*hobieJibLuff*hobieJibFoot));
+  final parameter Real jibFootAngle=atan2(1,jibLuffSlope)-jibTackAngle;
+  // The membrane takes the horizontal foot chord and its signed vertical rise separately.
+  final parameter Real jibFootCut=if catamaran then asin(tan(jibFootAngle)) else 0;
+  final parameter Real jibTravelerInboard(unit="m")=.40 "Inboard traveler stop aligned with the trampoline toe strap";
   parameter Real jibSheetEA(unit="N")=900,jibSheetTail(unit="m")=.82;
   parameter Real jibHaulForce(unit="N")=150,jibHoldingForce(unit="N")=250;
   final parameter Real jibLeadHalf=.019,jibCloseHauledSpan=.47,jibEasedSpan=2.57;
-  parameter Real jibExtraHaul(unit="m",min=0,max=.37)=.22 "Additional take-up at the tight end of the sheet control";
+  parameter Real jibExtraHaul(unit="m",min=0,max=.37)=.36 "Additional take-up at the tight end of the sheet control";
   Real jibLeadCrown,jibLeadSlope,jibLineStiffness[3],jibStretch[3],jibTakeup[3];
   Real jibLegVector[3,2,3],jibLegLength[3,2],jibLegUnit[3,2,3];
   output Real jibSheetPins[5,3] "Clew and both pairs of deck lead pins in hull axes";
@@ -629,8 +825,9 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   output Real deckImmersion,contactLoad;
   output Real bowClearance(unit="m") "Minimum foredeck height above incident water";
   output Real bowClearanceReserve(unit="m") "Dry foredeck margin sought by automatic trim";
-  parameter Real spans[2]={2.6,2.12},feet[2]={1.28,.60};
-  parameter Real footZ[2]=if catamaran then {.97,.87} else {.19,.19};
+  parameter Real spans[2]=if catamaran then {7.315*cos(mainMastRake),hobieJibLuff/sqrt(1+jibLuffSlope^2)} else {2.6,2.12};
+  parameter Real feet[2]=if catamaran then {2.743,hobieJibFoot*cos(jibFootAngle)} else {1.28,.60};
+  parameter Real footZ[2]=if catamaran then {.97,.93} else {.19,.19};
   parameter Real yawInertia=19,rollInertia=28,pitchInertia=12, halfSpacing=0;
   parameter Real ballastMass=0;
   parameter Real ballastTrapezeReach(unit="m")=2.10 "Maximum crew offset from the Hobie centreline";
@@ -684,8 +881,25 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
     axisZ[2]={cos(mainMastRake),1/sqrt(1+jibLuffSlope^2)};
   output Real sheetRotation[2,3,3] "Sail frame to hull frame";
   Real jibStayLocal[3,3](each unit="m"),forestayLoadBody[3,3](each unit="N");
-  SailMembrane cloth[2](hasForestay={false,catamaran},forestay={zeros(3,3),jibStayLocal},each attachedAirflow=catamaran,telltaleCount={if catamaran then 3 else 2,2},
-    battenEI={{3.2,19.2},{1.6,3.0}},telltaleRows={if catamaran then {3,5,9} else {2,3,5},{2,4,5}},cutAngle={footCut,0},footInTrack={catamaran,false},each mastSupport=stayFraction,hasShrouds={true,false},battenCount={if catamaran then 8 else 0,if catamaran then 4 else 0},span=spans,foot=feet,rake={spans[1]*mainMastSlope,spans[2]*jibLuffSlope});
+  SailMembrane cloth[2](hasForestay={false,catamaran},forestay={zeros(3,3),jibStayLocal},each attachedAirflow=catamaran,each recordPressure=recordPanelPressure,telltaleCount={if catamaran then 3 else 2,2},
+    battenEI={{3.2,19.2},{1.6,3.0}},telltaleRows={if catamaran then {3,5,9} else {2,3,5},{2,4,5}},cutAngle={footCut,jibFootCut},footInTrack={catamaran,false},each mastSupport=stayFraction,hasShrouds={true,false},battenCount={if catamaran then 8 else 0,if catamaran then 4 else 0},span=spans,foot=feet,rake={spans[1]*mainMastSlope,spans[2]*jibLuffSlope});
+  input Real sailVortexLattice=0 "Aerodynamics: 0 panel, 1 steady vortex lattice, 2 convected unsteady lattice";
+  input Real recordPanelPressure=0 "Enable sampled panel pressure difference for visualization";
+  parameter Real vortexLatticeStep(min=.01,unit="s")=.05 "Refresh period of the sail lattice";
+  parameter Integer vortexWakeRows(min=1)=12 "Number of convected wake rows retained by the unsteady method";
+  final parameter Integer mainLatticePanels=cloth[1].latticePanels;
+  final parameter Integer sailLatticePanels=mainLatticePanels+cloth[2].latticePanels;
+  discrete output Real sailCirculation[sailLatticePanels](each start=0,each fixed=true)
+    "Bound vortex strength for each native main and jib cell, m2/s";
+  discrete Real sailBoundForce[sailLatticePanels,3](each start=0,each fixed=true);
+  discrete Real sailBoundFlow[sailLatticePanels,3](each start=0,each fixed=true);
+  final parameter Integer wakeStrips=div(sailLatticePanels,3);
+  final parameter Integer chordNeighbor[sailLatticePanels]={if mod(i,3)==0 then 0 else i+1 for i in 1:sailLatticePanels};
+  final parameter Integer trailingPanel[wakeStrips]={3*i for i in 1:wakeStrips};
+  discrete Real sailWake[wakeStrips,vortexWakeRows,4,3](each start=0,each fixed=true);
+  discrete Real sailWakeStrength[wakeStrips,vortexWakeRows](each start=0,each fixed=true);
+  discrete output Integer activeVortexWakeRows(start=0,fixed=true);
+  discrete output Integer activeSailAerodynamics(start=0,fixed=true) "Applied aerodynamics after conditioning checks";
   discrete Integer jibContactSide(start=-1,fixed=true);
   Real jibContactAngle(unit="rad",start=-Modelica.Constants.pi/2,fixed=true);
   Real rotation[3,3],rig[2,3,3],trim[2](each start=.17,each fixed=true) "Boom sweep and jib angle";
@@ -695,6 +909,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real ve,vn,awx,awy,beta,fx,fy;
   output Real sailWind[2] "Mainsail local wind, east/north [m/s]";
   output Real rigWind[2,2] "Main and jib local wind, east/north [m/s]";
+  Real sailShadowCount "Number of vessels that can contribute an apparent wind deficit";
   Real foilAlpha[4],foilLift[4],foilDrag[4],foilSide[4],foilAxial[4],inflow[4],forward[4],angle[4],wetFoil[4];
   parameter Real foilX[4]={0.06,-0.93,0,0},foilY[4]={0,0,0,0},foilArea[4]={0.115,0.044,0,0},aspect[4]={3.5,2.6,1,1};
   output Real sailForward[2], sailPort[2], buoyancy;
@@ -1161,7 +1376,7 @@ equation
   der(travelerVelocity)=if catamaran then
     (-sheetForce[1,2]-travelerSlope*travelerTension-travelerStop-43*travelerVelocity
       -(1.4+.009*abs(sheetForce[1,3]))*tanh(travelerVelocity/.04))/travelerCarMass else 0;
-  der(jibCar)=if catamaran then max(-.40,min(.40,(min(.88,max(.18,jibCarTarget))-jibCar)/.38)) else 0;
+  der(jibCar)=if catamaran then max(-.40,min(.40,(min(.88,max(jibTravelerInboard,jibCarTarget))-jibCar)/.38)) else 0;
   // Headsail trim follows the apparent wind. Easing the main alone keeps the
   // working jib sheet engaged, with some extra release for a deliberate dump.
   jibReach=min(1,max(0,(apparentWindAngle-.75)/1.75));
@@ -1402,7 +1617,34 @@ equation
   hingeLoad[2]=cross(cloth[2].vertex[4,:],cloth[2].clewForce)*{axisX[2],0,axisZ[2]};
   sailVertex[1,:,:]=cloth[1].legacyVertex;
   sailVertex[2,:,:]=cloth[2].legacyVertex;
+  when sample(0,vortexLatticeStep) then
+    if sailVortexLattice>.5 then
+      (sailBoundForce,sailBoundFlow,sailCirculation,sailWake,sailWakeStrength,activeVortexWakeRows,activeSailAerodynamics)=solveSailLattice(
+        pre(cloth[1].vertex),pre(cloth[2].vertex),pre(cloth[1].velocity),pre(cloth[2].velocity),
+        rig,origin,cloth[1].air,cloth[2].air,cloth[1].omega,cloth[2].omega,time,
+        cloth[1].waterPlane,cloth[2].waterPlane,sailVortexLattice>1.5,
+        {east,north,heave},heading,{.5*(rigWind[1,1]+rigWind[2,1]),.5*(rigWind[1,2]+rigWind[2,2]),0},
+        vortexLatticeStep,chordNeighbor,trailingPanel,pre(activeVortexWakeRows),pre(sailCirculation),pre(sailWake),pre(sailWakeStrength));
+    else
+      sailBoundForce=zeros(sailLatticePanels,3);
+      sailBoundFlow=zeros(sailLatticePanels,3);
+      sailCirculation=zeros(sailLatticePanels);
+      sailWake=pre(sailWake);
+      sailWakeStrength=pre(sailWakeStrength);
+      activeVortexWakeRows=0;
+      activeSailAerodynamics=0;
+    end if;
+  end when;
+  cloth[1].latticeForce=sailBoundForce[1:mainLatticePanels,:];
+  cloth[2].latticeForce=sailBoundForce[mainLatticePanels+1:sailLatticePanels,:];
+  cloth[1].latticeFlow=sailBoundFlow[1:mainLatticePanels,:];
+  cloth[2].latticeFlow=sailBoundFlow[mainLatticePanels+1:sailLatticePanels,:];
+  // The bare wind is the exact empty-shadow result. Avoid assembling both
+  // traffic tables and entering the Gaussian wake solver at every DAE stage.
+  sailShadowCount=noEvent(sum({if traffic[k,1]>.5 and traffic[k,9]<1.5 then 1.0 else 0.0 for k in 1:4})
+    +sum({if sceneTraffic[k,1]>.5 and sceneTraffic[k,9]<1.5 then 1.0 else 0.0 for k in 1:6}));
   for m in 1:2 loop
+    cloth[m].sailVortexLattice=activeSailAerodynamics;
     tipLocal[m,:]=if m==1 then {-bailFromGooseneck*cos(boomElevation)-mainBailDrop*sin(boomElevation),0,
       bailFromGooseneck*sin(boomElevation)-mainBailDrop*cos(boomElevation)}
       elseif catamaran then cloth[2].vertex[4,:] else {-attachRadius[m],0,0};
@@ -1439,9 +1681,9 @@ equation
     cloth[m].shroudHead=if catamaran then transpose(sheetRotation[m,:,:])*(stayPath[1,3,:]-{footX[m],0,footZ[m]}) else transpose(sheetRotation[m,:,:])*{
       (if catamaran then .44 else .12)-footX[m],0,
       (if catamaran then 5.85 else 2.78)-footZ[m]};
-    rigWind[m,:]=shadowWind(east+cos(heading)*(origin[m,1]-.25*feet[m])-sin(heading)*origin[m,2],
+    rigWind[m,:]=if noEvent(sailShadowCount>0) then shadowWind(east+cos(heading)*(origin[m,1]-.25*feet[m])-sin(heading)*origin[m,2],
       north+sin(heading)*(origin[m,1]-.25*feet[m])+cos(heading)*origin[m,2],
-      heave+origin[m,3],rotation[3,3]*spans[m],windEast,windNorth,cat(1,traffic,sceneTraffic));
+      heave+origin[m,3],rotation[3,3]*spans[m],windEast,windNorth,cat(1,traffic,sceneTraffic)) else {windEast,windNorth};
     cloth[m].air=transpose(rig[m,:,:])*({(rigWind[m,1]-ve)*cos(heading)+(rigWind[m,2]-vn)*sin(heading),
       -(rigWind[m,1]-ve)*sin(heading)+(rigWind[m,2]-vn)*cos(heading),-vertical}-cross(spin,origin[m,:]));
     cloth[m].water=transpose(rig[m,:,:])*(waterRelative-cross(spin,origin[m,:]));
@@ -1490,6 +1732,11 @@ equation
   frictionCoefficient=if hullRe<5e5 then 1.328/sqrt(max(1,hullRe)) else .075/(log10(hullRe)-2)^2;
   skinDrag=.5*1025*skinArea*(1+formFactor)*frictionCoefficient*waterRelative[1]*abs(waterRelative[1]);
   rigCollision=if catamaran then rigCapsules(mastStations,cat(1,stayPath[1:2,:,:],{forestayPath}),rudder) else zeros(19,7);
+  rigContactCapsules=if catamaran then SailRigContact.appendRig(rigCollision,mainGooseneck,
+    sheetRotation[1,:,:],boomElevation,feet[1]+boomTailOverhang) else zeros(28,7);
+  rigContactVertices=if catamaran then SailRigContact.sailVertices(cloth[1].vertex,cloth[2].vertex,
+    sheetRotation,[footX[1],0,footZ[1];footX[2],0,footZ[2]]) else zeros(64,3);
+  rigContactRates={vertical,rollRate,pitchRate};
   sandShoreWrench=if catamaran then Shore.sandManifoldWrench({east,north,heave},heading,rotation,{surge,sway,vertical},spin,sandManifold) else zeros(6);
   shoreWrench=(if catamaran then sandShoreWrench else Shore.contact({east,north,heave},heading,rotation,{surge,sway,vertical},spin,stationX,beamHalf,halfSpacing,true))+rigShoreWrench+rockShoreWrench;
   when sample(0,.02) then
@@ -1501,22 +1748,34 @@ equation
       else zeros(6);
     rigShoreWrench=if catamaran then rigTerrainContact({east,north,heave},heading,rotation,
       {surge,sway,vertical},spin,rigCollision) else zeros(6);
-    (sceneForce,sceneContact,committeeReaction)=contactWrench({east,north,heading,ve,vn,yawRate,heave},sceneTraffic,if catamaran then 1 else 0,{heel,pitch},sceneTilt);
-    (peerForce,peerContact)=contactWrench({east,north,heading,ve,vn,yawRate,heave},traffic,if catamaran then 1 else 0,{heel,pitch},trafficTilt);
+    (sceneForce,sceneContact,committeeReaction)=contactWrench({east,north,heading,ve,vn,yawRate,heave},sceneTraffic,if catamaran then 1 else 0,{heel,pitch},sceneTilt,collisionRank);
+    (peerForce,peerContact)=contactWrench({east,north,heading,ve,vn,yawRate,heave},traffic,if catamaran then 1 else 0,{heel,pitch},trafficTilt,collisionRank);
+    if catamaran then
+      (rigPeerWrench,rigPeerContact)=SailRigContact.rigLoads({east,north,heave},SailRigContact.bodyRotation(heading,heel,pitch),
+        {ve,vn,vertical},SailRigContact.angularVelocity(heading,pitch,yawRate,rollRate,pitchRate),rigContactCapsules,rigContactVertices,.02,
+        traffic,trafficTilt,trafficRigRates,trafficRigCapsules,trafficRigVertices);
+      (rigSceneWrench,rigSceneContact)=SailRigContact.rigLoads({east,north,heave},SailRigContact.bodyRotation(heading,heel,pitch),
+        {ve,vn,vertical},SailRigContact.angularVelocity(heading,pitch,yawRate,rollRate,pitchRate),rigContactCapsules,rigContactVertices,.02,
+        sceneTraffic,sceneTilt,sceneRigRates,sceneRigCapsules,sceneRigVertices);
+    else
+      rigPeerWrench=zeros(6);rigPeerContact=zeros(4);
+      rigSceneWrench=zeros(6);rigSceneContact=zeros(6);
+    end if;
   end when;
+  surfaceContactWrench=droneLoad+rigPeerWrench+rigSceneWrench;
   swellForce=hullSwellForce[1,:]+(if catamaran then hullSwellForce[2,:] else zeros(2));
-  der(surge)=((wakeEast+droneLoad[1]+peerForce[1]+sceneForce[1])*cos(heading)+(wakeNorth+droneLoad[2]+peerForce[2]+sceneForce[2])*sin(heading)+fx+shoreWrench[1]+sum(foilAxial)+skinDrag+swellForce[1])/totalMass+yawRate*sway;
-  der(sway)=(-(wakeEast+droneLoad[1]+peerForce[1]+sceneForce[1])*sin(heading)+(wakeNorth+droneLoad[2]+peerForce[2]+sceneForce[2])*cos(heading)+fy+shoreWrench[2]+sum(foilSide)+swellForce[2]-80*sway*abs(sway)-40*sway)/totalMass-yawRate*surge;
-  levelYawMoment=droneLoad[6]+shoreWrench[6]+wakeYaw+peerForce[3]+sceneForce[3]+sailMoment[3]+sum(foilTorque[:,3]);
+  der(surge)=((wakeEast+surfaceContactWrench[1]+peerForce[1]+sceneForce[1])*cos(heading)+(wakeNorth+surfaceContactWrench[2]+peerForce[2]+sceneForce[2])*sin(heading)+fx+shoreWrench[1]+sum(foilAxial)+skinDrag+swellForce[1])/totalMass+yawRate*sway;
+  der(sway)=(-(wakeEast+surfaceContactWrench[1]+peerForce[1]+sceneForce[1])*sin(heading)+(wakeNorth+surfaceContactWrench[2]+peerForce[2]+sceneForce[2])*cos(heading)+fy+shoreWrench[2]+sum(foilSide)+swellForce[2]-80*sway*abs(sway)-40*sway)/totalMass-yawRate*surge;
+  levelYawMoment=surfaceContactWrench[6]+shoreWrench[6]+wakeYaw+peerForce[3]+sceneForce[3]+sailMoment[3]+sum(foilTorque[:,3]);
   der(yawRate)=(levelYawMoment-(if catamaran then 190 else 30)*yawRate)/(yawInertia+ballastYawInertia+rigWaterInertia*(sin(pitch)^2+cos(pitch)^2*sin(heel)^2)+sum(hingeWaterInertia));
   der(heading)=yawRate;
   der(heel)=rollRate;
   // The roll axis pitches with the hull. Its moment is conjugate to the
   // roll-rate term in spin, including when the bows pass vertical.
-  der(rollRate)=(cos(pitch)*(droneLoad[4]*cos(heading)+droneLoad[5]*sin(heading)+shoreWrench[4]+sum(foilTorque[:,1])+podRoll+sailMoment[1]+(if catamaran then sum(hullRoll)+massRoll else -400*sin(heel-waveRoll)))-sin(pitch)*levelYawMoment-(if catamaran then 280 else 65)*rollRate)/(rollInertia+ballastRollInertia+rigWaterInertia+podMass*podZ^2);
+  der(rollRate)=(cos(pitch)*(surfaceContactWrench[4]*cos(heading)+surfaceContactWrench[5]*sin(heading)+shoreWrench[4]+sum(foilTorque[:,1])+podRoll+sailMoment[1]+(if catamaran then sum(hullRoll)+massRoll else -400*sin(heel-waveRoll)))-sin(pitch)*levelYawMoment-(if catamaran then 280 else 65)*rollRate)/(rollInertia+ballastRollInertia+rigWaterInertia+podMass*podZ^2);
   der(pitch)=pitchRate;
   weightArm=rotation[1,1]*centerMassX;
-  der(pitchRate)=(-droneLoad[4]*sin(heading)+droneLoad[5]*cos(heading)+shoreWrench[5]+sum(foilTorque[:,2])+podPitch+sailMoment[2]+sum(impactTorque)+pitchBuoyancy+mass*9.80665*weightArm+massPitch-(if catamaran then 420 else 72)*pitchRate)/(pitchInertia+ballastPitchInertia+rigWaterInertia+podMass*(podZ^2+footX[1]^2));
+  der(pitchRate)=(-surfaceContactWrench[4]*sin(heading)+surfaceContactWrench[5]*cos(heading)+shoreWrench[5]+sum(foilTorque[:,2])+podPitch+sailMoment[2]+sum(impactTorque)+pitchBuoyancy+mass*9.80665*weightArm+massPitch-(if catamaran then 420 else 72)*pitchRate)/(pitchInertia+ballastPitchInertia+rigWaterInertia+podMass*(podZ^2+footX[1]^2));
   der(heave)=vertical;
   for hull in 1:2 loop
     for panel in 1:hydroPanelCount loop
@@ -1545,6 +1804,6 @@ equation
   waterDamping=if catamaran then 2*heaveDampingRatio*sqrt(1025*9.80665*waterplaneArea/totalMass)*min(1,buoyancy/(mass*9.80665)) else 5.8;
   waterVertical=orbitalUp-swellAmplitude*swellOmega*cos(swellPhase)
      +(if useSectionWater>.5 then sum(sectionWater-previousWater)/1.2 else 0);
-  der(vertical)=(droneLoad[3]+shoreWrench[3]+podBuoyancy+buoyancy+sum(foilLoad[:,3])+sum(impact[:,3])+sum(rigForce[:,3]))/totalMass-9.80665-waterDamping*(vertical-waterVertical);
+  der(vertical)=(surfaceContactWrench[3]+shoreWrench[3]+podBuoyancy+buoyancy+sum(foilLoad[:,3])+sum(impact[:,3])+sum(rigForce[:,3]))/totalMass-9.80665-waterDamping*(vertical-waterVertical);
   annotation(experiment(StopTime=300,Interval=0.05));
 end Sailboat;

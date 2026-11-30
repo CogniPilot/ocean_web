@@ -15,6 +15,7 @@ aside{position:fixed;right:18px;top:20px;padding:10px 16px;display:grid;gap:2px}
 #physicsCanvas{pointer-events:none}#physicsLayers{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
 /* Microduck's halftone, glass vignette and phosphor pattern share a cached layer. */
 #crtOverlay{position:fixed;inset:0;pointer-events:none;will-change:transform}
+#stallWarning{position:fixed;z-index:19;inset:12px auto auto 50%;transform:translateX(-50%);max-width:calc(100% - 24px);padding:.45em .85em;border:1px solid #ffc371;border-radius:5px;background:#35241b;color:#fff3db;font:600 13px ui-monospace,monospace;pointer-events:none}
 #crtOverlay::before,#crtOverlay .crt-glass,#crtOverlay .crt-glass::after{position:absolute;inset:0}
 #crtOverlay::before{
   content:"";background-image:radial-gradient(#ffffff0d 1px,transparent 1.5px);
@@ -74,6 +75,7 @@ aside{position:fixed;right:18px;top:20px;padding:10px 16px;display:grid;gap:2px}
 #fleetRoster th,#fleetRoster td{padding:2px 0;overflow-wrap:anywhere;vertical-align:top}
 #fleetRoster th:first-child,#fleetRoster td:first-child{padding-right:8px}
 #fleetRoster td small{display:block;font-size:11px}
+#fleetRoster td button{margin:3px 4px 0 0}
 #mastPanel{margin-top:5px;border-top:1px solid #94cac34d;padding-top:6px}
 #mastPanel canvas{position:static;display:block;width:min(240px,26vh,100%);height:auto;aspect-ratio:1;margin:6px auto;background:#02070b}
 #mastPanel select,#mastPanel button{font-size:12px}
@@ -228,7 +230,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #vehiclePicker select,#launchFleet{width:100%;min-height:44px}
 #fleetDirectoryStatus,#fleetLaunchStatus{display:block;margin-top:5px}
 #launchFleet{margin-top:14px;background:#9adbd2;color:#102b35;font-weight:650}
-</style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
+</style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
   <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
     <progress id="startupProgress" max="1" value="0" aria-label="Loading simulator"></progress>
     <button id="startupRetry" type="button" hidden>Reload simulator</button>
@@ -240,6 +242,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <table><thead><tr><th scope="col">Name</th><th scope="col">Model</th><th scope="col">Control policy</th></tr></thead><tbody id="tabFleetEntries"></tbody></table>
 </section>
 <output id="loadProbe" hidden style="position:fixed;z-index:5;pointer-events:none;padding:.35em .6em;color:white;background:#092935;border-radius:.3em"></output>
+<output id="stallWarning" role="status" hidden></output>
 <svg id="diverMaskRim" aria-hidden="true" hidden viewBox="0 0 1000 600" preserveAspectRatio="none" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none">
   <defs><path id="diverLens" d="M -5,236 Q -2,19 145,7 C 320,-2 680,-2 855,7 Q 1002,19 1005,236 L 1005,385 Q 997,557 922,581 C 831,610 638,611 555,590 C 524,582 523,558 500,557 C 477,558 476,582 445,590 C 362,611 169,610 78,581 Q 3,557 -5,385 Z"/>
   <mask id="diverLensOpening"><rect width="100%" height="100%" fill="white"/><use href="#diverLens" fill="black"/></mask></defs>
@@ -248,7 +251,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <use href="#diverLens" fill="none" stroke="#628381" stroke-opacity=".55" stroke-width="2" vector-effect="non-scaling-stroke"/>
 </svg>
 <div id="crtOverlay" aria-hidden="true"><div class="crt-glass"></div></div>
-<canvas id="physicsCanvas" aria-hidden="true" hidden></canvas><div id="fpvVideo" aria-hidden="true" hidden></div><header class="hud-panel"><small>OCEAN_WEB / RUMOCA FMI 3</small><div class="hud-heading"><button id="hudMinimize" type="button" aria-label="Minimize instruments" aria-controls="hudReadouts" aria-expanded="true" title="Minimize instruments"></button><h1>Sailboat</h1><div id="hudAudio" role="group" aria-label="Audio shortcuts"><button id="hudMusic" type="button" aria-label="Music" aria-pressed="false" title="Play music"><span aria-hidden="true">♫</span></button></div></div><output id="vesselLoss" role="status" aria-live="polite" hidden></output>
+<canvas id="physicsCanvas" aria-hidden="true" hidden></canvas><div id="fpvVideo" aria-hidden="true" hidden></div><header class="hud-panel"><small>OCEAN_WEB / RUMOCA FMI 3</small><div class="hud-heading"><button id="hudMinimize" type="button" aria-label="Minimize instruments" aria-controls="hudReadouts" aria-expanded="true" title="Minimize instruments"></button><h1>Sailboat</h1><div id="hudAudio" role="group" aria-label="Audio shortcuts"><button id="hudMusic" type="button" aria-label="Radio" aria-controls="musicRadio" aria-expanded="false" title="Open radio"><span aria-hidden="true">♫</span></button></div></div><output id="vesselLoss" role="status" aria-live="polite" hidden></output>
 <div id="hudReadouts"><output id="hudBrief" aria-live="off"></output><output id="readout" aria-live="off">Starting vehicle…</output><output id="hudRaceStatus" aria-live="off">Race · Waiting for start</output><output id="feedingHeat" aria-live="off" hidden></output><output id="subAim" aria-live="off" hidden></output><output id="subBattery" aria-live="off" hidden></output><output id="runStats" aria-live="off">— FPS · —× real time</output><canvas class="race-navigation" id="dial" width="548" height="264" hidden></canvas><output id="droneCovariance" aria-live="off" hidden></output><output id="cruiserIntegrity" hidden></output><div id="cabinControls" hidden><button id="cabinLight" type="button" aria-pressed="false">Cabin light</button> <button id="cabinRadio" type="button" aria-label="Cabin radio" aria-pressed="false">Radio <span id="cabinRadioState" aria-hidden="true">Off</span></button><output id="cabinRadioStatus" aria-live="polite"></output></div></div>
 <details class="hud-panel" id="roomChat" hidden>
 <summary id="roomChatTitle">Room chat</summary>
@@ -264,8 +267,9 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </details>
 <div id="flightModeLabel" hidden>
   <label for="flightMode">Flight mode</label>
-  <select id="flightMode"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
-  <button id="cutMotors" type="button" aria-pressed="false" aria-keyshortcuts="Space">Disarm</button>
+  <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
+  <button id="cutMotors" type="button" aria-pressed="false" aria-keyshortcuts="Shift+C">Disarm</button>
+  <button id="droneLights" type="button" aria-pressed="false" aria-keyshortcuts="X">Lights</button>
   <output id="flightModeStatus" aria-live="polite"></output>
 </div>
 </header>
@@ -291,13 +295,13 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <button id="settings" aria-expanded="false" aria-controls="setup">Settings</button>
 <button type="button" id="hudMore" aria-expanded="false" aria-controls="hudActions">Menu</button>
 </div></div>
-<audio id="theme" loop preload="none" src="./assets/audio/Pirate1_Theme1.mp3"></audio>
 <section id="vehiclePanel" aria-labelledby="hudMenuTitle" hidden>
 <div class="hud-drawer-head"><h2 id="hudMenuTitle">Controls</h2><button type="button" id="hudDone">Close</button></div>
 <div id="vehicleControls" class="control-fields quick-controls"><div class="control-grid">
 <label class="control-select"><span>Model</span><select id="controlTarget" disabled></select></label>
 <label class="control-select"><span>Camera</span><select id="cameraDepth"><option value="deck">Orbit</option><option value="line">Waterline</option><option value="keel">Under hull</option><option hidden id="droneFpvOption" value="fpv">Drone FPV</option><option hidden id="droneDownOption" value="droneDown">Downward camera</option><option hidden id="onboardOption" value="onboard">Piccard Sub FPV</option><option value="gull" hidden disabled>Gull cam</option><option value="whale" hidden disabled>Whale cam</option><option value="shark" hidden disabled>Shark cam</option><option value="manta" hidden disabled>Manta cam</option><option value="diver" hidden disabled>Diver orbit</option><option value="diverEyes" hidden disabled>Diver first person</option></select></label>
 <label class="control-select" id="hobieControllerLabel" hidden><span>Helm controller</span><select id="hobieController"><option value="manual">Manual</option><option value="vmg">VMG autopilot</option><option value="rl">RL policy</option></select></label>
+<label class="control-select" id="sailAeroLabel" hidden><span>Sail aerodynamics</span><select id="sailAero"><option value="0">Panel model</option><option value="1">Steady vortex lattice</option><option value="2">Unsteady vortex lattice (experimental)</option></select><output id="sailAeroStatus" hidden></output></label>
 <label class="control-select" id="diverModeLabel" hidden><span>Dive mode</span><select id="diverMode"><option value="manual">Manual</option><option value="learned">Learned swim</option><option value="auto">Auto patrol</option></select></label>
 <label class="control-select" id="sharkControllerLabel" hidden><span>Swim controller</span><select id="sharkController"><option value="deterministic">Deterministic</option><option value="pretrained" selected>Pre-trained RL</option></select></label>
 <label class="control-select" id="subModeLabel" hidden><span id="subModeTitle">Sub control mode</span><select id="subMode" aria-labelledby="subModeTitle"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option></select></label>
@@ -308,6 +312,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <button type="button" id="openModelTraining" aria-haspopup="dialog" aria-controls="modelTraining">Model training</button>
 <button id="showSticks" aria-controls="sticks" aria-pressed="false">On-screen controls</button>
 <button type="button" id="recenterView" aria-keyshortcuts="Home" title="Restore the selected camera’s default view (Home)">Recenter view</button>
+<button type="button" id="takeNpcControl" hidden>Take control of NPC</button>
+<output id="takeNpcStatus" hidden></output>
 <button id="helm" title="Sail the regatta course automatically">Engage race autopilot</button>
 <button type="button" id="easeTraveler" aria-keyshortcuts="C" title="Release the main traveler line fully (C)" hidden>Ease traveler</button>
 <button type="button" id="gullCall" hidden>Caw</button>
@@ -337,7 +343,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="control-slider"><div class="control-label"><label for="mainCar">Main traveler line</label><output id="mainCarValue" for="mainCar">Auto</output></div>
 <input id="mainCar" type="range" min="0" max="100" value="0" aria-describedby="mainCarScale"><div class="control-scale" id="mainCarScale"><span>Hauled in</span><span>Eased</span></div><small id="travelerLoad"></small></div>
 <div class="control-slider"><div class="control-label"><label for="jibCar">Jib travelers</label><output id="jibCarValue" for="jibCar">Auto</output></div>
-<input id="jibCar" type="range" min="18" max="88" value="53" aria-describedby="jibCarScale"><div class="control-scale" id="jibCarScale"><span>Inboard</span><span>Outboard</span></div></div>
+<input id="jibCar" type="range" min="40" max="88" value="53" aria-describedby="jibCarScale"><div class="control-scale" id="jibCarScale"><span>Inboard</span><span>Outboard</span></div></div>
 <div class="control-slider"><div class="control-label"><label for="jibSheet">Jib sheet</label><output id="jibSheetValue" for="jibSheet">Auto</output></div>
 <input id="jibSheet" type="range" min="0" max="100" value="35" aria-describedby="jibSheetScale"><div class="control-scale" id="jibSheetScale"><span>Hauled in</span><span>Eased</span></div><small id="jibSheetLoad"></small></div>
 </div>
@@ -436,22 +442,21 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="control-fields">
 <div class="control-grid">
 <label class="control-select"><span>Graphics quality</span><select id="quality"><option value="fast">Fast (simplified water)</option><option value="low">Low (wakes off)</option><option value="balanced">Medium</option><option value="high">High</option></select></label>
-<label class="control-select"><span>Offline simulation speed</span><select id="simulationSpeed"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="10">10×</option></select></label>
+<label class="control-select"><span>Offline simulation speed</span><select id="simulationSpeed"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="10">10×</option><option value="16">16×</option></select></label>
 </div>
 <div class="control-row">
 <button type="button" id="measureFrames" disabled>Test frame rate (15 s)</button>
 <button id="headroom" type="button" hidden>Test simulation headroom (15 s)</button>
+<button id="saveResponsiveness" type="button">Download responsiveness log</button>
 </div>
 <output id="frameResult" aria-live="polite"></output>
 </div></details>
 <details class="control-pane"><summary>Audio</summary>
 <div class="control-fields">
 <div class="control-row">
-<button id="music" type="button" aria-label="Music by Olivier Bérubé" title="Play music by Olivier Bérubé" aria-pressed="false">Music</button>
+<button id="musicRadioOpen" type="button" aria-controls="musicRadio" aria-expanded="false">Open radio</button>
 </div>
 <div class="control-grid">
-<div class="control-slider"><div class="control-label"><label for="musicVolume">Music volume</label><output id="musicVolumeText">100%</output></div>
-<input id="musicVolume" type="range" min="0" max="100" value="100" aria-describedby="musicVolumeScale"><div class="control-scale" id="musicVolumeScale"><span>Muted</span><span>Full</span></div></div>
 <div class="control-slider"><div class="control-label"><label for="effectsVolume">Sound effects volume</label><output id="effectsVolumeText">100%</output></div>
 <input id="effectsVolume" type="range" min="0" max="100" value="100" aria-describedby="effectsVolumeScale"><div class="control-scale" id="effectsVolumeScale"><span>Muted</span><span>Full</span></div></div>
 </div>
@@ -484,6 +489,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label class="control-select"><span>NPC model</span><select id="spawnKind" aria-label="NPC model"></select></label>
 <label class="control-select" id="npcControllerLabel"><span>Hobie controller</span><select id="npcController"></select></label>
 <label class="control-select" id="npcDiveSiteLabel" hidden><span>Dive site</span><select id="npcDiveSite"></select></label>
+<label class="control-select" id="npcMicroduckModeLabel" hidden><span>MicroDuck movement</span><select id="npcMicroduckMode"><option value="walk">Walk</option><option value="rollers">Roller skate</option></select></label>
 <button id="spawnAnimal" type="button">Spawn NPC</button> <button id="spawnHobieRace" type="button" title="Add four Hobie 16s to the same race, one per controller">Race all four controllers</button>
 </div>
 <output id="spawnResult" aria-live="polite"></output>
@@ -493,16 +499,16 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label class="control-select"><span>Keyboard layout</span><select id="keyLayout"><option value="wasd">WASD + Q/E + R/F</option><option value="mode2">WASD + arrows (Mode 2)</option></select></label>
 <p id="gullKeys" hidden>R/F pitch · Q/E bank · A/D turn · W flap · S glide · Space call</p>
 <p id="subKeys" hidden>↑/↓ pitch the bow · ←/→ or A/D yaw · W/S forward/back · Q/E strafe · R/F rise/dive · Release pitch to hold the angle · V view · Z lamp · X sonar map · C DVL rays</p>
-<p id="flightKeys" hidden>RDD2 · W/S forward/back · A/D yaw · Q/E strafe · R/F climb/descend · Space arm/disarm · hold Shift for fast horizontal flight · release direction to hover</p>
+<p id="flightKeys" hidden>RDD2 · W/S forward/back · A/D yaw · Q/E strafe · R/F climb/descend · Z flight mode · X lights · Shift+C arm/disarm</p>
 <p id="sailKeys" data-boat>A/D steer · W eases the sheets · S hauls them in.</p>
-<p>Hold Shift for faster vehicle control or Ctrl for finer control. V cycles cameras, M opens the map, and Enter opens room chat. Hold Tab in the game view to see player names.</p>
+<p>Hold Shift for faster vehicle control or Ctrl for finer control. P pauses or resumes the simulation, V cycles cameras, M opens the map, and Enter opens room chat. Hold Tab in the game view to see player names.</p>
 <p>External camera · Numpad 8/2 forward/back, 4/6 left/right, 9/3 up/down. Hold Shift to fly faster, drag to look around, and press Home to return to the vehicle.</p>
 <button type="button" id="closeKeyboardHelp">Close shortcuts</button>
 </div></details>
 </div>
 
-<div id="hudActions" hidden><button id="play">Pause</button>
-<button id="sound" type="button" aria-label="Sound" title="Turn sound effects on" aria-pressed="false"><span aria-hidden="true">🔇</span></button>
+<div id="hudActions" hidden><button id="play" type="button" aria-keyshortcuts="P">Pause</button>
+<button id="sound" type="button" aria-label="Mute audio" title="Mute audio" aria-pressed="false"><span aria-hidden="true">🔊</span></button>
 <button type="button" id="resetSimulation" title="Choose a spawn point">Respawn</button>
 <button type="button" id="fleetButton">Invite a friend</button>
 <button id="openChat" type="button" aria-controls="roomChat" aria-keyshortcuts="Enter" hidden>Chat</button>
@@ -561,6 +567,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
       <label>Model<select id="modelTrainingTask"></select></label>
       <label>Start from<select id="modelTrainingInit"><option value="scratch">Scratch</option><option value="pretrained">Pre-trained policy</option><option value="current">Saved policy</option></select></label>
       <label>Physics<select id="modelTrainingPhysics"><option value="cpu">CPU (WASM)</option><option value="cuda" disabled>GPU (CUDA)</option></select></label>
+      <label id="modelTrainingCpuWorkersLabel">CPU workers<input id="modelTrainingCpuWorkers" type="number" min="1" step="1" required></label>
       <label>Policy updates<select id="modelTrainingBackend"><option value="cpu">CPU</option><option value="gpu" disabled>GPU (WebGPU)</option></select></label>
       <label>Count<select id="modelTrainingLanes"><option value="auto">Auto</option><option>1</option><option selected>4</option><option>16</option><option>32</option><option>64</option><option value="manual">Manual…</option></select></label>
       <label id="modelTrainingCountLabel" hidden>Instance count<input id="modelTrainingCount" type="number" min="1" max="256" step="1" value="4" required></label>
@@ -620,9 +627,10 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <canvas id="entryMapCanvas" tabindex="0" aria-label="Spawn map. Select a pin, drag or use arrow keys to pan, and pinch or use plus and minus to zoom."></canvas>
 <nav aria-label="Spawn map navigation"><button id="entryMapOut" type="button" aria-label="Zoom out">−</button><button id="entryMapIn" type="button" aria-label="Zoom in">+</button><button id="entryMapFit" type="button">Fit map</button></nav>
 <div class="entry-map-footer"><label for="entryMapChoice">Spawn point<select id="entryMapChoice"></select></label><button type="button" id="entryMapUse">Use spawn point</button></div></dialog>
-<script src="vendor/three.min.js"></script><script src="propulsion.js"></script><script src="subsea-materials.js"></script><script src="vehicle.js?viewport=2"></script><script src="atmosphere.js"></script><script src="fauna.js"></script><script src="island-landscape.js"></script><script src="bathymetry.js"></script><script src="visuals.js"></script><dialog class="hud-panel" id="harborMap" aria-labelledby="harborMapTitle"><div><h2 id="harborMapTitle">Harbor chart</h2><form method="dialog"><button type="submit">Close</button></form></div>
+<script src="propulsion.js"></script><script src="subsea-materials.js"></script><script src="vehicle.js?viewport=2"></script><script src="atmosphere.js"></script><script src="fauna.js"></script><script src="island-landscape.js"></script><script src="bathymetry.js"></script><script src="visuals.js"></script><dialog class="hud-panel" id="harborMap" aria-labelledby="harborMapTitle"><div><h2 id="harborMapTitle">Harbor chart</h2><form method="dialog"><button type="submit">Close</button></form></div>
 <canvas id="harborMapCanvas" width="680" height="420" tabindex="0" aria-label="Harbor map. Drag or use arrow keys to pan. Pinch or use plus and minus to zoom. Select a spawn pin or use Choose spawn."></canvas>
 <nav class="chart-tools" aria-label="Chart navigation"><button id="mapChooseSpawn" type="button">Choose spawn</button><span class="chart-zoom"><button id="mapZoomOut" type="button" aria-label="Zoom out">−</button><button id="mapZoomIn" type="button" aria-label="Zoom in">+</button><button id="mapFit" type="button">Fit map</button></span></nav>
 <form id="spawnForm" hidden><label>Vehicle <select id="respawnVehicle"></select></label><label>Spawn point <span id="mapSpawnDepth"></span><select id="spawnPoint" aria-describedby="spawnHint"></select></label> <button type="submit">Respawn here</button> <output id="spawnHint" for="spawnPoint" aria-live="polite" aria-atomic="true"></output> <output id="spawnStatus" role="status"></output></form>
 <div id="harborMapLegend"><span style="--point:#ffe7a1">You</span><span style="--point:#6dd3bc">Spawn</span><span style="--point:#ecab8a">Race course</span></div><output id="harborMapRoster" aria-label="Your coordinates"></output></dialog>
+<audio id="theme" preload="none"></audio>
 <script type="module" src="sailing-live.mjs?hud=2"></script></body></html>

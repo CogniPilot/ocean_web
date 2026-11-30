@@ -1,10 +1,9 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {fleet} from '../viewer/fleet.mjs';
 import {loadVehicleShell} from '../viewer/vehicle-assets.mjs';
 
-const T=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
 globalThis.BroadcastChannel=undefined;
 const noop=()=>{};
 globalThis.document={createElement:()=>({getContext:()=>({fillRect:noop,fillText:noop})})};

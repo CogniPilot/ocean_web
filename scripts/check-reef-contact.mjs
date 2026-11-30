@@ -1,5 +1,5 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {reefObstacles} from '../viewer/coral-reef.mjs';
 import {protectWater} from '../viewer/fish-schools.mjs';
@@ -7,7 +7,6 @@ import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {loadWreckContacts,contactStepper} from '../viewer/wreck-contact.mjs';
 import bed from '../viewer/bathymetry.js';
 
-const require=createRequire(import.meta.url),T=require('../viewer/vendor/three.min.js');
 const ray=new T.Raycaster(),sand=new T.PlaneGeometry(58,46,74,62),points=sand.attributes.position;
 for(let i=0;i<points.count;i++)points.setZ(i,bed.shelf.vertex(points.getX(i),points.getY(i)));
 const mesh=new T.Mesh(sand);mesh.position.set(...bed.shelf.center,0);mesh.updateMatrixWorld();

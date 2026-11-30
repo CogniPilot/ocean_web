@@ -1,6 +1,6 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Compare the registered collision triangles, swim clearance and optional sensor FMU.
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -8,7 +8,6 @@ import bed from '../viewer/bathymetry.js';
 import {abyssCave,caveSurface,caveWaterColumn} from '../viewer/abyss-cave.mjs';
 import {loadWreckContacts} from '../viewer/wreck-contact.mjs';
 
-const T=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
 const {positions,indices}=caveSurface(bed);
 const shape=new T.BufferGeometry();
 shape.setAttribute('position',new T.Float32BufferAttribute(positions,3));

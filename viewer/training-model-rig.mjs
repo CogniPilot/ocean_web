@@ -3,8 +3,8 @@ import {sharkForebodyOffset} from './npc-room.mjs';
 // Production rigs driven by the extra FMU outputs published with each rollout.
 export const previewSize={
   shark:{length:4.8,underwater:true},whale:{length:10,underwater:true},manta:{length:4,underwater:true},
-  gull:{length:1.5},submarine:{length:.6,underwater:true},drone:{length:.65},
-  motorboat:{length:8,center:.8,pitch:1},onrt:{length:3.2,center:.22},
+  gull:{length:1.5},microduck:{length:.25,center:.04},submarine:{length:.6,underwater:true},drone:{length:.65},
+  motorboat:{length:8,center:.8,pitch:1},whaler:{length:5.9,center:.65,pitch:1},onrt:{length:3.2,center:.22},
   hobie16:{length:6,center:3.5,pitch:1},sailboat:{length:3.2,center:1.6,pitch:1}
 };
 export async function loadTrainingRig(T,id){
@@ -22,6 +22,10 @@ export async function loadTrainingRig(T,id){
         [packet[7],packet[15],packet[16],packet[17]]=r;articulate(packet,0);
       }
     }};
+  }
+  if(id==='microduck'){
+    const {loadMicroduckModel}=await import('./microduck-model.mjs'),robot=await loadMicroduckModel(T);
+    return {group:robot.group,pose:(rig,_time,row)=>robot.pose(rig,rig[0],rig[1],row[2]),dispose:robot.dispose};
   }
   if(id==='manta'){
     const {loadMantaModel}=await import('./manta-model.mjs'),skin=await loadMantaModel(T);
@@ -63,6 +67,13 @@ export async function loadTrainingRig(T,id){
     const helm=boat.group.getObjectByName('Steering rudder');
     const screw=boat.group.getObjectByName('Bronze propeller');
     return {group:boat.group,pose:([rudder,phase])=>{helm.rotation.z=rudder;screw.rotation.x=phase;},dispose:boat.dispose};
+  }
+  if(id==='whaler'){
+    const {loadVehicleShell,vehicleShell}=await import('./vehicle-assets.mjs');
+    await loadVehicleShell('boston-whaler-190');
+    const group=vehicleShell('boston-whaler-190');
+    const outboard=group.getObjectByName('Outboard'),propeller=group.getObjectByName('Propeller');
+    return {group,pose:([steering,phase])=>{outboard.rotation.z=-steering;propeller.rotation.x=phase;}};
   }
   throw Error('Missing training rig for '+id);
 }

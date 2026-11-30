@@ -3,10 +3,15 @@ import {abyssCave} from './abyss-cave.mjs';
 import {abyssSite,diverWreckStart} from './harbor-sites.mjs';
 import {sailingStart,startGate,windBearing} from './sailing-start.mjs';
 
-export const committeePad={aft:-1.98,top:.79,width:1.45,length:1.3};
-export const islandPad={x:36,y:34,width:2.7,length:2.7};
+// Match the marked area and roof envelope in Shore.mo.
+const landingPadSize={width:1.60,length:1.24};
+export const committeePad={aft:-1.98,top:.79,...landingPadSize};
+export const islandPad={x:36,y:34,...landingPadSize,roof:{width:1.85,length:1.45,thickness:.08}};
+
+export const islandWalk={id:'island-walk',label:'Island boardwalk',x:36,y:36.9};
 
 export function fixedSpawnPoints(vehicle){
+  if(vehicle==='microduck')return [islandWalk];
   if(vehicle==='drone'){
     const offset=startGate.lineLength/2;
     return [{id:'default',label:'Harbor hover'},

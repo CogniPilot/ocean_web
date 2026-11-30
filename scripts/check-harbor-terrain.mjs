@@ -1,10 +1,11 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Verify the actual indexed mesh against the height function used by vehicles and sonar.
 import assert from 'node:assert/strict';
 import {readIslandAsset} from './read-island-asset.mjs';
 import {createRequire} from 'node:module';
 
 const require=createRequire(import.meta.url);
-const T=require('../viewer/vendor/three.min.js');
+
 const bed=require('../viewer/bathymetry.js');
 const glb=await readIslandAsset();
 const terrain=glb.children.find(node=>node.userData.shelf);

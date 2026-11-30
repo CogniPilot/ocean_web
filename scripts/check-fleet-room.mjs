@@ -54,3 +54,29 @@ test('a pending snapshot on a departed link cannot block its replacement',async 
   sends[2]();
   await next;
 });
+
+test('excluded peers cannot rejoin over either transport',t=>{
+  let bus,receive,closed=0;
+  t.mock.method(globalThis,'BroadcastChannel',function(){
+    bus={postMessage(){},close(){}};
+    return bus;
+  });
+  const network={getPeers:()=>({b:{close(){closed++;}}}),reannounce(){},leave(){},makeAction(){
+    const action={send(){return Promise.resolve();}};
+    receive=()=>action.onMessage('pose',{peerId:'b'});
+    return action;
+  }};
+  const room=joinFleetRoom({selfId:'a',joinRoom:()=>network},{appId:'test'},'moderation');
+  t.after(()=>room.leave());
+  const events=[],action=room.makeAction('pose');
+  room.onPeerJoin=id=>events.push(['join',id]);
+  room.onPeerLeave=id=>events.push(['leave',id]);
+  action.onMessage=(_,meta)=>events.push(['receive',meta.peerId]);
+  const post=(type,from)=>bus.onmessage({data:{type,from,action:'pose',data:'hello'}});
+  network.onPeerJoin('b');post('hello','b');receive();
+  room.exclude('b');network.onPeerLeave('b');receive();post('data','b');
+  network.onPeerJoin('b');post('hello','b');network.onPeerLeave('b');
+  post('hello','c');post('data','c');
+  assert.equal(closed,2);
+  assert.deepEqual(events,[['join','b'],['receive','b'],['leave','b'],['join','c'],['receive','c']]);
+});

@@ -10,6 +10,12 @@ function seamlessLoop(context,recording){
   return loop;
 }
 
+const engineReach=75;
+function distanceGain(distance,near){
+  const tail=Math.max(0,Math.min(1,(engineReach-distance)/25));
+  return tail*tail*(3-2*tail)/((1+distance/near)*(1+(Math.max(0,distance-9)/14)**2));
+}
+
 function engineVoice(context,output,recordings){
   const filter=context.createBiquadFilter(),gain=context.createGain(),pan=context.createStereoPanner();
   const propeller=context.createOscillator(),propellerGain=context.createGain();
@@ -52,10 +58,10 @@ function engineVoice(context,output,recordings){
       const airCutoff=1750+3000*load,wetCutoff=260+480*load;
       filter.frequency.setTargetAtTime(airCutoff*(wetCutoff/airCutoff)**underwater,t,.16);
       gain.gain.cancelAndHoldAtTime?.(t);
-      gain.gain.setTargetAtTime((starting?.85:.75+.48*load)/(1+distance/9),t,.05);
+      gain.gain.setTargetAtTime((starting?.85:.75+.48*load)*distanceGain(distance,9),t,.05);
       const bladePass=3*shaft/60/(boat.maxRPM===5900?1.92:1);
       propeller.frequency.setTargetAtTime(Math.max(18,bladePass),t,.08);
-      propellerGain.gain.setTargetAtTime(driving&&!starting?.075*load*(boat.propellerWetFraction??1)/(1+distance/7):0,t,.08);
+      propellerGain.gain.setTargetAtTime(driving&&!starting?.075*load*(boat.propellerWetFraction??1)*distanceGain(distance,7):0,t,.08);
       pan.pan.setTargetAtTime(Math.max(-1,Math.min(1,balance)),t,.085);
     },
     fade(){
@@ -96,7 +102,7 @@ export function inboardMixer(context,output,decodeRecording){
       if(!running&&!(boat.starterRemaining>1e-6))return;
       const p=boat.group.position,dx=p.x-pos.x,dy=p.y-pos.y,dz=p.z-pos.z;
       const d=Math.hypot(dx,dy,dz);
-      if(d<=150)nearby.push({boat,powered,d,balance:(dx*right[0]+dy*right[1]+dz*right[2])/Math.max(2,d)});
+      if(d<engineReach)nearby.push({boat,powered,d,balance:(dx*right[0]+dy*right[1]+dz*right[2])/Math.max(2,d)});
     }
     if(running){
       if(local)collect(local,Math.abs(localThrottle)>.008&&Math.abs(local.shaftRPM)>45);

@@ -32,7 +32,13 @@ case $modelName in
   BostonWhaler190) roots+=(--source-root models/OceanMission.mo --source-root models/CruiserAnchor.mo --source-root models/SurfaceHullWake.mo) ;;
   OceanMotorboat) roots+=(--source-root models/OceanMission.mo --source-root viewer/board/BreakwaterEncounter.mo --source-root models/CruiserAnchor.mo --source-root models/TwinSterndrive.mo --source-root models/SurfaceHullWake.mo) ;;
 esac
-for model in MantaContact SwimmerCollision WildlifeContact Shore SailingTactics Sailboat SailMembrane MarineWind WakeSpectrum BowWavePatch RegattaBase Regatta SharedRegatta Rdd2Survey; do
+case $modelName in
+  OceanWorld|OceanSailing|OceanSloop)
+    bash scripts/prepare-sail-membrane.sh
+    roots+=(--source-root build/sail-source/SailMembrane.mo --source-root viewer/board/SailVortexLattice.mo --source-root viewer/board/SailUnsteadyVortexLattice.mo)
+    ;;
+esac
+for model in MantaContact SwimmerCollision WildlifeContact Shore SailingTactics Sailboat SailRigContact MarineWind WakeSpectrum BowWavePatch RegattaBase Regatta SharedRegatta Rdd2Survey; do
   roots+=(--source-root "viewer/board/$model.mo")
 done
 # The coupled FMI kernel holds event snapshots and sensor tensor temporaries

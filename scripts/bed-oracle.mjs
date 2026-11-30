@@ -1,7 +1,7 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Exhaustive Three.js triangle intersections, independent of the solver's grid traversal.
-import {createRequire} from 'node:module';
 import bed from '../viewer/bathymetry.js';
-const require=createRequire(import.meta.url),T=require('../viewer/vendor/three.min.js');
+
 const v=(x,y,z)=>new T.Vector3(x,y,z),ray=new T.Ray(),hit=v();
 const triangles=[];
 for(let y=bed.min;y<bed.max;y+=bed.step)for(let x=bed.min;x<bed.max;x+=bed.step){

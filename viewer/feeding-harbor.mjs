@@ -26,7 +26,7 @@ export function creditPrey(animal,inside,restock,time){
 export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurface,signal,nearbyActors,fishWaterLimits,sampleMappedCurrent){
   let school,loadingSchool,positions,stamp,hostModels,hostSession,lastSequence,authority,initialSounds;
   const soundPos=new T.Vector3(),birds=[];
-  let footSpray,gullProperties;
+  let footSpray,gullProperties,gullCount=0;
   const footPoint=new T.Vector3();
   signal?.addEventListener('abort',()=>footSpray?.dispose(),{once:true});
   function takeoffSpray(bird,pose,time,level,push){
@@ -77,15 +77,19 @@ export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurfa
   function stepGulls(steps,background){
     resetHostModels();
     const h=room.habitat;
-    const models=hostModels??=[],actors=nearbyActors?.()??[];
+    const models=hostModels??=new Map(),actors=nearbyActors?.()??[];
+    const keys=h.gulls.map((_,i)=>room.gullKey(i));
+    for(const key of models.keys())if(!keys.includes(key))models.delete(key);
     h.gulls.forEach((row,i)=>{
+      const key=keys[i];
       const {wind,gust,windGradient,seaLevel,waterSlope}=gullEnvironment(row[0],row[1],row[2]);
       const local=[0,0,0],current=sampleMappedCurrent?.([row[0],row[1],0],local)?local.slice(0,2):background;
-      if(!models[i]){
+      let slot=models.get(key);
+      if(!slot){
         const state=row.slice(0,8),c=Math.cos(state[3]),n=Math.sin(state[3]);
         const legacy=row.length<=25;
         if(legacy)state[4]+=wind[0]*c+wind[1]*n;
-        const slot=models[i]={level:seaLevel};
+        slot={level:seaLevel};models.set(key,slot);
         loadInstance('HerringGull',{offset:i%3,startState:state,startSide:legacy?-wind[0]*n+wind[1]*c:row[85],wind,gust,windGradient,seaLevel,waterSlope,waterCurrent:current,
           startWaterMode:row[22]??(row[19]>.45||row[2]<seaLevel+.07?2:0),
           ...(row.length>=98?{startTail:row.slice(93,98)}:{}),
@@ -93,9 +97,9 @@ export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurfa
           ...(row.length>=89?{startPaddle:row.slice(86,89)}:{}),
           ...(row.length>=86?{startJoints:row.slice(25,37),startFlow:row.slice(37,85)}:{}),
           ...(row.length>=19?{startMemory:row.slice(12,19)}:{})})
-          .then(m=>{slot.model=m;}).catch(e=>{console.error(e);delete models[i];});
+          .then(m=>{slot.model=m;}).catch(e=>{console.error(e);models.delete(key);});
       }
-      const slot=models[i],m=slot.model;
+      const m=slot.model;
       if(!m||steps===0)return;
       m.set('windGradient',windGradient);m.set('wind',wind);m.set('gust',gust);m.set('waterSlope',waterSlope);m.set('waterCurrent',current);
       const delta=seaLevel-slot.level;
@@ -159,6 +163,8 @@ export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurfa
   function draw(time,now){
     if(!room.host){hostModels=undefined;lastAnimalFrames.clear();}
     const h=room.habitat;
+    if(gullCount>h.gulls.length)for(const bird of birds){bird.track.clear();bird.reset();}
+    gullCount=h.gulls.length;
     while(birds.length<h.gulls.length){
       const bird=birdMesh(T,birds.length);
       gullProperties??=loadInstance('HerringGull',{}).then(m=>({bodies:[...m.get('bodyProperties'),...m.get('tailProperties')],products:m.get('wingProducts')}));

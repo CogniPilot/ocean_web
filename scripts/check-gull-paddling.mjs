@@ -1,14 +1,13 @@
 // Exercise the shipped foot forces and the mesh a spectator actually sees.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {birdMesh,GullTrack} from '../viewer/gull.mjs';
 
 const runtime=process.argv[2]?pathToFileURL(resolve(process.argv[2],'instance.mjs')):new URL('../viewer/fmi3/instance.mjs',import.meta.url);
 const {loadInstance}=await import(runtime.href);
-const three=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+import * as three from '../viewer/vendor/three.module.mjs';
 const T={...three,TextureLoader:class{load(){return new three.Texture();}}};
 const defaults={startWaterMode:2,startState:[0,0,.043,0,0,0,0,0],startMemory:[0,0,.23,0,0,0,0]};
 const open=inputs=>loadInstance('HerringGull',inputs,async url=>new Response(await readFile(url)));

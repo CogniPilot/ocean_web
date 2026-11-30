@@ -31,6 +31,19 @@ int read_integer(unsigned vr,unsigned n) {
         for (unsigned i=0;i<n;i++) values[i]=(double)integers[i];
     return status;
 }
+int set_boolean(unsigned vr, int value) {
+    const fmi3Boolean boolean = value != 0;
+    return fmi3SetBoolean(instance, &vr, 1, &boolean, 1);
+}
+int read_boolean(unsigned vr) {
+    fmi3Boolean boolean;
+    const int status = fmi3GetBoolean(instance, &vr, 1, &boolean, 1);
+    if (status <= fmi3Warning) values[0] = boolean;
+    return status;
+}
+void free_current_instance(void) {
+    if (instance) release_instance(instance);
+}
 int advance(double time,double dt) {
     bool event=false,end=false,early=false;
     double last=time;

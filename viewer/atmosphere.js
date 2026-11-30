@@ -136,7 +136,8 @@ vec4 skyRadiance(vec3 d){
  vec3 c=mix(horizon,zenith,h);
  float sd=max(dot(d,sunDir),0.),md=max(dot(d,moonDir),0.);
  c+=vec3(1.,.67,.32)*pow(sd,28.)*.42*day;
- c+=vec3(.72,.81,1.)*smoothstep(.99989,.99996,md)*(0.65+0.35*noise2(d.xy*430.));
+ c+=vec3(.72,.81,1.)*smoothstep(.99989,.99996,md)*smoothstep(0.,.025,moonDir.z)
+    *(0.65+0.35*noise2(d.xy*430.));
  c+=vec3(.6,.76,.96)*step(.9986,hash(floor(d.xy/(.7+abs(d.z))*650.)))*(1.-day)*smoothstep(.05,.3,d.z);
  vec2 field=d.xy/max(.045,d.z)*1.45+-cloudTravel*.001;
  float clouds=smoothstep(.51-.14*storm,.72-.18*storm,cloud(field))*smoothstep(.025,.22,d.z);
@@ -454,6 +455,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  U.subPortCount={value:0};
  U.subPorts={value:new Float32Array(40)};
  U.subForwards={value:new Float32Array(30)};
+ U.nearHousing={value:0};
  U.islandBedMap={value:islandBed.texture};U.islandBedBounds={value:islandBed.bounds};
  const swimmerWater=makeSwimmerWater(THREE,U);
  const skyTarget=new THREE.WebGLRenderTarget(512,192,{type:THREE.HalfFloatType});
@@ -723,7 +725,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  fragmentShader:lookup+oceanRippleGLSL+skyNoiseGLSL+field+foamPatchGLSL+`
  uniform sampler2D windMap,foamTexture,whitecapMap,swimmerFoam; uniform vec3 whitecapBounds; uniform float windFieldActive,windBlend,referenceWind,windPeriod,rippleScale;
  uniform vec3 underwaterFogColor;uniform float underwaterFogDensity;
- uniform highp sampler2D reflection,reflectionDepth,transmission; uniform mat4 mirrorMatrix,mirrorInverse;uniform vec2 viewport; uniform float under,wind,bearing;varying vec3 wp;
+ uniform highp sampler2D reflection,reflectionDepth,transmission; uniform mat4 mirrorMatrix,mirrorInverse;uniform vec2 viewport,reflectionSize; uniform float under,wind,bearing;varying vec3 wp;
  #ifndef DISABLE_STERN_FOAM
  uniform sampler2D sternFoamMap;
  uniform vec4 sternFoamRegion;
@@ -798,35 +800,59 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    return f*d*v*nl;
  }
  float viewDepth(float z){return cameraRange.x*cameraRange.y/(cameraRange.y-z*(cameraRange.y-cameraRange.x));}
+ float reflectionCoverage(vec2 uv,vec3 surface,vec3 ray,float onMiss){
+   float depth=texture2D(reflectionDepth,uv).r;
+   if(depth>=1.)return onMiss;
+   vec4 hit=mirrorInverse*vec4(2.*uv-1.,2.*depth-1.,1.);
+   if(abs(hit.w)<=.00001)return onMiss;
+   vec3 point=hit.xyz/hit.w;
+   return smoothstep(-.015,.015,point.z-heightAt(point.xy))
+     *smoothstep(-.045,-.005,dot(point-surface,ray));
+ }
+ vec4 reflectionTap(vec2 uv,vec3 surface,vec3 ray){
+   vec4 color=textureLod(reflection,uv,0.);
+   return color.a>.001?color*reflectionCoverage(uv,surface,ray,0.):vec4(0.);
+ }
+ // Filter premultiplied, depth-tested reflection samples. A texel outside a
+ // hull silhouette contains no hit even if a neighbouring color blends into it.
+ vec4 filteredReflection(vec2 uv,vec3 surface,vec3 ray){
+   vec2 pixel=uv*reflectionSize-.5,f=fract(pixel),texel=1./reflectionSize;
+   vec2 lo=(floor(pixel)+.5)*texel;
+   vec4 a=reflectionTap(lo,surface,ray);
+   vec4 b=reflectionTap(lo+vec2(texel.x,0.),surface,ray);
+   vec4 c=reflectionTap(lo+vec2(0.,texel.y),surface,ray);
+   vec4 d=reflectionTap(lo+texel,surface,ray);
+   return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+ }
  // Unresolved refraction spreads a submerged detail over more pixels with
  // depth and surface slope variance. Retain the mean water radiance.
- float transmissionDetail(float path,float variance){return exp(-5.*variance*min(9.,path));}
+ float transmissionScattering(float path,float variance){return 5.*variance*min(9.,path);}
  // Reconstruct color after the waterline test and attenuation of each texel.
  // Interpolating a hull depth with the distant seabed invents water between them.
- vec4 throughSample(vec2 uv,float surface,float rayScale,float edgeWidth,vec3 waterColor,vec2 bubbleLayer){
+ vec4 throughSample(vec2 uv,float surface,float rayScale,float edgeWidth,vec3 waterColor,vec2 bubbleLayer,float variance){
    float dz=viewDepth(texture2D(transmissionDepth,uv).r)-surface;
    if(dz<=-edgeWidth)return vec4(0.);
    float behind=smoothstep(-edgeWidth,edgeWidth,dz);
    float path=max(0.,dz*rayScale);
    if(path>=32.)return vec4(0.,0.,0.,behind);
-   // A thin layer of breaking-wave bubbles extinguishes transmitted detail.
-   float opticalDepth=bubbleLayer.x*min(path,bubbleLayer.y);
+   // Include the water path of this sample, even when the bend is limited.
+   float opticalDepth=bubbleLayer.x*min(path,bubbleLayer.y)+transmissionScattering(path,variance);
    vec3 attenuation=exp(-waterExtinction*path-opticalDepth)*(1.-smoothstep(16.,32.,path));
    return vec4(behind*attenuation*(texture2D(transmission,uv).rgb-waterColor),behind);
  }
- vec4 filteredThrough(vec2 uv,float surface,float rayScale,float edgeWidth,vec3 waterColor,vec2 bubbleLayer){
+ vec4 filteredThrough(vec2 uv,float surface,float rayScale,float edgeWidth,vec3 waterColor,vec2 bubbleLayer,float variance){
    vec2 pixel=uv*transmissionSize-.5,f=fract(pixel),texel=1./transmissionSize;
    vec2 lo=(floor(pixel)+.5)*texel;
-   vec4 a=throughSample(lo,surface,rayScale,edgeWidth,waterColor,bubbleLayer);
-   vec4 b=throughSample(lo+vec2(texel.x,0.),surface,rayScale,edgeWidth,waterColor,bubbleLayer);
-   vec4 c=throughSample(lo+vec2(0.,texel.y),surface,rayScale,edgeWidth,waterColor,bubbleLayer);
-   vec4 d=throughSample(lo+texel,surface,rayScale,edgeWidth,waterColor,bubbleLayer);
+   vec4 a=throughSample(lo,surface,rayScale,edgeWidth,waterColor,bubbleLayer,variance);
+   vec4 b=throughSample(lo+vec2(texel.x,0.),surface,rayScale,edgeWidth,waterColor,bubbleLayer,variance);
+   vec4 c=throughSample(lo+vec2(0.,texel.y),surface,rayScale,edgeWidth,waterColor,bubbleLayer,variance);
+   vec4 d=throughSample(lo+texel,surface,rayScale,edgeWidth,waterColor,bubbleLayer,variance);
    return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
  }
  // At long range a submerged fin can occupy only a few capture texels.
  // A quadratic B-spline averages their depth-tested contributions without
  // creating intermediate depths or bleeding a dry silhouette into the water.
- vec4 distantThrough(vec2 uv,float surface,float rayScale,float edgeWidth,vec3 waterColor,vec2 bubbleLayer,float strength){
+ vec4 distantThrough(vec2 uv,float surface,float rayScale,float edgeWidth,vec3 waterColor,vec2 bubbleLayer,float variance,float strength){
    vec2 pixel=uv*transmissionSize-.5;
    vec2 centre=floor(pixel+.5),d=pixel-centre;
    vec2 lo=mix(max(vec2(0.),-d),.5*(.5-d)*(.5-d),strength);
@@ -837,7 +863,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      float wy=j<0?lo.y:j>0?hi.y:mid.y;
      for(int i=-1;i<=1;i++){
        float wx=i<0?lo.x:i>0?hi.x:mid.x;
-       total+=wx*wy*throughSample((centre+vec2(float(i),float(j))+.5)*texel,surface,rayScale,edgeWidth,waterColor,bubbleLayer);
+       total+=wx*wy*throughSample((centre+vec2(float(i),float(j))+.5)*texel,surface,rayScale,edgeWidth,waterColor,bubbleLayer,variance);
      }
    }
    return total;
@@ -845,6 +871,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  uniform int subPortCount;
  uniform vec4 subPorts[10];
  uniform vec3 subForwards[10];
+ uniform float nearHousing;
  bool subWaterExcluded(vec3 surface){
    for(int i=0;i<10;++i){
      if(i>=subPortCount)break;
@@ -881,6 +908,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    #endif
    vec4 swimmer=wildlifeWave(wp.xy);
    d+=swimmer.zw;
+   vec2 displacementSlope=d;
    d+=rippleScale*fade*rippleSlope(wp.xy,tm,baseDir,rippleWind)*(.62+1.02*windChop+.94*puff)*mix(1.,.24,lull);
    // Resolve fine wind rows nearby; their aggregate roughness stays visible farther out.
    float ripplePhase=12.*p.x+1.9*p.y-11.*tm+.8*sin(1.6*p.y+.5*tm);
@@ -969,7 +997,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
        vec3 bottomLight=exp(-waterExtinction*(depth/downCos+viewPath)-bubbleLayer.x*min(viewPath,bubbleLayer.y));
        vec3 sand=vec3(.30,.39,.29);
        waterColor=mix(waterColor,sand,day*(1.-.72*storm)*bottomLight*(1.-smoothstep(3.5,10.,depth))
-         *transmissionDetail(viewPath,refractionVariance));
+         *exp(-transmissionScattering(viewPath,refractionVariance)));
        // Shallow crests break when their height is a significant fraction
        // of the local depth. Keep the foam on those crests.
        float crest=wp.z-tide;
@@ -1004,22 +1032,18 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      float mirrorVisible=step(.001,mirrorRay.w)*smoothstep(0.,.018,min(mirrorMargin.x,mirrorMargin.y));
      // Broaden reflected detail where the pixel spans several short ripples.
      float mirrorBlur=smoothstep(6.,20.,eyeDistance)*(.65+1.4*roughSea*subpixel)*mix(1.,.22,lull);
-     vec4 objects=texture2D(reflection,clamp(uv,.001,.999),mirrorBlur)*mirrorVisible;
+     vec2 mirrorUV=clamp(uv,.001,.999);
+     vec4 objects=texture2D(reflection,mirrorUV,mirrorBlur)*mirrorVisible;
      if(objects.a>.001 && eyeDistance<80.){
-       float depth=texture2D(reflectionDepth,clamp(uv,.001,.999)).r;
-       vec4 hit=mirrorInverse*vec4(2.*uv-1.,2.*depth-1.,1.);
-       if(depth<1. && abs(hit.w)>.00001){
-         vec3 worldHit=hit.xyz/hit.w;
-         float forward=dot(worldHit-wp,ref);
-         objects*=smoothstep(-.015,.015,worldHit.z-heightAt(worldHit.xy))
-           *smoothstep(-.045,-.005,forward);
-       }
+       float sharp=nearHousing*(1.-smoothstep(8.,16.,eyeDistance));
+       if(sharp<1.)objects*=reflectionCoverage(mirrorUV,wp,ref,1.);
+       if(sharp>0.)objects=mix(objects,mirrorVisible*filteredReflection(mirrorUV,wp,ref),sharp);
      }
      vec3 reflected=reflectedSky*(1.-objects.a)+objects.rgb;
      // Compare both depths in the camera that captured the seabed.
      vec4 captureClip=throughMatrix*vec4(wp,1.);
      vec2 screen=captureClip.xy/max(.001,captureClip.w)*.5+.5;
-     vec3 bentRay=refract(-eye,n,1./waterIOR),levelRay=refract(-eye,levelNormal,1./waterIOR);
+     vec3 levelRay=refract(-eye,levelNormal,1./waterIOR);
      float surfaceDepth=captureClip.w;
      float rayScale=length(throughEye-wp)/max(.01,surfaceDepth);
      float straightDepth=viewDepth(texture2D(transmissionDepth,clamp(screen,.001,.999)).r);
@@ -1027,6 +1051,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      // At a narrow guard or skid a neighbouring depth texel can belong to the
      // seabed, moving a near-surface object's refracted silhouette several metres.
      // Bound the bend by the short water path where a ray crosses a Piccard.
+     float housingCoverage=0.;
      for(int i=0;i<10;++i){
        if(i>=subPortCount)break;
        float scale=subPorts[i].w/.168;
@@ -1035,38 +1060,46 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
        float rad2=max(0.,dot(towardBody,towardBody)-along*along);
        float weight=(1.-smoothstep(.60*scale*scale,scale*scale,rad2))*smoothstep(-.95*scale,-.70*scale,along);
        opticalPath=mix(opticalPath,min(opticalPath,max(.04*scale,along+.25*scale)),weight);
+       housingCoverage=max(housingCoverage,weight);
      }
+     // A deep sample spans many short ripples. Their unresolved slopes reduce
+     // contrast in throughSample instead of dragging the same texel into ribbons.
+     vec2 pathSlope=mix(d,displacementSlope,.8*smoothstep(.75,5.,opticalPath));
+     vec3 bentRay=refract(-eye,normalize(vec3(-pathSlope,1.)),1./waterIOR);
      vec4 refractedClip=captureClip+throughMatrix*vec4(.60*opticalPath*(bentRay-levelRay),0.);
      vec2 refrUV=clamp(refractedClip.xy/max(.001,refractedClip.w)*.5+.5,.001,.999);
      float edgeWidth=max(.008,.5*fwidth(surfaceDepth));
      #ifdef MOBILE_WATER
-     vec4 transmitted=filteredThrough(refrUV,surfaceDepth,rayScale,edgeWidth,waterColor,bubbleLayer);
+     vec4 transmitted=filteredThrough(refrUV,surfaceDepth,rayScale,edgeWidth,waterColor,bubbleLayer,refractionVariance);
      #else
      vec2 samplePixel=refrUV*transmissionSize;
      float footprint=max(length(dFdx(samplePixel)),length(dFdy(samplePixel)));
      float centrePath=max(0.,(viewDepth(texture2D(transmissionDepth,refrUV).r)-surfaceDepth)*rayScale);
      float blur=clamp(smoothstep(14.,38.,eyeDistance)*smoothstep(.6,3.,centrePath)
                       +.35*smoothstep(.75,2.,footprint),0.,1.);
+     // Soften magnified texels around the housing without increasing the
+     // resolution of the full-scene transmission capture.
+     blur=max(blur,.8*housingCoverage*(1.-smoothstep(.7,1.2,footprint)));
      vec4 transmitted=blur>.025
-       ?distantThrough(refrUV,surfaceDepth,rayScale,edgeWidth,waterColor,bubbleLayer,blur)
-       :filteredThrough(refrUV,surfaceDepth,rayScale,edgeWidth,waterColor,bubbleLayer);
+       ?distantThrough(refrUV,surfaceDepth,rayScale,edgeWidth,waterColor,bubbleLayer,refractionVariance,blur)
+       :filteredThrough(refrUV,surfaceDepth,rayScale,edgeWidth,waterColor,bubbleLayer,refractionVariance);
      #endif
      // A bent ray can land on the dry hull. Refill uncovered samples using
      // the straight ray, preserving the water path of each underlying texel.
      if(transmitted.a<.995){
-       vec4 straight=filteredThrough(screen,surfaceDepth,rayScale,edgeWidth,waterColor,bubbleLayer);
+       vec4 straight=filteredThrough(screen,surfaceDepth,rayScale,edgeWidth,waterColor,bubbleLayer,refractionVariance);
        transmitted.rgb+=straight.rgb*max(0.,straight.a-transmitted.a)/max(.001,straight.a);
      }
      vec2 frameMargin=min(screen,1.-screen);
      float visible=smoothstep(0.,.025,min(frameMargin.x,frameMargin.y))*step(.001,surfaceDepth);
-     color=mix(waterColor+visible*transmissionDetail(opticalPath,refractionVariance)*transmitted.rgb,reflected,fres);
+     color=mix(waterColor+visible*transmitted.rgb,reflected,fres);
      #endif
      // Rough patches scatter more light away from the view. Keep direct sun
      // glitter and foam above the darker surface so gusts are legible at sea level.
      color*=mix(vec3(1.),vec3(.62,.70,.75),puff*mix(.60,1.,day));
      float specular=sunReflection(n,eye,.0018+slopeVariance*(.04+.56*subpixel));
      if(specular>.00015)color+=vec3(4.4,3.8,2.8)*sampleSky(sunDir).a*specular;
-     color+=vec3(.62,.7,1.)*pow(max(dot(ref,moonDir),0.),260.);
+     color+=vec3(.62,.7,1.)*smoothstep(0.,.025,moonDir.z)*pow(max(dot(ref,moonDir),0.),260.);
      // Fresh foam travels with the crest. Older foam travels with the surface
      // drift and stretches downwind into streaks separated by clear water.
      float detail=1.-smoothstep(.08,.55,length(fwidth(wp.xy)));
@@ -1228,6 +1261,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  // Mip-filter thin silhouettes as ripple distortion minifies the reflected image.
  reflectRT.depthTexture=new THREE.DepthTexture(512,320,THREE.UnsignedIntType);
  U.reflectionDepth={value:reflectRT.depthTexture};U.mirrorInverse={value:new THREE.Matrix4()};
+ U.reflectionSize={value:new THREE.Vector2(512,320)};
  reflectRT.texture.generateMipmaps=true;
  reflectRT.texture.minFilter=THREE.LinearMipmapLinearFilter;
  throughRT.depthTexture=new THREE.DepthTexture(512,320,THREE.UnsignedIntType);
@@ -1305,6 +1339,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
        if(Math.hypot(camera.position.x-ports[4*i],camera.position.y-ports[4*i+1],
          camera.position.z-ports[4*i+2])<16){closeHousing=true;break;}
      }
+     U.nearHousing.value=Number(closeHousing);
      const view=U.viewport.value,nearScale=Math.min(1,768/Math.max(1,view.x,view.y));
      const width=closeHousing?Math.max(baseThroughWidth,Math.round(nearScale*view.x)):baseThroughWidth;
      const height=closeHousing?Math.max(baseThroughHeight,Math.round(nearScale*view.y)):baseThroughHeight;
@@ -1388,6 +1423,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    const scale=captureScale*ratio;
    const width=Math.round(512*scale),height=Math.round(320*scale);
    reflectRT.setSize(simpleCapture?256:width,simpleCapture?160:height);
+   U.reflectionSize.value.set(reflectRT.width,reflectRT.height);
    baseThroughWidth=Math.max(320,width);baseThroughHeight=Math.max(200,height);
    throughRT.setSize(baseThroughWidth,baseThroughHeight);U.transmissionSize.value.set(baseThroughWidth,baseThroughHeight);
  }

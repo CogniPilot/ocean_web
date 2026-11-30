@@ -81,7 +81,7 @@ export function wildlifeWater(T,uniforms,load=loadInstance,halfFloat=false){
     const field=current.field??=new Float64Array(3*count);
     m.get('field',field);
     const halfSpan=(n-1)*p.cell/2;
-    current.inspection={id,sources,east:center[0]-halfSpan,north:center[1]-halfSpan,
+    current.inspection={id,sources:Float64Array.from(sources),east:center[0]-halfSpan,north:center[1]-halfSpan,
       length:n*p.cell,size:n,stride:2,bounded:true,heightAt:heightReaders[i]};
     for(let k=0;k<count;k++){
       const out=4*(current.region.w*count+k);
@@ -114,8 +114,15 @@ export function wildlifeWater(T,uniforms,load=loadInstance,halfFloat=false){
   function inspection(kind,id){
     const i=kind==='whale'?0:1,p=patches[i];
     if(p.id!==id)return null;
-    if(p.current.inspection?.id===id)return p.current.inspection;
-    return mix.getComponent(i)<1&&p.previous.inspection?.id===id?p.previous.inspection:null;
+    const a=mix.getComponent(i),current=p.current.inspection,previous=p.previous.inspection;
+    if(current?.id!==id)return a<1&&previous?.id===id?previous:null;
+    if(a>=1||previous?.id!==id)return current;
+    // Solver patches recenter in whole cells. Present both the grid anchor and
+    // its source markers between packet centers, just like the visible wake.
+    const sources=p.inspectionSources??=new Float64Array(current.sources.length);
+    for(let k=0;k<sources.length;k++)sources[k]=T.MathUtils.lerp(previous.sources[k],current.sources[k],a);
+    return {...current,sources,east:T.MathUtils.lerp(previous.east,current.east,a),
+      north:T.MathUtils.lerp(previous.north,current.north,a)};
   }
   function elevation(x,y){
     let z=0;

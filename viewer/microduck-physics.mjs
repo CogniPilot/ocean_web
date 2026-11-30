@@ -1,0 +1,198 @@
+import {islandObstacleSlots} from './island-obstacles.mjs';
+
+export const microduckModel='MicroduckWholeSystem';
+export const microduckDt=.02;
+const assets=new URL('./microduck/',import.meta.url);
+const indexed=(name,length)=>Array.from({length},(_,i)=>name+'['+(i+1)+']');
+const bodyNames=Array.from({length:15},(_,i)=>[
+  ...Array.from({length:3},(_,j)=>'bodyPosition['+(i+1)+','+(j+1)+']'),
+  ...Array.from({length:9},(_,j)=>'bodyRotation['+(i+1)+','+(Math.floor(j/3)+1)+','+(j%3+1)+']')
+]).flat();
+const controlNames=['forwardVelocity','lateralVelocity','steeringRate',...indexed('previousPolicyAction',14),
+  ...indexed('previousCommand',3),'hasPreviousPositionCommand',...indexed('previousPositionCommand',15),
+  ...indexed('policyAction',14),'usePolicyController','usePolicyPosition'];
+const actionFiles={stand:'BEST_alpha_stand.onnx',sit:'BEST_alpha_sitstand.onnx',
+  kickLeft:'ball_kick_left.onnx',kickRight:'ball_kick_right.onnx',roller:'BEST_roller.onnx',crouch:'BEST_roller_crouch.onnx'};
+const policyJoint=[0,1,2,3,4,5,6,7,8,10,11,12,13,14];
+const policyCommandOffset=48;
+const flatMatrix=(name,rows,columns)=>Array.from({length:rows},(_,i)=>
+  Array.from({length:columns},(_,j)=>`${name}[${i+1},${j+1}]`)).flat();
+
+const runtimes=new Map();
+const contactForces=['plant.leftSoleContact.fz','plant.rightSoleContact.fz'];
+const probeNames=flatMatrix('groundProbe',17,3);
+const collisionOutputs=['groundShapes','headGroundWire','selfShapes','selfContactStatus','obstacleContactStatus'];
+const islandObstacles=['obstacleBoxes','obstacleCapsules'];
+const rollerOutputs=['wheelPose','wheelRate','wheelLoad','wheelProbe','wheelDimensions'];
+async function loadRuntime(terrain,rollers){
+  const directory=new URL(rollers?'rollers/':terrain?'island/':'prebuilt/',assets);
+  const [{loadFmuIndex,openFmuSession},{modelOptions},{wholeModelOptions,PAGE_FIXED_VALUES,scalarNames},ort,response]=await Promise.all([
+    import(new URL('fmu-session.js',assets)),import(new URL('simulation-options.js',assets)),import(new URL('fmu-page-contract.js',assets)),
+    import(new URL('vendor/onnxruntime-1.31.1/ort.js',assets)),fetch(new URL('manifest.json',directory),{cache:'no-cache'})
+  ]);
+  if(!response.ok)throw Error('MicroDuck runtime manifest could not be loaded');
+  const manifest=await response.json(),offer=terrain?manifest:manifest.models.MicroduckJawLocked.fmu;
+  const base=new URL(offer.index,directory);
+  const vendor=new URL('vendor/onnxruntime-1.31.1/',assets);
+  ort.env.wasm.numThreads=1;
+  ort.env.wasm.wasmPaths={
+    mjs:new URL('ort-wasm-simd-threaded.js',vendor).href,wasm:new URL('ort-wasm-simd-threaded.wasm',vendor).href
+  };
+  const actions=new Map();
+  function motionPolicy(motion){
+    if(!actions.has(motion)){
+      const url=motion==='walk'?new URL('policies/velstand.onnx',assets):
+        new URL('assets/microduck-policies/'+actionFiles[motion],import.meta.url);
+      actions.set(motion,ort.InferenceSession.create(url.href,{executionProviders:['wasm']}));
+    }
+    return actions.get(motion);
+  }
+  const [index]=await Promise.all([loadFmuIndex(base,offer.sha256),motionPolicy(rollers?'roller':'walk')]);
+  if(terrain&&!rollers){
+    for(const motion of ['stand','sit']){
+      void motionPolicy(motion).catch(error=>{
+        actions.delete(motion);
+        console.warn('MicroDuck '+motion+' policy preload:',error);
+      });
+    }
+  }
+  const extras=rollers?[...collisionOutputs,...rollerOutputs]:collisionOutputs;
+  const collisions=terrain?index.variables.filter(variable=>extras.includes(variable.name))
+    .map(({name,dimensions})=>[name,scalarNames(name,dimensions)]):[];
+  const obstacleInputs=terrain&&islandObstacles.every(name=>index.variables.some(variable=>variable.name===name))?
+    islandObstacles.flatMap(name=>flatMatrix(name,islandObstacleSlots,7)):[];
+  const {parameters}=wholeModelOptions(modelOptions('MicroduckJawLocked'));
+  if(rollers){parameters['plant.leftSoleContact.k']=0;parameters['plant.rightSoleContact.k']=0;}
+  const options={parameters,fixedValues:PAGE_FIXED_VALUES};
+  let direct;
+  function warm(){
+    if(!terrain||!offer.browser)return;
+    direct??=import('./microduck-direct.mjs').then(({prepareMicroduckDirect})=>prepareMicroduckDirect(directory,offer.browser))
+      .catch(error=>{console.warn('MicroDuck direct runtime:',error);});
+    return direct;
+  }
+  async function open(){
+    const create=await warm();
+    if(create){
+      try{return await create(options);}
+      catch(error){console.warn('MicroDuck direct initialization:',error);}
+    }
+    return openFmuSession({index,base,...options});
+  }
+  return {open,warm,
+    motionPolicy,collisions,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
+}
+
+function runtimeFor(terrain,rollers){
+  const key=rollers?'rollers':terrain?'island':'flat';
+  if(!runtimes.has(key))runtimes.set(key,loadRuntime(terrain,rollers).catch(error=>{runtimes.delete(key);throw error;}));
+  return runtimes.get(key);
+}
+
+export async function preloadMicroduck(rollers){
+  await (await runtimeFor(true,rollers)).warm();
+}
+
+export async function openMicroduck(terrain=false,rollers=false){
+  const {open,motionPolicy,collisions,obstacleInputs,tensor}=await runtimeFor(terrain,rollers);
+  const model=await open();
+  let bind,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
+  let obstacleBinding,obstacleValues;
+  const inputs=new Float64Array(controlNames.length);
+  const directInputs=new Float64Array(17);
+  const encode=names=>JSON.stringify(names);
+  function bindValues(){
+    bind=model.bind_inputs(encode(controlNames));
+    observe=model.bind_outputs(encode(indexed('policyObservation',61)));
+    commands=model.bind_outputs(encode([...indexed('filteredCommand',3),...indexed('positionCommand',15)]));
+    poses=model.bind_outputs(encode([...bodyNames,'fallen',...(terrain?[...probeNames,...contactForces]:[]),
+      ...collisions.flatMap(([,names])=>names)]));
+    if(terrain){
+      ground=model.bind_inputs(encode([...indexed('groundHeight',17),...(rollers?indexed('wheelGroundHeight',4):[])]));
+      if(obstacleInputs.length)obstacleBinding=model.bind_inputs(encode(obstacleInputs));
+      if(obstacleBinding!==undefined&&obstacleValues)model.write_bound(obstacleBinding,obstacleValues);
+      direct=model.bind_inputs(encode([...indexed('policyPosition',15),'usePolicyController','usePolicyPosition']));
+      holdPosition=model.bind_outputs(encode(indexed('commandedPosition',15)));
+      homes=model.read_bound(model.bind_outputs(encode(indexed('policyJointHome',14))));
+      directInputs.fill(0);directInputs[16]=1;
+    }
+    priorMotion='walk';
+    clockStart=model.time();stepIndex=0;
+    inputs.fill(0);inputs[inputs.length-2]=inputs[inputs.length-1]=1;
+  }
+  function frame(){
+    const values=model.read_bound(poses);
+    if(!values.every(Number.isFinite))throw Error('Nonfinite MicroDuck pose');
+    const sample={rig:values.slice(0,180),fallen:!!values[180],time:model.time()};
+    if(terrain){
+      sample.probes=values.slice(181,232);sample.soleForces=values.slice(232,234);
+      let offset=234;
+      for(const [key,names] of collisions){sample[key]=values.slice(offset,offset+names.length);offset+=names.length;}
+      if(rollers){
+        sample.soleForces=new Float64Array([sample.wheelLoad[0]+sample.wheelLoad[1],sample.wheelLoad[2]+sample.wheelLoad[3]]);
+        sample.rollers=true;
+      }
+    }
+    return sample;
+  }
+  async function infer(motion,observation){
+    const policy=await motionPolicy(motion);
+    const result=await policy.run({[policy.inputNames[0]]:tensor(observation)});
+    const actions=result[policy.outputNames[0]]?.data;
+    if(actions?.length!==14||!actions.every(Number.isFinite))throw Error('Invalid MicroDuck '+motion+' policy output');
+    return actions;
+  }
+  function step(){
+    // Match the scheduled policy clock at every communication boundary.
+    model.advance_to(clockStart+(stepIndex+1)*microduckDt);
+    stepIndex++;
+  }
+  async function moveDirect(motion,twist){
+    if(motion==='hold'){
+      if(priorMotion!=='hold')directInputs.set(model.read_bound(holdPosition));
+    }else{
+      if(motion!==priorMotion&&(motion==='stand'||motion==='sit'))inputs.fill(0,3,17);
+      inputs[inputs.length-2]=0;
+      model.write_bound(bind,inputs);
+      const observation=model.read_bound(observe);
+      observation.set(motion==='roller'?[Math.max(-.5,Math.min(.6,twist[0])),0,Math.max(-.3,Math.min(.3,twist[2]))]:twist,
+        policyCommandOffset);
+      const actions=await infer(motion,observation);
+      // Pollen's simulator uses unit-scale radians relative to the standing pose.
+      // The FMU still computes the servo drive, joint stops and contact response.
+      for(let joint=0;joint<policyJoint.length;joint++)directInputs[policyJoint[joint]]=homes[joint]+actions[joint];
+      inputs.set(actions,3);
+    }
+    model.write_bound(direct,directInputs);
+    step();
+    inputs.set(directInputs.subarray(0,15),21);
+    inputs[20]=1;
+  }
+  try{bindValues();}catch(error){model.free();throw error;}
+  return {frame,reset(){model.reset();bindValues();return frame();},setObstacles(values){
+    obstacleValues=values;
+    if(obstacleBinding!==undefined)model.write_bound(obstacleBinding,values);
+  },async advance(twist,heights,motion='walk'){
+    if(ground!==undefined)model.write_bound(ground,heights);
+    if(rollers&&motion==='walk')motion='roller';
+    if(terrain&&motion!=='walk'){
+      await moveDirect(motion,twist);
+      priorMotion=motion;
+      return frame();
+    }
+    if(priorMotion==='sit'||priorMotion==='stand')inputs.fill(0,3,17);
+    if(priorMotion!=='walk')inputs.fill(0,17,20);
+    priorMotion='walk';
+    inputs[inputs.length-2]=1;
+    inputs.set(twist,0);
+    model.write_bound(bind,inputs);
+    const actions=await infer('walk',model.read_bound(observe));
+    inputs.set(actions,36);
+    model.write_bound(bind,inputs);
+    const mapped=model.read_bound(commands);
+    step();
+    inputs.set(actions,3);inputs.set(mapped.subarray(0,3),17);
+    inputs[20]=1;inputs.set(mapped.subarray(3),21);
+    return frame();
+  },close:()=>model.free()};
+}

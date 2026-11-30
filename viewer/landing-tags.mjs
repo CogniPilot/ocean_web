@@ -28,20 +28,23 @@ export function padLayout(site,width,length){
   });
 }
 
-export function padMaterial(T,site,width,length){
+export function padMaterial(T,tags,width,length,roofWidth=width,roofLength=length){
   const canvas=document.createElement('canvas');
-  canvas.width=512;canvas.height=Math.round(512*length/width);
+  canvas.width=512;canvas.height=Math.round(512*roofLength/roofWidth);
   const context=canvas.getContext('2d');
-  context.fillStyle='#202c32';context.fillRect(0,0,canvas.width,canvas.height);
+  const scaleX=canvas.width/roofWidth,scaleY=canvas.height/roofLength;
+  const borderX=(roofWidth-width)*scaleX/2,borderY=(roofLength-length)*scaleY/2;
+  context.fillStyle='#f3efde';context.fillRect(0,0,canvas.width,canvas.height);
+  context.fillStyle='#202c32';context.fillRect(borderX,borderY,width*scaleX,length*scaleY);
   context.imageSmoothingEnabled=false;
   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
-  for(const tag of padLayout(site,width,length)){
+  for(const tag of tags){
     const asset=new URL('./assets/landing-tags/'+tag.id+'.png',import.meta.url);
     asset.search=new URL(import.meta.url).search;
     const image=new Image();
     image.onload=()=>{
-      const scale=canvas.width/width,size=tag.size*scale;
-      context.drawImage(image,canvas.width/2+tag.x*scale-size/2,canvas.height/2-tag.y*scale-size/2,size,size);
+      context.drawImage(image,canvas.width/2+(tag.x-tag.size/2)*scaleX,
+        canvas.height/2-(tag.y+tag.size/2)*scaleY,tag.size*scaleX,tag.size*scaleY);
       texture.needsUpdate=true;
     };
     image.src=asset.href;

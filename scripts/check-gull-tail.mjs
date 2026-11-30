@@ -1,7 +1,6 @@
 // Exercise tail loading, kinematics, and the multiplayer presentation pose.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {birdMesh,GullTrack} from '../viewer/gull.mjs';
@@ -9,7 +8,7 @@ import {birdMesh,GullTrack} from '../viewer/gull.mjs';
 const runtime=process.argv[2]?pathToFileURL(resolve(process.argv[2],'instance.mjs')):new URL('../viewer/fmi3/instance.mjs',import.meta.url);
 const {loadInstance}=await import(runtime.href);
 const open=inputs=>loadInstance('HerringGull',inputs,async url=>new Response(await readFile(url)));
-const three=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+import * as three from '../viewer/vendor/three.module.mjs';
 const T={...three,TextureLoader:class{load(){return new three.Texture();}}};
 const telemetry=['x','wings','memory','surfaceMotion','joints','flowMemory','lateralSpeed','paddleState','webSpread','launchWakePower','tailState'];
 

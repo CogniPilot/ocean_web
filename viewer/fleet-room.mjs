@@ -2,7 +2,7 @@
 export function joinFleetRoom(transport,config,name,callbacks){
   let bus;
   try{bus=new BroadcastChannel('ocean-web/'+config.appId+'/'+name);}catch{}
-  const self=transport.selfId,local=new Map(),online=new Map(),actions=new Map();
+  const self=transport.selfId,local=new Map(),online=new Map(),actions=new Map(),excluded=new Set();
   let closed=false,recovery,recoverAt=Infinity,discovery;
   // Normal pose traffic is 10 Hz. Leave room for habitat snapshots and
   // reliable updates while bounding gameplay handler work for each peer.
@@ -25,7 +25,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
       const remote=network.makeAction(name);
       const action={
         async send(data,{target}={}){
-          if(closed)return;
+          if(closed||excluded.has(target))return;
           if(bus&&(!target?local.size:local.has(target)))post('data',target,name,data);
           if(local.has(target))return;
           if(!latest){
@@ -63,6 +63,13 @@ export function joinFleetRoom(transport,config,name,callbacks){
         network.reannounce();
       },wait);
     },
+    exclude(id){
+      excluded.add(id);
+      const link=online.get(id),hadLocal=local.delete(id);
+      online.delete(id);
+      link?.connection?.close();
+      if(link||hadLocal)room.onPeerLeave?.(id);
+    },
     leave(){
       if(closed)return;
       closed=true;
@@ -87,6 +94,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
   }
   network.onPeerJoin=id=>{
     if(closed||online.has(id))return;
+    if(excluded.has(id)){network.getPeers()[id]?.close();return;}
     online.set(id,{connection:network.getPeers()[id]});
     if(!local.has(id))room.onPeerJoin?.(id);
   };
@@ -108,7 +116,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
   let heartbeat;
   if(bus){
     bus.onmessage=({data:msg})=>{
-      if(closed||!msg||typeof msg.from!=='string'||msg.from===self||(msg.target&&msg.target!==self))return;
+      if(closed||!msg||typeof msg.from!=='string'||msg.from===self||excluded.has(msg.from)||(msg.target&&msg.target!==self))return;
       const id=msg.from;
       if(msg.type==='bye'){forgetLocal(id);return;}
       if(msg.type==='hello')post('here',id);

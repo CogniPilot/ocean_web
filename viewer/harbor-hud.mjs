@@ -3,8 +3,9 @@ const panelNames={
   cruiserCameras:'Underwater cameras',fishFinder:'Fish finder',racePanel:'Race clock and results',
   fleetRoster:'Players and NPCs',roomChat:'Room chat'
 };
+const collapsiblePanels=new Set(['racePanel','fleetRoster']);
 
-const shortcuts={play:"Pause or resume",sound:"Sound effects",hudMusic:"Music",resetSimulation:"Respawn",fleetButton:"Fleet",openChat:"Chat",mainMenu:"Main menu"};
+const shortcuts={play:"Pause or resume",sound:"Mute audio",hudMusic:"Radio",resetSimulation:"Respawn",fleetButton:"Fleet",openChat:"Chat",mainMenu:"Main menu"};
 
 export function harborHud(signal,role){
   const byId=id=>document.getElementById(id);
@@ -36,16 +37,6 @@ export function harborHud(signal,role){
   const compassDefault=role==='boat'||role==='drone';
   const audioShortcuts=new Set(['sound','hudMusic']);
   const pinned=id=>enabled('pin-'+id,audioShortcuts.has(id));
-  const music=byId('music'),musicShortcut=byId('hudMusic');
-  function syncMusic(){
-    musicShortcut.setAttribute('aria-pressed',music.getAttribute('aria-pressed')??'false');
-    musicShortcut.title=music.title;
-  }
-  syncMusic();
-  const musicState=new MutationObserver(syncMusic);
-  musicState.observe(music,{attributes:true,attributeFilter:['aria-pressed','title']});
-  musicShortcut.addEventListener('click',()=>music.click(),{signal});
-  signal.addEventListener('abort',()=>musicState.disconnect(),{once:true});
   function placeShortcuts(){
     const actions=byId('hudActions'),bar=byId('hudMore').parentElement;
     for(const id of Object.keys(shortcuts)){
@@ -66,19 +57,19 @@ export function harborHud(signal,role){
   }
   function setPanelVisible(id,visible){
     const details=byId(id);
-    if(id==='racePanel')details.dataset.hudDismissed=String(!visible);
-    details.open=visible&&(id!=='racePanel'||enabled('racePanelExpanded',true));
+    const collapsible=collapsiblePanels.has(id);
+    if(collapsible)details.dataset.hudDismissed=String(!visible);
+    details.open=visible&&(!collapsible||enabled(id+'Expanded',true));
   }
-  const panelVisible=id=>id==='racePanel'?enabled(id):byId(id).open;
+  const panelVisible=id=>collapsiblePanels.has(id)?enabled(id):byId(id).open;
   for(const [id,label] of Object.entries(panelNames)){
     const details=byId(id);
     setPanelVisible(id,enabled(id));
     let returnFocus=false;
     details.querySelector('summary').addEventListener('click',event=>{
       if(event.defaultPrevented)return;
-      if(id==='fleetRoster'&&details.open){event.preventDefault();return;}
-      if(id==='racePanel'){
-        save('racePanelExpanded',!details.open);
+      if(collapsiblePanels.has(id)){
+        save(id+'Expanded',!details.open);
         return;
       }
       returnFocus=details.open;
@@ -223,7 +214,7 @@ export function harborHud(signal,role){
   openPanel(enabled('controls')?'controls':null);
   byId('hudReset').addEventListener('click',()=>{
     try{localStorage.removeItem('ocean.racePanel.open');}catch{}
-    for(const field of ['telemetry','performance','fpv','headerExpanded','racePanelExpanded',...Object.keys(panelNames),'compass-'+role,'mastPanel',...Object.keys(shortcuts).map(id=>'pin-'+id)]){
+    for(const field of ['telemetry','performance','fpv','headerExpanded','racePanelExpanded','fleetRosterExpanded',...Object.keys(panelNames),'compass-'+role,'mastPanel',...Object.keys(shortcuts).map(id=>'pin-'+id)]){
       delete preferences[field];
     }
     for(const id of Object.keys(panelNames))setPanelVisible(id,enabled(id));

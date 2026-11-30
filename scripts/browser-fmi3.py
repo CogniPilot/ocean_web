@@ -7,6 +7,7 @@ import sys
 from xml.etree import ElementTree as ET
 
 source, destination = map(Path, sys.argv[1:3])
+microduck = sys.argv[3:] == ['--microduck']
 xml = ET.parse(source / 'modelDescription.xml').getroot()
 if xml.get('generationTool') != 'Rumoca' or xml.get('fmiVersion') != '3.0':
     raise ValueError('Expected a Rumoca FMI 3 model')
@@ -24,12 +25,22 @@ else:
 # The spectral event solves several 64×64 tensors in nested C calls.
 # Use the same stack budget as the integrated World for this model.
 stack_size = 8388608 if name in ('WakeSpectrum','OnrtWake') else 4194304
+exports = '_create_instance,_initialize,_set_real,_set_reals,_read_real,_read_integer,_advance,_buffer,_reference_buffer,_read_batch'
+runtime = 'ccall,HEAPF64'
+flags = []
+if microduck:
+    exports += ',_set_boolean,_read_boolean,_free_current_instance'
+    runtime += ',HEAPU32'
+    flags.append('-sALLOW_MEMORY_GROWTH=1')
 subprocess.run(['emcc',optimization, '-I'+str(headers), '-I'+str(c),
                 *map(str, sorted(c.glob('*.c'))), 'scripts/browser-fmi3.c',
                 f'-sSTACK_SIZE={stack_size}','-sMODULARIZE=1','-sEXPORT_ES6=1','-sENVIRONMENT=web,worker,node',
-                '-sEXPORTED_FUNCTIONS=_create_instance,_initialize,_set_real,_set_reals,_read_real,_read_integer,_advance,_buffer,_reference_buffer,_read_batch',
-                '-sEXPORTED_RUNTIME_METHODS=ccall,HEAPF64','-o', str(destination / (name+'.mjs'))],check=True)
+                *flags, '-sEXPORTED_FUNCTIONS='+exports, '-sEXPORTED_RUNTIME_METHODS='+runtime,
+                '-o', str(destination / (name+'.mjs'))],check=True)
+entries = xml.find('ModelVariables')
+starts = {v.attrib['valueReference']: v.get('start') for v in entries}
+def dimensions(variable):
+    return [int(d.get('start') or starts[d.attrib['valueReference']]) for d in variable.findall('Dimension')]
 variables = {v.attrib['name']: [int(v.attrib['valueReference']), v.tag,
-              math.prod(int(d.attrib['start']) for d in v.findall('Dimension'))]
-             for v in xml.find('ModelVariables')}
+              dimensions(v) if microduck else math.prod(dimensions(v))] for v in entries}
 (destination / (name+'.json')).write_text(json.dumps(dict(token=xml.attrib['instantiationToken'],variables=variables)))

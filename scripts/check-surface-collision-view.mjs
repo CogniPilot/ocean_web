@@ -1,3 +1,4 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 import {readIslandAsset} from './read-island-asset.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -7,7 +8,7 @@ import {surfaceCollisionShapes} from '../viewer/surface-collision-view.mjs';
 import {drawVesselContacts,hullWires,compoundHullWires} from '../viewer/collision-view.mjs';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 
-const require=createRequire(import.meta.url),T=require('../viewer/vendor/three.min.js');
+const require=createRequire(import.meta.url);
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 const [visuals,shore]=await Promise.all([
   read('viewer/visuals.js'),read('viewer/board/Shore.mo')

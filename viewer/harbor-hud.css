@@ -41,6 +41,7 @@ body > header>small:first-child {display:none}
 #groundStation h2 {margin:0;font-size:1.25rem}
 #electrodeFrame iframe {display:block;border:0;width:100%;height:min(60dvh,640px);background:#f6f7f8}
 #groundStation .drone-sensor-feeds {width:min(320px,100%)}
+#groundStation.ground-station-side {position:fixed;inset:12px 12px auto auto;margin:0;width:min(510px,calc(100vw - 24px));z-index:20}
 .drone-range {display:flex;gap:8px;flex-wrap:wrap;padding:5px 0}
 body > header h1,body > header:has(#dial:not([hidden])) h1 {font:normal 21px/1.12 Georgia,serif;margin:0 0 3px;color:#f2f8f5}
 header :is(#hudBrief,#readout,#runStats,#subBattery,#subAim) {font:12px/1.4 ui-monospace,monospace;color:#b6e1db}
@@ -81,11 +82,11 @@ body > footer:has(#vehiclePanel:not([hidden])) .control-toolbar {border-top:1px 
   #vehiclePanel > :is(#vehicleControls,#setup,#hudCustomize,#hudActions):not([hidden]) {animation:hud-drawer-enter 140ms ease-out}
   @keyframes hud-drawer-enter {from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 }
-body aside:not(:has(details[open]:not([hidden]),#racePanel:not([hidden],[data-hud-dismissed=true]),#mastPanel:not([hidden]))),
-body :is(#subPanel,#motorSensors,#animalSensors):not(:has(details[open]:not([hidden]),#racePanel:not([hidden],[data-hud-dismissed=true]))),
+body aside:not(:has(details[open]:not([hidden]),:is(#racePanel,#fleetRoster):not([hidden],[data-hud-dismissed=true]),#mastPanel:not([hidden]))),
+body :is(#subPanel,#motorSensors,#animalSensors):not(:has(details[open]:not([hidden]),:is(#racePanel,#fleetRoster):not([hidden],[data-hud-dismissed=true]))),
 body #roomChat:not([open]) {display:none}
-:is(#subPanel,#motorSensors,#animalSensors,aside) > details:not([open],#racePanel),#racePanel[data-hud-dismissed=true] {display:none}
-body #subPanel:has(details[open],#racePanel:not([hidden],[data-hud-dismissed=true])) {top:max(12px,env(safe-area-inset-top));right:max(var(--hud-gutter),env(safe-area-inset-right));max-height:calc(100dvh - 90px);overflow:auto}
+:is(#subPanel,#motorSensors,#animalSensors,aside) > details:not([open],#racePanel,#fleetRoster),:is(#racePanel,#fleetRoster)[data-hud-dismissed=true] {display:none}
+body #subPanel:has(details[open],:is(#racePanel,#fleetRoster):not([hidden],[data-hud-dismissed=true])) {top:max(12px,env(safe-area-inset-top));right:max(var(--hud-gutter),env(safe-area-inset-right));max-height:calc(100dvh - 90px);overflow:auto}
 @media(max-width:650px){
   body > header,body > header:has(#dial:not([hidden])),body:has(#motorSensors:not([hidden])) > header {top:max(6px,env(safe-area-inset-top));max-width:calc(100vw - 2 * var(--hud-gutter));padding:6px 10px}
   body > header h1,body > header:has(#dial:not([hidden])) h1 {font-size:18px}
@@ -93,7 +94,7 @@ body #subPanel:has(details[open],#racePanel:not([hidden],[data-hud-dismissed=tru
   header #dial.race-navigation {width:238px}
   body > footer {bottom:max(6px,env(safe-area-inset-bottom))}
   .control-toolbar .control-row button {min-height:44px;padding:6px 10px}
-  body :is(#subPanel,#motorSensors,#animalSensors,aside):has(details[open],#racePanel:not([hidden],[data-hud-dismissed=true])) {top:max(calc(var(--hud-header-bottom,54px) + 6px),env(safe-area-inset-top));max-height:min(42dvh,calc(100dvh - var(--panel-height,54px) - var(--hud-header-bottom,54px) - 20px));max-width:calc(100vw - 2 * var(--hud-gutter));width:min(300px,calc(100vw - 2 * var(--hud-gutter)));overflow:auto}
+  body :is(#subPanel,#motorSensors,#animalSensors,aside):has(details[open],:is(#racePanel,#fleetRoster):not([hidden],[data-hud-dismissed=true])) {top:max(calc(var(--hud-header-bottom,54px) + 6px),env(safe-area-inset-top));max-height:min(42dvh,calc(100dvh - var(--panel-height,54px) - var(--hud-header-bottom,54px) - 20px));max-width:calc(100vw - 2 * var(--hud-gutter));width:min(300px,calc(100vw - 2 * var(--hud-gutter)));overflow:auto}
   #hudCustomize label,#hudActions button,#hudDone,#hudReset {min-height:44px}
 }
 #hudShortcutSettings {margin:4px 0 14px}
@@ -137,6 +138,7 @@ body > footer:has(#vehiclePanel[hidden]) .control-toolbar {border-bottom:0}
 #hudAudio:empty {display:none}
 #hudAudio button {display:grid;place-items:center;min-width:32px;min-height:32px;padding:0;border:1px solid transparent;background:transparent;color:#bed9da;font:19px/1 system-ui,sans-serif}
 #hudMinimize:is(:hover,:focus-visible),#hudAudio button:is(:hover,:focus-visible),#hudAudio button[aria-pressed=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
-#hudActions #hudMusic::after {content:" Music"}
+#hudActions #hudMusic::after {content:" Radio"}
+#hudAudio #hudMusic[aria-expanded=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
 @media(pointer:coarse){#hudMinimize,#hudAudio button {min-width:44px;min-height:44px}}
 @media(pointer:coarse){#flightMode,#cutMotors {min-height:44px}}

@@ -10,6 +10,7 @@ import {nextFleetStart} from './npc-hobie-race.mjs';
 import {drawRacerFrame,racerFrameSize} from './npc-sailing-frame.mjs';
 import {raceCoursePoints,raceGateEnds} from './regatta.mjs';
 import {startGate} from './sailing-start.mjs';
+import {sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
 
 // Non-racing patrols remain on the common sea clock.
 const routes={
@@ -117,12 +118,12 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       if(active.has(id))slotLoads[slot]++;
       else{pilotSlots.delete(id);slowBatches.delete(id);}
     }
-    function contact(id,pose,tilt){traffic.push({id,pose,tilt});}
+    function contact(id,pose,tilt,rig){traffic.push({id,pose,tilt,rig});}
     const [z,roll,pitch]=race.get('launchPose');
     const deck=race.get('deckState'),coursePoints=raceCoursePoints(race);
     const courseGateEnds=raceGateEnds(race);
     contact('committee',[1,deck[0],deck[1],deck[3],deck[6],deck[7],deck[11],z,3],[roll,-pitch]);
-    for(const row of nearby)contact(row.id,[1,row.x,row.y,row.yaw,row.ve,row.vn,row.yawRate??0,row.z,row.hull===3?2:row.hull===1?1:0],[row.heel??0,row.pitch??0]);
+    for(const row of nearby)contact(row.id,[1+(row.rank??0),row.x,row.y,row.yaw,row.ve,row.vn,row.yawRate??0,row.z,row.hull===3?2:row.hull===1?1:0],[row.heel??0,row.pitch??0],row.rig);
     rows.forEach((row,index)=>{
       const key='npc-'+(index+1),entry=craft.get(key);
       if(row.kind==='hobie'){
@@ -131,10 +132,10 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         const lane=row.lane===undefined?[0,-13,13,-26,26][index]:-26+13*row.lane;
         const remaining=raceStart-utc,approach=remaining>40?42:Math.min(32,Math.max(9,remaining*2));
         const heading=upwind+1.04;
-        const east=previous?.[0]??((courseGateEnds[0]+courseGateEnds[2])/2+side[0]*lane-approach*Math.cos(heading));
-        const north=previous?.[1]??((courseGateEnds[1]+courseGateEnds[3])/2+side[1]*lane-approach*Math.sin(heading));
+        const east=previous?.[0]??row.patrolPose?.[0]??((courseGateEnds[0]+courseGateEnds[2])/2+side[0]*lane-approach*Math.cos(heading));
+        const north=previous?.[1]??row.patrolPose?.[1]??((courseGateEnds[1]+courseGateEnds[3])/2+side[1]*lane-approach*Math.sin(heading));
         windAt(east,north,wind);
-        const yaw=previous?.[3]??heading,dx=Math.cos(yaw),dy=Math.sin(yaw);
+        const yaw=previous?.[3]??row.patrolPose?.[3]??heading,dx=Math.cos(yaw),dy=Math.sin(yaw);
         const seaRoll=sea?0:Math.atan((surface(east-dy,north+dx)-surface(east+dy,north-dx))*.5);
         const seaPitch=sea?0:-Math.atan((surface(east+dx,north+dy)-surface(east-dx,north-dy))*.5);
         let slot=pilotSlots.get(entry.pilotId);
@@ -145,8 +146,9 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         vessels.set(entry.pilotId,row);
         if(!groups.has(slot))groups.set(slot,[]);
         groups.get(slot).push({id:entry.pilotId,controller:row.controller??'vmg',weights:row.weights,raceStart,water:sea?.tide??surface(east,north),roll:seaRoll,pitch:seaPitch,wind:[wind.x,wind.y],
-          initial:{...startGate,prevailing,lane,initialEast:east,initialNorth:north,initialHeading:yaw,initialSpeed:previous?.[4]??2.1,initialPenalty:previous?.[12]??0}});
-        if(previous)contact(entry.pilotId,[1,east,north,previous[3],previous[5],previous[6],previous[7],previous[2],1],previous.slice(18,20));
+          initial:{...startGate,prevailing,lane,initialEast:east,initialNorth:north,initialHeading:yaw,initialSpeed:previous?.[4]??row.patrolPose?.[4]??2.1,initialPenalty:previous?.[12]??0}});
+        if(previous)contact(entry.pilotId,[1+sailCollisionRank(entry.pilotId),east,north,previous[3],previous[5],previous[6],previous[7],previous[2],1],previous.slice(18,20),
+          room.vesselRigContacts.get(entry.pilotId));
       }else{
         const offset=index*9;
         if(contacts[offset]>.5)contact(key,Array.from(contacts.slice(offset,offset+9)),Array.from(tilts.slice(index*2,index*2+2)));
@@ -245,12 +247,18 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
     ({scene,surface,windAt,race,incidentSea,onError,onFinish}=bindings);
     for(const entry of craft.values())if(entry.visual)scene.add(entry.visual.group);
   }
+  const matches=(entry,row)=>Boolean(entry&&row&&row.started===entry.started&&row.kind===entry.kind&&row.raceId===entry.raceId);
   const droneWakes=[],droneContactRows=[],deckRows=[],observations=[];
-  return {contacts,tilts,cruisers,observations,droneWakes,droneContactRows,deckRows,attachView,draw(rows,time,utc,displayUtc,nearby,trackDecks=false){
-    observations.length=0;contacts.fill(0);tilts.fill(0);cruisers.length=0;droneWakes.length=0;droneContactRows.length=0;deckRows.length=0;
+  const contactRigs=sailContactSlots(6);
+  return {contacts,tilts,contactRigs,cruisers,observations,droneWakes,droneContactRows,deckRows,attachView,
+    drawRigContacts(painter){
+      for(const entry of craft.values())drawSailContact(painter,entry.visual?.group,room.vesselRigContacts.get(entry.pilotId));
+    },
+    draw(rows,time,utc,displayUtc,nearby,trackDecks=false,showTelltales=true){
+    observations.length=0;contacts.fill(0);tilts.fill(0);contactRigs.clear();cruisers.length=0;droneWakes.length=0;droneContactRows.length=0;deckRows.length=0;
     for(const [id,entry] of craft){
       const row=rows[Number(id.slice(4))-1];
-      if(!row||row.started!==entry.started||row.kind!==entry.kind||row.raceId!==entry.raceId)remove(id,entry);
+      if(!matches(entry,row))remove(id,entry);
     }
     for(const [i,row] of rows.entries()){
       const id='npc-'+(i+1),entry=craft.get(id)??begin(row,id,i,utc),visual=entry.visual;
@@ -301,7 +309,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
           }
           if(entry.nextMastRotation!==undefined)
             entry.mastRotation=entry.previousMastRotation+blend*(entry.nextMastRotation-entry.previousMastRotation);
-          const state=drawRacerFrame(visual.boat,entry.prior,snapshot,blend,time,entry.shown,entry.forestay,lead,entry.mastRotation);
+          const state=drawRacerFrame(visual.boat,entry.prior,snapshot,blend,time,entry.shown,entry.forestay,lead,entry.mastRotation,showTelltales);
           if(trackDecks&&age<.65){
             const pose=[state[0],state[1],state[3],state[2],state[4],-state[5]];
             const frame=values=>[values[0],values[1],values[2],values[3],values[18],-values[19]];
@@ -312,19 +320,29 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         }
         observations.push({id,kind:row.kind,hull:1,x:snapshot[0],y:snapshot[1],z:snapshot[2],yaw:snapshot[3],
           ve:snapshot[5],vn:snapshot[6],yawRate:snapshot[7],heel:snapshot[18],pitch:snapshot[19]});
-        contacts.set([1,snapshot[0],snapshot[1],snapshot[3],snapshot[5],snapshot[6],snapshot[7],snapshot[2],1],i*9);
+        contacts.set([1+sailCollisionRank(entry.pilotId),snapshot[0],snapshot[1],snapshot[3],snapshot[5],snapshot[6],snapshot[7],snapshot[2],1],i*9);
         tilts.set([snapshot[18],snapshot[19]],i*2);
+        contactRigs.set(i,room.vesselRigContacts.get(entry.pilotId));
         continue;
       }else{
         const {center,radius,speed:patrolSpeed,orbit:patrolOrbit,height:patrolHeight}=routes[row.kind];
         const [a,b]=radius,clock=Math.max(0,time-row.started);
-        angle=i*2.399963+(row.phase??0)+clock*patrolSpeed/(.5*(a+b));
+        angle=(row.patrolSlot??i)*2.399963+(row.phase??0)+clock*patrolSpeed/(.5*(a+b));
         // Move each reset patrol to its own patch of open water.
         const patrolEast=row.patrol===undefined?0:105+68*row.patrol-center[0];
         const patrolNorth=row.patrol===undefined?0:45-center[1];
         east=center[0]+patrolEast+a*Math.cos(angle);north=center[1]+patrolNorth+b*Math.sin(angle);
+        if(row.patrolPose){
+          const [launchEast,launchNorth,launchUp,launchYaw]=row.patrolPose;
+          const phase=Math.atan2(-Math.cos(launchYaw)/a,Math.sin(launchYaw)/b);
+          angle=phase+clock*patrolSpeed/(.5*(a+b));
+          east=launchEast+a*(Math.cos(angle)-Math.cos(phase));
+          north=launchNorth+b*(Math.sin(angle)-Math.sin(phase));
+          height=launchUp;
+        }
         heading=Math.atan2(b*Math.cos(angle),-a*Math.sin(angle));
-        speed=patrolSpeed;orbit=patrolOrbit;height=patrolHeight;
+        speed=patrolSpeed;orbit=patrolOrbit;
+        if(patrolHeight===undefined||!row.patrolPose)height=patrolHeight;
       }
       let z=height,roll=0,pitch=0;
       if(height===undefined){
@@ -358,11 +376,29 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         const [a,b]=routes.drone.radius,rate=speed/(.5*(a+b));
         const ve=-a*Math.sin(angle)*rate,vn=b*Math.cos(angle)*rate,vu=1.6*Math.cos(2*angle)*rate;
         const yawRate=a*b*rate**3/(ve**2+vn**2);
-        droneContactRows.push([1,east,north,z,w,x,y,up,ve,vn,vu,0,0,yawRate]);
+        const motion=[1,east,north,z,w,x,y,up,ve,vn,vu,0,0,yawRate];
+        entry.flight=motion;
+        droneContactRows.push(motion);
       }
       visual.animate?.(time,speed,heading);
       visual.group.userData.orbitDistance=orbit;
     }
     stepPilots(rows,utc,time,nearby);
-  },subject:id=>craft.get(id)?.visual?.group,raceStatus:id=>craft.get(id)?.raceStatus};
+  },subject:id=>craft.get(id)?.visual?.group,raceStatus:id=>craft.get(id)?.raceStatus,
+  ready(id,vessel){
+    const entry=craft.get(id);
+    return matches(entry,vessel)&&Boolean(entry.visual?.group.visible&&observations.some(row=>row.id===id));
+  },
+  pose(id,vessel){
+    const entry=craft.get(id),group=entry?.visual?.group;
+    if(!matches(entry,vessel)||!group?.visible)return;
+    const observation=observations.find(row=>row.id===id);
+    if(!observation)return;
+    const pose={...observation,x:group.position.x,y:group.position.y,z:group.position.z,yaw:group.rotation.z};
+    if(entry.flight)pose.flight={
+      position:entry.flight.slice(1,4),quaternion:entry.flight.slice(4,8),velocity:entry.flight.slice(8,11),
+      angularVelocity:entry.flight.slice(11,14)
+    };
+    return pose;
+  }};
 }

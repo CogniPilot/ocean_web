@@ -1,9 +1,9 @@
-import {createRequire} from 'node:module';
+import * as T from '../viewer/vendor/three.module.mjs';
 import {readFile} from 'node:fs/promises';
 
 export async function readIslandAsset(){
-  const require=createRequire(import.meta.url);
-  globalThis.THREE??=require('../viewer/vendor/three.min.js');
+
+  globalThis.THREE??=T;
   const {GLTFLoader}=await import('../viewer/vendor/gltf-loader.mjs');
   const bytes=await readFile(new URL('../viewer/assets/island/harbor-island.glb',import.meta.url));
   const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');

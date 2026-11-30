@@ -89,7 +89,8 @@ export function submarine(T,scene,world,signal,lighting,spawn=wreckApproach()){
   let pitchCommand=0;
   let frame,displayedMap,busy=false,error,previous=0,submittedTime=0,completedTime=0;
   const fromPosition=new T.Vector3(),toPosition=new T.Vector3();
-  const fromAttitude=new T.Quaternion(),toAttitude=new T.Quaternion();
+  const fromAttitude=new T.Quaternion(),toAttitude=new T.Quaternion(),frameAttitude=new T.Quaternion();
+  const frameVelocity=new T.Vector3();
   let receivedAt=0,blendMs=1,fromTime=0,shownTime=0,waitingForRelease=false;
   function receive(data){
     busy=false;
@@ -114,9 +115,13 @@ export function submarine(T,scene,world,signal,lighting,spawn=wreckApproach()){
     const now=performance.now();
     fromPosition.copy(mesh.position);fromAttitude.copy(mesh.quaternion);fromTime=shownTime;
     if(data.hoistCommand===-1)waitingForRelease=false;
+    const [w,x,y,z]=data.q;
+    frameAttitude.set(x,y,z,w);
+    // The plant publishes forward/port/up velocity in its body frame.
+    if(data.velocity)data.vertical=frameVelocity.fromArray(data.velocity).applyQuaternion(frameAttitude).z;
     if(!waitingForRelease){
       toPosition.fromArray(data.position);
-      const [w,x,y,z]=data.q;toAttitude.set(x,y,z,w);
+      toAttitude.copy(frameAttitude);
     }
     doppler.acquire(data.dvl);
     blendMs=frame?Math.max(16,Math.min(800,now-receivedAt)):1;
@@ -217,7 +222,7 @@ export function submarine(T,scene,world,signal,lighting,spawn=wreckApproach()){
         if(world.hasSubBallastTrim)world.set('subBallastTrim',this.ballastTrim);
         const survey=world.get('sub.surveyTelemetry'),estimate=world.get('estimate');
         const rows=map.group.visible?world.get('keyframes'):undefined;
-        receive({time,hoistCommand:world.appliedHoistCommand,position:world.get('sub.position'),q:world.get('sub.orientation'),rpm:world.get('sub.propellerRPM'),
+        receive({time,hoistCommand:world.appliedHoistCommand,position:world.get('sub.position'),q:world.get('sub.orientation'),velocity:world.get('sub.velocity'),rpm:world.get('sub.propellerRPM'),
           flood:world.get('subFloodState'),battery:world.get('sub.batteryTelemetry'),tankLitres:world.get('sub.tankLitres'),
           currentEnvironment:['tide','wind','bearing','tidalEast'].map(name=>world.get('sub.ocean.'+name)),
           cavitation:world.get('sub.cavitation'),flow:world.get('sub.current'),estimate,ping:world.get('ping'),dvl:world.get('sensor'),

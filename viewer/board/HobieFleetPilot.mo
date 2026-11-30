@@ -8,14 +8,17 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
   input Real externalCourse=0,coursePoints[4,2]=zeros(4,2);
   input Real courseGateEnds[2,2]=zeros(2,2);
   input Real traffic[10,9]=zeros(10,9),trafficTilt[10,2]=zeros(10,2);
+  input Real collisionRank=0 "Stable tie breaker for exactly coincident boats";
+  input Real trafficRigCapsules[10,28,7]=zeros(10,28,7),trafficRigVertices[10,64,3]=zeros(10,64,3),trafficRigRates[10,3]=zeros(10,3);
   input Real learnedHelm=0,predictiveHelm=0,predictedHeading=0;
+  input Real sailVortexLattice=0 "Use steady vortex-lattice aerodynamics";
   input Real actuators[10]=zeros(10) "Rudder, winch, travelers, jib, downhaul, outhaul, halyard and crew x/y in boat input units";
   output Real pose[8] "ENU, heading, water-relative speed, EN velocity, yaw rate";
   output Real raceStatus[6] "Stage, elapsed, lap time, heat start, turns owed, degrees through the current turn";
   parameter Real initialPenalty=0;
   Real east,north,heading,speed,yawRate;
   Real ve,vn;
-  Hobie16 boat(launchEast=initialEast,launchNorth=initialNorth,launchHeading=initialHeading,launchSpeed=initialSpeed,
+  Hobie16 boat(launchEast=initialEast,launchNorth=initialNorth,launchHeading=initialHeading,launchSpeed=initialSpeed,sailVortexLattice=sailVortexLattice,
     heave(fixed=false),windEast=windEast,windNorth=windNorth,currentEast=.2,currentNorth=.04,
     waveHeight=background,waveRoll=incidentRoll,wavePitch=incidentPitch,orbitalEast=0,orbitalNorth=0,orbitalUp=0,
     swellAmplitude=swellSample[1]*incidentSea,swellK=swellNumber,swellOmega=swellFrequency,
@@ -27,7 +30,9 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
     jibHalyardInput=if learnedHelm>.5 then actuators[8] else .55,manualHelm=if learnedHelm>.5 and not turning then 1 else 0,rudderInput=actuators[1],trimInput=actuators[2],vangInput=.5,
     deckManual=if learnedHelm>.5 then 1 else 0,mainCarInput=actuators[3],jibCarInput=actuators[4],jibTrimInput=actuators[5],
     raceGoal={1,goal[1],goal[2]},tacticalCourse={1,if predictiveHelm>.5 and not turning then predictedHeading else course,pace},
-    traffic=traffic[1:4,:],trafficTilt=trafficTilt[1:4,:],sceneTraffic=traffic[5:10,:],
+    traffic=traffic[1:4,:],trafficTilt=trafficTilt[1:4,:],sceneTraffic=traffic[5:10,:],collisionRank=collisionRank,
+    trafficRigCapsules=trafficRigCapsules[1:4,:,:],trafficRigVertices=trafficRigVertices[1:4,:,:],trafficRigRates=trafficRigRates[1:4,:],
+    sceneRigCapsules=trafficRigCapsules[5:10,:,:],sceneRigVertices=trafficRigVertices[5:10,:,:],sceneRigRates=trafficRigRates[5:10,:],
     sceneTilt=trafficTilt[5:10,:],wakeEast=0,wakeNorth=0,wakeYaw=0,droneLoad=race.racerLoad);
   Real upwind,wind,along,across,seconds,pace,markLoad;
   Real background,incidentRoll,incidentPitch,swellNumber,swellFrequency;

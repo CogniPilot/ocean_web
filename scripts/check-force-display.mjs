@@ -1,8 +1,8 @@
+import * as T from '../viewer/vendor/three.module.mjs';
 // Heading-frame loads must stay attached to the interpolated hull throughout attitude changes.
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {forceDisplay} from '../viewer/instrumentation.mjs';
-const T=createRequire(import.meta.url)('../viewer/vendor/three.min.js');
+
 const scene=new T.Scene(),boat=new T.Group();scene.add(boat);
 const bodyForce=new T.Vector3(8,2,-1),bodyArm=new T.Vector3(-.8,.55,-.17),direction=new T.Vector3();
 let sample;

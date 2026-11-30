@@ -6,10 +6,10 @@ protected
   .Collision.ContactPoint contact;
   .Collision.Material material(k=5200,d=.8,mu=.22,eps=.0003,v_eps=.12);
   Real parts[PiccardSolids.count,7],patch[4,5];
-  Integer i0,j0,ix,jy,cell,axis;
+  Integer i0,j0,ix,jy,cell;
   Real west,south,a,b,c,d,x,y,nx,ny,clearance,flatElevation;
   Boolean nearBed,flatBed;
-  Real arm[3],center[3],bodyNormal[3],support[3],radial[3],normal[3],w[3],f[3],row[7],radialLength,radius,weight,total,gap,h;
+  Real arm[3],center[3],normal[3],w[3],f[3],row[7],weight,total,gap,h;
 algorithm
   force:=zeros(3);moment:=zeros(3);total:=0;
   if pos[3]>BedGrid.datum+.8 then return;end if;
@@ -58,24 +58,7 @@ algorithm
       center:=pos+transpose(T)*row[1:3];
       if flatBed then normal:={0,0,1};
       else (h,normal):=bedPatchPlane(center[1],center[2],west,south,patch);end if;
-      bodyNormal:=T*normal;
-      axis:=integer(row[7]);
-      support:=zeros(3);
-      if axis==0 then
-        // Centre the contact on a face when a normal component vanishes.
-        for j in 1:3 loop
-          support[j]:=if abs(bodyNormal[j])>1e-7 then -sign(bodyNormal[j])*row[3+j] else 0;
-        end for;
-      else
-        // Support of a finite cylinder: select its cap along the axis and
-        // its circular rim in the perpendicular plane.
-        radial:=bodyNormal;radial[axis]:=0;
-        radialLength:=sqrt(radial*radial);
-        radius:=if axis==1 then row[5] else row[4];
-        support:=if radialLength>1e-7 then (-radius/radialLength)*radial else zeros(3);
-        support[axis]:=if abs(bodyNormal[axis])>1e-7 then -sign(bodyNormal[axis])*row[3+axis] else 0;
-      end if;
-      arm:=transpose(T)*(row[1:3]+support);
+      arm:=transpose(T)*piccardSupport(row,-T*normal);
     end if;
     if flatBed then h:=flatElevation;normal:={0,0,1};
     else (h,normal):=bedPatchPlane(pos[1]+arm[1],pos[2]+arm[2],west,south,patch);normal:=normal/sqrt(normal*normal);end if;

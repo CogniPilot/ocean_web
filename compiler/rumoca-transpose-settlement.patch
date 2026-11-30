@@ -1,0 +1,103 @@
+diff --git a/crates/rumoca-ir-solve/src/fmi/static_assertions/scalar_dependencies.rs b/crates/rumoca-ir-solve/src/fmi/static_assertions/scalar_dependencies.rs
+index 38d31ab..95467e3 100644
+--- a/crates/rumoca-ir-solve/src/fmi/static_assertions/scalar_dependencies.rs
++++ b/crates/rumoca-ir-solve/src/fmi/static_assertions/scalar_dependencies.rs
+@@ -220,6 +220,32 @@ fn transfer(
+             let start = *dst_start as usize;
+             r.get_mut(start..start + count * lanes)?.fill(stable);
+         }
++        Op::TensorTranspose {
++            dst_start,
++            src_start,
++            rows,
++            columns,
++            element_width,
++            lanes,
++        } => {
++            let width = element_width.checked_mul(*lanes)?;
++            let count = rows.checked_mul(*columns)?.checked_mul(width)?;
++            let src = *src_start as usize;
++            let dst = *dst_start as usize;
++            // A destination register range may overlap the source. The proof
++            // must apply the transpose to the original lanes.
++            let values = r.get(src..src.checked_add(count)?)?.to_vec();
++            for (index, value) in r
++                .get_mut(dst..dst.checked_add(count)?)?
++                .iter_mut()
++                .enumerate()
++            {
++                let source = crate::structural_pattern::transpose_source_offset(
++                    index, *rows, *columns, width,
++                );
++                *value = values[source];
++            }
++        }
+         Op::MatrixMultiply { .. } | Op::TensorCross { .. } | Op::TensorConcatenate { .. } => {
+             tensor_kernel(op, r)?
+         }
+@@ -417,3 +443,47 @@ pub(in crate::fmi) fn dependency_order(
+     }
+     Ok((order, levels))
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn transpose_settles_output_lanes_from_their_own_source() {
++        // The destination overlaps its source. Each tensor element has two
++        // trailing scalar values with two lanes apiece.
++        let parameters = [
++            true, true, true, true, false, true, true, false, false, false, false, false, true,
++            false, false, true, true, true, false, false, false, false, true, true,
++        ];
++        let program = [
++            Op::TensorLoad {
++                dst_start: 0,
++                input: TensorInputKind::P,
++                input_start: 0,
++                count: parameters.len(),
++                seed_start: None,
++                lanes: 1,
++            },
++            Op::TensorTranspose {
++                dst_start: 2,
++                src_start: 0,
++                rows: 2,
++                columns: 3,
++                element_width: 2,
++                lanes: 2,
++            },
++            Op::StoreOutputRange {
++                start: 2,
++                count: parameters.len(),
++                stride: 1,
++            },
++        ];
++        let settled = program_outputs(&SolvePureCallTable::default(), &program, &[], &parameters);
++        let expected = [0, 2, 4, 1, 3, 5]
++            .into_iter()
++            .flat_map(|index| parameters[index * 4..(index + 1) * 4].iter().copied())
++            .collect::<Vec<_>>();
++        assert_eq!(settled, Some(expected));
++    }
++}
+diff --git a/crates/rumoca-ir-solve/src/structural_pattern.rs b/crates/rumoca-ir-solve/src/structural_pattern.rs
+index f29edc1..5306f2f 100644
+--- a/crates/rumoca-ir-solve/src/structural_pattern.rs
++++ b/crates/rumoca-ir-solve/src/structural_pattern.rs
+@@ -3475,7 +3475,12 @@ fn disjoint_register_ranges(
+     first + first_count as u64 <= second || second + second_count as u64 <= first
+ }
+ 
+-fn transpose_source_offset(index: usize, rows: usize, columns: usize, value_width: usize) -> usize {
++pub(crate) fn transpose_source_offset(
++    index: usize,
++    rows: usize,
++    columns: usize,
++    value_width: usize,
++) -> usize {
+     let element = index / value_width;
+     let row = element / columns;
+     let column = element % columns;

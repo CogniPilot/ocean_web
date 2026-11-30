@@ -6,7 +6,7 @@ import {abyssSite} from '../viewer/harbor-sites.mjs';
 import {entryPose,fixedSpawnPoints} from '../viewer/spawn-sites.mjs';
 import {harborMap} from '../viewer/harbor-map.mjs';
 import bed from '../viewer/bathymetry.js';
-import T from '../viewer/vendor/three.min.js';
+import * as T from '../viewer/vendor/three.module.mjs';
 import {fringingReef} from '../viewer/coral-reef.mjs';
 
 assert.deepEqual(abyssSite,bed.abyss);
@@ -65,7 +65,7 @@ const ctx=new Proxy({fillText(label,x,y){labels.set(label,[x,y]);},ellipse(...ar
 });
 const canvas={width:680,height:420,getContext:()=>ctx};
 const terrain={center:[0,0],height:()=>0};
-const race={get:k=>k.startsWith('mark')?[10,20]:1},summary={};
+const race={has:k=>k==='startGateEnds',get:k=>k==='startGateEnds'?[1,1,2,2]:[10,20]},summary={};
 const chart=harborMap(canvas,terrain,race,summary);
 chart.draw(-30,-30,sites,'abyss');
 const atLabel=id=>labels.get(sites.find(site=>site.id===id).label);
@@ -87,4 +87,8 @@ for(const id of ['motorboat','hobie','sloop']){
   for(const p of starts)assert.deepEqual(entryPose(p),{spawn:{launchEast:p.x,launchNorth:p.y}});
 }
 for(const id of ['drone','gull','shark','whale'])assert.deepEqual(entryPose(fixedSpawnPoints(id)[0]),{});
+const droneStarts=fixedSpawnPoints('drone');
+assert.deepEqual(droneStarts.map(({id})=>id),['default','committee-pad','island-pad']);
+assert.deepEqual(entryPose(droneStarts[1]),{droneStart:'committee-pad'});
+assert.deepEqual(entryPose(droneStarts[2]),{droneStart:'island-pad'});
 console.log('Landing and respawn points, all initialized poses, and chart with legacy bed metadata passed.');

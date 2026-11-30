@@ -1,9 +1,10 @@
+import T from './vendor/three-browser.mjs';
 import {installShaftLoads} from './onrt-shaft-loads.mjs';
 import {loadRecording} from './onrt-recording.mjs';
 import {nativeMesh} from './onrt-mesh.mjs';
 import {volumeGeometry} from './onrt-volume.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
-const T=window.THREE, el=id=>document.getElementById(id);
+const el=id=>document.getElementById(id);
 const metadataCache=new Map();
 const selection=new URLSearchParams(location.search).get('recording');
 const steady=selection==='steady',startup=!steady && selection!=='reference';

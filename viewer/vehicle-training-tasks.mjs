@@ -1,3 +1,5 @@
+import {whalerTrainingPhysics} from './whaler-training-plant.mjs';
+
 const signed=draw=>2*draw()-1;
 const bound=x=>Math.max(-1,Math.min(1,x));
 
@@ -72,18 +74,35 @@ export const basinTask={
   pose:m=>['east','north','heave','heading','pitch','roll'].map(k=>m.get(k))
 };
 
-export const motorboatTask={
+function poweredBoatTask({yawRate='yawRate',surge,engineLimit,rotationRpm=engine=>engine[0],
+  driveFeatures=['Shaft speed','Rudder'],...identity}){
+  function surgeSpeed(model,engine){
+    return surge?model.get(surge)[0]:engine[1];
+  }
+  return {...identity,
+    featureNames:['Bias','Speed command','Turn command','Surge','Yaw rate','Roll','Pitch',...driveFeatures],
+    actionNames:['Throttle','Helm'],outputs:['boatPose','engine',yawRate,...(surge?[surge]:[])],dt:.01,ticksPerDecision:80,
+    scenario(draw){return {speed:-1+5*draw(),turn:.18*signed(draw),inputs:{initialEast:-900,initialNorth:-200,initialHeading:Math.PI*signed(draw),
+      windSpeed:2+8*draw(),windBearing:Math.PI*signed(draw),omitWake:1}};},
+    observe(m,s){const p=m.get('boatPose'),e=m.get('engine');
+      return [1,s.speed/5,s.turn/.25,bound(surgeSpeed(m,e)/5),bound(m.get(yawRate)/.25),bound(p[3]),bound(p[4]),bound(e[0]/engineLimit),bound(e[3])];},
+    act(m,s,a){m.set('throttleLever',a[0]);m.set('helmLever',a[1]);},
+    reward(m,s){const e=m.get('engine');return 1-((surgeSpeed(m,e)-s.speed)/3)**2-((m.get(yawRate)-s.turn)/.25)**2-.2*m.get('boatPose')[3]**2;},
+    rigPose(m,visual){const engine=m.get('engine');return [engine[3],...shaftAngles(m.time,[rotationRpm(engine)],visual)];},
+    pose(m){const p=m.get('boatPose');return [...p.slice(0,3),p[5],p[4],p[3]];}
+  };
+}
+
+export const motorboatTask=poweredBoatTask({
   id:'motorboat',label:'Sea Ray Sundancer 320',plant:'OceanMotorboat',
   summary:'Track through-water speed and turning rate with the inboard throttle and rudder.',
-  applicationHint:'Active at the cabin cruiser helm.',
-  featureNames:['Bias','Speed command','Turn command','Surge','Yaw rate','Roll','Pitch','Shaft speed','Rudder'],
-  actionNames:['Throttle','Helm'],outputs:['boatPose','engine','yawRate'],dt:.01,ticksPerDecision:80,
-  scenario(draw){return {speed:-1+5*draw(),turn:.18*signed(draw),inputs:{initialEast:-900,initialNorth:-200,initialHeading:Math.PI*signed(draw),
-    windSpeed:2+8*draw(),windBearing:Math.PI*signed(draw),omitWake:1}};},
-  observe(m,s){const p=m.get('boatPose'),e=m.get('engine');
-    return [1,s.speed/5,s.turn/.25,bound(e[1]/5),bound(m.get('yawRate')/.25),bound(p[3]),bound(p[4]),bound(e[0]/1750),bound(e[3])];},
-  act(m,s,a){m.set('throttleLever',a[0]);m.set('helmLever',a[1]);},
-  reward(m,s){const e=m.get('engine');return 1-((e[1]-s.speed)/3)**2-((m.get('yawRate')-s.turn)/.25)**2-.2*m.get('boatPose')[3]**2;},
-  rigPose(m,visual){const engine=m.get('engine');return [engine[3],...shaftAngles(m.time,[engine[0]],visual)];},
-  pose(m){const p=m.get('boatPose');return [...p.slice(0,3),p[5],p[4],p[3]];}
-};
+  applicationHint:'Active at the cabin cruiser helm.',engineLimit:1750
+});
+
+export const whalerTask=poweredBoatTask({
+  id:'whaler',label:'Boston Whaler 190',plant:'BostonWhaler190',
+  summary:'Track signed through-water speed and turning rate with the outboard throttle and steering.',
+  applicationHint:'Active at the Boston Whaler helm.',
+  cpuOnly:true,createCpuPlant:whalerTrainingPhysics,yawRate:'boat.yawRate',surge:'boat.slip',
+  engineLimit:5900,rotationRpm:([rpm,,thrust])=>rpm*Math.sign(thrust)/1.92,driveFeatures:['Engine speed','Outboard angle']
+});

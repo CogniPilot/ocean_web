@@ -9,6 +9,7 @@ let updateMappedCurrent;
 let session,observations,inputs,surveyMap,updateScanContact,transferPose,hoistOffset,hoistQOffset,pendingContactPose;
 let bowField,bowFields,breakingBows=false,singleBow=false,bowLength=8;
 let sampledGroups=[],stepCount=0,stepTicks=1,mobileSailing=false;
+let flightStart;
 // These discrete outputs share sample events in OceanWorld. The initial
 // right limit can differ from the initialization snapshot on the first step.
 function sampleEpoch(step,interval){
@@ -108,6 +109,7 @@ async function handle(request){
           'boat.hydroStationGeometry','boat.hydroSectionVolume','hydroSurfaceProbes','sectionStamp',
           'stripEast','stripNorth','stripZ','stripForce','stripVolume','panelSea',...battenFields],'physics'],
         [1,['boat.rigCollision'],'physics'],
+        [5,['boat.rigContactCapsules','boat.rigContactVertices','boat.rigContactRates'],'rigContacts'],
         [1,['boat.rigForce','boat.rigMoment','boat.origin','boat.foilLoad','boat.foilArm'],'loads'],
         [5,['sub.contactMoment','sub.wetTorque','propulsion.propellerCenter','propulsion.rudderCenter','propulsion.propellerForce','propulsion.rudderForce','propulsion.shaftReaction','propulsorLoads','buoyancyLoads'],'loads'],
         [20,['boatWater.tile']],[20,['sensor'],'dvl'],[20,['ping'],'camera'],[windDt*100,['wind.field']]
@@ -119,7 +121,8 @@ async function handle(request){
         const cruiserStrips=selected.includes('stripEast')&&variables.has('boatPose');
         const fields=expand(cruiserStrips?[...selected,'boatPose']:selected,variables);
         if(cruiserStrips)fields.layout.at(-1).name='cruiserStripPose';
-        sampledGroups.push({interval,subscription,layout:fields.layout,binding:session.bind_outputs(JSON.stringify(fields.elements))});
+        const elements=JSON.stringify(fields.elements);
+        sampledGroups.push({interval,subscription,layout:fields.layout,elements,binding:session.bind_outputs(elements)});
         if(selected.includes('bowSources')){
           const sources=fields.layout.find(entry=>entry.name==='bowSources');
           const speed=fields.layout.find(entry=>entry.name==='bowSpeed');
@@ -138,9 +141,24 @@ async function handle(request){
         binding:session.bind_outputs(JSON.stringify(keys.elements)), count:-1, closures:-1};
     }
     inputs=session.bind_inputs(JSON.stringify(writes.elements));
+    if(index.modelName==='OceanFlight')flightStart={
+      parameters,initial:new Map(initialInputs),reads:JSON.stringify(reads.elements),writes:JSON.stringify(writes.elements)
+    };
     hoistOffset=writes.layout.find(field=>field.name==='subHoist')?.offset;
     hoistQOffset=writes.layout.find(field=>field.name==='subHoistQuaternion')?.offset;
     layout={outputs:reads.layout,inputs:writes.layout,sampled:sampledGroups.map(group=>group.layout)};
+  }else if(request.type==='seedFlight'){
+    if(!flightStart||stepCount!==0)throw Error('Flight can only be seeded before it starts');
+    Object.assign(flightStart.parameters,request.parameters);
+    for(const [name,value] of request.initial)flightStart.initial.set(name,value);
+    session.reset();
+    session.set_inputs(JSON.stringify([...flightStart.initial]));
+    observations=session.bind_outputs(flightStart.reads);
+    inputs=session.bind_inputs(flightStart.writes);
+    for(const group of sampledGroups){
+      group.epoch=undefined;
+      group.binding=session.bind_outputs(group.elements);
+    }
   }else if(request.type==='advance'){
     if(!Number.isSafeInteger(request.steps)||request.steps<0||request.steps%stepTicks!==0)throw Error('Expected whole communication steps');
     if(request.values){

@@ -11,7 +11,7 @@ if(!isMainThread){
   await import('../viewer/harbor-worker.mjs');
   parentPort.on('message',data=>self.onmessage({data}));
 }else{
-  const {default:T}=await import('../viewer/vendor/three.min.js');
+  const T=await import('../viewer/vendor/three.module.mjs');
   const {default:bed}=await import('../viewer/bathymetry.js');
   const {diverContactRig}=await import('../viewer/scuba-diver.mjs');
   const {diverObstacles}=await import('../viewer/diver-contact.mjs');

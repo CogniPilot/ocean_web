@@ -20,11 +20,12 @@ aside>details[open]>summary{border-bottom:1px solid #9ad7d530}
 .basin-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 .6rem}
 .basin-heading a{display:inline-flex;align-items:center;min-height:38px;font-size:.88rem}
 @media(pointer:coarse){.basin-heading a,aside>details>summary,.run-bar button,.run-bar select{min-height:44px}}
-</style></head><body><canvas tabindex="-1" id="view" aria-label="ONR Tumblehome in the model basin"></canvas>
+</style><link rel="stylesheet" href="music-radio.css"></head><body><canvas tabindex="-1" id="view" aria-label="ONR Tumblehome in the model basin"></canvas>
 <div id="crtOverlay" aria-hidden="true" hidden></div>
-<aside aria-label="Basin controls"><div class="basin-heading"><h1>ONR Tumblehome</h1><a href="./?menu=1" aria-label="Return to the Ocean Web main menu">Main menu</a></div>
+<aside aria-label="Basin controls"><div class="basin-heading"><h1>ONR Tumblehome</h1><div role="group" aria-label="Audio shortcuts"><button id="sound" type="button" aria-label="Mute audio" title="Mute audio" aria-pressed="false"><span aria-hidden="true">🔊</span></button> <button id="hudMusic" type="button" aria-label="Radio" aria-controls="musicRadio" aria-expanded="false" title="Open radio"><span aria-hidden="true">♫</span></button></div><a href="./?menu=1" aria-label="Return to the Ocean Web main menu">Main menu</a></div>
 <div id="readout" aria-live="off">Loading vessel and wave solver…</div>
 <div class="run-bar"><label>Run <select id="mode"><option value="drive">Free running</option><option value="tow">Straight tow</option><option value="turn">IIHR 35° port turn</option><option value="iihr" selected>IIHR head-seas replay</option></select></label> <button id="reset">Reset run</button></div>
+<div class="row"><a href="./?menu=1&amp;training=onrt" target="_blank" rel="noopener">Model training</a></div>
 <a class="flow-link" href="./onrt-propeller.html">Explore 3D propeller flow <span aria-hidden="true">→</span></a>
 <details id="manual"><summary>Helm and experiment</summary>
 <div class="pane-body">
@@ -81,4 +82,5 @@ aside>details[open]>summary{border-bottom:1px solid #9ad7d530}
 </div></details>
 </aside>
 <span id="distance">IIHR wave basin · 40 × 20 × 3 m</span>
-<script src="vendor/three.min.js"></script><script type="module" src="onrt-view.mjs"></script></body></html>
+<audio id="theme" preload="none"></audio>
+<script type="module" src="onrt-view.mjs"></script></body></html>

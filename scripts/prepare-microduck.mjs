@@ -1,0 +1,73 @@
+import {createHash} from 'node:crypto';
+import {copyFile,mkdir,readFile,writeFile} from 'node:fs/promises';
+import {dirname,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const [output]=process.argv.slice(2);
+if(!output)throw Error('Usage: node scripts/prepare-microduck.mjs OUTPUT');
+const configuredBrowserSource=process.env.MICRODUCK_DIRECT_RUNTIME;
+const browserSource=configuredBrowserSource||'viewer/fmi3/microduck-browser';
+const browserFiles=[['module','mjs'],['wasm','wasm'],['metadata','json']];
+async function browserAssets(directory,archive){
+  const from=resolve(browserSource,directory);
+  const archiveHash=createHash('sha256').update(archive).digest('hex');
+  let sourceHash;
+  try{sourceHash=(await readFile(resolve(from,'reference.sha256'),'utf8')).trim();}
+  catch(error){if(error.code!=='ENOENT')throw error;}
+  if(sourceHash!==archiveHash){
+    const reason=sourceHash?'reference.sha256 belongs to a different FMU':'reference.sha256 is missing';
+    if(configuredBrowserSource)throw Error('MicroDuck '+directory+' direct runtime at '+from+' cannot be packaged because '+reason);
+    console.warn('MicroDuck '+directory+' will use the FMI component because '+reason+' at '+from);
+    return;
+  }
+  return Promise.all(browserFiles.map(async ([name,extension])=>({
+    name,extension,data:await readFile(resolve(from,'MicroduckWholeSystem.'+extension))
+  })));
+}
+const variants=await Promise.all([['island','MicroduckIsland'],['rollers','MicroduckRollers']].map(async ([directory,model])=>{
+  const archive=await readFile(new URL(`../viewer/fmi3/${model}.fmu`,import.meta.url));
+  return {directory,archive,browser:await browserAssets(directory,archive)};
+}));
+const source=new URL('site/',process.env.MICRODUCK_WEB?
+  pathToFileURL(resolve(process.env.MICRODUCK_WEB)+'/'):new URL('../.deps/microduck_web/',import.meta.url));
+const manifest=JSON.parse(await readFile(new URL('prebuilt/manifest.json',source)));
+const {index}=manifest.models.MicroduckJawLocked.fmu;
+const meta=JSON.parse(await readFile(new URL('prebuilt/'+index,source)));
+const directory=dirname('prebuilt/'+index);
+const files=[
+  'fmu-session.js','simulation-options.js','fmu-page-contract.js','sha256.js','MICRODUCK-LICENSE','robot.xml',
+  'prebuilt/manifest.json','prebuilt/'+index,'fmu/TRANSPILE-LICENSE',
+  directory+'/'+meta.glue.file,...Object.values(meta.coreModules).map(({file})=>directory+'/'+file),
+  'policies/velstand.onnx','policies/LICENSE','policies/DOWNLOADS.json',
+  ...['ort.js','ort-wasm-simd-threaded.js','ort-wasm-simd-threaded.wasm','LICENSE'].map(name=>'vendor/onnxruntime-1.31.1/'+name)
+];
+const copies=files.map(name=>[name,name]);
+copies.push(['pollen/microduck.glb','microduck.glb'],['pollen/MESH-LICENSE.txt','MESH-LICENSE.txt'],
+  ['pollen/SOURCE.json','SOURCE.json'],['third_party/microduck_rl/LICENSE-MODELS.md','LICENSE-MODELS.md']);
+await Promise.all(copies.map(async ([from,to])=>{
+  const target=resolve(output,to);
+  await mkdir(dirname(target),{recursive:true});
+  await copyFile(new URL(from,source),target);
+}));
+
+const {buildFmu,writeBuildFiles}=await import(new URL('../scripts/build-fmu.mjs',source));
+const jco=process.env.JCO_TRANSPILE||new URL('../.deps/ocean-component/node_modules/@bytecodealliance/jco-transpile/dist/index.js',import.meta.url).pathname;
+async function copyBrowser(target,assets){
+  if(!assets)return;
+  const files={};
+  for(const {name,extension,data} of assets){
+    const hash=createHash('sha256').update(data);
+    const file='browser.'+hash.copy().digest('hex').slice(0,16)+'.'+extension;
+    files[name]={file,integrity:'sha256-'+hash.digest('base64')};
+    await writeFile(resolve(target,file),data);
+  }
+  return files;
+}
+for(const {directory,archive,browser:assets} of variants){
+  const target=resolve(output,directory);
+  const {indexFile,files:runtimeFiles}=await buildFmu(archive,{jco});
+  await writeBuildFiles(target,runtimeFiles);
+  const sha256=createHash('sha256').update(await readFile(resolve(target,indexFile))).digest('hex');
+  const browser=await copyBrowser(target,assets);
+  await writeFile(resolve(target,'manifest.json'),JSON.stringify({index:indexFile,sha256,browser})+'\n');
+}

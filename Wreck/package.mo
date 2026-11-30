@@ -109,6 +109,8 @@ package Wreck
     input Real peerCruisers[9,14](each start=0) "Nearby free-contact cruiser poses and twists";
     input Real peerLiftStates[9,2](each start=0) "Per-cruiser lift level and stroke rate, same rows as peerCruisers";
     discrete output Real peerHullWrench[6](each start=0,each fixed=true);
+    discrete output Real rockContactForce[3](each start=0,each fixed=true),rockContactMoment[3](each start=0,each fixed=true)
+      "Shoreline boulder force and moment about the Piccard origin in ENU";
     Real contactTarget[3],momentTarget[3],scanForce[3],scanMoment[3];
     Real netForce[3],effectiveMass[3];
     Tank fore, aft;
@@ -446,6 +448,9 @@ package Wreck
     loads.force=if forkSecured then dryMass*g*body.frame_a.R.T[:,3] else dryMass*(netForce ./ effectiveMass+g*up);
     (contactTarget,momentTarget)=bedContact(position,measuredT,worldVelocity,rates);
     (scanForce,scanMoment)=scanContact(position,measuredT,worldVelocity,rates,scanConstraints,effectiveMass,angularInertia);
+    when sample(0,.01) then
+      (rockContactForce,rockContactMoment)=piccardRockContact(position,measuredT,worldVelocity,rates);
+    end when;
     when sample(0,.02) then
       mantaWrench=if forkSecured then zeros(6) else mantaVesselLoad(animalTraffic,animalJoints,
         cat(1,position,{atan2(measuredT[2,3],measuredT[3,3]),-asin(min(1,max(-1,measuredT[1,3]))),atan2(measuredT[1,2],measuredT[1,1])}),
@@ -453,8 +458,8 @@ package Wreck
         (if forkSecured then zeros(6) else sharkSubLoad(animalTraffic,animalJoints,position,measuredT,worldVelocity,rates));
       peerHullWrench=peerHullLoad(cat(1,{if forkSecured then 0 else 1},body.r_0,body.Q,body.v_0,transpose(body.frame_a.R.T)*body.w_a),peerCruisers,true,zeros(2),peerLiftStates);
     end when;
-    der(filteredForce)=(contactTarget+peerHullWrench[1:3]+mantaWrench[1:3]-filteredForce)/0.014;
-    der(filteredMoment)=(momentTarget+peerHullWrench[4:6]+mantaWrench[4:6]-filteredMoment)/0.014;
+    der(filteredForce)=(contactTarget+rockContactForce+peerHullWrench[1:3]+mantaWrench[1:3]-filteredForce)/0.014;
+    der(filteredMoment)=(momentTarget+rockContactMoment+peerHullWrench[4:6]+mantaWrench[4:6]-filteredMoment)/0.014;
     contactForce=filteredForce+(if forkSecured then zeros(3) else scanForce);
     contactMoment=filteredMoment+(if forkSecured then zeros(3) else scanMoment);
     netForce=measuredT*scanForce+windForce+buoy+ballast-dryMass*g*up-cross(body.w_a,addedMass.*rel)-wet*(piccardLinearDrag*rel+drag.*rel.*abs(rel))+transpose(propAxis)*appliedThrust;

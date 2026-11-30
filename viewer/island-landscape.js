@@ -38,22 +38,22 @@ function drawLifeguardStand(T,pad,site,bed){
     const beam=box(...middle,size,size,arm.length(),material);
     beam.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),arm.normalize());
   }
-  const floor=-.94;
-  box(0,0,-.068,site.width+.18,site.length+.18,.136,white);
-  box(0,0,-.172,site.width+.02,site.length+.02,.086,blue);
-  box(0,0,floor-.05,2.40,2.38,.13,white);
-  for(const x of [-1.10,1.10])for(const y of [-1.10,1.10]){
+  const {width,length,thickness}=site.roof;
+  const floor=-.94,postX=width/2-.18,postY=length/2-.16;
+  box(0,0,-thickness-.03,width-.10,length-.10,.06,blue);
+  box(0,0,floor-.05,2*postX+.20,2*postY+.18,.13,white);
+  for(const x of [-postX,postX])for(const y of [-postY,postY]){
     const fx=x*1.09,fy=y*1.09,ground=bed.surfaceHeight(site.x+fx,site.y+fy)-pad.position.z-.12;
     timber([fx,fy,Math.min(ground,floor-.15)],[x,y,floor],.15,white);
-    timber([x,y,floor],[x,y,-.12],.10,white);
+    timber([x,y,floor],[x,y,-thickness-.06],.10,white);
     timber([fx,fy,Math.min(ground,floor-.20)],[x,-y,floor],.085,white);
   }
   for(const side of [-1,1]){
-    box(side*1.10,0,floor+.27,.071,2.18,.52,teal);
-    box(side*1.132,0,floor+.55,.11,2.24,.06,blue);
+    box(side*postX,0,floor+.27,.071,2*postY-.02,.52,teal);
+    box(side*(postX+.032),0,floor+.55,.11,2*postY+.04,.06,blue);
   }
-  box(0,1.10,floor+.27,2.18,.075,.52,teal);
-  box(0,1.13,floor+.55,2.24,.11,.06,blue);
+  box(0,postY,floor+.27,2*postX-.02,.075,.52,teal);
+  box(0,postY+.03,floor+.55,2*postX+.04,.11,.06,blue);
 }
 
 // Low coastal scrub is clustered behind the open beach.
@@ -62,6 +62,25 @@ function islandScrub(T,land,terrain){
   let seed=714;
   const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
   const olive=new T.Color(0x40502b),leaves=new T.Color(0x687744),growth=new T.Color(0x879652);
+  const bark=new T.Color(0x6f6245);
+  function stem(from,to,startRadius,endRadius,tone){
+    const dx=to[0]-from[0],dy=to[1]-from[1],dz=to[2]-from[2];
+    const horizontal=Math.hypot(dx,dy)||1,length=Math.hypot(dx,dy,dz)||1;
+    const ax=-dy/horizontal,ay=dx/horizontal;
+    const bx=-ay*dz/length,by=ax*dz/length,bz=Math.hypot(dx,dy)/length;
+    const first=positions.length/3,sides=5;
+    for(const [point,radius] of [[from,startRadius],[to,endRadius]]){
+      for(let k=0;k<sides;k++){
+        const a=k*2*Math.PI/sides,c=radius*Math.cos(a),s=radius*Math.sin(a),shade=.78+.26*Math.sin(a+.7)**2;
+        positions.push(point[0]+c*ax+s*bx,point[1]+c*ay+s*by,point[2]+s*bz);
+        colors.push(tone.r*shade,tone.g*shade,tone.b*shade);
+      }
+    }
+    for(let a=0;a<sides;a++){
+      const b=(a+1)%sides;
+      indices.push(first+a,first+b,first+a+sides,first+b,first+b+sides,first+a+sides);
+    }
+  }
   function leaf(x,y,z,angle,length,width,tilt,tone){
     const dx=Math.cos(angle)*length,dy=Math.sin(angle)*length,sx=Math.sin(angle)*width,sy=Math.cos(angle)*width;
     const middle=z+tilt*.51,i=positions.length/3;
@@ -78,13 +97,25 @@ function islandScrub(T,land,terrain){
     for(let branch=0;branch<10;branch++){
       const az=branch*2.39996+random(),reach=radius*(.52+.54*random());
       const dx=Math.cos(az)*reach,dy=Math.sin(az)*reach;
+      const rise=height*(.54+.44*random());
+      const branchPoint=u=>[x+dx*u,y+dy*u,z-.027+rise*Math.sin(u*1.62)];
+      let previous=branchPoint(0);
+      for(let segment=1;segment<=5;segment++){
+        const point=branchPoint(segment/5);
+        stem(previous,point,.017-.0029*(segment-1),.017-.0029*segment,bark);
+        previous=point;
+      }
       for(let j=0;j<11;j++){
-        const u=.16+.83*random(),angle=az+(j%2?1:-1)*(.3+1.48*random());
+        const u=.16+.82*(j+.7*random())/11,angle=az+(j%2?1:-1)*(.3+1.48*random());
         const size=(.13+.21*random())*(.7+.3*height);
         const tone=olive.clone().lerp(u>.7?growth:leaves,.26+.62*random());
-        leaf(x+dx*u+(random()-.5)*.31,y+dy*u+(random()-.5)*.31,
-          z+height*(Math.sin(u*1.85)*(.59+.33*random())+.06),
-          angle,size,size*(.25+.16*random()),size*(random()-.47),tone);
+        // Attach to the same straight segments that are visible up close.
+        const segment=Math.floor(5*u),fraction=5*u-segment;
+        const base=branchPoint(segment/5).map((value,k)=>value+fraction*(branchPoint((segment+1)/5)[k]-value));
+        const length=.02+.065*random();
+        const attach=[base[0]+length*Math.cos(angle),base[1]+length*Math.sin(angle),base[2]+.024*random()];
+        stem(base,attach,.0037,.0018,olive);
+        leaf(...attach,angle,size,size*(.25+.16*random()),size*(random()-.47),tone);
       }
     }
   }

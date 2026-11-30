@@ -302,18 +302,28 @@ package Shore "Beach and convex shoreline boulders in east, north, up coordinate
   end boxFaces;
 
   constant Real committeePadCenter[3]={0,0,2.36};
-  constant Real committeePadHalf[2]={.80,.62};
-  constant Real committeeRoofHalf[2]={.925,.725};
+  constant Real landingPadHalf[2]={.80,.62};
+  constant Real landingRoofHalf[2]={.925,.725};
+  constant Real landingRoofThickness=.08;
   constant Real committeeMastX=2.58;
   constant Real committeeMastTop=4 "Start/finish sighting point height in the committee boat frame";
   constant Real committeeBoard[5]={1.47,.58,-.17,.58,1.96} "Width, height and positive-side center of the course board";
   constant Integer committeeFittingCount=17;
 
+  function landingRoofVertices "A landing roof specified by the center of its upper face"
+    input Real top[3];
+    output Real vertices[8,3];
+  protected
+    constant Real halfThickness=landingRoofThickness/2;
+  algorithm
+    vertices:=boxVertices(top-{0,0,halfThickness},cat(1,landingRoofHalf,{halfThickness}));
+  end landingRoofVertices;
+
   function committeeFittings "Shelter, motor, mast, roof supports and course boards"
     output Real vertices[committeeFittingCount,8,3];
   algorithm
     vertices[1,:,:]:=boxVertices({0,0,1.16},{.475,.38,.43});
-    vertices[2,:,:]:=boxVertices(committeePadCenter-{0,0,.04},cat(1,committeeRoofHalf,{.04}));
+    vertices[2,:,:]:=landingRoofVertices(committeePadCenter);
     vertices[3,:,:]:=boxVertices({-3.20,0,.804},{.322,.265,.277});
     vertices[4,:,:]:=boxVertices({committeeMastX,0,2.495},{.033,.033,1.505});
     for i in 1:2 loop

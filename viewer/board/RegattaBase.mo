@@ -26,7 +26,7 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   final parameter Integer committeeContactFaces[80,3]=Shore.committeeFaces();
   final parameter Real committeeFittingVertices[Shore.committeeFittingCount,8,3]=Shore.committeeFittings();
   final parameter Integer fittingContactFaces[12,3]=Shore.boxFaces();
-  final parameter Real committeePadGeometry[5]=cat(1,Shore.committeePadCenter,2*Shore.committeePadHalf);
+  final parameter Real committeePadGeometry[5]=cat(1,Shore.committeePadCenter,2*Shore.landingPadHalf);
   final parameter Real committeeMastTop=Shore.committeeMastTop;
   final parameter Real committeeMastX=Shore.committeeMastX;
   final parameter Real committeeBoardGeometry[5]=Shore.committeeBoard;

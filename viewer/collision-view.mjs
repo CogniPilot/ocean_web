@@ -1,3 +1,5 @@
+import {setMicroduckPose} from './microduck-skates.mjs';
+
 const boxEdges=[[0,1],[0,2],[0,4],[1,3],[1,5],[2,3],[2,6],[3,7],[4,5],[4,6],[5,7],[6,7]];
 const ringSteps=24;
 const ring=Array.from({length:ringSteps},(_,i)=>{
@@ -62,13 +64,13 @@ export function collisionOverlay(T,name='Collision shapes',segmentCapacity=32768
     const color=tint(value);
     for(let i=0;i<coords.length;i+=3)buffer.add(frame,coords[i],coords[i+1],coords[i+2],color);
   }
-  function ellipse(frame,center,radii,axis,color){
+  function ellipse(frame,center,radii,axis,color,buffer=segments){
     const coord=[0,0,0],a=(axis+1)%3,b=(axis+2)%3;
     coord[axis]=center[axis];
     for(let step=0;step<ringSteps;step++){
       for(const k of [step,(step+1)%ringSteps]){
         coord[a]=center[a]+radii[a]*ring[k][0];coord[b]=center[b]+radii[b]*ring[k][1];
-        segments.add(frame,coord[0],coord[1],coord[2],color);
+        buffer.add(frame,coord[0],coord[1],coord[2],color);
       }
     }
   }
@@ -76,11 +78,11 @@ export function collisionOverlay(T,name='Collision shapes',segmentCapacity=32768
     const color=tint(value);
     for(let axis=0;axis<3;axis++)ellipse(frame,center,radii,axis,color);
   }
-  function capsule(frame,center,radius,half,value){
+  function capsule(frame,center,radius,half,value,buffer=segments){
     const color=tint(value),coords=[];
     for(const side of [-1,1]){
       const end=center[0]+side*half;
-      ellipse(frame,[end,center[1],center[2]],[radius,radius,radius],0,color);
+      ellipse(frame,[end,center[1],center[2]],[radius,radius,radius],0,color,buffer);
       for(const [y,z] of [[radius,0],[0,radius],[-radius,0],[0,-radius]]){
         coords.push(center[0]-half,center[1]+y,center[2]+z,center[0]+half,center[1]+y,center[2]+z);
         for(let i=0;i<ringSteps/2;i++){
@@ -90,7 +92,7 @@ export function collisionOverlay(T,name='Collision shapes',segmentCapacity=32768
         }
       }
     }
-    vertices(segments,frame,coords,value);
+    vertices(buffer,frame,coords,value);
   }
   function swimmerSkin(frame,parts){
     const shapeFrame=new T.Object3D();
@@ -103,30 +105,41 @@ export function collisionOverlay(T,name='Collision shapes',segmentCapacity=32768
       vertices(segments,shapeFrame,wire,'#f599d3');
     }
   }
-  const rigFrame=new T.Object3D(),rigEnd=new T.Vector3(),rigAxis=new T.Vector3(1,0,0);
+  const rigFrame=new T.Object3D(),rigEnd=new T.Vector3(),rigAxis=new T.Vector3(1,0,0),identity=new T.Matrix4();
+  function rigCapsules(frame,rows,color='#69e2bb',buffer=segments){
+    frame?.updateWorldMatrix(true,false);
+    for(let i=0;i<rows.length;i+=7){
+      const radius=rows[i+6];
+      if(!(radius>0))continue;
+      rigFrame.position.fromArray(rows,i);
+      rigEnd.fromArray(rows,i+3).sub(rigFrame.position);
+      const length=rigEnd.length();
+      if(length<1e-4)continue;
+      rigFrame.position.addScaledVector(rigEnd,.5);
+      rigFrame.quaternion.setFromUnitVectors(rigAxis,rigEnd.divideScalar(length));
+      rigFrame.updateMatrix();rigFrame.matrixWorld.multiplyMatrices(frame?.matrixWorld??identity,rigFrame.matrix);
+      capsule(rigFrame,[0,0,0],radius,length/2,color,buffer);
+    }
+  }
+  function box(frame,center,half,value,buffer=segments){
+    const color=tint(value);
+    for(const edge of boxEdges)for(const i of edge)
+      buffer.add(frame,center[0]+(i&1?half[0]:-half[0]),center[1]+(i&2?half[1]:-half[1]),
+        center[2]+(i&4?half[2]:-half[2]),color);
+  }
   return {
-    swimmerSkin,
-    rigCapsules(frame,rows){
-      frame.updateWorldMatrix(true,false);
-      for(let i=0;i<rows.length;i+=7){
-        const radius=rows[i+6];
-        if(!(radius>0))continue;
-        rigFrame.position.fromArray(rows,i);
-        rigEnd.fromArray(rows,i+3).sub(rigFrame.position);
-        const length=rigEnd.length();
-        if(length<1e-4)continue;
-        rigFrame.position.addScaledVector(rigEnd,.5);
-        rigFrame.quaternion.setFromUnitVectors(rigAxis,rigEnd.divideScalar(length));
-        rigFrame.updateMatrix();rigFrame.matrixWorld.multiplyMatrices(frame.matrixWorld,rigFrame.matrix);
-        capsule(rigFrame,[0,0,0],radius,length/2,'#69e2bb');
-      }
-    },
+    swimmerSkin,rigCapsules,box,
     begin(){segments.clear();samples.clear();},
-    box(frame,center,half,value){
-      const color=tint(value);
-      for(const edge of boxEdges)for(const i of edge)
-        segments.add(frame,center[0]+(i&1?half[0]:-half[0]),center[1]+(i&2?half[1]:-half[1]),
-          center[2]+(i&4?half[2]:-half[2]),color);
+    staticIslandObstacles({boxes,caps}){
+      const frame=new T.Object3D(),center=[0,0,0];
+      for(const [x,y,z,hx,hy,hz,yaw] of boxes){
+        frame.position.set(x,y,z);
+        frame.rotation.z=yaw;
+        frame.updateMatrixWorld(true);
+        box(frame,center,[hx,hy,hz],'#a4e5ff',fixed);
+      }
+      rigCapsules(null,caps.flat(),'#9de0a0',fixed);
+      fixedDirty=true;
     },
     sphere(frame,center,radius,value){ellipsoid(frame,center,[radius,radius,radius],value);},
     ellipsoid,
@@ -145,6 +158,33 @@ export function collisionOverlay(T,name='Collision shapes',segmentCapacity=32768
       try{renderer.render(scene,camera);}
       finally{renderer.autoClear=autoClear;}
     }
+  };
+}
+
+export function microduckCollisionOverlay(T){
+  const painter=collisionOverlay(T,'MicroDuck collision shapes',0),frame=new T.Object3D(),wheel=new T.Object3D();
+  const wheelRotation=new T.Matrix4();
+  frame.add(wheel);
+  return (renderer,camera,{origin,groundShapes,headGroundWire,selfShapes,wheelPose,wheelDimensions})=>{
+    painter.begin();
+    frame.position.copy(origin);
+    frame.updateMatrixWorld();
+    if(groundShapes)for(let i=0;i<groundShapes.length;i+=4){
+      const radius=groundShapes[i+3];
+      if(radius>0)painter.sphere(frame,groundShapes.subarray(i,i+3),radius,'#69e2bb');
+    }
+    if(headGroundWire)painter.lines(frame,headGroundWire,'#69e2bb');
+    if(selfShapes)painter.rigCapsules(frame,selfShapes,'#ffc067');
+    if(wheelPose&&wheelDimensions)for(let i=0;i<wheelDimensions.length/2;i++){
+      const radius=wheelDimensions[2*i],half=wheelDimensions[2*i+1],color='#69e2bb';
+      setMicroduckPose(wheel,wheelRotation,wheelPose,i);
+      wheel.updateMatrixWorld();
+      painter.circle(wheel,[0,0,-half],2,radius,color);
+      painter.circle(wheel,[0,0,half],2,radius,color);
+      painter.lines(wheel,[radius,0,-half,radius,0,half,0,radius,-half,0,radius,half,
+        -radius,0,-half,-radius,0,half,0,-radius,-half,0,-radius,half],color);
+    }
+    painter.render(renderer,camera);
   };
 }
 
@@ -225,7 +265,7 @@ export function compoundHullWires(vertices,faces){
   for(let i=0;i<vertices.length;i+=count)lines.push(...hullWires(vertices.slice(i,i+count),faces));
   return lines;
 }
-export function drawVesselContacts(T,painter,group,kind,peers,peerTilts,patrols,patrolTilts,pontoons,cruiser,cabin){
+export function drawVesselContacts(T,painter,group,kind,peers,peerTilts,patrols,patrolTilts,pontoons,cruiser,cabin,patrolView){
   const frame=new T.Object3D();
   function rings(east,north,height,yaw,kind){
     const points=[],c=Math.cos(yaw),s=Math.sin(yaw);
@@ -239,6 +279,7 @@ export function drawVesselContacts(T,painter,group,kind,peers,peerTilts,patrols,
     painter.lines(null,points,'#69e2bb');
   }
   function body(group,kind){
+    group.updateWorldMatrix(true,false);
     if(kind===1){if(pontoons)painter.lines(group,pontoons,'#69e2bb');}
     else if(kind===2&&cruiser){
       painter.lines(group,cruiser,'#69e2bb');
@@ -251,6 +292,11 @@ export function drawVesselContacts(T,painter,group,kind,peers,peerTilts,patrols,
     for(let i=0;boats&&i*9<boats.length;i++){
       const k=i*9;
       if(boats[k]<.5)continue;
+      if(boats===patrols&&patrolView){
+        const shown=patrolView('npc-'+(i+1));
+        if(shown?.visible)body(shown,boats[k+8]);
+        continue;
+      }
       frame.position.set(boats[k+1],boats[k+2],boats[k+7]);
       frame.rotation.set(tilts?.[i*2]??0,tilts?.[i*2+1]??0,boats[k+3],'ZYX');
       frame.updateMatrixWorld();
