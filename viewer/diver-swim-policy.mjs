@@ -4,6 +4,12 @@ export const decisionSteps=40;
 const directory=new URL('./assets/diver-policy/',import.meta.url);
 const binaryUrl=new URL('swim-policy.wasm',directory);
 const shipWeights=new URL('swim-weights.json',directory);
+const batchSeedFields=['nextBatchSeed','trainingSeed'];
+const trialFields=['trialPose','trialCurrent','trialDepth','nextTrialSeed'];
+const noiseFields=['perturbation','nextNoiseSeed'];
+const strokeFields=['jointAction','lateralAction','axialAction','verticalAction','nextTrim','glideAssist'];
+const decisionFields=['decision','features'];
+const rewardFields=['total','mean'];
 let assets,sharedReactor;
 const retired=typeof FinalizationRegistry==='function'?new FinalizationRegistry(({m,handle})=>m.release_instance(handle)):null;
 export async function loadSwimPolicy(read=fetch,weights){
@@ -66,21 +72,31 @@ export async function loadSwimPolicy(read=fetch,weights){
       const value=n===1?values[i]:Array.from(values.subarray(i,i+n));i+=n;return value;
     });
   }
-  const strokeFields=['jointAction','lateralAction','axialAction','verticalAction','nextTrim','glideAssist'];
-  const decisionFields=['decision','features'];
   check(m.create_instance(m.token()));
   if(pooled)handle=m.current_instance();
   try{set('weights',(weights??checkpoint.weights).flat());check(m.initialize());}
   catch(error){dispose();throw error;}
   const controller={dispose,
-    batchSeed(seed){set('seed',seed);return {seed:get('nextBatchSeed'),trial:get('trainingSeed')};},
+    batchSeed(seed){
+      set('seed',seed);
+      const [next,trial]=getMany(batchSeedFields);
+      return {seed:next,trial};
+    },
     average(rows){
       let total=[0,0,0,0,0];
       for(let i=0;i<rows.length;i++){set('previousTotal',total);set('batchElement',rows[i]);set('sampleCount',i+1);total=get('batchTotal');}
       return get('batchMean');
     },
-    trial(seed){set('seed',seed);return {start:get('trialPose'),flow:get('trialCurrent'),depth:get('trialDepth'),seed:get('nextTrialSeed')};},
-    explore(seed,sign,sigma){set('seed',seed);set('noiseSign',sign);set('sigma',sigma);return {eps:get('perturbation'),seed:get('nextNoiseSeed')};},
+    trial(seed){
+      set('seed',seed);
+      const [start,flow,depth,next]=getMany(trialFields);
+      return {start,flow,depth,seed:next};
+    },
+    explore(seed,sign,sigma){
+      set('seed',seed);set('noiseSign',sign);set('sigma',sigma);
+      const [eps,next]=getMany(noiseFields);
+      return {eps,seed:next};
+    },
     command(current,drive,turn,pitch=0,roll=0,fast=false,strafe=0,vertical=0,torch=false){set('translationStick',[strafe,vertical]);set('torch',torch?1:0);set('fast',fast?1:0);set('current',current);set('command',[drive,turn]);set('attitudeStick',[pitch,roll]);},
     targets(){return get('targets');},
     restoreTrim(state){set('previousTrim',state.slice(7,9));},
@@ -97,7 +113,11 @@ export async function loadSwimPolicy(read=fetch,weights){
       if(model.has?.('glideAssist'))model.set('glideAssist',glide);
       set('previousTrim',trim);
     },
-    measure(state,time,depth,power,previous,count){set('state',state);set('rolloutTime',time);set('depth',depth);set('power',power);set('previousTotal',previous);set('sampleCount',count);return {total:get('total'),mean:get('mean')};}
+    measure(state,time,depth,power,previous,count){
+      set('state',state);set('rolloutTime',time);set('depth',depth);set('power',power);set('previousTotal',previous);set('sampleCount',count);
+      const [total,mean]=getMany(rewardFields);
+      return {total,mean};
+    }
   };
   if(pooled)retired?.register(controller,{m,handle},lifetime);
   return controller;
