@@ -8,7 +8,7 @@ shift 2
 host_flags=()
 for define in "$@"; do
   case "$define" in
-    RMC_FMI3_INLINE_FACTORS) host_flags+=("-D$define") ;;
+    RMC_FMI3_INLINE_FACTORS|RMC_FMI3_NO_FALLBACK_REPORTS) host_flags+=("-D$define") ;;
     *) echo "Unsupported CUDA host ABI option: $define" >&2; exit 2 ;;
   esac
 done
@@ -49,6 +49,6 @@ done
 status=0
 for job in "${jobs_to_wait[@]}"; do wait "$job" || status=1; done
 (( status == 0 )) || exit 1
-"${CXX:-c++}" -O2 -std=c++17 -I"$CUDA_INCLUDE" -I"$CJSON_ROOT/include" \
+"${CXX:-c++}" -O2 -std=c++17 -I"$src" -I"$CUDA_INCLUDE" -I"$CJSON_ROOT/include" \
   "$here/runner.cpp" "${objects[@]}" "$driver" -L"$CJSON_ROOT/lib" -lcjson -lm \
   -Wl,-rpath,"$CJSON_ROOT/lib" -Wl,-rpath,"$(dirname "$driver")" -o "$out/runner"

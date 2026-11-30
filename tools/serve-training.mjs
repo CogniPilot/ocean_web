@@ -7,6 +7,8 @@ import {randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline';
 import {readFileSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
+import {binaryObservationType} from '../viewer/training-observations.mjs';
+import {readObservationReplies,observationHeader} from './fmi-cuda-batch/observation-replies.mjs';
 
 const [portText,viewerUrl,selection,command,...args]=process.argv.slice(2);
 if(!command)throw Error('Usage: node tools/serve-training.mjs PORT VIEWER_URL --registry FILE or PORT VIEWER_URL PLANT RUNNER [args...]');
@@ -41,7 +43,8 @@ function probe(name,fresh=false){
     if(!Number.isSafeInteger(info.maxLanes)||info.maxLanes<1)throw Error(info.error??'GPU capacity unavailable');
     runner.expires=Date.now()+60000;
     runner.failure=null;
-    runner.cached={backend:'CUDA',device:info.device,maxCount:info.maxLanes,freeBytes:info.freeBytes,bytesPerLane:info.bytesPerLane,token:info.token};
+    runner.cached={backend:'CUDA',device:info.device,maxCount:info.maxLanes,freeBytes:info.freeBytes,bytesPerLane:info.bytesPerLane,token:info.token,
+      binaryObservations:info.binaryObservations===true};
     return runner.cached;
   }).catch(error=>{
     const message=error.stderr?.trim()||error.message;
@@ -94,16 +97,27 @@ function timeout(id){
   const session=sessions.get(id);clearTimeout(session.timeout);
   session.timeout=setTimeout(()=>end(id),120000);
 }
-function create(plant,maxCount){
+function create(plant,maxCount,binary){
   const runner=runners.get(plant);
   const id=randomUUID(),proc=spawn(runner.executable,runner.args,{env:runner.env,stdio:['pipe','pipe','pipe']});
-  const session={plant,proc,maxCount};sessions.set(id,session);timeout(id);
+  const session={plant,proc,maxCount,binary};sessions.set(id,session);timeout(id);
   let diagnostic='';
   proc.stderr.setEncoding('utf8');
   proc.stderr.on('data',chunk=>{diagnostic=(diagnostic+chunk).slice(-2048);process.stderr.write(chunk);});
-  createInterface({input:proc.stdout}).on('line',line=>{
+  if(binary){
+    void readObservationReplies(proc.stdout,result=>{
+      if(!session.pending)return;
+      if(result.info.ok!==true){end(id,result.info.error??'GPU step failed');return;}
+      const pending=session.pending;
+      session.pending=null;
+      pending.resolve(result);
+    }).catch(error=>end(id,error.message));
+  }else createInterface({input:proc.stdout}).on('line',line=>{
     const pending=session.pending;if(!pending)return;
     session.pending=null;
+    // The native runner emits this envelope only after encoding every lane.
+    // Forward its completed payload without building a second set of rows.
+    if(line.startsWith('{"ok":true,"lanes":[')&&line.endsWith('}')){pending.resolve(line);return;}
     try{const result=JSON.parse(line);if(!result.ok)throw Error(result.error??'GPU step failed');pending.resolve(line);}
     catch(error){pending.reject(error);end(id);}
   });
@@ -144,7 +158,7 @@ const server=http.createServer(async(req,res)=>{
       if(res.destroyed)return;
       if(request.token&&info.token&&request.token!==info.token)return reply(409,{error:'GPU physics and viewer must use the same FMU version.'});
       if(sessions.size>=4)return reply(429,{error:'GPU training sessions are occupied'});
-      const id=create(request.plant,info.maxCount);
+      const id=create(request.plant,info.maxCount,info.binaryObservations&&request.binaryObservations===true);
       res.once('close',()=>{if(!res.writableFinished)end(id);});
       return reply(201,{id,maxCount:info.maxCount});
     }
@@ -158,12 +172,19 @@ const server=http.createServer(async(req,res)=>{
        !Array.isArray(request.outputs)||request.outputs.length>64||request.outputs.some(n=>typeof n!=='string'))
       return reply(400,{error:'Invalid batch'});
     if(session.pending)return reply(409,{error:'Previous GPU step still running'});
+    delete request.observationFormat;
+    if(session.binary)request.observationFormat='f64le';
     clearTimeout(session.timeout);
     res.once('close',()=>{if(!res.writableEnded)end(id);});
     const payload=await new Promise((resolve,reject)=>{
       session.pending={resolve,reject};session.proc.stdin.write(JSON.stringify(request)+'\n');
     });
     if(sessions.has(id))timeout(id);
+    if(session.binary){
+      res.writeHead(200,{'Content-Type':binaryObservationType,'Cache-Control':'no-store'});
+      res.write(observationHeader(payload.info));
+      return res.end(payload.bytes);
+    }
     return sendJson(200,payload);
   }catch(error){return reply(400,{error:error.message});}
 });

@@ -24,7 +24,9 @@ The memory-based maximum accounts for free VRAM, per-lane arena, instance storag
 
 The runner reserves a 24,576-byte CUDA thread stack by default. Set `RUMOCA_CUDA_STACK_BYTES` in the training service environment to use a stack size validated for the specific CUBIN. The packaged sm_86 diver built with ptxas O3 passed four-lane trajectory and 64-lane event checks with 16,384 bytes. This leaves more device memory available for the browser renderer.
 
-Set `RUMOCA_CUDA_BLOCK_COPIES=1` when building plants with a Rumoca checkout that supports cooperative copies. The runner selects the launch shape from the kernel exported by each module.
+For independent CUDA kernels, the runner benchmarks launch widths on the first requested step, using the same starting state for each trial. The runner caches the fastest width for the current batch size. Existing modules use complete blocks, and the independent packet entry allows a partial final block. Cooperative entries use their kernel-defined launch shape. Set `RUMOCA_CUDA_BLOCK_COPIES=1` when building plants with a Rumoca checkout that supports cooperative copies.
+
+The local service negotiates binary observations when the browser and runner both support them. The runner writes a JSON status line with `observationBytes`, then that many little-endian Float64 bytes. Fields follow the requested order within each lane. Boolean values occupy one Float64 each and decode to JavaScript Booleans. The HTTP reply carries the status as a length-prefixed JSON header, padded to eight bytes, followed by the same observations. Older clients and runners use the existing JSON response. Run `node scripts/check-training-observations.mjs` to verify reply framing and value decoding.
 
 ## Model training service
 

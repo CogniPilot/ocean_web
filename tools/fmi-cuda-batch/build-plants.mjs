@@ -9,8 +9,6 @@ const root=resolve(here,'../..'),runtime=join(root,'viewer/fmi3');
 const [output,...names]=process.argv.slice(2);
 if(!output||!names.length||names.some(n=>!/^\w+$/.test(n)))throw Error('Usage: node build-plants.mjs OUTPUT PLANT [PLANT ...]');
 const residentPackets=process.env.RUMOCA_CUDA_RESIDENT_PACKETS==='1';
-const blockCopies=residentPackets||process.env.RUMOCA_CUDA_BLOCK_COPIES==='1';
-const blockKernel=residentPackets?'rmc_fmi3_packet_block_v1':'rmc_fmi3_step_block';
 const out=resolve(output);
 mkdirSync(out,{recursive:true});
 const work=mkdtempSync(join(out,'build-'));
@@ -18,6 +16,9 @@ const rumoca=resolve(process.env.RUMOCA_ROOT??join(root,'.deps/rumoca-upstream')
 const templates=join(rumoca,'crates/rumoca-phase-codegen/src/templates');
 const compiler=join(work,'cuda-fmi3');
 cpSync(join(rumoca,'examples/codegen/cuda-fmi3'),compiler,{recursive:true});
+const independentPackets=residentPackets&&existsSync(join(compiler,'packet.c'));
+const blockCopies=!independentPackets&&(residentPackets||process.env.RUMOCA_CUDA_BLOCK_COPIES==='1');
+const blockKernel=residentPackets?'rmc_fmi3_packet_block_v1':'rmc_fmi3_step_block';
 // Carry Rumoca PR #766 for checkouts that predate the CUDA bulk-copy pass.
 if(!existsSync(join(compiler,'bulk-copy.mjs'))){
   execFileSync('patch',['--batch','--forward','-p4','-i',join(root,'compiler/rumoca-cuda-bulk-copy.patch')],
@@ -53,7 +54,7 @@ for(const name of new Set(names)){
     writeFileSync(entry,template.replaceAll('{{ artifact.identities.fmu }}',token));
   }
   const packetHeader=join(source,'sources/rmc_cuda_packet.h');
-  if(residentPackets&&!existsSync(packetHeader)){
+  if(residentPackets&&!independentPackets&&!existsSync(packetHeader)){
     cpSync(join(templates,'fmi3/cuda_packet.h.jinja'),packetHeader);
   }
   let builder=join(compiler,'build.mjs');
@@ -68,12 +69,16 @@ for(const name of new Set(names)){
     writeFileSync(builder,tuned);
     compilerEnv.PTXAS_OPT_LEVEL='1';
   }
-  const builderOptions=residentPackets?['--block-packets']:blockCopies?['--block-copies']:[];
+  const builderOptions=independentPackets?['--packet-buffers']:residentPackets?['--block-packets']:blockCopies?['--block-copies']:[];
   execFileSync(process.execPath,[builder,source,device,...builderOptions],{stdio:'inherit',env:compilerEnv});
   const deviceBuild=JSON.parse(readFileSync(join(device,'ensemble.json'),'utf8'));
   if(blockCopies && (deviceBuild.kernel!==blockKernel || deviceBuild.threadsPerBlock!==33)){
     throw Error('Selected Rumoca checkout does not provide CUDA entry '+blockKernel);
   }
+  if(independentPackets && deviceBuild.kernel!=='rmc_fmi3_packet_threads_v1'){
+    throw Error('Selected Rumoca checkout does not provide the independent CUDA packet entry');
+  }
+  if(independentPackets)cpSync(join(device,'rmc_cuda_packet.h'),packetHeader);
   const defines=deviceBuild.hostDefines ?? [];
   if(!Array.isArray(defines)){
     throw Error('Unsupported CUDA host ABI for '+name);
