@@ -75,6 +75,20 @@ function sailStitches(context,path,width,height){
  context.stroke();
 }
 
+function paintClewReinforcement(context,uv,width,height){
+ const tack=uv?.[1]??0,clew=uv?.[7]??0;
+ const foot=u=>1-(tack+u*(clew-tack));
+ const seam=[[.83,foot(.83)],[.925,foot(.925)-.034],[1,foot(1)-.073]];
+ context.beginPath();
+ context.moveTo(seam[0][0]*width,seam[0][1]*height);
+ for(const [u,v] of seam.slice(1))context.lineTo(u*width,v*height);
+ context.lineTo(width,foot(1)*height);
+ context.closePath();
+ context.fillStyle='rgba(54,25,21,.28)';
+ context.fill();
+ sailStitches(context,seam,width,height);
+}
+
 function sailMaterial(T,cat,sail,telltaleRows,panelTexture,numbers){
  const c=document.createElement('canvas');c.width=512;c.height=1024;
  let pocketRelief;
@@ -155,6 +169,7 @@ function sailMaterial(T,cat,sail,telltaleRows,panelTexture,numbers){
      const y1=1024*path.at(-1)[1];
      g.fillStyle='rgba(53,42,36,.5)';g.fillRect(508,y1-2,4,4);
    }
+   if(sail===1)paintClewReinforcement(g,panelTexture?.uv,c.width,c.height);
    pocketRelief=new T.CanvasTexture(relief);pocketRelief.anisotropy=4;
  }
  const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;
@@ -874,19 +889,6 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    plateFront.name='Five-hole jib clew plate';
    const plateBack=mesh(plateGeometry,stainless,jibClewEye);
    plateBack.position.z=-.008;
-   const clewPatch=new T.Shape();
-   clewPatch.moveTo(.022,-.015);
-   clewPatch.lineTo(.31,.026);
-   clewPatch.quadraticCurveTo(.145,.12,.037,.255);
-   clewPatch.lineTo(.022,.072);
-   clewPatch.closePath();
-   const reinforcement=new T.ShapeGeometry(clewPatch,9);
-   const patchMaterial=new T.MeshStandardMaterial({color:0x9f2928,roughness:.94,side:T.DoubleSide});
-   for(const face of [-1,1]){
-     const patch=mesh(reinforcement,patchMaterial,jibClewEye);
-     patch.position.z=face*.003;
-     patch.name='Jib clew cloth reinforcement';
-   }
    const clevis=mesh(new T.CylinderGeometry(.008,.008,.040,12).rotateX(Math.PI/2),stainless,jibClewEye);
    clevis.name='Jib clew pin through working hole';
    const sheetColor=0xd6c388;
@@ -1116,6 +1118,13 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        const offset=42+m*72+i*3;
        coords.setXYZ(i,s[offset],s[offset+1],s[offset+2]);
      }
+     if(m===1&&cat){
+       if(stayPath)pivot.position.copy(jibTackPin);
+       else if(geometry?.jibSheetPins){
+         const clewOffset=tangent.fromBufferAttribute(coords,3).applyQuaternion(pivot.quaternion);
+         pivot.position.fromArray(geometry.jibSheetPins).sub(clewOffset);
+       }else pivot.position.set(pivot.position.x,0,jibTackZ);
+     }
      if(outhaul){
        const clew=Math.hypot(coords.getX(3)-boomHinge.position.x,coords.getZ(3)-boomHinge.position.z);
        outhaul.line.position.x=(outhaul.end-clew)/2;
@@ -1240,8 +1249,9 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        new T.Vector3().fromBufferAttribute(sails[1].coords,3).applyQuaternion(sails[1].pivot.quaternion).add(sails[1].pivot.position);
      jibClewEye.position.copy(clew);
      const jib=sails[1];
-     const leech=side.fromBufferAttribute(jib.coords,7).sub(tangent.fromBufferAttribute(jib.coords,3)).normalize();
-     const foot=fore.fromBufferAttribute(jib.coords,2).sub(tangent);
+     anchor.fromBufferAttribute(jib.coords,3);
+     const leech=tangent.fromBufferAttribute(jib.coords,7).sub(anchor).normalize();
+     const foot=fore.fromBufferAttribute(jib.coords,2).sub(anchor);
      foot.addScaledVector(leech,-foot.dot(leech)).normalize();
      if(leech.lengthSq()>.5&&foot.lengthSq()>.5){
        connectorPose.makeBasis(foot,leech,binormal.crossVectors(foot,leech));
