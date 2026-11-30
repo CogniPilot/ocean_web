@@ -19,8 +19,6 @@ export function sailTopology(rows){
 
 export const clothTopology=sailTopology(6);
 
-const jibPatternField='cloth[2].mesh';
-
 export const sailPanelFields=[1,2].map(sail=>
   ['rowLuff','rowLeech','telltalePanelRows','vertex'].map(name=>`cloth[${sail}].${name}`));
 
@@ -28,12 +26,13 @@ export function readSailPanels(model){
   if(!sailPanelFields.flat().every(name=>model.has(name)))return null;
   return sailPanelFields.map((fields,index)=>{
     const [luff,leech,telltales]=model.getMany(fields.slice(0,3));
-    const pattern=index===1&&model.has(jibPatternField)?model.get(jibPatternField):null;
+    const patternField=`cloth[${index+1}].mesh`;
+    const pattern=model.has(patternField)?model.get(patternField):null;
     return {luff,leech,pattern,telltaleRows:Array.from(telltales).slice(0,index===0?3:2).map(row=>row-1)};
   });
 }
 
-export function sailPanelTexture(luff,leech,telltaleRows){
+export function sailPanelTexture(luff,leech){
   const uv=[],pockets=[];
   for(let row=0;row<luff.length;row++){
     const path=[];
@@ -44,11 +43,7 @@ export function sailPanelTexture(luff,leech,telltaleRows){
     }
     if(row>0&&row<luff.length-1)pockets.push(path);
   }
-  const telltaleTabs=telltaleRows.map(row=>{
-    const i=8*row;
-    return 1-(.40*uv[i+1]+.12*uv[i+3]+.48*uv[i+11]);
-  });
-  return {uv,pockets,telltaleTabs};
+  return {uv,pockets};
 }
 
 function roundedTriangle(corners){
@@ -62,13 +57,14 @@ function roundedTriangle(corners){
   });
 }
 
-// Trace one metre-scale vinyl pattern through the flat sail triangles. Using
-// chord fractions for its dimensions would shrink and skew the upper pocket.
-export function jibTelltalePockets(panel,uv,triangles,rows){
-  const {span,foot,rake,clewDrop}=design[1];
+// Trace a common vinyl pattern in metres through the flat sail triangles.
+export function sailTelltalePockets(sail,panel,uv,triangles,rows){
+  const {span,foot,rake,clewDrop,girth}=design[sail];
   const pattern=panel?.pattern??Array.from({length:uv.length/2},(_,i)=>{
     const u=uv[2*i],v=uv[2*i+1],leech=uv[2*(4*Math.floor(i/4)+3)+1];
-    return [-rake*v-u*foot*(1-.985*leech),0,span*v+u*clewDrop*(1-leech)];
+    const j=Math.min(4,Math.floor(5*leech)),f=5*leech-j;
+    const width=sail===0?(1-f)*girth[j]+f*girth[j+1]:1-.985*leech;
+    return [-rake*v-u*foot*width,0,span*v+u*clewDrop*(1-leech)];
   }).flat();
   const window=roundedTriangle([[0,0],[-.375,.125],[-.375,-.125]]);
   const texel=([a,b,c,wa,wb,wc])=>[
