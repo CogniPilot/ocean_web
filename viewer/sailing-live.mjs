@@ -1839,7 +1839,12 @@ async function run(saved=readReset(),carried){
     viewport.focus({preventScroll:true});
   }
   $('recenterView').onclick=recenterView;
-  let moveBallast,moveTraveler;
+  let moveBallast,moveDeckTrim;
+  const deckTrimKeys={
+    KeyR:['jibSheet',1],KeyF:['jibSheet',-1],
+    KeyT:['mainCar',1],KeyG:['mainCar',-1],
+    KeyQ:['jibCar',-1],KeyE:['jibCar',1]
+  };
   if(cat){
     const marker=$('showBallastMarker');
     try{marker.checked=saved?.fields.showBallastMarker??(localStorage.getItem('ocean-ballast-marker')!=='off');}catch{}
@@ -1913,20 +1918,19 @@ async function run(saved=readReset(),carried){
     };
     autoDeck.oninput=()=>{if(!autoDeck.checked)takeOverDeck();deck();};
     deck();
-    moveTraveler=(code,gain=1)=>{
+    moveDeckTrim=(code,gain=1)=>{
       if(autoDeck.checked){
         takeOverDeck();
         autoDeck.checked=false;
       }
       if(code==='KeyC')main.value=main.max;
       else{
-        const slider=code==='KeyR'||code==='KeyF'?main:jib;
-        const direction=code==='KeyR'||code==='KeyE'?1:-1;
+        const [id,direction]=deckTrimKeys[code],slider=$(id);
         slider.value=slider.valueAsNumber+direction*5*gain;
       }
       deck();
     };
-    $('easeTraveler').onclick=()=>moveTraveler('KeyC');
+    $('easeTraveler').onclick=()=>moveDeckTrim('KeyC');
   }
   function applySea(){
     const sea=$('seaState');
@@ -2956,6 +2960,15 @@ async function run(saved=readReset(),carried){
   const panelSize=new ResizeObserver(([entry])=>document.body.style.setProperty('--panel-height',entry.target.offsetHeight+'px'));
   panelSize.observe($('vehiclePanel').parentElement);
   cleanup(()=>panelSize.disconnect());
+  if(cat){
+    const pad=$('sticks');
+    const updateRaceBottom=()=>pad.style.setProperty('--race-sidebar-bottom',raceSidebar.getBoundingClientRect().bottom+'px');
+    const raceSize=new ResizeObserver(updateRaceBottom);
+    raceSize.observe(raceSidebar);
+    raceSize.observe(document.querySelector('body > header'));
+    on(window,'resize',updateRaceBottom);
+    cleanup(()=>raceSize.disconnect());
+  }
   const manualSelected=()=>microduck?false:animalId?ownsAnimal()&&!remote.npc.animals.get(animalId)?.auto:sub?.active?sub.manual&&!sub.seatedOnLift:drone?.active?drone.manual:manual;
   function touchTrimPanel(){
     const menu=$('hobieTouchTrim').content.firstElementChild.cloneNode(true);
@@ -2991,7 +3004,7 @@ async function run(saved=readReset(),carried){
     subMode.disabled=!sub?.manual||sub.seatedOnLift||sub.breached;
     const verticalKeys=wasd()?'R/F':'W/S';
     const foreAftKeys=wasd()?'W/S':'↑/↓',sideKeys=wasd()?'Q/E':'←/→';
-    $('sailKeys').textContent='A/D steer · W eases the sheets · S hauls them in'+(cat?' · ↑/↓ ballast forward/aft · ←/→ ballast port/starboard · R/F main traveler · Q/E jib travelers · C releases the main traveler.':'.');
+    $('sailKeys').textContent='A/D steer · W eases the sheets · S hauls them in'+(cat?' · ↑/↓ ballast forward/aft · ←/→ ballast port/starboard · R/F jib sheet · T/G main traveler · Q/E jib travelers · C releases the main traveler.':'.');
     $('motorKeys').textContent='W/S throttle · A/D helm · Arrows aim searchlight · Z/X lights · Space hoist · C anchor';
     $('subKeys').hidden=!sub?.active||sub.seatedOnLift;
     if(sub?.active)$('subKeys').textContent='↑/↓ pitch the bow · ←/→ or A/D yaw · W/S forward/back · Q/E '+
@@ -4004,7 +4017,7 @@ async function run(saved=readReset(),carried){
       e.altKey||e.metaKey||e.target.isContentEditable||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
     const gain=controlGain({fast:e.shiftKey,fine:e.ctrlKey});
     if(e.code.startsWith('Arrow'))moveBallast(e.code,e.repeat?2*gain:gain);
-    else if(['KeyR','KeyF','KeyQ','KeyE'].includes(e.code))moveTraveler(e.code,gain);
+    else if(Object.hasOwn(deckTrimKeys,e.code))moveDeckTrim(e.code,gain);
     else return;
     e.preventDefault();
   });

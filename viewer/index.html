@@ -191,17 +191,42 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 
 .trainingHead{display:flex;align-items:center;justify-content:space-between;gap:12px}.trainingHead h2{font:24px Georgia,serif;margin:0}
 #sticks .swim-fast{position:absolute;pointer-events:auto;left:0;bottom:calc(100% + 21px);min-width:44px;min-height:44px}
-#sticks.hobie{align-items:center}
+#sticks.hobie{
+  --stick-size:88px;--sticks-bottom:calc(var(--panel-height,66px) + 20px);
+  --trim-lift:calc(var(--stick-size) + 20px);
+  align-items:center;
+  inset:auto max(12px,env(safe-area-inset-right)) var(--sticks-bottom) max(12px,env(safe-area-inset-left));
+}
+#sticks.hobie .stick{width:var(--stick-size);height:var(--stick-size)}
 #sticks.hobie .stick::before{content:"";position:absolute;border-radius:4px;background:#a4d7d381;pointer-events:none}
 #sticks.hobie .rudder::before{width:72%;height:3px}
 #sticks.hobie .sheet::before{width:3px;height:72%}
 #sticks.hobie .knob{z-index:1}
-.touch-trim{position:relative;color:#effdf9;pointer-events:auto}
-.touch-trim summary,.touch-trim button{min-height:44px;touch-action:manipulation}
-.touch-trim summary{display:grid;place-items:center;padding:0 10px;border:1px solid #82b7b6;border-radius:6px;background:#103540;cursor:pointer;font-size:14px}
-.touch-trim .trim-grid{position:absolute;z-index:2;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:min(292px,calc(100vw - 24px));max-height:calc(100dvh - var(--panel-height,66px) - 100px);overflow:auto;overscroll-behavior:contain;padding:6px;border:1px solid #659995;border-radius:8px;background:#0b2a36}
-.trim-grid label{display:grid;grid-template-columns:1fr auto;padding:3px 8px;font-size:14px}.trim-grid output{font-variant-numeric:tabular-nums;color:#a4e4d9}.trim-grid input{grid-column:1/-1;width:100%;height:34px;margin:0;touch-action:pan-y;accent-color:#86d9c7}
-@media(min-width:580px) and (max-height:540px){.touch-trim .trim-grid{bottom:calc(100% + 3px);max-height:calc(100dvh - var(--panel-height,66px) - 95px);width:350px;display:grid;grid-template-columns:1fr 1fr}}
+.touch-trim{position:absolute;right:0;bottom:var(--trim-lift);color:#effdf9;pointer-events:auto}
+.touch-trim summary{display:grid;place-items:center;min-height:44px;padding:0 10px;border:1px solid #82b7b6;border-radius:6px;background:#103540;cursor:pointer;font-size:14px;touch-action:manipulation}
+.touch-trim .trim-grid{
+  position:absolute;z-index:2;right:0;bottom:calc(100% + 8px);width:min(250px,calc(100vw - 24px));
+  max-height:max(64px,calc(100dvh - var(--sticks-bottom) - var(--trim-lift) - 60px - var(--race-sidebar-bottom,0px)));
+  overflow:auto;overscroll-behavior:contain;padding:6px;border:1px solid #659995;border-radius:8px;background:#0b2a36
+}
+.trim-grid label{display:grid;grid-template-columns:1fr auto;gap:0 6px;padding:3px 8px;font-size:14px}
+.trim-grid output{font-variant-numeric:tabular-nums;color:#a4e4d9}
+.trim-grid input{grid-column:1/-1;width:100%;height:34px;margin:0;touch-action:pan-y;accent-color:#86d9c7}
+@media(max-width:650px){
+  #sticks.hobie{--stick-size:76px}
+  .touch-trim .trim-grid{width:clamp(145px,46vw,230px)}
+  .trim-grid label,.trim-grid output{font-size:12px}
+  .trim-grid label{padding-inline:5px}
+}
+@media(max-width:579px) and (max-height:640px){
+  #sticks.hobie{--stick-size:68px}
+}
+@media(min-width:580px) and (max-height:520px){
+  #sticks.hobie{--trim-lift:0px}
+  .touch-trim{right:calc(var(--stick-size) + 10px)}
+  .touch-trim .trim-grid{width:min(230px,33vw)}
+}
+
 #roomQrDialog{width:min(340px,92vw);max-height:92dvh;overflow:auto;margin:auto;padding:20px;border:1px solid #659995;border-radius:9px;background:#0b2935;color:#effdf9;text-align:center}
 #roomQrDialog::backdrop{background:#02151bd9}
 #roomQrDialog h2{margin:0 0 12px;font:normal 24px Georgia,serif}
@@ -230,7 +255,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #vehiclePicker select,#launchFleet{width:100%;min-height:44px}
 #fleetDirectoryStatus,#fleetLaunchStatus{display:block;margin-top:5px}
 #launchFleet{margin-top:14px;background:#9adbd2;color:#102b35;font-weight:650}
-</style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
+</style><link rel="stylesheet" href="harbor-hud.css?v=3ca163ca11a1d5f9"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
   <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
     <progress id="startupProgress" max="1" value="0" aria-label="Loading simulator"></progress>
     <button id="startupRetry" type="button" hidden>Reload simulator</button>
@@ -345,9 +370,9 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="control-slider"><div class="control-label"><label for="jibCar">Jib travelers</label><output id="jibCarValue" for="jibCar">Auto</output></div>
 <input id="jibCar" type="range" min="40" max="88" value="53" aria-describedby="jibCarScale"><div class="control-scale" id="jibCarScale"><span>Inboard</span><span>Outboard</span></div></div>
 <div class="control-slider"><div class="control-label"><label for="jibSheet">Jib sheet</label><output id="jibSheetValue" for="jibSheet">Auto</output></div>
-<input id="jibSheet" type="range" min="0" max="100" value="35" aria-describedby="jibSheetScale"><div class="control-scale" id="jibSheetScale"><span>Hauled in</span><span>Eased</span></div><small id="jibSheetLoad"></small></div>
+<input id="jibSheet" type="range" min="0" max="100" value="3" aria-describedby="jibSheetScale"><div class="control-scale" id="jibSheetScale"><span>Hauled in</span><span>Eased</span></div><small id="jibSheetLoad"></small></div>
 </div>
-<p>R eases the main traveler, F hauls it in, and C releases it fully. Q moves the jib travelers inboard and E moves them outboard.</p>
+<p>R eases the jib sheet and F hauls it in. T eases the main traveler, G hauls it in, and C releases it fully. Q moves the jib travelers inboard and E moves them outboard.</p>
 </div></details>
 </div></details>
 <details class="control-pane" id="trampoline" hidden><summary>Crew &amp; ballast</summary>
@@ -633,4 +658,4 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <form id="spawnForm" hidden><label>Vehicle <select id="respawnVehicle"></select></label><label>Spawn point <span id="mapSpawnDepth"></span><select id="spawnPoint" aria-describedby="spawnHint"></select></label> <button type="submit">Respawn here</button> <output id="spawnHint" for="spawnPoint" aria-live="polite" aria-atomic="true"></output> <output id="spawnStatus" role="status"></output></form>
 <div id="harborMapLegend"><span style="--point:#ffe7a1">You</span><span style="--point:#6dd3bc">Spawn</span><span style="--point:#ecab8a">Race course</span></div><output id="harborMapRoster" aria-label="Your coordinates"></output></dialog>
 <audio id="theme" preload="none"></audio>
-<script type="module" src="sailing-live.mjs?hud=2"></script></body></html>
+<script type="module" src="sailing-live.mjs?hud=3"></script></body></html>
