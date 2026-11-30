@@ -75,12 +75,12 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   const worker=new Worker(new URL('./microduck-worker.mjs',import.meta.url),{type:'module'});
   let state,drawnState,start,pending=false,failure,modeError,next=0,speed=0,requestedAction,obstaclesAt;
   let behavior='walk',behaviorStart=0,tippedAt,uprightSince,kick='kickLeft';
-  let mouth=0,mouthTime;
+  let mouth=0,mouthTime,touchForward=0,touchTurn=0;
   const planted=[false,false],lastStrike=[-Infinity,-Infinity];
   let policyActor,loadingPolicy;
   let sentAt;
   function setController(next){
-    pressed.clear();
+    pressed.clear();touchForward=touchTurn=0;
     requestedAction=undefined;
     controller=next;
     if(controller&&['balance','sit','crouch'].includes(behavior))enter(behavior==='crouch'?'walk':'rise');
@@ -135,7 +135,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   });
   const send=request=>{pending=true;sentAt=performance.now();worker.postMessage(request);};
   send({rollers,warmAlternate:!controller});
-  const clear=()=>pressed.clear();
+  const clear=()=>{pressed.clear();touchForward=touchTurn=0;};
   window.addEventListener('keydown',event=>{
     if(controller||viewSignal?.aborted||!keys.has(event.code)||event.ctrlKey||event.metaKey||event.altKey||document.querySelector('dialog[open]:not(.ground-station-side)')||
        event.target.closest?.('input,textarea,select,[contenteditable]'))return;
@@ -158,7 +158,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     robot.dispose();
   },{once:true});
   await ready;
-  return {subject,setController,get rollers(){return Boolean(state.rollers);},get failed(){return Boolean(failure);},clock:()=>state?.time,setClockRate(rate){
+  return {subject,setController,setTouchDrive(forward,turn){touchForward=forward;touchTurn=turn;},get rollers(){return Boolean(state.rollers);},get failed(){return Boolean(failure);},clock:()=>state?.time,setClockRate(rate){
     if(rate===clockRate)return;
     clockRate=rate;next=0;
     clearTimeout(deadlineTimer);deadlineTimer=undefined;
@@ -230,8 +230,10 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     }
     const up=pressed.has('KeyW')||pressed.has('ArrowUp'),back=pressed.has('KeyS')||pressed.has('ArrowDown');
     const left=pressed.has('KeyA')||pressed.has('ArrowLeft'),right=pressed.has('KeyD')||pressed.has('ArrowRight');
-    if(state.rollers)return [.6*Number(up)-.5*Number(back),0,.3*(Number(left)-Number(right))];
-    let twist=[.30*Number(up)-.35*Number(back),0,1.4*(Number(left)-Number(right))];
+    const forward=Math.max(-1,Math.min(1,Number(up)-Number(back)+touchForward));
+    const turn=Math.max(-1,Math.min(1,Number(left)-Number(right)+touchTurn));
+    if(state.rollers)return [(forward>=0?.6:.5)*forward,0,.3*turn];
+    let twist=[(forward>=0?.30:.35)*forward,0,1.4*turn];
     const checkpoint=getAppliedPolicy('microduck');
     if(checkpoint&&policyActor&&twist.some(Boolean))
       twist=walkCommand(twist,policyActor.decide(checkpoint.weights,walkFeatures(twist),undefined,0,true));

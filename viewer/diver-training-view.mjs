@@ -3,11 +3,22 @@ import {scubaDiver} from './scuba-diver.mjs';
 import {trainingRigOverlay} from './training-rig-overlay.mjs';
 import {trainingCameraDrag} from './training-camera.mjs';
 
+const overviewLimit=768;
+
+export function diverOverviewLanes(count){
+  const shown=Math.min(count,overviewLimit);
+  return Array.from({length:shown},(_,i)=>Math.floor((i+.5)*count/shown));
+}
+
 function skinBatches(T,scene,parts,capacity) {
   const bones=parts[0].skeleton.bones.length,width=4*bones,stride=16*bones;
-  const data=new Float32Array(stride*capacity);
-  const texture=new T.DataTexture(data,width,capacity,T.RGBAFormat,T.FloatType);
-  texture.minFilter=texture.magFilter=T.NearestFilter;texture.generateMipmaps=false;
+  function palette(){
+    const data=new Float32Array(stride*capacity);
+    const texture=new T.DataTexture(data,width,capacity,T.RGBAFormat,T.FloatType);
+    texture.minFilter=texture.magFilter=T.NearestFilter;texture.generateMipmaps=false;
+    return {data,texture};
+  }
+  const from=palette(),to=palette(),blend={value:0};
   const laneIndex=new T.InstancedBufferAttribute(new Float32Array(capacity),1);
   laneIndex.setUsage(T.DynamicDrawUsage);
   const nodes=parts.map(part=>{
@@ -18,30 +29,38 @@ function skinBatches(T,scene,parts,capacity) {
     // Bone matrices already include world pose and the grid translation. In
     // attached bind mode the source mesh's model and inverse bind pose cancel.
     material.onBeforeCompile=shader=>{
-      shader.uniforms.trainingBones={value:texture};shader.uniforms.bindMatrix={value:bind};
+      shader.uniforms.trainingFrom={value:from.texture};shader.uniforms.trainingTo={value:to.texture};
+      shader.uniforms.trainingBlend=blend;shader.uniforms.bindMatrix={value:bind};
       shader.vertexShader=shader.vertexShader.replace('#include <skinning_pars_vertex>',`
         #define USE_SKINNING
         attribute vec4 skinIndex;
         attribute vec4 skinWeight;
         attribute float trainingLane;
-        uniform highp sampler2D trainingBones;
+        uniform highp sampler2D trainingFrom;
+        uniform highp sampler2D trainingTo;
+        uniform float trainingBlend;
+        vec4 trainingColumn(vec2 coord) {
+          if(trainingBlend<=0.0) return texture2D(trainingFrom,coord);
+          if(trainingBlend>=1.0) return texture2D(trainingTo,coord);
+          return mix(texture2D(trainingFrom,coord),texture2D(trainingTo,coord),trainingBlend);
+        }
         uniform mat4 bindMatrix;
         const mat4 bindMatrixInverse=mat4(1.0);
         mat4 getBoneMatrix(const in float bone) {
           float x=(bone*4.0+0.5)/${width}.0;
           float y=(trainingLane+0.5)/${capacity}.0;
-          return mat4(texture2D(trainingBones,vec2(x,y)),
-            texture2D(trainingBones,vec2(x+1.0/${width}.0,y)),
-            texture2D(trainingBones,vec2(x+2.0/${width}.0,y)),
-            texture2D(trainingBones,vec2(x+3.0/${width}.0,y)));
+          return mat4(trainingColumn(vec2(x,y)),
+            trainingColumn(vec2(x+1.0/${width}.0,y)),
+            trainingColumn(vec2(x+2.0/${width}.0,y)),
+            trainingColumn(vec2(x+3.0/${width}.0,y)));
         }`);
     };
     material.customProgramCacheKey=()=>`diver-training-bones-${width}-${capacity}`;
     const mesh=new T.Mesh(geometry,material);mesh.frustumCulled=false;scene.add(mesh);return mesh;
   });
-  return {data,stride,texture,laneIndex,
+  return {from,to,blend,stride,laneIndex,
     count(n){for(const part of nodes)part.geometry.instanceCount=n;},
-    dispose(){for(const part of nodes){part.removeFromParent();part.geometry.dispose();part.material.dispose();}texture.dispose();}
+    dispose(){for(const part of nodes){part.removeFromParent();part.geometry.dispose();part.material.dispose();}from.texture.dispose();to.texture.dispose();}
   };
 }
 
@@ -54,7 +73,7 @@ export async function trainingView(T,canvas,signal,onStatus=()=>{}){
   const light=new T.DirectionalLight(0xd9fff9,2);light.position.set(-4,-2,8);scene.add(light);
   const focus=new T.Vector3(),box=new T.Box3(),sphere=new T.Sphere(new T.Vector3(),2);
   const frustum=new T.Frustum(),projection=new T.Matrix4(),parts=[],hinges=[];
-  let rig,skin,diagnostics,capacity=0,ready=0,rows=[],pending,job,from,target,building,lastTime,arrival=0,duration=0,start=0;
+  let rig,skin,diagnostics,capacity=0,ready=0,rows=[],lanes=[],latest,pending,job,building,lastTime,arrival=0,duration=0,start=0;
   let selected=-1,overlay=false,angle=-.95,elev=.5,zoom=1,raf,disposed=false,dirty=true,unitsPerPixel=0;
   const centers=[],eyeAxis=new T.Vector3(),rightAxis=new T.Vector3(),upAxis=new T.Vector3(),offset=new T.Vector3();
   const pan=new T.Vector3(),targetPoint=new T.Vector3();
@@ -62,8 +81,7 @@ export async function trainingView(T,canvas,signal,onStatus=()=>{}){
     if(n<=capacity)return;
     skin?.dispose();diagnostics?.dispose();
     capacity=2**Math.ceil(Math.log2(n));skin=skinBatches(T,scene,parts,capacity);
-    from=new Float32Array(skin.data.length);target=new Float32Array(skin.data.length);
-    building=new Float32Array(skin.data.length);
+    building=new Float32Array(skin.from.data.length);
     diagnostics=trainingRigOverlay(T,scene,capacity*hinges.length);ready=0;lastTime=undefined;
   }
   function center(out,row,i,count){
@@ -82,7 +100,7 @@ export async function trainingView(T,canvas,signal,onStatus=()=>{}){
     rightAxis.set(-Math.sin(angle),Math.cos(angle),0);upAxis.crossVectors(eyeAxis,rightAxis);
     const tanY=.92*Math.tan(camera.fov*Math.PI/360),tanX=tanY*camera.aspect;
     let fit=3.3/Math.min(1,camera.aspect);
-    if(selected<0)for(let i=0;i<ready;i++){
+    for(let i=0;i<ready;i++){
       offset.subVectors(centers[i],focus);
       const near=offset.dot(eyeAxis);
       fit=Math.max(fit,near+(Math.abs(offset.dot(rightAxis))+1.6)/tanX,near+(Math.abs(offset.dot(upAxis))+1.0)/tanY);
@@ -95,7 +113,7 @@ export async function trainingView(T,canvas,signal,onStatus=()=>{}){
   }
   function frameBounds(){
     box.makeEmpty();
-    for(let i=0;i<ready;i++)if(selected<0||selected===i)box.expandByPoint(centers[i]);
+    for(let i=0;i<ready;i++)box.expandByPoint(centers[i]);
     if(!box.isEmpty())box.getCenter(focus);
     dirty=true;
   }
@@ -110,50 +128,60 @@ export async function trainingView(T,canvas,signal,onStatus=()=>{}){
   }
   function interpolate(now){
     if(!duration||!skin)return;
-    const a=Math.max(0,Math.min(1,(now-start)/duration)),count=ready*skin.stride;
-    for(let i=0;i<count;i++)skin.data[i]=from[i]+a*(target[i]-from[i]);
-    skin.texture.needsUpdate=true;
-    if(a===1)duration=0;
+    skin.blend.value=Math.max(0,Math.min(1,(now-start)/duration));
+    if(skin.blend.value===1)duration=0;
   }
-  function pose(row,i,n){
+  function pose(row,slot,n){
     rig.applyFrame(row,0);
-    const p=centers[i]??(centers[i]=new T.Vector3());
-    rig.group.position.copy(center(p,row,i,n));
+    const p=centers[slot]??(centers[slot]=new T.Vector3());
+    rig.group.position.copy(center(p,row,slot,n));
     rig.group.updateMatrixWorld(true);
   }
-  function begin(now){
+  function begin(){
     const batch=pending;pending=null;
-    reserve(batch.rows.length);
-    const time=batch.rows[0][0],reset=time<=lastTime||rows.length!==batch.rows.length||lastTime===undefined;
-    if(reset){ready=0;duration=0;}
-    job={rows:batch.rows,i:0,reset,arrival:batch.arrival};
+    const count=batch.rows.length;
+    const indices=selected>=0?[Math.min(selected,count-1)]:diverOverviewLanes(count);
+    reserve(indices.length);
+    const time=batch.rows[0][0],reset=time<=lastTime||rows.length!==count||lastTime===undefined;
+    if(reset){ready=0;duration=0;skin.blend.value=0;}
+    job={rows:batch.rows,indices,i:0,reset,arrival:batch.arrival};
     diagnostics.clear();
-    if(reset)onStatus('Posing '+batch.rows.length+' divers');
   }
   function advance(now){
-    if(!job&&pending)begin(now);
+    if(!job&&pending)begin();
     if(!job)return;
-    const j=job,n=j.rows.length,begun=performance.now(),skeleton=parts[0].skeleton;
+    const j=job,n=j.indices.length,begun=performance.now(),skeleton=parts[0].skeleton;
     do{
-      const i=j.i++,row=j.rows[i];pose(row,i,n);skeleton.update();
-      const next=skeleton.boneMatrices.subarray(0,skin.stride),offset=i*skin.stride;
+      const slot=j.i++,lane=j.indices[slot],row=j.rows[lane];pose(row,slot,n);skeleton.update();
+      const next=skeleton.boneMatrices.subarray(0,skin.stride),offset=slot*skin.stride;
       building.set(next,offset);
-      if(j.reset){skin.data.set(next,offset);ready=j.i;skin.texture.needsUpdate=true;}
-      if(overlay&&(selected<0||selected===i))diagnostics.rig(rig.group,hinges);
+      if(j.reset)skin.from.data.set(next,offset);
+      if(overlay)diagnostics.rig(rig.group,hinges);
     }while(j.i<n&&performance.now()-begun<5);
-    if(j.reset){frameBounds();onStatus(j.i<n?'Posing divers · '+j.i+' / '+n:'');}
+    if(j.reset){
+      ready=j.i;skin.from.texture.needsUpdate=true;frameBounds();
+      onStatus(j.i<n?'Posing divers · '+j.i+' / '+n:overviewStatus(j));
+    }
     if(j.i<n)return;
     // Keep displaying the preceding segment while the next bone palette is built.
     // Arrival cadence can be several seconds on a GPU shared with the desktop.
     const prepared=performance.now();
     if(!j.reset){
       interpolate(prepared);
-      from.set(skin.data);
+      const a=skin.blend.value,from=skin.from.data,to=skin.to.data,count=n*skin.stride;
+      if(a===1)from.set(to);
+      else if(a>0)for(let i=0;i<count;i++)from[i]+=a*(to[i]-from[i]);
+      to.set(building);
+      skin.from.texture.needsUpdate=skin.to.texture.needsUpdate=true;
+      skin.blend.value=0;
       start=prepared;
       duration=Math.max(16,(j.arrival-arrival)*1.08);
     }
-    [target,building]=[building,target];
-    rows=j.rows;ready=n;lastTime=rows[0][0];arrival=j.arrival;job=null;frameBounds();diagnostics.flush();
+    rows=j.rows;lanes=j.indices;ready=n;lastTime=rows[0][0];arrival=j.arrival;job=null;frameBounds();diagnostics.flush();
+  }
+  function overviewStatus(batch){
+    return selected<0&&batch.indices.length<batch.rows.length?
+      'Showing '+batch.indices.length.toLocaleString()+' of '+batch.rows.length.toLocaleString()+' divers':'';
   }
   let rateStart=performance.now(),rendered=0,fps;
   function draw(now){
@@ -168,7 +196,7 @@ export async function trainingView(T,canvas,signal,onStatus=()=>{}){
     if(!diagnostics)return;
     diagnostics.clear();
     if(job){job.i=0;diagnostics.flush();return;}
-    if(overlay)rows.forEach((row,i)=>{if(selected<0||i===selected){pose(row,i,rows.length);diagnostics.rig(rig.group,hinges);}});
+    if(overlay)lanes.forEach((lane,slot)=>{pose(rows[lane],slot,lanes.length);diagnostics.rig(rig.group,hinges);});
     diagnostics.flush();
   }
   function dispose(){
@@ -193,11 +221,15 @@ export async function trainingView(T,canvas,signal,onStatus=()=>{}){
   return {
     get fps(){return fps;},
     frames(value){
-      if(value?.length){pending={rows:value,arrival:performance.now()};return;}
-      rows=[];pending=null;job=null;ready=0;duration=0;lastTime=undefined;
+      if(value?.length){latest=pending={rows:value,arrival:performance.now()};return;}
+      rows=[];lanes=[];latest=pending=job=null;ready=0;duration=0;lastTime=undefined;
       skin?.count(0);diagnostics?.clear();diagnostics?.flush();dirty=true;onStatus('');
     },
-    focus(i){selected=i;zoom=1;pan.set(0,0,0);frameBounds();overlayPose();},
+    focus(i){
+      if(selected===i)return;
+      selected=i;zoom=1;pan.set(0,0,0);lastTime=undefined;
+      pending=latest;job=null;dirty=true;
+    },
     overlay(on){overlay=on;overlayPose();},magnify
   };
 }

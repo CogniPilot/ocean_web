@@ -1,3 +1,4 @@
+import {playerDisplayName} from './fleet-name.mjs';
 import {isCaptainName} from './captains.mjs';
 import {oceanVehicles,vehicleCatalog} from './vehicle-catalog.mjs';
 
@@ -28,7 +29,7 @@ export function fleetFinishes(){
   }
   function accept(heat,at,name){
     if(!valid(heat,at)||typeof name!=='string'||name.length>40||results.has(heat))return false;
-    if(!playerNumber.test(name)&&!npcNumber.test(name)&&!isCaptainName(name)&&
+    if(!playerNumber.test(name)&&!npcNumber.test(name)&&!isCaptainName(name)&&!playerDisplayName(name)&&
       name!=='Player'&&name!=='NPC'&&!/^NPC [1-5]$/.test(name))return false;
     results.set(heat,{heat,at,name});pending.delete(heat);
     if(results.size>8)results.delete(Math.min(...results.keys()));
@@ -49,7 +50,7 @@ function valid(row,hull){
   if(row.policyName!==undefined&&(typeof row.policyName!=='string'||!row.policyName||row.policyName.length>96))return false;
   const npc=/^npc-([1-5])-\d{1,15}-(?:[a-f0-9]{16}|-?\d{1,15})$/.exec(row.id);
   if(npc)return hull==='Hobie16'&&(npcNumber.test(row.captain)||row.captain==='NPC '+npc[1]);
-  return /^[a-f0-9]{32}$/.test(row.id)&&(row.captain==='You'||playerNumber.test(row.captain)||isCaptainName(row.captain));
+  return /^[a-f0-9]{32}$/.test(row.id)&&(row.captain==='You'||playerNumber.test(row.captain)||isCaptainName(row.captain)||Boolean(playerDisplayName(row.captain)));
 }
 function compare(a,b){
   return a.tenths-b.tenths || (a.id<b.id?-1:a.id>b.id?1:0);

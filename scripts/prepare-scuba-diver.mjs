@@ -1,5 +1,5 @@
 import * as T from '../viewer/vendor/three.module.mjs';
-// Convert the official CC0 Standard glTF with its adjacent .bin into the game rig.
+// Convert the official CC0 Standard glTF and its adjacent assets into the game rig.
 // node scripts/prepare-scuba-diver.mjs /path/to/Superhero_Male_FullBody.gltf
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,47 +61,115 @@ function read(id){
   const values=new ArrayType(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
   return a.normalized?Float32Array.from(values,x=>x/(256**bytes-1)):values;
 }
-const positions=[],normals=[],colors=[],weights=[],joints=[],indices=[[],[],[]];
+const positions=[],normals=[],colors=[],uvs=[],weights=[],joints=[],indices=[[],[],[],[],[]];
+const faceColor=0xffffff,hoodColor=0x14191c,faceCoverage=[];
 const palette=new Map();
 function color(hex){
   if(!palette.has(hex))palette.set(hex,new T.Color(hex).toArray().map(x=>Math.round(255*x)));
   colors.push(...palette.get(hex),255);
 }
-const mesh=data.meshes[data.nodes.find(n=>n.name==='SuperHero_Male').mesh].primitives[0],attr=mesh.attributes;
+const sourceMesh=name=>data.meshes[data.nodes.find(n=>n.name===name).mesh].primitives[0];
+function addWeights(weightData,jointData,offset){
+  const w=Array.from(weightData.slice(offset,offset+4),x=>Math.round(255*x));
+  w[w.indexOf(Math.max(...w))]+=255-w.reduce((a,b)=>a+b,0);
+  weights.push(...w);joints.push(...w.map((weight,k)=>weight?jointData[offset+k]:0));
+}
+const mesh=sourceMesh('SuperHero_Male'),attr=mesh.attributes;
 const body=read(attr.POSITION),bodyN=read(attr.NORMAL),jointData=read(attr.JOINTS_0),weightData=read(attr.WEIGHTS_0);
+uvs.push(...read(attr.TEXCOORD_0));
 for(let i=0;i<body.length;i+=3){
  const [x,y,z]=body.slice(i,i+3);
- positions.push(x,y,z);normals.push(...bodyN.slice(i,i+3));
+ positions.push(x,y,z);
+ const normal=v().fromArray(bodyN,i);
+ // The source's lower-lid crease tilts sharply toward the overhead light.
+ // Blend it into the cheek normal while retaining the eyelid silhouette.
+ if(z>.060){
+   const nearEye=1-T.MathUtils.smoothstep(Math.abs(Math.abs(x)-.032),.016,.027);
+   const lowerLid=T.MathUtils.smoothstep(y,1.673,1.687)*(1-T.MathUtils.smoothstep(y,1.696,1.701));
+   const soften=nearEye*lowerLid;
+   if(soften)normal.lerp(v(x*11,.13,1).normalize(),soften).normalize();
+ }
+ normals.push(...normal.toArray());
  // Hood aperture keeps the exposed nose, cheeks and chin within the mask seal.
  const aperture=((y-1.668)/.093)**2+(x/.086)**2;
- const skinTone=y>1.565 && aperture<1.13 && z>.012;
+ const coverage=Math.min(y-1.565,z-.012,.09*(1.13-aperture));
+ faceCoverage.push(coverage);
  // Contrast-cut long-sleeve neoprene, padded knees, ankle boots and separate glove cuffs.
  const across=Math.abs(x),sleeve=y>1.26&&across>.18,boot=y<.19,hood=y>1.53&&across<.13;
  let cloth=0x27353e;
  if(sleeve&&across<.66||y>.60&&y<1.36&&across>.105||y>.22&&y<.49&&across>.117)cloth=0x316a88;
  if(sleeve&&across>.22&&across<.39&&y>1.44||y>.65&&y<.93&&across>.15)cloth=0x548d9c;
  if(y>.43&&y<.60&&z>-.03)cloth=0x445159;
- if(boot||hood||across>.69)cloth=0x202d36;
+ if(boot||across>.69)cloth=0x202d36;
+ if(hood)cloth=hoodColor;
  if(sleeve&&across>.65&&across<.70||y>.165&&y<.19)cloth=0x657781;
- color(skinTone?0xb88b71:cloth);
- const offset=i/3*4;
- const w=Array.from(weightData.slice(offset,offset+4),x=>Math.round(255*x));w[w.indexOf(Math.max(...w))]+=255-w.reduce((a,b)=>a+b,0);
- weights.push(...w);joints.push(...w.map((weight,k)=>weight?jointData[offset+k]:0));
+ color(coverage>0?faceColor:cloth);
+ addWeights(weightData,jointData,i/3*4);
 }
 // Keep the hood and neck transition on the removable side of the first-person cut.
-const faceIndices=[[],[],[]];
+const faceIndices=indices.map(()=>[]),skinMaterial=3,eyeMaterial=4;
 const neckIndex=jointNodes.indexOf(byName('neck_01'));
 function movesWithHead(i){
   for(let j=4*i;j<4*i+4;j++)
     if(weights[j]>0&&(joints[j]===headIndex||joints[j]===neckIndex))return true;
   return false;
 }
+// Split triangles crossing the hood opening so skin and neoprene share the
+// same edge and keep their individual colors up to the seam.
+const seamVertices=new Map();
+function hoodEdge(a,b,skinSide){
+  if(a>b)[a,b]=[b,a];
+  const key=a+'/'+b+'/'+skinSide;
+  if(seamVertices.has(key))return seamVertices.get(key);
+  const i=positions.length/3,t=faceCoverage[a]/(faceCoverage[a]-faceCoverage[b]);
+  positions.push(...v().fromArray(positions,3*a).lerp(v().fromArray(positions,3*b),t).toArray());
+  normals.push(...v().fromArray(normals,3*a).lerp(v().fromArray(normals,3*b),t).normalize().toArray());
+  for(let axis=0;axis<2;axis++)uvs.push(T.MathUtils.lerp(uvs[2*a+axis],uvs[2*b+axis],t));
+  color(skinSide?faceColor:hoodColor);
+  const influences=new Map();
+  for(const [vertex,scale] of [[a,1-t],[b,t]])for(let k=0;k<4;k++){
+    const index=4*vertex+k,weight=weights[index]*scale;
+    if(weight)influences.set(joints[index],(influences.get(joints[index])??0)+weight);
+  }
+  const top=[...influences].sort((a,b)=>b[1]-a[1]).slice(0,4);
+  const sum=top.reduce((total,[,weight])=>total+weight,0);
+  const quantized=top.map(([,weight])=>Math.round(255*weight/sum));
+  quantized[0]+=255-quantized.reduce((a,b)=>a+b,0);
+  for(let k=0;k<4;k++){joints.push(top[k]?.[0]??0);weights.push(quantized[k]??0);}
+  seamVertices.set(key,i);return i;
+}
 const skinIndices=read(mesh.indices);
 for(let i=0;i<skinIndices.length;i+=3){
   const a=skinIndices[i],b=skinIndices[i+1],c=skinIndices[i+2];
   const part=movesWithHead(a)||movesWithHead(b)||movesWithHead(c)?faceIndices:indices;
-  part[0].push(a,b,c);
+  const corners=[a,b,c],inside=corners.map(j=>faceCoverage[j]>0);
+  if(inside.every(value=>value===inside[0])){part[inside[0]?skinMaterial:0].push(a,b,c);continue;}
+  for(const skinSide of [false,true]){
+    const polygon=[];
+    for(let j=0;j<3;j++){
+      const next=(j+1)%3;
+      if(inside[j]===skinSide)polygon.push(corners[j]);
+      if(inside[j]!==inside[next])polygon.push(hoodEdge(corners[j],corners[next],skinSide));
+    }
+    for(let j=1;j+1<polygon.length;j++)part[skinSide?skinMaterial:0].push(polygon[0],polygon[j],polygon[j+1]);
+  }
 }
+function addOriginalFacePart(name,material,pigment,minimumHeight=-Infinity){
+  const part=sourceMesh(name),a=part.attributes,first=positions.length/3;
+  const coordinates=read(a.POSITION),partWeights=read(a.WEIGHTS_0),partJoints=read(a.JOINTS_0);
+  positions.push(...coordinates);normals.push(...read(a.NORMAL));uvs.push(...read(a.TEXCOORD_0));
+  for(let i=0;i<coordinates.length/3;i++){color(pigment);addWeights(partWeights,partJoints,4*i);}
+  const triangles=read(part.indices);
+  for(let i=0;i<triangles.length;i+=3){
+    const corners=triangles.subarray(i,i+3);
+    if(corners.every(index=>coordinates[3*index+1]>=minimumHeight))
+      faceIndices[material].push(...corners.map(index=>first+index));
+  }
+}
+addOriginalFacePart('Eyes',eyeMaterial,0xffffff);
+// The brows and lower eyelash strips share a source mesh. Under the mask the
+// strips intersect the sculpted lid, so keep the brow islands above them.
+addOriginalFacePart('Eyebrows',0,0x362820,1.705);
 const attach=(bone)=>typeof bone==='string'?jointNodes.indexOf(byName(bone)):bone;
 const root=attach('spine_02');
 function add(g,point,scales,hex,{bone=root,orientation=quat(),mat=0}={}){
@@ -110,6 +178,7 @@ function add(g,point,scales,hex,{bone=root,orientation=quat(),mat=0}={}){
   const pos=g.attributes.position,nor=g.attributes.normal;
   for(let i=0;i<pos.count;i++){
     positions.push(pos.getX(i),pos.getY(i),pos.getZ(i));normals.push(nor.getX(i),nor.getY(i),nor.getZ(i));
+    uvs.push(0,0);
     if(g.attributes.color){
       const col=g.attributes.color;colors.push(Math.round(255*col.getX(i)),Math.round(255*col.getY(i)),Math.round(255*col.getZ(i)),255);
     }else color(hex);
@@ -138,14 +207,21 @@ for(const x of [-.135,.138]){
   oval([x,0,.147],[.035,.098,.054],rubber);
   for(const side of [-1,1])tube([[x,side*.054,.158],[x,side*.102,.156],[x,side*.118,.107]],.014,band);
 }
-disc([-.225,0,tankZ],[.241,0,tankZ],.091,silver,{mat:1});
-oval([.241,0,tankZ],[.064,.091,.091],silver,{mat:1});
-oval([-.225,0,tankZ],[.051,.091,.091],silver,{mat:1});
-disc([-.263,0,tankZ],[-.220,0,tankZ],.091,web);
+function tankProfile(profile,hex,opt={}){
+  const points=profile.map(([x,radius])=>new T.Vector2(radius,x));
+  const cylinder=new T.LatheGeometry(points,32);
+  add(cylinder,v(0,0,tankZ),one,hex,{...opt,orientation:quat().setFromUnitVectors(v(0,1,0),v(1,0,0))});
+}
+const neckDome=Array.from({length:13},(_,i)=>{
+  const angle=i*Math.PI/24;return [.241+.064*Math.sin(angle),.091*Math.cos(angle)];
+});
+tankProfile([[-.224,.091],...neckDome],silver,{mat:1});
+tankProfile([[-.276,0],[-.276,.075],[-.274,.085],[-.268,.092],[-.260,.0945],[-.224,.0945],[-.222,.0925],[-.222,.091]],web);
 for(const x of [-.135,.138])disc([x-.016,0,tankZ],[x+.016,0,tankZ],.094,rubber);
 disc([.281,0,tankZ],[.339,0,tankZ],.029,0x9d9f94,{mat:1});
-barrel([.33,0,tankZ],[.33,-.063,tankZ+.007],.019,.018,0xb7b8b1,{mat:1});
-disc([.33,-.049,tankZ],[.33,-.078,tankZ],.024,rubber);
+const outletAt=distance=>[.33,-distance,tankZ+.007*distance/.063];
+barrel(outletAt(0),outletAt(.063),.019,.018,0xb7b8b1,{mat:1});
+disc(outletAt(.049),outletAt(.078),.024,rubber);
 for(const side of [-1,1]){
   // A low-profile back-inflate bladder stays behind the shoulders, clear of the ribs.
   tube([[-.21,side*.073,.153],[-.12,side*.115,.168],[.12,side*.112,.169],[.21,side*.075,.15]],.025,web);
@@ -204,9 +280,22 @@ function shoulderPoint(side,u,t,offset){
   const x=side*(.095+.044*u+.016*Math.sin(Math.PI*t));
   return fabricPoint(v(x,1.377,-.012),dir,offset);
 }
+function harnessPoint(side,u,t,offset){
+  const rearSpan=.25,frontStart=.78;
+  if(t>=rearSpan&&t<=frontStart)return shoulderPoint(side,u,(t-rearSpan)/(frontStart-rearSpan),offset);
+  const rear=t<rearSpan;
+  const progress=rear?1-t/rearSpan:(t-frontStart)/(1-frontStart);
+  const join=shoulderPoint(side,u,rear?0:1,offset);
+  const shoulder=shoulderPoint(side,u,rear?0:1,0).applyMatrix4(bindFor[root]);
+  const startAngle=Math.atan2(shoulder.x,shoulder.z+.017);
+  const targetAngle=side*(rear?2.77-.25*(u-.5):.81+.34*(u-.5));
+  const along=chestPoint(T.MathUtils.lerp(startAngle,targetAngle,progress),
+    T.MathUtils.lerp(shoulder.y,rear?1.17:1.09,progress),offset+T.MathUtils.smoothstep(progress,0,.6)*(rear?.019:.048));
+  return join.lerp(along,T.MathUtils.smoothstep(progress,0,.18));
+}
 for(const side of [-1,1]){
-  panel(6,22,(u,t,h)=>shoulderPoint(side,u,t,.007+h),0x32404a);
-  panel(2,22,(u,t,h)=>shoulderPoint(side,.25+.50*u,t,.014+h),0x434f55);
+  panel(6,42,(u,t,h)=>harnessPoint(side,u,t,.007+h),0x32404a);
+  panel(2,42,(u,t,h)=>harnessPoint(side,.25+.50*u,t,.014+h),0x434f55);
   panel(14,8,(u,t,h)=>{
     const a=side*(.40+1.91*u),bottom=1.00+.048*Math.cos(2*u);
     return chestPoint(a,bottom+t*(.26-.055*Math.sin(Math.PI*u)),.010+h+.018*Math.sin(Math.PI*u));
@@ -229,15 +318,15 @@ const wrist=world(byName('hand_l')).lerp(world(byName('lowerarm_l')),.18);
 add(new T.BoxGeometry(.049,.046,.022),wrist.clone().add(v(0,.01,.034)),one,0x344248,{bone:'lowerarm_l'});
 add(new T.BoxGeometry(.036,.034,.006),wrist.clone().add(v(0,.01,.047)),one,0x81abaa,{bone:'lowerarm_l'});
 // Corrugated power inflator clipped over the left shoulder, with a two-button control.
-const inflatorPath=new T.CatmullRomCurve3([v(.28,.080,.187),...[.36,.49,.62,.76,.89,1].map(t=>shoulderPoint(1,.67,t,.025)),
-  chestPoint(.75,1.29,.034)]);
-const inf=inflatorPath.getPoints(44);
-tube(inf.map(p=>p.toArray()),.0125,0x272e30,{},44);
+const inflatorPath=new T.CatmullRomCurve3([v(.213,.079,.163),
+  ...[.05,.18,.31,.44,.57,.70,.83,.96].map(t=>shoulderPoint(1,.34,t,.045)),
+  chestPoint(.67,1.29,.056)]);
+add(new T.TubeGeometry(inflatorPath,44,.0125,8,false),v(),one,0x272e30);
 for(let i=1;i<=27;i++){
   const t=i/29,c=inflatorPath.getPointAt(t),axis=inflatorPath.getTangentAt(t);
   disc(c.clone().addScaledVector(axis,-.0024).toArray(),c.clone().addScaledVector(axis,.0024).toArray(),.0148,0x40484a);
 }
-const control=inf.at(-1);
+const control=inflatorPath.points.at(-1);
 oval(control.toArray(),[.032,.017,.018],rubber);
 oval(control.clone().add(v(.006,0,-.016)).toArray(),[.010,.009,.004],0xa55742);
 const hmat=head.matrixWorld.clone().multiply(faceInHead),hq=quat().setFromRotationMatrix(matrix().extractRotation(hmat));
@@ -271,6 +360,9 @@ const rim=outline.map(([y,z])=>hp(.024,y,z));
 const inner=glassEdge.map(([y,z])=>hp(.024,y,z));
 ringMesh([lip,outer],0x2e4245);
 ringMesh([outer,rim,inner],0x457b80);
+const innerSkirt=glassEdge.map(([y,z])=>hp(.018-.009*(y/.074)**2,y,z));
+const cheekSeal=glassEdge.map(([y,z])=>hp(faceDepth(y,z)-.002,y,z));
+ringMesh([inner,innerSkirt,cheekSeal,lip],0x293739);
 const glass=new T.ShapeGeometry(new T.Shape(glassEdge.map(([y,z])=>new T.Vector2(y,z))));
 glass.applyMatrix4(matrix().makeBasis(v(0,1,0),v(0,0,1),v(1,0,0)));
 add(glass,v(...hp(.0235,0,0)),one,0xe1eded,{...headOpt,mat:2});
@@ -281,31 +373,6 @@ for(const [z,r,w,x] of [[-.021,.009,.011,.011],[-.035,.014,.017,.012],[-.045,.01
 }
 ringMesh(nose,0x3c4c50);
 for(const side of [-1,1]){
-  // Fit a single curved eye opening to the underlying cheek and brow mesh.
-  // A clipped circular iris shares the surface with the sclera, including along the lids.
-  const eye=.032*side;
-  const atEye=(y,z)=>{
-    const rim=.5*(faceDepth(y,.011)+faceDepth(y,-.012));
-    const bulge=.0030*Math.max(0,1-((y-eye)/.013)**2-(z/.0055)**2);
-    return hp(Math.max(rim,faceDepth(y,z))+.0015+bulge,y,z);
-  };
-  const edge=(u,upper)=>.001*u+(upper?.0047:-.0033)*(1-u*u);
-  const vertices=[],rgb=[],faces=[];
-  for(let i=0;i<=32;i++)for(let j=0;j<=12;j++){
-    const u=i/16-1,y=eye+side*.013*u,z=edge(u,false)+(edge(u,true)-edge(u,false))*j/12;
-    const iris=Math.hypot(y-eye,z-.0007),shadow=.86+.14*(1-j/12);
-    const pigment=iris<.00235?0x302b29:iris<.00525?0x665849:iris<.00585?0x49423b:0xa89a8e;
-    vertices.push(...atEye(y,z));rgb.push(...new T.Color(pigment).multiplyScalar(shadow).toArray());
-    if(i&&j){const n=13*i+j;faces.push(...(side>0?[n-14,n-1,n,n-14,n,n-13]:[n-14,n,n-1,n-14,n-13,n]));}
-  }
-  const eyeGeo=new T.BufferGeometry();
-  eyeGeo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-  eyeGeo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
-  eyeGeo.setIndex(faces);eyeGeo.computeVertexNormals();add(eyeGeo,v(),one,0xffffff,{bone:headIndex});
-  for(const upper of [false,true]){
-    const points=Array.from({length:13},(_,i)=>{const u=i/6-1;return atEye(eye+side*.013*u,edge(u,upper));});
-    tube(points,upper?.00095:.00065,upper?0x705447:0x97755f,{bone:headIndex},6);
-  }
   add(new T.BoxGeometry(.019,.006,.014),v(...hp(-.021,side*.075,.006)),one,0x627276,headOpt);
 }
 // A flat split strap runs from the temple buckles around the back of the hood.
@@ -350,6 +417,7 @@ for(let ring=0;ring<=hoseSteps;ring++){
     const index=ring*(hoseSides+1)+j;
     positions.push(...v().fromBufferAttribute(primary.attributes.position,index).applyMatrix4(unpose).toArray());
     normals.push(...v().fromBufferAttribute(primary.attributes.normal,index).transformDirection(unpose).toArray());
+    uvs.push(0,0);
     color(0x353c3d);joints.push(headWeight<255?root:0,headWeight>0?headIndex:0,0,0);
     weights.push(255-headWeight,headWeight,0,0);
   }
@@ -504,38 +572,81 @@ for(const [s,side] of [[1,'l'],[-1,'r']]){
  const bladePoint=(a,b,h)=>native(a,b+s*.012,-.093-.19*Math.max(0,a-.16)+h);
  standingLeg.get(bone).sole=[native(.004,0,-.090),bladePoint(.595,-.085,-.008),bladePoint(.595,.085,-.008)]
    .map(p=>p.applyMatrix4(rest[id].clone().invert()).toArray());
- const outline=[[.128,-.055],[.20,-.064],[.515,-.096],[.595,-.085],[.574,-.038],[.563,0],[.574,.038],[.595,.085],[.515,.096],[.20,.064],[.128,.055]];
- // Concave tip remains between the two raised side rails.
- const bladeShape=new T.Shape();outline.forEach(([a,b],i)=>i?bladeShape.lineTo(b,a):bladeShape.moveTo(b,a));bladeShape.closePath();
- const blade=new T.ExtrudeGeometry(bladeShape,{depth:.008,bevelEnabled:false}),attrBlade=blade.attributes.position;
- for(let i=0;i<attrBlade.count;i++){
-   const p=bladePoint(attrBlade.getY(i),attrBlade.getX(i),-attrBlade.getZ(i));attrBlade.setXYZ(i,p.x,p.y,p.z);
+ // Mold both faces and their ribs into one closed blade. The ribs run into
+ // the root and taper into the rounded, concave tip.
+ const stations=[[.128,.052],[.156,.059],[.198,.064],[.250,.069],[.305,.076],
+   [.360,.082],[.415,.089],[.467,.094],[.511,.096],[.541,.094],[.565,.091],[.582,.085],[.595,.080]];
+ const half=[.20,.32,.36,.40,.45,.50,.55,.66,.76,.81,.86,.91,.95,.98,1];
+ const lanes=[...half.map(value=>-value).reverse(),0,...half];
+ const points=[],pigments=[],faces=[],stride=lanes.length,layer=stations.length*stride;
+ const bladeRubber=new T.Color(0x354144),ribColor=new T.Color(yellow),stiffenerColor=new T.Color(gold);
+ for(const top of [true,false])for(const [length,width] of stations)for(const lane of lanes){
+   const across=Math.abs(lane),sweep=T.MathUtils.smoothstep(length,.487,.595);
+   const along=length-.032*sweep*(1-across**1.65)-.004*sweep*T.MathUtils.smoothstep(across,.95,1);
+   const rail=(1-T.MathUtils.smoothstep(Math.abs(across-.89),0,.13))*T.MathUtils.smoothstep(length,.128,.22);
+   const rib=(1-T.MathUtils.smoothstep(Math.abs(across-.43),0,.11))*
+     T.MathUtils.smoothstep(length,.20,.30)*(1-T.MathUtils.smoothstep(length,.49,.561));
+   const fade=1-.81*T.MathUtils.smoothstep(length,.535,.595);
+   const curve=-.005*(1-across*across)*Math.sin(Math.PI*T.MathUtils.smoothstep(length,.14,.60));
+   const bevel=T.MathUtils.smoothstep(across,.94,1),thickness=.0065-.0035*bevel;
+   const height=top?curve+thickness*.5+fade*(.010*rail+.005*rib):curve-thickness*.5-fade*(.005*rail+.0025*rib);
+   points.push(...bladePoint(along,width*lane,height).toArray());
+   pigments.push(...bladeRubber.clone().lerp(ribColor,rail).lerp(stiffenerColor,rib*.84).toArray());
  }
- blade.computeVertexNormals();add(blade.applyMatrix4(posed),v(),one,0x303a39,{bone});
- for(const sign of [-1,1]){
-   const rail=(a,b,h)=>bladePoint(a,sign*b,h).applyMatrix4(posed).toArray();
-   tube([rail(.14,.050,.002),rail(.264,.063,.005),rail(.455,.083,.005),rail(.584,.080,.005)],.009,yellow,{bone},18);
-   tube([rail(.246,.030,.003),rail(.379,.041,.003),rail(.516,.045,.003)],.0045,gold,{bone},12);
+ const quad=(a,b,c,d)=>faces.push(a,b,c,a,c,d);
+ for(let j=0;j<stations.length-1;j++)for(let i=0;i<stride-1;i++){
+   const a=j*stride+i,b=a+1,d=a+stride,c=d+1;
+   quad(a,d,c,b);quad(a+layer,b+layer,c+layer,d+layer);
+   if(i===0)quad(a,a+layer,d+layer,d);
+   if(i===stride-2)quad(b,c,c+layer,b+layer);
+   if(j===0)quad(a,b,b+layer,a+layer);
+   if(j===stations.length-2)quad(d,d+layer,c+layer,c);
  }
+ const blade=new T.BufferGeometry();
+ blade.setAttribute('position',new T.Float32BufferAttribute(points,3));
+ blade.setAttribute('color',new T.Float32BufferAttribute(pigments,3));
+ blade.setIndex(faces);blade.computeVertexNormals();add(blade.applyMatrix4(posed),v(),one,0xffffff,{bone});
 }
-const doc={asset:{version:'2.0',generator:'Ocean Web scuba rig adaptation',copyright:'Quaternius Universal Base Characters, CC0 1.0; dive equipment by Ocean Web'},scene:0,scenes:[{nodes:[0]}],nodes:[],skins:[],meshes:[],materials:[],bufferViews:[],accessors:[],buffers:[{}]};
+const doc={asset:{version:'2.0',generator:'Ocean Web scuba rig adaptation',copyright:'Quaternius Universal Base Characters, CC0 1.0; dive equipment by Ocean Web'},scene:0,scenes:[{nodes:[0]}],nodes:[],skins:[],meshes:[],materials:[],images:[],textures:[],bufferViews:[],accessors:[],buffers:[{}]};
 const chunks=[];let byteLength=0;
-function accessor(array,kind,tuple,target){
- const item=Buffer.from(array.buffer,array.byteOffset,array.byteLength),view=doc.bufferViews.length;
+function bufferView(item,target){
+ const view=doc.bufferViews.length;
  doc.bufferViews.push({buffer:0,byteOffset:byteLength,byteLength:item.length,...target&&{target}});
  const pad=(4-item.length%4)%4;chunks.push(item,Buffer.alloc(pad));byteLength+=item.length+pad;
+ return view;
+}
+function accessor(array,kind,tuple,target){
+ const view=bufferView(Buffer.from(array.buffer,array.byteOffset,array.byteLength),target);
  let dims=lanes[tuple];const a={bufferView:view,componentType:kind,count:array.length/dims,type:tuple};doc.accessors.push(a);return doc.accessors.length-1;
+}
+function embeddedTexture({index}){
+ const image=data.images[data.textures[index].source];
+ const exported=path.join(path.dirname(src),image.uri);
+ // Some exports append “_png” to the normal map name inside the glTF.
+ const source=fs.existsSync(exported)?exported:path.join(path.dirname(src),image.name);
+ const buffer=bufferView(fs.readFileSync(source));
+ doc.images.push({bufferView:buffer,mimeType:image.mimeType,name:image.name});
+ doc.textures.push({source:doc.images.length-1});
+ return {index:doc.textures.length-1};
 }
 const geomAttr={POSITION:accessor(new Float32Array(positions),5126,'VEC3',34962),NORMAL:accessor(new Float32Array(normals),5126,'VEC3',34962),
  COLOR_0:accessor(new Uint8Array(colors),5121,'VEC4',34962),WEIGHTS_0:accessor(new Uint8Array(weights),5121,'VEC4',34962),JOINTS_0:accessor(new Uint8Array(joints),5121,'VEC4',34962)};
+if(uvs.length!==positions.length/3*2)throw Error('Diver texture coordinate count does not match the mesh');
+const faceUV=accessor(new Float32Array(uvs),5126,'VEC2',34962);
 const bounds=new T.Box3().setFromBufferAttribute(new T.Float32BufferAttribute(positions,3));
 Object.assign(doc.accessors[geomAttr.POSITION],{min:bounds.min.toArray(),max:bounds.max.toArray()});doc.accessors[geomAttr.COLOR_0].normalized=doc.accessors[geomAttr.WEIGHTS_0].normalized=true;
 if(positions.length/3>=65536)throw Error('GLB needs 32-bit indices');
 doc.meshes=[indices,faceIndices].map((parts,k)=>({
  name:k?'Diver head and regulator':'Diver body and equipment',
- primitives:parts.flatMap((list,i)=>list.length?[{attributes:geomAttr,indices:accessor(new Uint16Array(list),5123,'SCALAR',34963),material:i}]:[])
+ primitives:parts.flatMap((list,i)=>list.length?[{attributes:i>=skinMaterial?{...geomAttr,TEXCOORD_0:faceUV}:geomAttr,
+   indices:accessor(new Uint16Array(list),5123,'SCALAR',34963),material:i}]:[])
 }));
 doc.materials=[['Neoprene, skin and equipment',.76,.04],['Aluminum and nickel-plated brass',.43,.46],['Clear tempered mask lens',.075,0]].map(([name,roughnessFactor,metallicFactor])=>({name,pbrMetallicRoughness:{roughnessFactor,metallicFactor,...(name.includes('lens')?{baseColorFactor:[1,1,1,.11]}:{})},...(name.includes('lens')?{alphaMode:'BLEND',doubleSided:true}:{})}));
+const sourceSkin=data.materials[mesh.material],sourceEyes=data.materials[sourceMesh('Eyes').material];
+doc.materials.push({name:'Quaternius skin',pbrMetallicRoughness:{roughnessFactor:.83,metallicFactor:0,
+  baseColorTexture:embeddedTexture(sourceSkin.pbrMetallicRoughness.baseColorTexture)}},
+{name:'Quaternius brown eyes',pbrMetallicRoughness:{roughnessFactor:.35,metallicFactor:0,
+  baseColorTexture:embeddedTexture(sourceEyes.pbrMetallicRoughness.baseColorTexture)},normalTexture:embeddedTexture(sourceEyes.normalTexture)});
 const ordered=[rig,...nodes.filter(o=>jointNodes.includes(o))],ids=new Map(ordered.map((o,i)=>[o,i]));
 const qAxis=new T.Vector3(0,1,0);
 for(const o of ordered){

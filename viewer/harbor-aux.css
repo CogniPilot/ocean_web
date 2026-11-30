@@ -160,3 +160,12 @@ body > header:has(#roomChat[open]:not([hidden])) {z-index:4}
   #modelTrainingViewport{flex:1}
   #modelTraining .training-controls{overflow:auto}
 }
+#aboutOcean {box-sizing:border-box;width:min(34rem,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:16px}
+#aboutOcean::backdrop {background:rgba(6,23,30,.64)}
+#aboutOcean header {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#aboutOcean h2 {margin:0;font:normal 22px/1.2 Georgia,serif}
+#aboutOcean h3 {margin:14px 0 8px;font-size:15px}
+#aboutOcean ul {margin:0;padding-left:1.25em;line-height:1.55}
+#aboutOcean li + li {margin-top:9px}
+#aboutOcean a {color:#a4e5e4}
+#aboutOcean button {min-height:44px;touch-action:manipulation}

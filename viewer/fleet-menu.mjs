@@ -4,6 +4,7 @@ import {vehicleCatalog} from './vehicle-catalog.mjs';
 import {fixedSpawnPoints} from './spawn-sites.mjs';
 import {createNamedRoom,namedRoomChannel,namedRoomId,observeDirectory,privateRoom,publicRoom,validFleetRoom} from './fleet-directory.mjs';
 import {reserveFleetSeat} from './fleet-seat.mjs';
+import {bindPlayerName} from './fleet-name.mjs';
 import {validRoomName} from './vendor/names.js';
 
 export async function chooseVehicle(url,endpoint){
@@ -49,6 +50,7 @@ export async function chooseVehicle(url,endpoint){
   };
   mapDialog.onclose=()=>mapButton.focus({preventScroll:true});
   const browser=$('fleetBrowser'),list=$('publicFleets'),launch=$('launchFleet'),status=$('fleetLaunchStatus');
+  const playerName=$('entryPlayerName'),savePlayerName=bindPlayerName(playerName);
   const nameField=$('fleetName'),access=$('fleetAccess'),password=$('fleetPassword'),sort=$('fleetSort');
   const invited=url.searchParams.get('join')==='1',room=url.searchParams.get('room')?.trim()||publicRoom;
   const number=Number(url.searchParams.get('fleet'))||1;
@@ -151,8 +153,9 @@ export async function chooseVehicle(url,endpoint){
     world.querySelector('[value="basin"]').disabled=multi;
     $('pickSolo').setAttribute('aria-pressed',String(!multi));$('pickFleet').setAttribute('aria-pressed',String(multi));
     browser.hidden=!multi;
+    $('entryPlayerNameLabel').hidden=playerName.disabled=!multi;
     status.textContent=multi&&invited&&!validInvite?'Invalid room name in invite. Choose a public fleet.':'';
-    if(multi){display();startDirectory();}else update();
+    if(multi){display();if(!invited||!validInvite)startDirectory();}else update();
   }
   $('pickSolo').onclick=()=>mode(false);$('pickFleet').onclick=()=>mode(true);
   world.onchange=()=>{
@@ -173,6 +176,7 @@ export async function chooseVehicle(url,endpoint){
   browser.onchange=event=>{
     if(event.target.name==='fleetChoice'||event.target===access)password.value='';
     status.textContent='';
+    if(multi&&choice()!=='invite'&&(!discovery||discovery.signal.aborted))startDirectory();
     if(event.target===sort)display();else update();
   };
   form.onsubmit=async event=>{
@@ -180,6 +184,7 @@ export async function chooseVehicle(url,endpoint){
     if(busy||launch.disabled)return;
     const vehicle=vehicles.value;
     if(!multi){dialog.close();finish({world:world.value,vehicle,spawnPoint:spawn.value});return;}
+    if(!savePlayerName())return;
     if(!globalThis.crypto?.subtle||typeof RTCPeerConnection!=='function'){
       status.textContent='Open Ocean Web over HTTPS in a WebRTC-capable browser.';return;
     }
