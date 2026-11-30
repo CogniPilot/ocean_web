@@ -232,7 +232,7 @@ const deckCleatScale=.60;
 const mainSheetColor=0x818187;
 const jibSheaveRadius=.015,jibLineRadius=.004,jibSwivelLength=.031;
 const jibShackleEyes=[[-.010,-.024,-.012],[-.010,-.024,.012]];
-const hobieTillerArm=1.23,hobieTillerHeight=.47;
+const hobieTillerArm=1.41,hobieTillerHeight=.515;
 const defaultTravelerMounts=[-1.3546,0,.499,-1.378,0,.495,-1.427,0,.493,-1.469,0,.434];
 // Bake the small fixed fittings by material so each swivel moves as one unit.
 function deckHardware(T,traveler=false,blockFace=.1475,withCleat=false){
