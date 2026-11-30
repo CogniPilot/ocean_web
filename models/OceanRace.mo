@@ -14,6 +14,7 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
   input Real jibHalyardInput=.55;
   input Real sailingManual(start=1),rudder,trim,vang(start=.5),downhaul(start=.5),outhaul(start=.65),deckManual,mainCar,jibCar,jibSheet;
   input Real manualJibAssist(start=1);
+  input Real mainsheetCommand=-1,jibSheetCommand=3;
   input Real sailVortexLattice=0 "Use steady vortex-lattice aerodynamics for the local boat";
   input Real ballastManual,ballastX,ballastY,traffic[4,9];
   input Real trafficTilt[4,2]=zeros(4,2),npcTilt[5,2]=zeros(5,2);
@@ -46,7 +47,7 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
     raceGoal=cat(1,{1},if clearingPenalty>.5 then penaltyTarget else race.pilotTarget),
     tacticalCourse={penaltyTurning,boat.heading+.64*vmgPenaltySide,1},
     manualHelm=sailingManual,rudderInput=rudder,trimInput=trim,vangInput=vang,downhaulInput=downhaul,outhaulInput=outhaul,
-    sailVortexLattice=sailVortexLattice,
+    sailVortexLattice=sailVortexLattice,mainsheetCommand=mainsheetCommand,jibSheetCommand=jibSheetCommand,
     deckManual=deckManual,jibHalyardInput=jibHalyardInput,mainCarInput=mainCar,jibCarInput=jibCar,jibTrimInput=jibSheet,manualJibAssist=manualJibAssist,reachTrial=0,
     ballastManual=ballastManual,ballastCmdX=ballastX,ballastCmdY=ballastY,traffic=traffic,
     trafficTilt=trafficTilt,sceneTilt=cat(1,npcTilt,[race.launchPose[2],-race.launchPose[3]]),collisionRank=collisionRank,

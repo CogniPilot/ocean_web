@@ -637,6 +637,8 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   input Real tacticalCourse[3]=zeros(3) "Override the autopilot with an enabled heading and sail power setting";
   input Real raceGoal[3](each start=0) "Enable, east, north; the standalone pilot defaults to its local course";
   input Real manualHelm,rudderInput,trimInput;
+  input Real mainsheetCommand=-1 "Normalized payout target; negative uses the helm's winch control";
+  input Real jibSheetCommand=3 "Signed manual haul, -1 port to 1 starboard; 2 auto, 3 legacy";
   input Real vangInput "Tackle adjustment, 0 eased to 1 tight";
   input Real droneLoad[6] "Drone contact force and moment about hull origin, ENU";
   output Real landingDeck[12] "Hull ENU pose and twist, with bow-up pitch";
@@ -879,6 +881,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   discrete Boolean reverseHelm(start=false,fixed=true);
   discrete Real fleetCourse(start=launchHeading,fixed=true);
   Real tackBand,raceCourse,raceError,windOffBow,jibWorkingSide,helmTarget;
+  Boolean signedJib,automaticJib,releasedJibSheet[3];
   parameter Real forestaySlope=(1.16-.12)/(2.78-.09) "Aft rake per metre of rise";
   final parameter Real jibLuffSlope=if catamaran then (2.26-tang[1])/(tang[3]-.75) else forestaySlope;
   parameter Real footX[2]=if catamaran then {mastStep[1]-(footZ[1]-mastStep[3])*mainMastSlope,2.26-(footZ[2]-.75)*jibLuffSlope}
@@ -1337,6 +1340,7 @@ equation
   sheetTarget=(if sin(vane)>=0 then 1 else -1)*min(1.40,max(0,apparentWindAngle-.32));
   boomLimit=2*asin(min(0.99,max(0,payout/(2*sheetArm))));
   lineSpeed=if rightingSide<>0 then max(0,min(.65,(.59-payout)/.22))
+    elseif mainsheetCommand>=0 then max(-.24,min(.24,(.012+.578*min(1,mainsheetCommand)-payout)/.18))
     elseif manualHelm>.5 then .24*trimInput else max(-.40,min(.40,(autoPayout+(if tacticalCourse[1]>.5 then .51*(1-tacticalCourse[3]) else 0)-payout)/.22));
   der(payout)=if (payout<=.012 and lineSpeed<0) or (payout>=.59 and lineSpeed>0) then 0 else lineSpeed;
   drumAngle=payout/drumRadius;
@@ -1387,9 +1391,12 @@ equation
   // working jib sheet engaged, with some extra release for a deliberate dump.
   jibReach=min(1,max(0,(apparentWindAngle-.75)/1.75));
   jibDepower=max(0,min(1,(payout-.16)/.43));
+  signedJib=catamaran and abs(jibSheetCommand)<=1;
+  automaticJib=jibSheetCommand<2.5 or deckManual<.5;
   jibTrimTarget=if rightingSide<>0 then 1
-    elseif jibAssistSide<>0 or ((tackRecovery==1 or tackRecovery==2) and deckManual<.5) then .07
-    elseif deckManual>.5 then jibTrimInput
+    elseif signedJib then 1-abs(jibSheetCommand)
+    elseif jibAssistSide<>0 or ((tackRecovery==1 or tackRecovery==2) and automaticJib) then .07
+    elseif not automaticJib then jibTrimInput
     else min(1,.025+.47*jibReach+.14*jibDepower^2);
   der(jibSheet)=if catamaran then max(-.7,min(.7,(jibTrimTarget-jibSheet)/.5)) else 0;
   sheet=trim[1];
@@ -1429,9 +1436,12 @@ equation
   lineTarget[1]=if rightingSide<>0 then max(linePaid[1],lineSpan[1]+.15)
     elseif catamaran then blockStack-.010+attachRadius[1]*max(0,payout-.012)/sheetArm else sqrt(fairlead[1,3]^2+(attachRadius[1]*payout/sheetArm)^2);
   // Hold the jib's working sheet through the eye to push the bow onto the new tack.
-  jibWorkingSide=if jibAssistSide<>0 then jibAssistSide
-    elseif (tackRecovery==1 or tackRecovery==2) and deckManual<.5 then -recoveryTurn else windSide;
+  jibWorkingSide=if signedJib then -sign(jibSheetCommand)
+    elseif jibAssistSide<>0 then jibAssistSide
+    elseif (tackRecovery==1 or tackRecovery==2) and automaticJib then -recoveryTurn else windSide;
+  releasedJibSheet[1]=false;
   for j in 2:3 loop
+    releasedJibSheet[j]=signedJib and (if j==2 then jibWorkingSide<=0 else jibWorkingSide>=0);
     lineTarget[j]=if rightingSide<>0 then max(linePaid[j],lineSpan[j]+.15)
       elseif catamaran then (if (j==2 and jibWorkingSide>0) or (j==3 and jibWorkingSide<0)
         then jibCloseHauledSpan+(jibEasedSpan-jibCloseHauledSpan)*jibSheet
@@ -1446,6 +1456,7 @@ equation
   for j in 1:3 loop
     der(linePaid[j])=if catamaran and j==1 then max(brakeSlip,min(1.8,max(0,(lineTarget[j]-linePaid[j])/.22)))+
       haulFraction*max(-1.8,min(0,(lineTarget[j]-linePaid[j])/.22))
+      elseif releasedJibSheet[j] then min(5,max(0,(max(lineSpan[j],lineTarget[j])-linePaid[j])/.07))
       elseif catamaran and j>1 then
         max(max(0,jibStretch[j]-jibPurchase*jibHoldingForce/jibLineStiffness[j])/.04,
           min(5,max(0,(lineTarget[j]-linePaid[j])/.07)))+
@@ -1460,7 +1471,7 @@ equation
     lineDirection[j,:]=if catamaran and j>1 then (jibLegUnit[j,1,:]+jibLegUnit[j,2,:])/jibPurchase
       else (fairlead[j,:]-attachment[sailOf[j],:])/max(.001,lineSpan[j]);
     lineRate[j]=lineDirection[j,:]*(leadVel[j,:]-tipVel[sailOf[j],:]);
-    lineTension[j]=if (j==3 and not catamaran) or lineSpan[j]<=linePaid[j] then 0 else
+    lineTension[j]=if releasedJibSheet[j] or (j==3 and not catamaran) or lineSpan[j]<=linePaid[j] then 0 else
       max(0,(if catamaran and j==1 then mainSheetStiffness elseif catamaran then jibLineStiffness[j] else 720)*(lineSpan[j]-linePaid[j])+
         (if catamaran and j==1 then 240 elseif catamaran then 40 else 12)*(lineRate[j]-der(linePaid[j])));
     sheetForce[j,:]=(lineTension[j]-(if j==1 then blockContact else jibBlockContact[j]))*lineDirection[j,:];

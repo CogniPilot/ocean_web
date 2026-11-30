@@ -57,6 +57,23 @@ function roundedTriangle(corners){
   });
 }
 
+// Lay the same zigzag along the physical seam, independent of texture scale.
+function pocketStitches(window){
+  const stitches=[];
+  let remaining=0;
+  for(let i=0;i<window.length;i++){
+    const [x,z]=window[i],[nx,nz]=window[(i+1)%window.length];
+    const dx=nx-x,dz=nz-z,length=Math.hypot(dx,dz);
+    if(!length)continue;
+    for(;remaining<length;remaining+=.009){
+      const inset=stitches.length%2?.009:.0035;
+      stitches.push([x+(remaining*dx-dz*inset)/length,z+(remaining*dz+dx*inset)/length]);
+    }
+    remaining-=length;
+  }
+  return stitches;
+}
+
 // Trace a common vinyl pattern in metres through the flat sail triangles.
 export function sailTelltalePockets(sail,panel,uv,triangles,rows){
   const {span,foot,rake,clewDrop,girth}=design[sail];
@@ -67,6 +84,7 @@ export function sailTelltalePockets(sail,panel,uv,triangles,rows){
     return [-rake*v-u*foot*width,0,span*v+u*clewDrop*(1-leech)];
   }).flat();
   const window=roundedTriangle([[0,0],[-.375,.125],[-.375,-.125]]);
+  const stitches=pocketStitches(window);
   const texel=([a,b,c,wa,wb,wc])=>[
     wa*uv[2*a]+wb*uv[2*b]+wc*uv[2*c],
     1-(wa*uv[2*a+1]+wb*uv[2*b+1]+wc*uv[2*c+1]),
@@ -83,7 +101,12 @@ export function sailTelltalePockets(sail,panel,uv,triangles,rows){
       const point=[origin[0]-.110,origin[1]+z];
       return traceClothLine(pattern,triangles,[point,point])[0]?.from;
     });
-    return {outline,anchors};
+    const seam=stitches.flatMap(([x,z],index)=>{
+      const [nx,nz]=stitches[(index+1)%stitches.length];
+      return traceClothLine(pattern,triangles,[[origin[0]+x,origin[1]+z],
+        [origin[0]+nx,origin[1]+nz]]).map(piece=>texel(piece.from));
+    });
+    return {outline,anchors,seam};
   });
 }
 

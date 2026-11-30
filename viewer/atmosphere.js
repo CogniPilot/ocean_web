@@ -1023,7 +1023,10 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
          vec4 probeHit=mirrorInverse*vec4(2.*probeUV-1.,2.*probeDepth-1.,1.);
          if(abs(probeHit.w)>.00001){
            float travel=clamp(dot(probeHit.xyz/probeHit.w-wp,ref),0.,100.);
-           mirrorRay=clip+rayDir*travel;
+           // Fade the depth correction at the capture's silhouette. The
+           // initial probe then meets the same ray at either side of an edge.
+           float coverage=textureLod(reflection,probeUV,0.).a;
+           mirrorRay=clip+rayDir*mix(probeLength,travel,smoothstep(.15,.99,coverage));
          }
        }
      }
@@ -1033,12 +1036,14 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      // Broaden reflected detail where the pixel spans several short ripples.
      float mirrorBlur=smoothstep(6.,20.,eyeDistance)*(.65+1.4*roughSea*subpixel)*mix(1.,.22,lull);
      vec2 mirrorUV=clamp(uv,.001,.999);
-     vec4 objects=texture2D(reflection,mirrorUV,mirrorBlur)*mirrorVisible;
-     if(objects.a>.001 && eyeDistance<80.){
-       float sharp=nearHousing*(1.-smoothstep(8.,16.,eyeDistance));
-       if(sharp<1.)objects*=reflectionCoverage(mirrorUV,wp,ref,1.);
-       if(sharp>0.)objects=mix(objects,mirrorVisible*filteredReflection(mirrorUV,wp,ref),sharp);
-     }
+     vec4 objects=texture2D(reflection,mirrorUV,mirrorBlur);
+     // Color and depth must come from the same texel before interpolation.
+     // Use the mip chain for minification, where a single depth cannot
+     // describe the silhouette coverage across the pixel.
+     vec2 reflectionFootprint=max(abs(dFdx(uv)),abs(dFdy(uv)))*reflectionSize;
+     float filtered=1.-smoothstep(1.,2.5,max(reflectionFootprint.x,reflectionFootprint.y)*exp2(mirrorBlur));
+     if(filtered>.001&&objects.a>.001)objects=mix(objects,filteredReflection(mirrorUV,wp,ref),filtered);
+     objects*=mirrorVisible;
      vec3 reflected=reflectedSky*(1.-objects.a)+objects.rgb;
      // Compare both depths in the camera that captured the seabed.
      vec4 captureClip=throughMatrix*vec4(wp,1.);
@@ -1393,7 +1398,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      U.transmission.value=throughRT.texture;U.transmissionDepth.value=throughRT.depthTexture;
    }
  }
- function setQuality(profile,vertexSlope,multisampling,mobileWater=false){
+ function setQuality(profile,vertexSlope,mobileWater=false){
    const compactMobile=mobileWater&&profile.compactOnMobile;
    const lowMobileHobie=mobileWater&&hobieSurface&&profile.omitWake;
    const compact=compactMobile||lowMobileHobie||(hobieSurface&&!profile.omitWake);
@@ -1416,13 +1421,16 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    skyTarget.setSize(Math.round(512*profile.sky),Math.round(192*profile.sky));lastSky=-Infinity;
    if(profile.skipCaptures){reflectRT.dispose();throughRT.dispose();return;}
    captureScale=profile.capture;
-   reflectRT.samples=multisampling?(profile.reflectSamples??0):0;
+   // Resolving MSAA averages the color coverage while the depth texture
+   // keeps one sample. Match their coverage by filtering single-sample taps.
+   reflectRT.samples=0;
    resizeCaptures(1);
  }
  function resizeCaptures(ratio){
    const scale=captureScale*ratio;
    const width=Math.round(512*scale),height=Math.round(320*scale);
-   reflectRT.setSize(simpleCapture?256:width,simpleCapture?160:height);
+   const reflectionWidth=Math.max(448,width),reflectionHeight=Math.max(280,height);
+   reflectRT.setSize(reflectionWidth,reflectionHeight);
    U.reflectionSize.value.set(reflectRT.width,reflectRT.height);
    baseThroughWidth=Math.max(320,width);baseThroughHeight=Math.max(200,height);
    throughRT.setSize(baseThroughWidth,baseThroughHeight);U.transmissionSize.value.set(baseThroughWidth,baseThroughHeight);

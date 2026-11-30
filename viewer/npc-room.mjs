@@ -46,6 +46,9 @@ export function npcRoom(){
   }
   const vesselFrames=new Map(),vesselForestays=new Map(),vesselMastRotations=new Map(),vesselRigContacts=new Map();
   let appointed,hostRevision=0;
+  let sailingRules=[0,true,true],sailingRulesOwner;
+  const validSailingRules=rules=>Array.isArray(rules)&&rules.length===3&&
+    Number.isSafeInteger(rules[0])&&rules[0]>=0&&typeof rules[1]==='boolean'&&typeof rules[2]==='boolean';
   const maxGulls=npcGullLimit;
   const gullSeed=i=>[4+i*2,-12+i*2,8+i*.6,.6*i,13.4,0,2*i,0,.1,0,0,0];
   const emptyHabitat=()=>({restock:Array(fishCount).fill(0),gulls:[],gullSeats:[],vessels:[],sounds:[],sequence:0,time:0,raceStart:0});
@@ -212,7 +215,7 @@ export function npcRoom(){
           }
           return a.frame?.length>limit?{...a,frame:a.frame.slice(0,limit)}:a;
         });
-        delivery.push(send({type:'harbor',version:2,hostTransfer:true,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,joined,frame,items:roster,habitat:fishHabitat},id));
+        delivery.push(send({type:'harbor',version:2,hostTransfer:true,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,joined,frame,items:roster,habitat:fishHabitat,sailingRules},id));
       }else{
         if(last?.frame)send([joined,...last.frame.slice(0,70)],id);
         send({type:'animals',items:items.filter(a=>!individualSwimmer(a.kind)).map(a=>({...a,frame:a.frame?.slice(0,70)}))},id);
@@ -286,7 +289,7 @@ export function npcRoom(){
     },
     connect(action,id,moderation){
       onModeration=moderation;excluded.clear();pendingKicks.clear();gullKeys.length=0;
-      channel=action;self=id;appointed=undefined;hostRevision=0;habitatOwner=id;receivedHabitat=false;session++;vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();animals=new Map();habitat=emptyHabitat();callRequested=null;lastCall=-Infinity;controls.clear();last=undefined;revision++;joined=Date.now();members.clear();localRtt=undefined;lastPing=-Infinity;elect();
+      channel=action;self=id;appointed=undefined;hostRevision=0;sailingRules=[0,true,true];sailingRulesOwner=undefined;habitatOwner=id;receivedHabitat=false;session++;vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();animals=new Map();habitat=emptyHabitat();callRequested=null;lastCall=-Infinity;controls.clear();last=undefined;revision++;joined=Date.now();members.clear();localRtt=undefined;lastPing=-Infinity;elect();
       if(!action)return;
       action.onMessage=(data,{peerId})=>{
         if(action!==channel||!data||excluded.has(peerId))return;
@@ -352,7 +355,13 @@ export function npcRoom(){
               if(gullSeats.length!==habitat.gullSeats.length||gullSeats.some((seat,index)=>seat!==habitat.gullSeats[index]))revision++;
               habitat={...data.habitat,schoolSnapshot:data.habitat.schoolSnapshot??(habitatOwner===peerId?habitat.schoolSnapshot:undefined),gullSeats,vessels,restock:Array.from({length:fishCount},(_,i)=>restock[i]??0)};habitatOwner=peerId;receivedHabitat=true;
             }
-            if(data.type==='harbor')last=data.frame?{frame:data.frame,owner}:undefined;
+            if(data.type==='harbor'){
+              const rules=data.sailingRules;
+              if(validSailingRules(rules)&&(sailingRulesOwner!==peerId||rules[0]>sailingRules[0])){
+                sailingRules=[...rules];sailingRulesOwner=peerId;
+              }
+              last=data.frame?{frame:data.frame,owner}:undefined;
+            }
             return;
           }
           if(['occupy','release','steer','diverMode','breach','feed','gullCall'].includes(data.type)){
@@ -392,6 +401,12 @@ export function npcRoom(){
       elect();releaseSeats(id);if(owner===self)sync();
     },
     canTransferTo,canKick,kick,
+    get sailingRules(){return {autoSails:sailingRules[1],autoHelm:sailingRules[2]};},
+    setSailingRules(autoSails,autoHelm){
+      if(!channel||owner!==self||typeof autoSails!=='boolean'||typeof autoHelm!=='boolean')return false;
+      sailingRules=[sailingRules[0]+1,autoSails,autoHelm];sailingRulesOwner=self;
+      sync();return true;
+    },
     async handoffOnLeave(){
       const candidates=[...members].sort((a,b)=>a[1].joined-b[1].joined||a[0].localeCompare(b[0]));
       const id=candidates.find(([peer])=>canTransferTo(peer))?.[0];

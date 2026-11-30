@@ -143,25 +143,48 @@ body > footer:has(#vehiclePanel[hidden]) .control-toolbar {border-bottom:0}
 @media(pointer:coarse){#hudMinimize,#hudAudio button {min-width:44px;min-height:44px}}
 @media(pointer:coarse){#flightMode,#cutMotors {min-height:44px}}
 
-body:has(#sticks.hobie) > header {max-width:min(278px,calc(100vw - 2 * var(--hud-gutter)))}
-body:has(#sticks.hobie) #raceSidebar {
+body:has(#hobieCockpit:not([hidden])) > header {max-width:min(278px,calc(100vw - 2 * var(--hud-gutter)))}
+body:has(#hobieCockpit:not([hidden])) #raceSidebar {
   top:max(12px,env(safe-area-inset-top));right:max(var(--hud-gutter),env(safe-area-inset-right));
   width:fit-content;max-width:min(248px,calc(100vw - 2 * var(--hud-gutter)));padding:8px 10px;
 }
-body:has(#sticks.hobie) #bestLaps label {display:grid;gap:4px}
-body:has(#sticks.hobie) #bestLaps select {width:100%;min-width:0}
-body:has(#sticks.hobie .touch-trim[open]) #raceSidebar {max-height:36dvh;overflow:auto}
+body:has(#hobieCockpit:not([hidden])) #bestLaps label {display:grid;gap:4px}
+body:has(#hobieCockpit:not([hidden])) #bestLaps select {width:100%;min-width:0}
 @media(max-width:650px){
-  body:has(#sticks.hobie) > header {max-width:min(258px,calc(100vw - 2 * var(--hud-gutter)))}
-  body:has(#sticks.hobie) #raceSidebar {
+  body:has(#hobieCockpit:not([hidden])) > header {max-width:min(258px,calc(100vw - 2 * var(--hud-gutter)))}
+  body:has(#hobieCockpit:not([hidden])) #raceSidebar {
     top:max(calc(var(--hud-header-bottom,54px) + 6px),env(safe-area-inset-top));
     max-width:min(222px,48vw);
   }
-  body:has(#sticks.hobie .touch-trim[open]) #raceSidebar {max-height:26dvh}
 }
 @media(min-width:520px) and (max-height:520px){
-  body:has(#sticks.hobie) #raceSidebar {top:max(8px,env(safe-area-inset-top))}
+  body:has(#hobieCockpit:not([hidden])) #raceSidebar {top:max(8px,env(safe-area-inset-top))}
 }
-@media(max-width:579px) and (max-height:640px){
-  body:has(#sticks.hobie .touch-trim[open]) #raceSidebar {max-height:17dvh}
+
+#crewTrim[data-hud-dismissed=true]{display:none}
+@media(pointer:coarse){
+  #crewTrim[open]>summary {min-height:46px}
+}
+@media(max-height:520px) and (orientation:landscape){
+  #crewTrim[open]>summary {min-height:26px}
+  body:has(#hobieCockpit:not([hidden]) #crewTrim[open]) > header {
+    left:auto;right:max(var(--hud-gutter),env(safe-area-inset-right));max-width:min(248px,42vw);
+  }
+  body:has(#hobieCockpit:not([hidden]) #crewTrim[open]) #raceSidebar {
+    top:calc(var(--hud-header-bottom,54px) + 6px);
+    max-height:calc(100dvh - var(--hud-header-bottom,54px) - 20px);overflow:auto;
+  }
+}
+@media(max-width:650px) and (orientation:portrait){
+  body:has(#hobieCockpit:not([hidden])) #raceSidebar {max-height:20dvh;overflow:auto}
+}
+
+@media(max-width:360px) and (max-height:640px) and (orientation:portrait){
+  body:has(#hobieCockpit:not([hidden]) #crewTrim[open]) > header #dial {display:none}
+  #crewTrim[open]>summary {min-height:30px}
+  #crewTrim .hud-instrument-close {min-height:28px;top:4px}
+  #crewTrim .trim-grid input {height:24px}
+}
+@media(max-width:650px), (max-height:520px){
+  body:has(#vehiclePanel:not([hidden])) #hobieCockpit {visibility:hidden}
 }

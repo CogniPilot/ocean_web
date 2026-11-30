@@ -191,42 +191,51 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 
 .trainingHead{display:flex;align-items:center;justify-content:space-between;gap:12px}.trainingHead h2{font:24px Georgia,serif;margin:0}
 #sticks .swim-fast{position:absolute;pointer-events:auto;left:0;bottom:calc(100% + 21px);min-width:44px;min-height:44px}
-#sticks.hobie{
-  --stick-size:88px;--sticks-bottom:calc(var(--panel-height,66px) + 20px);
-  --trim-lift:calc(var(--stick-size) + 20px);
-  align-items:center;
-  inset:auto max(12px,env(safe-area-inset-right)) var(--sticks-bottom) max(12px,env(safe-area-inset-left));
+#hobieCockpit{position:fixed;left:max(var(--hud-gutter),env(safe-area-inset-left));bottom:calc(var(--panel-height,46px) + 20px);width:min(290px,calc(100vw - 2 * var(--hud-gutter)));display:grid;gap:6px}
+#crewTrim{padding:8px 10px}
+#crewTrim>summary{cursor:pointer;color:#a4e4d9;font:12px ui-monospace,monospace;text-transform:uppercase}
+#crewTrim .hud-instrument-close{top:6px;right:8px;cursor:pointer}
+#crewTrim[open]>summary{padding-inline-end:54px;min-height:28px}
+.trim-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px}
+.trim-grid label{min-width:0;display:grid;grid-template-columns:1fr;align-content:end;font-size:12px}
+.trim-grid output{font-variant-numeric:tabular-nums;color:#a4e4d9;font-size:11px}
+.trim-grid input{width:100%;height:28px;margin:0;touch-action:pan-y;accent-color:#86d9c7}
+.trim-grid [data-trim="jibSheet"]{appearance:none;background:transparent}
+.trim-grid [data-trim="jibSheet"]::-webkit-slider-runnable-track{height:7px;border:1px solid #63878a;border-radius:6px;background:linear-gradient(90deg,#23434c 49%,#a4d7cc 49% 51%,#23434c 51%)}
+.trim-grid [data-trim="jibSheet"]::-moz-range-track{height:7px;border:1px solid #63878a;border-radius:6px;background:linear-gradient(90deg,#23434c 49%,#a4d7cc 49% 51%,#23434c 51%)}
+.trim-grid [data-trim="jibSheet"]::-webkit-slider-thumb{appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:50%;background:#86d9c7}
+.trim-grid [data-trim="jibSheet"]::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:#86d9c7}
+.trim-assists{display:flex;flex-wrap:wrap;gap:3px 10px;margin-top:2px}
+.trim-assists .control-check{min-height:30px;font-size:12px}
+#hobieRudderPanel{padding:5px 10px 4px}
+#hobieRudderPanel label{font-size:12px}
+#hobieRudder{
+  --helm-pressure:#fff;appearance:none;display:block;width:100%;height:36px;margin:0;touch-action:none;
+  border:0;background:transparent;cursor:ew-resize
 }
-#sticks.hobie .stick{width:var(--stick-size);height:var(--stick-size)}
-#sticks.hobie .stick::before{content:"";position:absolute;border-radius:4px;background:#a4d7d381;pointer-events:none}
-#sticks.hobie .rudder::before{width:72%;height:3px}
-#sticks.hobie .sheet::before{width:3px;height:72%}
-#sticks.hobie .knob{z-index:1}
-.touch-trim{position:absolute;right:0;bottom:var(--trim-lift);color:#effdf9;pointer-events:auto}
-.touch-trim summary{display:grid;place-items:center;min-height:44px;padding:0 10px;border:1px solid #82b7b6;border-radius:6px;background:#103540;cursor:pointer;font-size:14px;touch-action:manipulation}
-.touch-trim .trim-grid{
-  position:absolute;z-index:2;right:0;bottom:calc(100% + 8px);width:min(250px,calc(100vw - 24px));
-  max-height:max(64px,calc(100dvh - var(--sticks-bottom) - var(--trim-lift) - 60px - var(--race-sidebar-bottom,0px)));
-  overflow:auto;overscroll-behavior:contain;padding:6px;border:1px solid #659995;border-radius:8px;background:#0b2a36
+#hobieRudder::-webkit-slider-runnable-track{height:17px;border:1px solid #659995;border-radius:999px;background:linear-gradient(90deg,#163d49 49.5%,#86aeb0 49.5% 50.5%,#163d49 50.5%)}
+#hobieRudder::-moz-range-track{height:17px;border:1px solid #659995;border-radius:999px;background:linear-gradient(90deg,#163d49 49.5%,#86aeb0 49.5% 50.5%,#163d49 50.5%)}
+#hobieRudder::-webkit-slider-thumb{appearance:none;width:25px;height:25px;margin-top:-5px;border-radius:50%;border:1px solid #fff;background:var(--helm-pressure)}
+#hobieRudder::-moz-range-thumb{width:23px;height:23px;border-radius:50%;border:1px solid #fff;background:var(--helm-pressure)}
+#hobieRudder:disabled{opacity:.6;cursor:default}
+@media(max-width:650px) and (orientation:portrait){
+  #hobieCockpit{width:min(252px,calc(50vw - var(--hud-gutter) - 4px))}
+  .trim-grid label{font-size:11px}
 }
-.trim-grid label{display:grid;grid-template-columns:1fr auto;gap:0 6px;padding:3px 8px;font-size:14px}
-.trim-grid output{font-variant-numeric:tabular-nums;color:#a4e4d9}
-.trim-grid input{grid-column:1/-1;width:100%;height:34px;margin:0;touch-action:pan-y;accent-color:#86d9c7}
-@media(max-width:650px){
-  #sticks.hobie{--stick-size:76px}
-  .touch-trim .trim-grid{width:clamp(145px,46vw,230px)}
-  .trim-grid label,.trim-grid output{font-size:12px}
-  .trim-grid label{padding-inline:5px}
-}
-@media(max-width:579px) and (max-height:640px){
-  #sticks.hobie{--stick-size:68px}
-}
-@media(min-width:520px) and (max-height:520px){
-  #sticks.hobie{--trim-lift:0px}
-  .touch-trim{right:calc(var(--stick-size) + 10px)}
-  .touch-trim .trim-grid{width:min(230px,32vw)}
+@media(max-height:520px) and (orientation:landscape){
+  #hobieCockpit{width:min(365px,54vw)}
+  .trim-grid{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px}
+  .trim-grid input{height:24px}
+  #crewTrim[open]>summary{min-height:26px}
+  #crewTrim .hud-instrument-close{min-height:27px;top:3px}
+  .trim-assists .control-check{min-height:24px}
 }
 
+@media(max-height:360px) and (orientation:landscape){
+  #hobieCockpit{gap:4px}
+  #crewTrim{padding:6px 8px}
+  .trim-grid input{height:20px}
+}
 #roomQrDialog{width:min(340px,92vw);max-height:92dvh;overflow:auto;margin:auto;padding:20px;border:1px solid #659995;border-radius:9px;background:#0b2935;color:#effdf9;text-align:center}
 #roomQrDialog::backdrop{background:#02151bd9}
 #roomQrDialog h2{margin:0 0 12px;font:normal 24px Georgia,serif}
@@ -255,7 +264,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #vehiclePicker select,#launchFleet{width:100%;min-height:44px}
 #fleetDirectoryStatus,#fleetLaunchStatus{display:block;margin-top:5px}
 #launchFleet{margin-top:14px;background:#9adbd2;color:#102b35;font-weight:650}
-</style><link rel="stylesheet" href="harbor-hud.css?v=a6f5b9fa4c0b0afb"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
+</style><link rel="stylesheet" href="harbor-hud.css?v=34b8d1deff8cdbc3"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=a9705f2cfd994dc0"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
   <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
     <progress id="startupProgress" max="1" value="0" aria-label="Loading simulator"></progress>
     <button id="startupRetry" type="button" hidden>Reload simulator</button>
@@ -361,7 +370,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <details class="control-pane" id="hobieTrim" hidden><summary>Travelers &amp; jib sheet</summary>
 <div class="control-fields">
 <div class="control-row">
-<label class="control-check"><input id="autoDeck" type="checkbox" checked><span>Auto travelers and jib sheet</span></label>
+<label class="control-check"><input id="autoDeck" type="checkbox" checked><span>Auto travelers</span></label>
+<label class="control-check"><input id="autoJib" type="checkbox" checked><span>Auto jib</span></label>
 <label class="control-check"><input id="jibTackAssist" type="checkbox" checked><span>Jib tack assist</span></label>
 </div>
 <div class="control-grid">
@@ -370,9 +380,9 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="control-slider"><div class="control-label"><label for="jibCar">Jib travelers</label><output id="jibCarValue" for="jibCar">Auto</output></div>
 <input id="jibCar" type="range" min="40" max="88" value="53" aria-describedby="jibCarScale"><div class="control-scale" id="jibCarScale"><span>Inboard</span><span>Outboard</span></div></div>
 <div class="control-slider"><div class="control-label"><label for="jibSheet">Jib sheet</label><output id="jibSheetValue" for="jibSheet">Auto</output></div>
-<input id="jibSheet" type="range" min="0" max="100" value="35" aria-describedby="jibSheetScale"><div class="control-scale" id="jibSheetScale"><span>Hauled in</span><span>Eased</span></div><small id="jibSheetLoad"></small></div>
+<input id="jibSheet" type="range" min="-100" max="100" value="0" aria-describedby="jibSheetScale"><div class="control-scale" id="jibSheetScale"><span>Port</span><span>Slack</span><span>Starboard</span></div><small id="jibSheetLoad"></small></div>
 </div>
-<p>R eases the jib sheet and F hauls it in. T eases the main traveler, G hauls it in, and C releases it fully. Q moves the jib travelers inboard and E moves them outboard.</p>
+<p>R eases the selected jib sheet and F hauls it in. T eases the main traveler, G hauls it in, and C releases it fully. Q moves the jib travelers inboard and E moves them outboard.</p>
 </div></details>
 </div></details>
 <details class="control-pane" id="trampoline" hidden><summary>Crew &amp; ballast</summary>
@@ -505,6 +515,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label class="control-select"><span>New host</span><select id="hostTarget"><option value="">Select a player</option></select></label>
 <button id="transferHost" type="button" disabled>Transfer host</button>
 <button id="restartRace" type="button">Restart countdown</button>
+<label class="control-check"><input id="roomAutoSails" type="checkbox" checked><span>Allow automatic sail trim</span></label>
+<label class="control-check"><input id="roomAutoHelm" type="checkbox" checked><span>Allow helm autopilot</span></label>
 </div>
 <details id="crew" hidden><summary>Players</summary><ul></ul></details>
 </div></details>
@@ -553,15 +565,26 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </details>
 <fieldset><legend>Readouts</legend><div id="hudWidgets"></div><button type="button" aria-pressed="false" id="showCompass">Navigation compass</button><label class="control-select" data-boat><span>Wind display</span><select id="compassWind"><option value="apparent">Apparent</option><option value="true">True</option></select></label><label data-boat><input type="checkbox" id="compassDetails"> Detailed compass</label></fieldset>
 <fieldset><legend>Panels</legend><div id="hudPanels"></div><button type="button" data-boat id="mastCapture" aria-controls="mastPanel" aria-expanded="false">Mast cameras</button></fieldset><details id="hudShortcutSettings"><summary>Toolbar shortcuts</summary><div id="hudShortcuts"></div></details><button type="button" id="hudReset">Restore defaults</button></div></section></footer><div id="sticks" hidden></div>
-<template id="hobieTouchTrim">
-<details class="touch-trim"><summary>Crew &amp; trim</summary>
+<section id="hobieCockpit" aria-label="Hobie sailing controls" hidden>
+<details class="hud-panel touch-trim" id="crewTrim" open><summary>Crew &amp; trim</summary>
 <div class="trim-grid">
-<label>Crew fore–aft<output></output><input type="range" data-trim="ballX"></label>
-<label>Crew port–starboard<output></output><input type="range" data-trim="ballY"></label>
-<label>Jib sheet<output></output><input type="range" data-trim="jibSheet"></label>
+<label>Mainsheet<output id="mainsheetValue"></output><input id="mainsheetSlider" type="range" min="0" max="100" value="19" aria-label="Mainsheet payout, hauled in to eased"></label>
+<label>Jib sheet<output></output><input type="range" data-trim="jibSheet" aria-label="Jib sheet, port through slack to starboard"></label>
 <label>Main traveler<output></output><input type="range" data-trim="mainCar"></label>
 <label>Jib travelers<output></output><input type="range" data-trim="jibCar"></label>
-</div></details></template>
+<label>Crew fore–aft<output></output><input type="range" data-trim="ballX"></label>
+<label>Crew port–starboard<output></output><input type="range" data-trim="ballY"></label>
+</div>
+<div class="trim-assists">
+<label class="control-check"><input type="checkbox" data-trim-toggle="autoJib"><span>Auto jib</span></label>
+<label class="control-check"><input type="checkbox" data-trim-toggle="autoDeck"><span>Auto travelers</span></label>
+</div>
+</details>
+<div class="hud-panel" id="hobieRudderPanel">
+<div class="control-label"><label for="hobieRudder">Rudder</label><output id="hobieRudderLoad" for="hobieRudder" aria-label="Rudder side load"></output></div>
+<input id="hobieRudder" type="range" min="-100" max="100" step="1" value="0">
+</div>
+</section>
 <dialog id="groundStation" aria-labelledby="groundStationTitle">
   <header><h2 id="groundStationTitle">RDD2 ground station</h2><form method="dialog"><button>Close</button></form></header>
   <div id="electrodeFrame"></div>
@@ -652,10 +675,10 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <canvas id="entryMapCanvas" tabindex="0" aria-label="Spawn map. Select a pin, drag or use arrow keys to pan, and pinch or use plus and minus to zoom."></canvas>
 <nav aria-label="Spawn map navigation"><button id="entryMapOut" type="button" aria-label="Zoom out">−</button><button id="entryMapIn" type="button" aria-label="Zoom in">+</button><button id="entryMapFit" type="button">Fit map</button></nav>
 <div class="entry-map-footer"><label for="entryMapChoice">Spawn point<select id="entryMapChoice"></select></label><button type="button" id="entryMapUse">Use spawn point</button></div></dialog>
-<script src="propulsion.js"></script><script src="subsea-materials.js"></script><script src="vehicle.js?viewport=2"></script><script src="atmosphere.js"></script><script src="fauna.js"></script><script src="island-landscape.js"></script><script src="bathymetry.js"></script><script src="visuals.js"></script><dialog class="hud-panel" id="harborMap" aria-labelledby="harborMapTitle"><div><h2 id="harborMapTitle">Harbor chart</h2><form method="dialog"><button type="submit">Close</button></form></div>
+<script src="propulsion.js"></script><script src="subsea-materials.js"></script><script src="vehicle.js?viewport=2"></script><script src="atmosphere.js?reflection=2"></script><script src="fauna.js"></script><script src="island-landscape.js"></script><script src="bathymetry.js"></script><script src="visuals.js"></script><dialog class="hud-panel" id="harborMap" aria-labelledby="harborMapTitle"><div><h2 id="harborMapTitle">Harbor chart</h2><form method="dialog"><button type="submit">Close</button></form></div>
 <canvas id="harborMapCanvas" width="680" height="420" tabindex="0" aria-label="Harbor map. Drag or use arrow keys to pan. Pinch or use plus and minus to zoom. Select a spawn pin or use Choose spawn."></canvas>
 <nav class="chart-tools" aria-label="Chart navigation"><button id="mapChooseSpawn" type="button">Choose spawn</button><span class="chart-zoom"><button id="mapZoomOut" type="button" aria-label="Zoom out">−</button><button id="mapZoomIn" type="button" aria-label="Zoom in">+</button><button id="mapFit" type="button">Fit map</button></span></nav>
 <form id="spawnForm" hidden><label>Vehicle <select id="respawnVehicle"></select></label><label>Spawn point <span id="mapSpawnDepth"></span><select id="spawnPoint" aria-describedby="spawnHint"></select></label> <button type="submit">Respawn here</button> <output id="spawnHint" for="spawnPoint" aria-live="polite" aria-atomic="true"></output> <output id="spawnStatus" role="status"></output></form>
 <div id="harborMapLegend"><span style="--point:#ffe7a1">You</span><span style="--point:#6dd3bc">Spawn</span><span style="--point:#ecab8a">Race course</span></div><output id="harborMapRoster" aria-label="Your coordinates"></output></dialog>
 <audio id="theme" preload="none"></audio>
-<script type="module" src="sailing-live.mjs?hud=3"></script></body></html>
+<script type="module" src="sailing-live.mjs?hud=4"></script></body></html>

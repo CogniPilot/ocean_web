@@ -66,9 +66,9 @@ const objectDrawRange=5500,longSwell='1.5';
 const directControls=oceanVehicles.filter(vehicle=>vehicle.role!=='boat').map(vehicle=>vehicle.id);
 const profiles={
   fast:{target:20,ratio:.6,min:.4,mesh:48,sky:.375,omitWake:true,skipCaptures:true},
-  low:{target:20,ratio:.75,min:.5,capture:.375,reflectSamples:0,mesh:88,sky:.5,omitWake:true},
-  balanced:{target:10,ratio:1,min:.75,capture:.75,reflectSamples:2,mesh:120,sky:.75,compactOnMobile:true},
-  high:{target:5,ratio:1,min:1,capture:1.25,mesh:144,sky:1,reflectSamples:2}
+  low:{target:20,ratio:.75,min:.5,capture:.375,mesh:88,sky:.5,omitWake:true},
+  balanced:{target:10,ratio:1,min:.75,capture:.75,mesh:120,sky:.75,compactOnMobile:true},
+  high:{target:5,ratio:1,min:1,capture:1.25,mesh:144,sky:1}
 };
 const physicsHeadroomTargets={fast:16,low:8,balanced:4,high:2};
 // Present two committed world poses between worker packets. Restore the
@@ -154,7 +154,7 @@ import {loadVectors} from './load-vectors.mjs';
 
 const resetStorage='ocean-world-reset';
 const crtStorage='ocean-crt-filter';
-const settingsFields='wind seaState sky storm quality simulationSpeed showForces diverLoadGroup compassWind compassDetails crtFilter keyLayout roomName physicsView physicsRig physicsTextLabels physicsAllLabels physicsHulls physicsWater physicsAir physicsCurrent waveLayer collisionShapes inertiaShapes cameraCones showDroneCovariance vang outhaul autoTrim showBallastMarker ballX ballY autoDeck jibTackAssist mainCar jibCar jibSheet searchLamp keelLamp lampYaw lampTilt subMode flightMode sonarMap showDvlRays cruiserSonarRange echoCamera wiperSwitch jibHalyard mastPort effectsVolume spawnKind sailAero'.split(' ');
+const settingsFields='wind seaState sky storm quality simulationSpeed showForces diverLoadGroup compassWind compassDetails crtFilter keyLayout roomName physicsView physicsRig physicsTextLabels physicsAllLabels physicsHulls physicsWater physicsAir physicsCurrent waveLayer collisionShapes inertiaShapes cameraCones showDroneCovariance vang outhaul autoTrim showBallastMarker ballX ballY autoDeck autoJib jibTackAssist mainCar jibCar jibSheet searchLamp keelLamp lampYaw lampTilt subMode flightMode sonarMap showDvlRays cruiserSonarRange echoCamera wiperSwitch jibHalyard mastPort effectsVolume spawnKind sailAero'.split(' ');
 const toggleSettings=['showCompass','cruiserChartFit','cutMotors','helm','subLamp'];
 const settingPanels=()=>document.querySelectorAll('.control-pane,#racePanel,#fleetRoster,#cruiserSonarPanel,#cruiserCameras,#subSensors,#subOptical,#fishFinder');
 function readReset(){
@@ -334,10 +334,20 @@ async function run(saved=readReset(),carried){
   const worldReadyAt=performance.now();
   let prev=worldReadyAt,physicsWall=worldReadyAt,acc=0;
   const rawBoat=world?world.boat:simulation;
+  const hasBoatControl=name=>Boolean(world?world.hasControl(name):rawBoat?.has(name));
   const learnedHelm=hasBoat&&rawBoat?sailTrainingHelm(rawBoat,cat,$('policyCourseField'),$('policyCourse'),
-    error=>{console.error(error);$('readout').textContent='Sailing policy stopped · '+error.message;}):null;
+    error=>{console.error(error);$('readout').textContent='Sailing policy stopped · '+error.message;},hasBoatControl):null;
   const model=learnedHelm?.model??rawBoat;
   const sailAero=$('sailAero'),sailAeroStatus=$('sailAeroStatus');
+  let sailingRoom=false,roomAllowsSails=true,roomAllowsHelm=true;
+  const hasMainSheetCommand=hasBoatControl('mainsheetCommand'),hasSignedJib=hasBoatControl('jibSheetCommand');
+  let mainsheetTarget=-1,roomMainsheetHold=false;
+  const mainsheetPosition=()=>clamp01((model.get('payout')-.012)/.578);
+  const clamp01=value=>Math.max(0,Math.min(1,value));
+  function commandMainsheet(target){
+    mainsheetTarget=target;
+    if(hasMainSheetCommand)model.set('mainsheetCommand',target);
+  }
   const hasSailAero=Boolean(world?world.hasControl('sailVortexLattice'):model?.has('sailVortexLattice'));
   const hasActiveSailAero=Boolean(model?.has('activeSailAerodynamics'));
   const unsteadyOption=sailAero.querySelector('[value="2"]');
@@ -345,11 +355,11 @@ async function run(saved=readReset(),carried){
   const requestedSailAero=saved?.fields?.sailAero??({'lattice':'1','unsteady':'2'}[url.searchParams.get('sailAero')]??'0');
   sailAero.value=[...sailAero.options].some(option=>option.value===requestedSailAero&&!option.disabled)?requestedSailAero:'0';
   sailAero.onchange=()=>{
-    if(hasSailAero)model.set('sailVortexLattice',Number(sailAero.value));
+    if(hasSailAero)model.set('sailVortexLattice',sailingRoom?0:Number(sailAero.value));
   };
   function updateSailAeroStatus(){
     if(!hasActiveSailAero)return;
-    const requested=Number(sailAero.value);
+    const requested=sailingRoom?0:Number(sailAero.value);
     const active=requested?model.get('activeSailAerodynamics'):0;
     const text=active===requested?'':active===1?'Using steady vortex lattice':'Using panel model';
     if(sailAeroStatus.value!==text)sailAeroStatus.value=text;
@@ -1341,7 +1351,7 @@ async function run(saved=readReset(),carried){
     renderRatio=mobile?profile.ratio:desktopRatio;
     pixelScale=Math.min(devicePixelRatio,renderRatio);
     const mobileWater=adaptiveWater()||(mobile&&cat&&selectedRole==='boat'&&selector.value==='low');
-    ocean.setQuality(profile,Boolean(omitWake),renderer.capabilities.isWebGL2,mobileWater);
+    ocean.setQuality(profile,Boolean(omitWake),mobileWater);
   }
   applyQuality();
   selector.onchange=()=>{
@@ -1839,9 +1849,8 @@ async function run(saved=readReset(),carried){
     viewport.focus({preventScroll:true});
   }
   $('recenterView').onclick=recenterView;
-  let moveBallast,moveDeckTrim;
+  let moveBallast,moveDeckTrim,adoptManualSails,applyDeckRules;
   const deckTrimKeys={
-    KeyR:['jibSheet',1],KeyF:['jibSheet',-1],
     KeyT:['mainCar',1],KeyG:['mainCar',-1],
     KeyQ:['jibCar',-1],KeyE:['jibCar',1]
   };
@@ -1855,9 +1864,9 @@ async function run(saved=readReset(),carried){
     };
     const tackAssist=$('jibTackAssist');
     try{tackAssist.checked=saved?.fields.jibTackAssist??(localStorage.getItem('ocean-jib-tack-assist')!=='off');}catch{}
-    model.set('manualJibAssist',Number(tackAssist.checked));
+    model.set('manualJibAssist',Number(tackAssist.checked&&roomAllowsSails));
     tackAssist.onchange=()=>{
-      model.set('manualJibAssist',Number(tackAssist.checked));
+      model.set('manualJibAssist',Number(tackAssist.checked&&roomAllowsSails));
       try{localStorage.setItem('ocean-jib-tack-assist',tackAssist.checked?'on':'off');}catch{}
     };
     const reach=world&&!model.has('ballastTrapezeReach')?0:Math.round(100*model.get('ballastTrapezeReach'));
@@ -1897,38 +1906,66 @@ async function run(saved=readReset(),carried){
       slider.value=slider.valueAsNumber+direction*5*gain;
       trim();
     };
+    const autoDeck=$('autoDeck'),autoJib=$('autoJib'),main=$('mainCar'),jib=$('jibCar'),sheet=$('jibSheet');
+    const automaticTravelers=()=>autoDeck.checked&&roomAllowsSails;
+    const automaticJib=()=>autoJib.checked&&roomAllowsSails;
+    const jibSide=()=>model.has('jibWorkingSide')?-Math.sign(model.get('jibWorkingSide')):Math.sign(Math.sin(model.get('vane')));
     function deck(){
-      const auto=$('autoDeck').checked;model.set('deckManual',Number(!auto));
-      for(const [id,input] of [['mainCar','mainCarInput'],['jibCar','jibCarInput'],['jibSheet','jibTrimInput']]){
-        const control=$(id),value=control.valueAsNumber;
+      const auto=automaticTravelers();
+      model.set('deckManual',Number(!auto));
+      for(const [id,input] of [['mainCar','mainCarInput'],['jibCar','jibCarInput']]){
+        const value=$(id).valueAsNumber;
         $(id+'Value').value=auto?'Auto':id==='jibCar'?value+' cm outboard':value+'% eased';
         model.set(input,value/100);
       }
+      const command=sheet.valueAsNumber;
+      $('jibSheetValue').value=automaticJib()?'Auto':command?Math.abs(command)+'% '+(command<0?'port':'starboard'):'Slack';
+      if(hasSignedJib)model.set('jibSheetCommand',automaticJib()?2:command/100);
     }
-    const autoDeck=$('autoDeck'),main=$('mainCar'),jib=$('jibCar');
     function takeOverDeck(){
       main.value=hasTraveler?Math.round(model.get('travelerEase')*100):0;
       jib.value=Math.round(model.get('jibCar')*100);
-      $('jibSheet').value=Math.round(model.get('jibSheet')*100);
     }
-    for(const id of ['mainCar','jibCar','jibSheet'])$(id).oninput=()=>{
-      const value=$(id).value;
-      if(autoDeck.checked){takeOverDeck();autoDeck.checked=false;$(id).value=value;}
+    function takeOverJib(){
+      sheet.value=Math.round(100*(jibSide()||1)*(1-model.get('jibSheet')));
+    }
+    adoptManualSails=()=>{
+      if(automaticTravelers())takeOverDeck();
+      if(automaticJib())takeOverJib();
+    };
+    applyDeckRules=()=>{
+      autoDeck.disabled=!roomAllowsSails;
+      autoJib.disabled=!roomAllowsSails||!hasSignedJib;
+      tackAssist.disabled=!roomAllowsSails;
+      sheet.disabled=!hasSignedJib;
+      model.set('manualJibAssist',Number(tackAssist.checked&&roomAllowsSails));
       deck();
     };
+    for(const id of ['mainCar','jibCar'])$(id).oninput=()=>{
+      const value=$(id).value;
+      if(automaticTravelers()){takeOverDeck();$(id).value=value;}
+      autoDeck.checked=false;deck();
+    };
+    sheet.oninput=()=>{autoJib.checked=false;deck();};
     autoDeck.oninput=()=>{if(!autoDeck.checked)takeOverDeck();deck();};
-    deck();
+    autoJib.oninput=()=>{if(!autoJib.checked)takeOverJib();deck();};
+    applyDeckRules();
     moveDeckTrim=(code,gain=1)=>{
-      if(autoDeck.checked){
-        takeOverDeck();
-        autoDeck.checked=false;
-      }
-      if(code==='KeyC')main.value=main.max;
-      else{
+      if(code==='KeyR'||code==='KeyF'){
+        if(!hasSignedJib)return;
+        if(automaticJib())takeOverJib();
+        const value=sheet.valueAsNumber,direction=Math.sign(value)||jibSide()||1;
+        sheet.value=direction*Math.max(0,Math.abs(value)+(code==='KeyR'?-5:5)*gain);
+        sheet.oninput();
+      }else if(code==='KeyC'){
+        main.value=main.max;main.oninput();
+      }else{
         const [id,direction]=deckTrimKeys[code],slider=$(id);
+        if(automaticTravelers())takeOverDeck();
+        autoDeck.checked=false;
         slider.value=slider.valueAsNumber+direction*5*gain;
+        deck();
       }
-      deck();
     };
     $('easeTraveler').onclick=()=>moveDeckTrim('KeyC');
   }
@@ -2642,9 +2679,40 @@ async function run(saved=readReset(),carried){
   $('restartRace').onclick=()=>{
     if(chatScope)remote.npc.restartRace(Math.floor(Date.now()/1000)+300);
   };
+  const roomAutoSails=$('roomAutoSails'),roomAutoHelm=$('roomAutoHelm');
+  roomAutoSails.onchange=roomAutoHelm.onchange=()=>{
+    remote.npc.setSailingRules(roomAutoSails.checked,roomAutoHelm.checked);
+    syncSailingRules();
+  };
+  function syncSailingRules(){
+    const connected=remote.connected,rules=remote.npc.sailingRules;
+    const sails=!connected||rules.autoSails,helms=!connected||rules.autoHelm;
+    if(roomAutoSails.checked!==sails)roomAutoSails.checked=sails;
+    if(roomAutoHelm.checked!==helms)roomAutoHelm.checked=helms;
+    if(sailingRoom===connected&&roomAllowsSails===sails&&roomAllowsHelm===helms)return;
+    if(!sails&&roomAllowsSails&&model){
+      adoptManualSails?.();
+      if(mainsheetTarget<0){roomMainsheetHold=true;commandMainsheet(mainsheetPosition());}
+    }else if(sails&&!roomAllowsSails&&roomMainsheetHold){
+      roomMainsheetHold=false;commandMainsheet(-1);
+    }
+    sailingRoom=connected;roomAllowsSails=sails;roomAllowsHelm=helms;
+    sailAero.onchange();
+    applyDeckRules?.();
+    const controller=$('hobieController');
+    controller.querySelector('[value="vmg"]').disabled=!helms;
+    controller.querySelector('[value="rl"]').disabled=!helms||!sails;
+    const useManual=!helms||(!sails&&controller.value==='rl');
+    if(useManual&&model){
+      manual=true;controller.value='manual';
+      model.set('manualHelm',1);
+    }
+    touchControls();
+  }
   function reportFleet(now,force=false){
     if(!force&&now-lastFleetReport<250)return;
     lastFleetReport=now;
+    syncSailingRules();
     refreshCabinControls();
     const {animals,habitat,self,owner,host}=remote.npc,occupied=new Map(),npcs=[],health=new Map(),moderation=new Map();
     function moderate(label,key,apply){
@@ -2681,7 +2749,7 @@ async function run(saved=readReset(),carried){
         npcs.push([duckLabel(id),'MicroDuck',undefined,false,duck.rollers?'Autonomous skating':'Autonomous patrol',id,action]);
       }
     }
-    if(parkedLocalBoat)npcs.push([vehicleForRole('boat',cat).label,fleetModel(cat?'hobie':'sloop'),undefined,false,'Autopilot','local-boat']);
+    if(parkedLocalBoat)npcs.push([vehicleForRole('boat',cat).label,fleetModel(cat?'hobie':'sloop'),undefined,false,manual?'Manual controls held':'Autopilot','local-boat']);
     if(parkedLocalDrone)npcs.push(['RDD2 drone',fleetModel('drone'),undefined,false,'Position hold','local-drone']);
     if(parkedLocalSub)npcs.push(['Piccard Sub',fleetModel('sub'),undefined,false,'Autopilot','local-sub']);
     const selected=targetSelect.value,localModel=occupied.get(self)??animalKind()??(selected==='boat'?(cat?'hobie':'sloop'):selected);
@@ -2960,28 +3028,67 @@ async function run(saved=readReset(),carried){
   const panelSize=new ResizeObserver(([entry])=>document.body.style.setProperty('--panel-height',entry.target.offsetHeight+'px'));
   panelSize.observe($('vehiclePanel').parentElement);
   cleanup(()=>panelSize.disconnect());
-  if(cat){
-    const pad=$('sticks');
-    const updateRaceBottom=()=>pad.style.setProperty('--race-sidebar-bottom',raceSidebar.getBoundingClientRect().bottom+'px');
-    const raceSize=new ResizeObserver(updateRaceBottom);
-    raceSize.observe(raceSidebar);
-    raceSize.observe(document.querySelector('body > header'));
-    on(window,'resize',updateRaceBottom);
-    cleanup(()=>raceSize.disconnect());
-  }
   const manualSelected=()=>microduck?false:animalId?ownsAnimal()&&!remote.npc.animals.get(animalId)?.auto:sub?.active?sub.manual&&!sub.seatedOnLift:drone?.active?drone.manual:manual;
-  function touchTrimPanel(){
-    const menu=$('hobieTouchTrim').content.firstElementChild.cloneNode(true);
-    for(const slider of menu.querySelectorAll('[data-trim]')){
+  const cockpit=$('hobieCockpit'),rudderSlider=$('hobieRudder'),mainsheetSlider=$('mainsheetSlider');
+  let heldRudder=0;
+  const trimSync=[];
+  if(cat){
+    rudderSlider.oninput=()=>{
+      const value=rudderSlider.valueAsNumber;
+      if(Math.abs(value)<=4)rudderSlider.value=0;
+      const scaled=clamp01((Math.abs(value)-4)/96);
+      heldRudder=scaled===0?0:-Math.sign(value)*Math.expm1(2.4*scaled)/Math.expm1(2.4);
+      rudderSlider.setAttribute('aria-valuetext',heldRudder===0?'Centered':Math.round(100*Math.abs(heldRudder))+'% '+(heldRudder>0?'port':'starboard'));
+      helm();
+    };
+    rudderSlider.onkeydown=event=>{
+      const direction={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[event.key];
+      if(!direction)return;
+      event.preventDefault();
+      rudderSlider.value=rudderSlider.valueAsNumber+5*direction;
+      rudderSlider.oninput();
+    };
+    mainsheetSlider.disabled=!hasMainSheetCommand;
+    mainsheetSlider.oninput=()=>{
+      roomMainsheetHold=false;commandMainsheet(mainsheetSlider.valueAsNumber/100);
+      drawCockpit();
+    };
+    for(const slider of cockpit.querySelectorAll('[data-trim]')){
       const id=slider.dataset.trim,control=$(id),readout=slider.parentElement.querySelector('output');
       slider.min=control.min;slider.max=control.max;slider.step=control.step||1;
-      const sync=()=>{slider.value=control.value;readout.value=$(id+'Value').value;};
+      trimSync.push(()=>{
+        slider.value=control.value;slider.disabled=control.disabled;
+        const value=$(id+'Value').value;
+        if(readout.value!==value){readout.value=value;slider.setAttribute('aria-valuetext',value);}
+      });
       slider.oninput=()=>{
-        control.value=slider.value;control.dispatchEvent(new Event('input'));sync();
+        control.value=slider.value;control.dispatchEvent(new Event('input'));drawCockpit();
       };
-      sync();stickIndicators.push(()=>{if(menu.open)sync();});
     }
-    return menu;
+    for(const toggle of cockpit.querySelectorAll('[data-trim-toggle]')){
+      const control=$(toggle.dataset.trimToggle);
+      trimSync.push(()=>{toggle.checked=control.checked&&!control.disabled;toggle.disabled=control.disabled;});
+      toggle.oninput=()=>{
+        control.checked=toggle.checked;control.dispatchEvent(new Event('input'));drawCockpit();
+      };
+    }
+  }
+  function drawCockpit(){
+    if(cockpit.hidden)return;
+    const lift=model.has('foilLift')?model.get('foilLift'):null;
+    const load=Number.isFinite(lift?.[1]+lift?.[3])?Math.round(Math.abs(lift[1]+lift[3])):0;
+    const readout=$('hobieRudderLoad'),color=Math.round(255*(1-clamp01(load/250)));
+    if(readout.value!==load+' N'){
+      readout.value=load+' N';
+      rudderSlider.style.setProperty('--helm-pressure','rgb(255 '+color+' '+color+')');
+    }
+    if(!$('crewTrim').open)return;
+    for(const sync of trimSync)sync();
+    mainsheetSlider.value=Math.round(100*(mainsheetTarget<0?mainsheetPosition():mainsheetTarget));
+    const payoutLabel=mainsheetSlider.value+'% eased';
+    if($('mainsheetValue').value!==payoutLabel){
+      $('mainsheetValue').value=payoutLabel;mainsheetSlider.setAttribute('aria-valuetext',payoutLabel);
+    }
   }
   function touchControls(){
     syncSharkController();
@@ -3020,8 +3127,9 @@ async function run(saved=readReset(),carried){
     if(learned)$('swimKeys').textContent=mobile?'Left stick forward/back and yaw · Center stick strafe and BCD · Right stick pitch and roll · 2× doubles rates':
       'W / S forward / back · A / D yaw · Q / E roll · R / F pitch · Z / C strafe · X flashlight · Shift doubles rates · = / − adjust BCD';
     $('hobieControllerLabel').hidden=!(cat&&boatActive);
-    $('sailAeroLabel').hidden=!(hasSailAero&&boatActive);
+    $('sailAeroLabel').hidden=sailingRoom||!(hasSailAero&&boatActive);
     $('helm').hidden=Boolean(cat&&boatActive||animalId||motor||tender||microduck||sub?.seatedOnLift||drone?.active);$('motorPanel').hidden=!(motor||tender)||!!animalId||!!microduck;
+    $('helm').disabled=boatActive&&!roomAllowsHelm;
     $('whalerKeys').hidden=!tender||!!animalId||!!microduck;
     document.querySelectorAll('[data-boat]').forEach(el=>el.hidden=!boatActive);
     physicsVisibility();
@@ -3056,11 +3164,12 @@ async function run(saved=readReset(),carried){
     else $('helm').textContent=manualSelected()?'Engage race autopilot':'Take the helm';
     $('helm').setAttribute('aria-pressed',String(!manualSelected()));
     stickIndicators.length=0;
-    const show=stickPreference??(mobile||Boolean(drone?.active));
-    $('showSticks').setAttribute('aria-pressed',String(show));
     const hobie=cat&&boatActive;
-    pad.classList.toggle('hobie',hobie);
-    pad.replaceChildren();pad.hidden=!show || !manualSelected() || Boolean(drone?.active&&(drone.landing||drone.takingOff));
+    const show=stickPreference??(hobie||mobile||Boolean(drone?.active));
+    $('showSticks').setAttribute('aria-pressed',String(show));
+    cockpit.hidden=!show||!hobie;
+    rudderSlider.disabled=!manualSelected();
+    pad.replaceChildren();pad.hidden=hobie||!show||!manualSelected()||Boolean(drone?.active&&(drone.landing||drone.takingOff));
     helm();
     const sharkSprint=swimming&&animalKind()==='shark';
     if(!learned&&!sharkSprint)touchFastSwim=false;
@@ -3083,7 +3192,7 @@ async function run(saved=readReset(),carried){
     }else{
       leftLabel=motor||tender?'Helm / throttle':'Rudder / sheet';
     }
-    const layout=hobie?[['Rudder','KeyD',null],['↑ Ease · ↓ Haul',null,'KeyW']]:[[leftLabel,'KeyD','KeyW']];
+    const layout=[[leftLabel,'KeyD','KeyW']];
     if(sub?.active&&!animalId&&!drone?.active){
       layout.splice(0,1,[leftLabel,'ArrowRight','ArrowUp'],['Rise / dive',null,'KeyW'],[rightLabel,'KeyD','AimUp']);
     }else if(rightLabel){
@@ -3093,13 +3202,6 @@ async function run(saved=readReset(),carried){
     for(const [label,horizontal,vertical] of layout){
       const stick=document.createElement('div'),knob=document.createElement('span'),caption=document.createElement('small');
       stick.className='stick';if((sub?.active||diver)&&!horizontal)stick.classList.add('sub-heave');knob.className='knob';caption.textContent=label;stick.setAttribute('aria-label',label);
-      if(hobie){
-        stick.classList.add(horizontal?'rudder':'sheet');
-        if(vertical){
-          stick.setAttribute('aria-label','Mainsheet: drag up to ease or down to haul in');
-          pad.append(touchTrimPanel());
-        }
-      }
       stick.append(knob,caption);pad.append(stick);
       const opposite={KeyD:'KeyA',KeyW:'KeyS',ArrowUp:'ArrowDown',ArrowRight:'ArrowLeft',AimUp:'AimDown',VestInflate:'VestVent',
         StrafeRight:'StrafeLeft'};
@@ -3107,20 +3209,16 @@ async function run(saved=readReset(),carried){
         const x=horizontal?axis(horizontal,opposite[horizontal]):0,y=motor&&!animalId?shaftCommand:vertical?axis(vertical,opposite[vertical]):0;
         knob.style.transform='translate('+x*25+'px,'+(-y*25)+'px)';
       });
-      let finger=null,sheetStartY;
+      let finger=null;
       function move(e){
         const rect=stick.getBoundingClientRect(),half=rect.width/2,halfHeight=rect.height/2;
         let x=horizontal?(e.clientX-rect.left-half)/(half*.73):0,y=vertical?(rect.top+halfHeight-e.clientY)/(halfHeight*.73):0;
-        if(hobie&&vertical){
-          const dy=sheetStartY-e.clientY;
-          y=Math.sign(dy)*Math.max(0,Math.abs(dy)-5)/(half*.73);
-        }
         const scale=Math.max(1,Math.hypot(x,y));x/=scale;y/=scale;
         if(horizontal)analog.set(horizontal,x);
         if(vertical)analog.set(vertical,y);
         helm();
       }
-      stick.onpointerdown=e=>{if(finger!==null)return;e.preventDefault();finger=e.pointerId;sheetStartY=e.clientY;stick.setPointerCapture(finger);move(e);};
+      stick.onpointerdown=e=>{if(finger!==null)return;e.preventDefault();finger=e.pointerId;stick.setPointerCapture(finger);move(e);};
       stick.onpointermove=e=>{if(e.pointerId===finger)move(e);};
       stick.onlostpointercapture=e=>{if(e.pointerId!==finger)return;finger=null;analog.delete(horizontal);analog.delete(vertical);knob.style.transform='';helm();};
     }
@@ -3236,9 +3334,9 @@ async function run(saved=readReset(),carried){
       return;
     }
     if(!model||!['boat','hobie','sloop'].includes(selectedRole))return;
-    manual=false;parkedLocalBoat=true;
-    $('hobieController').value='vmg';
-    model.set('manualHelm',0);
+    manual=!roomAllowsHelm;parkedLocalBoat=true;
+    $('hobieController').value=manual?'manual':'vmg';
+    model.set('manualHelm',Number(manual));
   }
   function outgoingVessel(){
     const started=remote.seaTime(world?.time??model.time,performance.now());
@@ -3678,7 +3776,11 @@ async function run(saved=readReset(),carried){
     drone?.input((a,b)=>axis(a,b,fast&&a.startsWith('Arrow')?1:motionGain()),fast);
     const atHelm=!animalId&&!microduck&&!drone?.active&&!sub?.active,stick=pilotSticks(axis);
     if(tender)world.set('helmLever',atHelm?stick.yaw:0);
-    model?.set('rudderInput',atHelm?stick.yaw:0);model?.set('trimInput',atHelm?stick.throttle:0);
+    const yaw=cat&&!keys.has('KeyA')&&!keys.has('KeyD')?heldRudder:stick.yaw;
+    if(atHelm&&manual&&stick.throttle&&mainsheetTarget>=0)commandMainsheet(-1);
+    if(atHelm&&!manual&&!roomAllowsSails&&mainsheetTarget<0)commandMainsheet(mainsheetPosition());
+    model?.set('rudderInput',atHelm?yaw:0);model?.set('trimInput',atHelm?stick.throttle:0);
+    drawCockpit();
   }
   const mapDialog=$('harborMap');
   let localChart,lastChart=-Infinity,mapOpener,chatOpener;
@@ -4017,7 +4119,7 @@ async function run(saved=readReset(),carried){
       e.altKey||e.metaKey||e.target.isContentEditable||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
     const gain=controlGain({fast:e.shiftKey,fine:e.ctrlKey});
     if(e.code.startsWith('Arrow'))moveBallast(e.code,e.repeat?2*gain:gain);
-    else if(Object.hasOwn(deckTrimKeys,e.code))moveDeckTrim(e.code,gain);
+    else if(e.code==='KeyR'||e.code==='KeyF'||Object.hasOwn(deckTrimKeys,e.code))moveDeckTrim(e.code,gain);
     else return;
     e.preventDefault();
   });
@@ -4111,7 +4213,9 @@ async function run(saved=readReset(),carried){
 
   $('hobieController').value='manual';
   $('hobieController').onchange=()=>{
-    manual=$('hobieController').value==='manual';
+    const controller=$('hobieController');
+    if(controller.selectedOptions[0].disabled)controller.value='manual';
+    manual=controller.value==='manual';
     model.set('manualHelm',Number(manual));
     keys.clear();keyboard.clear();analog.clear();touchControls();
   };
@@ -4121,7 +4225,12 @@ async function run(saved=readReset(),carried){
       sub.manual=!sub.manual;
     }
     else if(drone?.active){flightControl.value=drone.manual?'race':'0';flightControl.onchange();}
-    else{manual=!manual;if(cat)$('hobieController').value=manual?'manual':'vmg';model.set('manualHelm',Number(manual));}
+    else{
+      if(!roomAllowsHelm)return;
+      manual=!manual;
+      if(cat)$('hobieController').value=manual?'manual':'vmg';
+      model.set('manualHelm',Number(manual));
+    }
     keys.clear();keyboard.clear();touchControls();
   };
   touchControls();
@@ -4260,7 +4369,7 @@ async function run(saved=readReset(),carried){
         wavePresentation.sample(wakeTicks,now);
       }
       wakeTicks++;
-      learnedHelm?.step(!animalId&&!sub?.active&&!drone?.active&&(!cat||$('hobieController').value==='rl'));
+      learnedHelm?.step(roomAllowsHelm&&roomAllowsSails&&!animalId&&!sub?.active&&!drone?.active&&(!cat||$('hobieController').value==='rl'));
       model.advance(.01);
       if(wakeTicks%5===0){
         race.set('east',model.get('east'));race.set('north',model.get('north'));
@@ -4288,7 +4397,7 @@ async function run(saved=readReset(),carried){
     physicsWall=now;
     if(starting||!running||document.hidden)return;
     const available=Math.max(0,Math.floor((stepLimit()-world.time)*100+1e-7)-world.scheduledSteps);
-    learnedHelm?.step(!animalId&&!sub?.active&&!drone?.active&&(!cat||$('hobieController').value==='rl'));
+    learnedHelm?.step(roomAllowsHelm&&roomAllowsSails&&!animalId&&!sub?.active&&!drone?.active&&(!cat||$('hobieController').value==='rl'));
     if(frameTest?.headroom){
       // Count the offline harbor as well as the vehicle. Limit the lead
       // so contact inputs and animal poses stay close to the world clock.
@@ -5845,6 +5954,7 @@ async function run(saved=readReset(),carried){
       if(briefOutput.value!==brief)briefOutput.value=brief;
       document.body.dataset.runtime=mode??'fleet';document.body.dataset.simTime=t;document.body.dataset.east=focus[0];
       if(starting)finishStartup();
+      drawCockpit();
       probe?.mark('HUD');
       const drawEndedAt=performance.now();
       lastDrawMs=drawEndedAt-drawStartedAt;
