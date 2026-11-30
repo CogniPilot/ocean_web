@@ -35,7 +35,7 @@ function probe(name,fresh=false){
   const runner=runners.get(name);
   if(!fresh&&runner.cached&&Date.now()<runner.expires)return Promise.resolve(runner.cached);
   if(runner.pending)return runner.pending;
-  // Each probe creates a CUDA context and reserves a heap. Probe one plant at a time.
+  // Probe one CUDA context at a time, even when several plants are selected.
   runner.pending=probeQueue.then(async()=>{
     await Promise.all(closing.values());
     const {stdout}=await execute(runner.executable,[...runner.args,'--capabilities'],{env:runner.env,timeout:30000});
@@ -63,8 +63,7 @@ async function capabilities(plant=null){
     const runner=runners.get(name);
     if(!runner)continue;
     try{
-      // A capability probe reserves another device stack and heap. Leave the
-      // running training allocation alone and report its last verified limits.
+      // Leave the running training allocation alone and report the last estimate.
       if(sessions.size||closing.size){
         if(!runner.cached)throw Error('GPU in use; this plant has not been measured yet.');
         byPlant[name]={...runner.cached,busy:true};
@@ -87,47 +86,89 @@ async function capabilities(plant=null){
 function end(id,reason='GPU training session ended'){
   const session=sessions.get(id);if(!session)return closing.get(id);
   sessions.delete(id);clearTimeout(session.timeout);
-  closing.set(id,session.exited);
-  void session.exited.then(()=>closing.delete(id));
-  session.proc.kill();
+  const exited=stopRunner(session);
+  if(exited){
+    closing.set(id,exited);
+    void exited.then(()=>closing.delete(id));
+  }
   session.pending?.reject(Error(reason));
-  return session.exited;
+  return exited;
 }
 function timeout(id){
   const session=sessions.get(id);clearTimeout(session.timeout);
   session.timeout=setTimeout(()=>end(id),120000);
 }
 function create(plant,maxCount,binary){
-  const runner=runners.get(plant);
-  const id=randomUUID(),proc=spawn(runner.executable,runner.args,{env:runner.env,stdio:['pipe','pipe','pipe']});
-  const session={plant,proc,maxCount,binary};sessions.set(id,session);timeout(id);
+  const id=randomUUID();
+  sessions.set(id,{plant,maxCount,binary});
+  timeout(id);
+  return id;
+}
+function stopRunner(session){
+  const active=session.runner;
+  if(!active)return session.retiring;
+  session.runner=null;
+  session.retiring=active.exited;
+  active.proc.kill();
+  return active.exited;
+}
+function launch(id,session,lanes){
+  const runner=runners.get(session.plant);
+  const env={...runner.env,RUMOCA_CUDA_HEAP_LANES:String(lanes)};
+  const proc=spawn(runner.executable,runner.args,{env,stdio:['pipe','pipe','pipe']});
+  const active={proc,lanes};
+  session.runner=active;
+  session.retiring=null;
+  const isActive=()=>session.runner===active;
+  const fail=reason=>{if(isActive())end(id,reason);};
   let diagnostic='';
   proc.stderr.setEncoding('utf8');
   proc.stderr.on('data',chunk=>{diagnostic=(diagnostic+chunk).slice(-2048);process.stderr.write(chunk);});
-  if(binary){
+  if(session.binary){
     void readObservationReplies(proc.stdout,result=>{
-      if(!session.pending)return;
-      if(result.info.ok!==true){end(id,result.info.error??'GPU step failed');return;}
+      if(!isActive()||!session.pending)return;
+      if(result.info.ok!==true){fail(result.info.error??'GPU step failed');return;}
       const pending=session.pending;
       session.pending=null;
       pending.resolve(result);
-    }).catch(error=>end(id,error.message));
+    }).catch(error=>fail(error.message));
   }else createInterface({input:proc.stdout}).on('line',line=>{
     const pending=session.pending;if(!pending)return;
+    if(!isActive())return;
     session.pending=null;
     // The native runner emits this envelope only after encoding every lane.
     // Forward its completed payload without building a second set of rows.
     if(line.startsWith('{"ok":true,"lanes":[')&&line.endsWith('}')){pending.resolve(line);return;}
     try{const result=JSON.parse(line);if(!result.ok)throw Error(result.error??'GPU step failed');pending.resolve(line);}
-    catch(error){pending.reject(error);end(id);}
+    catch(error){pending.reject(error);fail(error.message);}
   });
-  proc.stdin.on('error',error=>end(id,diagnostic.trim()||error.message));
-  proc.on('error',error=>end(id,error.message));
-  session.exited=new Promise(resolve=>proc.once('close',(code,signal)=>{
-    end(id,diagnostic.trim()||'GPU physics process exited ('+(signal??code)+')');
+  proc.stdin.on('error',error=>fail(diagnostic.trim()||error.message));
+  proc.on('error',error=>fail(error.message));
+  active.exited=new Promise(resolve=>proc.once('close',(code,signal)=>{
+    fail(diagnostic.trim()||'GPU physics process exited ('+(signal??code)+')');
     resolve();
   }));
-  return id;
+  return active;
+}
+async function runBatch(id,session,request){
+  session.busy=true;
+  clearTimeout(session.timeout);
+  try{
+    const count=request.lanes.length;
+    let active=session.runner;
+    if(active?.lanes!==count){
+      await stopRunner(session);
+      if(!sessions.has(id))throw Error('GPU training session unavailable');
+      active=launch(id,session,count);
+    }
+    return await new Promise((resolve,reject)=>{
+      session.pending={resolve,reject};
+      active.proc.stdin.write(JSON.stringify(request)+'\n');
+    });
+  }finally{
+    session.busy=false;
+    if(sessions.has(id))timeout(id);
+  }
 }
 async function read(req,maxBytes=2_000_000){
   const chunks=[];let bytes=0;
@@ -171,15 +212,13 @@ const server=http.createServer(async(req,res)=>{
     if(!['reset','advance'].includes(request.op)||!Array.isArray(request.lanes)||request.lanes.length<1||request.lanes.length>session.maxCount||
        !Array.isArray(request.outputs)||request.outputs.length>64||request.outputs.some(n=>typeof n!=='string'))
       return reply(400,{error:'Invalid batch'});
-    if(session.pending)return reply(409,{error:'Previous GPU step still running'});
+    if(session.busy)return reply(409,{error:'Previous GPU step still running'});
+    if(request.op==='advance'&&session.runner?.lanes!==request.lanes.length)
+      return reply(400,{error:'Reset before advancing or changing batch size'});
     delete request.observationFormat;
     if(session.binary)request.observationFormat='f64le';
-    clearTimeout(session.timeout);
     res.once('close',()=>{if(!res.writableEnded)end(id);});
-    const payload=await new Promise((resolve,reject)=>{
-      session.pending={resolve,reject};session.proc.stdin.write(JSON.stringify(request)+'\n');
-    });
-    if(sessions.has(id))timeout(id);
+    const payload=await runBatch(id,session,request);
     if(session.binary){
       res.writeHead(200,{'Content-Type':binaryObservationType,'Cache-Control':'no-store'});
       res.write(observationHeader(payload.info));

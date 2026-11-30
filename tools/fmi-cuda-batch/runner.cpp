@@ -239,13 +239,18 @@ class Batch {
     }
     void refreshCapacity() { GPU(cuMemGetInfo(&freeBytes,&totalBytes)); }
     size_t perLane() const { return instanceBytes + stride + sizeof(int); }
-    size_t allocatableBytes() const {
+    static size_t allocatableBytes(size_t available) {
         // Leave working space for the context, driver lazy allocation and other GL clients.
-        const size_t reserve = std::min<size_t>(freeBytes / 4, 256ULL << 20);
-        return freeBytes - reserve;
+        const size_t reserve = std::min<size_t>(available / 4, 256ULL << 20);
+        return available - reserve;
     }
     size_t maxLanes() const {
-        return std::min({static_cast<size_t>(gridLimit),heapBytes / heapPerLane,allocatableBytes() / perLane()});
+        return std::min({static_cast<size_t>(gridLimit),heapBytes / heapPerLane,allocatableBytes(freeBytes) / perLane()});
+    }
+    size_t estimatedLanes() const {
+        // The probe releases its small heap with its temporary context.
+        const size_t available = freeBytes + std::min(heapBytes, totalBytes - freeBytes);
+        return std::min(static_cast<size_t>(gridLimit), allocatableBytes(available) / (perLane() + heapPerLane));
     }
     void bindGlobal(const char *name, const void *value, size_t size) {
         CUdeviceptr ptr; size_t len;
@@ -346,7 +351,7 @@ class Batch {
         ++dispatches; time += dt;
     }
 public:
-    Batch(const Metadata &meta, const char *path) : meta(meta) {
+    Batch(const Metadata &meta, const char *path, bool probing) : meta(meta) {
         require(stride % 256 == 0 && stride <= std::numeric_limits<size_t>::max() - instanceBytes - sizeof(int) - heapPerLane,
                 "CUDA lane arena must be a multiple of 256 bytes and fit in device memory");
         std::unique_ptr<void,decltype(&host_free)> check(host_begin(meta.token.c_str()),host_free);
@@ -354,14 +359,16 @@ public:
         GPU(cuInit(0)); CUdevice dev; GPU(cuDeviceGet(&dev,0));
         GPU(cuDeviceGetName(device,sizeof device,dev));
         GPU(cuDeviceGetAttribute(&gridLimit,CU_DEVICE_ATTRIBUTE_MAX_GRID_DIM_X,dev));
-        GPU(cuCtxCreate_v2(&context,0,dev));
+        GPU(cuCtxCreate_v2(&context,CU_CTX_SCHED_BLOCKING_SYNC,dev));
         GPU(cuCtxSetLimit(CU_LIMIT_STACK_SIZE,memorySetting("RUMOCA_CUDA_STACK_BYTES", 24576)));
         // CUDA device malloc is independent of both driver allocations and our lane arenas.
         // Set it before loading the compiled model, while the runtime limit is mutable.
         refreshCapacity();
         size_t defaultHeap; GPU(cuCtxGetLimit(&defaultHeap,CU_LIMIT_MALLOC_HEAP_SIZE));
-        const size_t possibleLanes = allocatableBytes() / (perLane() + heapPerLane);
-        GPU(cuCtxSetLimit(CU_LIMIT_MALLOC_HEAP_SIZE,std::max(defaultHeap,possibleLanes * heapPerLane)));
+        const size_t possibleLanes = allocatableBytes(freeBytes) / (perLane() + heapPerLane);
+        const size_t lanes = probing ? 0 : std::min(possibleLanes,
+            memorySetting("RUMOCA_CUDA_HEAP_LANES", possibleLanes));
+        GPU(cuCtxSetLimit(CU_LIMIT_MALLOC_HEAP_SIZE,std::max(defaultHeap,lanes * heapPerLane)));
         GPU(cuCtxGetLimit(&heapBytes,CU_LIMIT_MALLOC_HEAP_SIZE));
         GPU(cuEventCreate(&kernelBegin,CU_EVENT_DEFAULT));
         GPU(cuEventCreate(&kernelEnd,CU_EVENT_DEFAULT));
@@ -391,12 +398,12 @@ public:
         if (module) cuModuleUnload(module);
         if (context) cuCtxDestroy_v2(context);
     }
-    Json capabilities() const {
+    Json capabilities(bool estimate = false) const {
         auto reply = json(cJSON_CreateObject());
         cJSON_AddBoolToObject(reply.get(),"ok",true);
         cJSON_AddStringToObject(reply.get(),"device",device);
         cJSON_AddStringToObject(reply.get(),"token",meta.token.c_str());
-        cJSON_AddNumberToObject(reply.get(),"maxLanes",maxLanes());
+        cJSON_AddNumberToObject(reply.get(),"maxLanes",estimate ? estimatedLanes() : maxLanes());
         cJSON_AddNumberToObject(reply.get(),"bytesPerLane",perLane());
         cJSON_AddNumberToObject(reply.get(),"deviceHeapBytes",heapBytes);
         cJSON_AddNumberToObject(reply.get(),"deviceHeapBytesPerLane",heapPerLane);
@@ -473,12 +480,13 @@ public:
     }
 };
 int main(int argc,char **argv) {
-    if (argc < 3) { std::cerr << "Usage: runner CUBIN FMI.json [--capabilities]\n"; return 2; }
+    const bool probing = argc == 4 && std::string(argv[3]) == "--capabilities";
+    if (argc != 3 && !probing) { std::cerr << "Usage: runner CUBIN FMI.json [--capabilities]\n"; return 2; }
     try {
         Metadata meta(argv[2]);
-        Batch batch(meta,argv[1]);
-        if (argc == 4 && std::string(argv[3]) == "--capabilities") {
-            std::cout << encode_json(batch.capabilities()) << std::endl;
+        Batch batch(meta,argv[1],probing);
+        if (probing) {
+            std::cout << encode_json(batch.capabilities(true)) << std::endl;
             return 0;
         }
         std::string line;
