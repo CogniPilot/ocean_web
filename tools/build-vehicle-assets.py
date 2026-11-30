@@ -250,7 +250,7 @@ def hobie_frame(stations):
         return -1.40,corner_z+.035*max(0,1-(y/1.02)**2)
 
     for side in (-1,1):
-        rail_y = side*.972
+        rail_y = side*1.02
         loft([(x,rail_y,corner_z,.042,.034) for x in (-1.315,.320)],
              (0,1,0),(0,0,1),alloy,16,caps=(False,False))
         for x,direction in ((-1.40,-1),(.405,1)):

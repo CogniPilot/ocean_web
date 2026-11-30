@@ -55,7 +55,7 @@ export function hobieTrampoline(T){
   const deck=new T.Group();
   deck.name='Laced Hobie 16 trampoline';
   const cloth=trampolineMaterials(T);
-  const rear=-1.225,edge=.948,seam=.040,sideSeat=.387;
+  const rear=-1.225,edge=.996,seam=.040,sideSeat=.387;
   // The front edge feeds into the bowed crossbeam and the two outer hems feed
   // into the side rails. The aft edge and centre seam are laced under tension.
   function clothPoint(u,y){

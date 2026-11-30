@@ -768,8 +768,9 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real rigGravityMoment[3];
   output Real exposedSheetSag[3] "Free-span deflection with excess line retained on deck";
   parameter Real stayEA(unit="N")=520000,shroudPreload(unit="N")=220;
-  final parameter Real sideStayX=-.30;
-  final parameter Real stayAnchors[3,3]=[sideStayX,1.02,.34;sideStayX,-1.02,.34;footX[2],0,footZ[2]];
+  final parameter Real sideStayX=-.30,sideStayY=if catamaran then 1.15 else 1.02,
+    sideStayZ=if catamaran then .329 else .34;
+  final parameter Real stayAnchors[3,3]=[sideStayX,sideStayY,sideStayZ;sideStayX,-sideStayY,sideStayZ;footX[2],0,footZ[2]];
   final parameter Real forestayCordAnchor[3]={2.43,0,.65} "Bow-facing take-up eye on the bridle plate, hull FLU [m]";
   final parameter Real tang[3]={mastStep[1]-(5.85-mastStep[3])*mainMastSlope,0,5.85};
   Real jibStation[6];
@@ -1675,10 +1676,8 @@ equation
     rig[m,:,:]=rotation*sheetRotation[m,:,:];
     origin[m,:]=rotation*{footX[m],0,footZ[m]};
     for side in 1:2 loop
-      cloth[m].shroudFoot[side,:]=transpose(sheetRotation[m,:,:])*{
-        (if catamaran then sideStayX else -.05)-footX[m],
-        (3-2*side)*(if catamaran then 1.02 else .31),
-        (if catamaran then .34 else .09)-footZ[m]};
+      cloth[m].shroudFoot[side,:]=transpose(sheetRotation[m,:,:])*
+        ((if catamaran then stayAnchors[side,:] else {-.05,(3-2*side)*.31,.09})-{footX[m],0,footZ[m]});
     end for;
     cloth[m].wireK=if catamaran then stayStiffness[1:2] else {1e8,1e8};
     for side in 1:2 loop

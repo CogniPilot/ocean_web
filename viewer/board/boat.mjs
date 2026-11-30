@@ -233,6 +233,8 @@ const mainSheetColor=0x818187;
 const jibSheaveRadius=.015,jibLineRadius=.004,jibSwivelLength=.031;
 const jibShackleEyes=[[-.010,-.024,-.012],[-.010,-.024,.012]];
 const hobieTillerArm=1.41,hobieTillerHeight=.515;
+// Matches the unloaded standing-rig anchor in Sailboat.mo.
+const hobieSidestay=[-.30,1.15,.329];
 const defaultTravelerMounts=[-1.3546,0,.499,-1.378,0,.495,-1.427,0,.493,-1.469,0,.434];
 // Bake the small fixed fittings by material so each swivel moves as one unit.
 function deckHardware(T,traveler=false,blockFace=.1475,withCleat=false){
@@ -665,7 +667,10 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        return;
      }
      const plate=new T.Group();plate.name=cable.name+' chainplate';group.add(plate);chainplates[index]=plate;
+     const hullSide=Math.sign(anchor[1]);
+     plate.rotation.x=hullSide*.085;
      const flange=new T.Mesh(new T.BoxGeometry(.123,.040,.013),stainless);
+     flange.rotation.x=-hullSide*.20;
      flange.position.z=-.216;plate.add(flange);
      const adjuster=new T.Shape();
      adjuster.moveTo(-.028,-.216);adjuster.lineTo(-.021,-.035);
@@ -730,7 +735,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      rod([2.513,side*1.02,.222],bowEye,.004,pin);
      const bridle=rod(bowEye,bridlePin.toArray(),.003,stainless);
      bridle.name=side===1?'Port bow bridle':'Starboard bow bridle';
-     installStay(side===1?0:1,[-.30,side*1.02,.34]);
+     const [stayX,stayY,stayZ]=hobieSidestay;
+     installStay(side===1?0:1,[stayX,side*stayY,stayZ]);
      // Woven tape, 42.5 cm long and 15 mm wide, with a square-cut free end.
      // A slight twist keeps both edges legible when seen from the helm.
      const ribbon=new T.BufferGeometry(),vertices=[],indices=[];
@@ -745,7 +751,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      ribbon.setIndex(indices);
      ribbon.computeVertexNormals();
      const yarn=mesh(ribbon,new T.MeshStandardMaterial({color:side===1?0xf94748:0x67ee85,roughness:.95,side:T.DoubleSide}));
-     yarn.position.set(-.30+.28*.132,side*1.02*.72,.34+.28*5.51);
+     yarn.position.set(stayX+.28*(-.168-stayX),side*stayY*.72,stayZ+.28*(5.85-stayZ));
      yarn.visible=false;streamers[side===1?0:1]=yarn;
    }
    group.add(hobieTrampoline(T));

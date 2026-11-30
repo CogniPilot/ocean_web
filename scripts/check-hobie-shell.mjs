@@ -56,7 +56,7 @@ for(const x of [-1.40,.405]){
     assert(collar&&frame.some(p=>close(p[0],x)&&close(p[1],collar[1])&&
       close(p[2],z+Math.sign(z)*.122)),'wide molded collar seated in the hull');
     const railEnd=x<0?-1.315:.320;
-    assert(frame.filter(p=>close(p[0],railEnd)&&close(p[1],.409)&&close(p[2],Math.sign(z)*.972)).length>=2,
+    assert(frame.filter(p=>close(p[0],railEnd)&&close(p[1],.409)&&close(p[2],z)).length>=2,
       'sidebar and casting have the same section at the join');
     assert(corner.filter(p=>close(p[0],x)&&close(p[1],.425)&&close(p[2],z)).length>=2,
       'lower crossbeam end meets the casting');
