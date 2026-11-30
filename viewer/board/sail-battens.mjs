@@ -3,7 +3,7 @@ const design=[
   {span:7.36,foot:2.78,rake:0,clewDrop:-.3713,
     girth:[1,.945,.855,.746,.53,.015],
     luff:[.09,.20,.30,.40,.50,.61,.72,.86],leech:[.16,.263,.357,.455,.557,.666,.774,.886]},
-  {span:4.56,foot:1.98,rake:4.56*1.82/5.1,clewDrop:0,
+  {span:4.40,foot:1.76,rake:2.10,clewDrop:-.38,
     girth:[1,.803,.606,.409,.212,.015],
     luff:[.12,.33,.51,.70],leech:[.19,.38,.55,.73]}
 ];
@@ -18,6 +18,9 @@ export function sailTopology(rows){
 }
 
 export const clothTopology=sailTopology(6);
+
+// Positions inside the first chord cell of a telltale panel, one on each face.
+export const jibTelltaleAnchors=[[.78,.44],[.89,.51]];
 
 export const sailPanelFields=[1,2].map(sail=>
   ['rowLuff','rowLeech','telltalePanelRows','vertex'].map(name=>`cloth[${sail}].${name}`));
@@ -45,7 +48,11 @@ export function sailPanelTexture(luff,leech,telltaleRows){
     const i=8*row;
     return 1-(.40*uv[i+1]+.12*uv[i+3]+.48*uv[i+11]);
   });
-  return {uv,pockets,telltaleTabs};
+  const jibTelltaleTabs=telltaleRows.map(row=>jibTelltaleAnchors.map(([chord,span])=>{
+    const i=8*row;
+    return [chord/3,1-((1-chord)*uv[i+1]+(chord-span)*uv[i+3]+span*uv[i+11])];
+  }));
+  return {uv,pockets,telltaleTabs,jibTelltaleTabs};
 }
 
 export function battenPath(mesh,triangles,luff,leech){

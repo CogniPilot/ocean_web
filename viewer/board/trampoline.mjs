@@ -49,12 +49,12 @@ export function hobieTrampoline(T){
   const deck=new T.Group();
   deck.name='Laced Hobie 16 trampoline';
   const cloth=trampolineMaterials(T);
-  const rear=-1.225,edge=.910,seam=.040,surface=.414;
+  const rear=-1.225,edge=.938,seam=.040,surface=.414;
   // Canvas slides into the sidebars and the curved front beam. It is tensioned
   // aft and at the centre seam. The corners are cut back around the castings.
   function clothPoint(u,y){
-    const corner=Math.max(0,(Math.abs(y)-(edge-.12))/.12);
-    const relief=.105*(1-Math.sqrt(Math.max(0,1-corner*corner)));
+    const corner=Math.max(0,(Math.abs(y)-(edge-.095))/.095);
+    const relief=.045*(1-Math.sqrt(Math.max(0,1-corner*corner)));
     const bow=forwardBeam(y),aft=rear+relief,fore=bow.x-.047-relief;
     const span=(Math.abs(y)-seam)/(edge-seam);
     const sag=.024*Math.sin(Math.PI*u)*Math.sin(Math.PI*span);

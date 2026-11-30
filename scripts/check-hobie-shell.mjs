@@ -48,6 +48,10 @@ for(const x of [-1.40,.405]){
     for(const dx of [-.054,.054]){
       assert(corner.some(p=>close(p[0],x+dx)&&close(p[1],.387)&&close(p[2],z)),'upright top over socket');
     }
+    assert(frame.some(p=>close(p[0],x+.127)&&close(p[2],z)&&p[1]<.32),'molded support collar');
+    const railEnd=x<0?-1.410:.415;
+    assert(frame.some(p=>close(p[0],railEnd)&&close(p[1],.447)&&close(p[2],Math.sign(z)*.972)),
+      'sidebar reaches inside the corner casting');
     assert(frame.some(p=>close(p[0],x)&&close(p[2],Math.sign(z)*1.075)),'crossbeam overhang');
   }
 }

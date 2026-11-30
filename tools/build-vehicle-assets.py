@@ -232,7 +232,7 @@ def hobie_frame(stations):
 
     # X forward, Y port. Sidebars overlap each cloth edge and enter both corner castings.
     for side in (-1,1):
-        loft([(x,side*.938,.413,.042,.034) for x in (-1.40,.405)],
+        loft([(x,side*.972,.413,.042,.034) for x in (-1.410,.415)],
              (0,1,0),(0,0,1),alloy)
     for beam_x in (-1.40,.405):
         if beam_x > 0:
@@ -262,9 +262,10 @@ def hobie_frame(stations):
             crown = float(np.interp(beam_x,[s[0] for s in stations],
                                     [sheer+.036*depth for _,_,depth,sheer in stations]))
             pylon_y = side*1.02
-            loft([(beam_x,pylon_y,crown-.017,.094,.063),
-                  (beam_x,pylon_y,crown+.005,.080,.054),
-                  (beam_x,pylon_y,crown+.024,.055,.040)],(1,0,0),(0,1,0),socket)
+            loft([(beam_x,pylon_y,crown-.014,.127,.083),
+                  (beam_x,pylon_y,crown+.003,.109,.070),
+                  (beam_x,pylon_y,crown+.023,.072,.051),
+                  (beam_x,pylon_y,crown+.048,.055,.041)],(1,0,0),(0,1,0),socket)
             loft([(beam_x,pylon_y,crown+.010,.053,.039),
                   (beam_x,pylon_y,.387,.054,.040)],(1,0,0),(0,1,0),alloy)
             loft([(beam_x,pylon_y,.348,.058,.048),(beam_x,pylon_y,.376,.070,.062),
@@ -327,6 +328,8 @@ for side in (-1,1):
     hull('Port hull' if side==1 else 'Starboard hull',stations,section,white,side,side*1.02,deck_joint=True)
 hobie_frame(stations)
 export('hobie-hulls')
+if '--hobie-only' in sys.argv:
+    sys.exit(0)
 red=coating('Vermilion gelcoat',(.80,.105,.08))
 stations=[(x,w,(.077+.19*(.48+1.55*w)),.077) for x,w in
           [(-1.1,.22),(-.82,.29),(-.3,.335),(.18,.32),(.63,.235),(.98,.12),(1.22,.01)]]

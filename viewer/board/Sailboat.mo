@@ -740,8 +740,8 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real blockContact,mainTension,jibTension;
   Real jibTrimTarget,jibReach,jibDepower,apparentWindAngle;
   final parameter Integer jibPurchase=2 "Two sheet legs through each clew block";
-  // Sailrite stock dimensions, measured between the sail corners.
-  parameter Real hobieJibLuff(unit="m")=4.877,hobieJibFoot(unit="m")=1.753,hobieJibLeech(unit="m")=4.801;
+  // Corner-to-corner pattern for the raked rig and inboard jib leads.
+  parameter Real hobieJibLuff(unit="m")=4.877,hobieJibFoot(unit="m")=1.805,hobieJibLeech(unit="m")=4.795;
   final parameter Real jibTackAngle=acos((hobieJibLuff^2+hobieJibFoot^2-hobieJibLeech^2)/(2*hobieJibLuff*hobieJibFoot));
   final parameter Real jibFootAngle=atan2(1,jibLuffSlope)-jibTackAngle;
   // The membrane takes the horizontal foot chord and its signed vertical rise separately.
@@ -750,11 +750,14 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   parameter Real jibSheetEA(unit="N")=900,jibSheetTail(unit="m")=.82;
   parameter Real jibHaulForce(unit="N")=150,jibHoldingForce(unit="N")=250;
   final parameter Real jibLeadHalf=.019,jibCloseHauledSpan=.47,jibEasedSpan=2.57;
-  parameter Real jibExtraHaul(unit="m",min=0,max=.37)=.36 "Additional take-up at the tight end of the sheet control";
+  parameter Real jibExtraHaul(unit="m",min=0,max=.42)=.395 "Additional take-up at the tight end of the sheet control";
+  parameter Real jibBlockStack(unit="m")=.091 "Closed stack from clew shackle pin to traveler leads";
+  Real jibBlockContact[3];
   Real jibLeadCrown,jibLeadSlope,jibLineStiffness[3],jibStretch[3],jibTakeup[3];
   Real jibLegVector[3,2,3],jibLegLength[3,2],jibLegUnit[3,2,3];
   output Real jibSheetPins[5,3] "Clew and both pairs of deck lead pins in hull axes";
   output Real jibSheetLoads[2] "Port and starboard tail tensions [N]";
+  output Real jibBlockClearance[2](each unit="m") "Free working space between the jib blocks";
   parameter Real mastRotationStop(unit="rad")=1.02 "Estimated travel to the stops at the mast step";
   output Real mastRotation(start=.17,fixed=true,unit="rad") "Rotation of the spar on its ball joint";
   Real mastRotationRate(start=0,fixed=true),mastTrackOffset[3],boomCompression,mastTwist;
@@ -1404,6 +1407,7 @@ equation
   jibLineStiffness[1]=0;
   jibStretch[1]=0;
   jibTakeup[1]=0;
+  jibBlockContact[1]=0;
   for side in 1:2 loop
     for leg in 1:2 loop
       jibSheetPins[1+2*(side-1)+leg,:]={footX[2]+(2*leg-3)*jibLeadHalf,0,footZ[2]}+fairlead[side+1,:];
@@ -1412,6 +1416,9 @@ equation
       jibLegUnit[side+1,leg,:]=jibLegVector[side+1,leg,:]/max(.001,jibLegLength[side+1,leg]);
     end for;
     jibSheetLoads[side]=if catamaran then lineTension[side+1]/jibPurchase else 0;
+    jibBlockClearance[side]=if catamaran then max(0,lineSpan[side+1]-jibBlockStack) else 0;
+    jibBlockContact[side+1]=if catamaran and lineSpan[side+1]<jibBlockStack then
+      min(lineTension[side+1],max(0,7500*(jibBlockStack-lineSpan[side+1])-55*lineRate[side+1])) else 0;
     jibLineStiffness[side+1]=jibPurchase^2*jibSheetEA/(jibSheetTail+jibPurchase*linePaid[side+1]);
     jibStretch[side+1]=max(0,lineSpan[side+1]-linePaid[side+1]);
     jibTakeup[side+1]=max(0,1-jibLineStiffness[side+1]*jibStretch[side+1]/(jibPurchase*jibHaulForce));
@@ -1453,7 +1460,7 @@ equation
     lineTension[j]=if (j==3 and not catamaran) or lineSpan[j]<=linePaid[j] then 0 else
       max(0,(if catamaran and j==1 then mainSheetStiffness elseif catamaran then jibLineStiffness[j] else 720)*(lineSpan[j]-linePaid[j])+
         (if catamaran and j==1 then 240 elseif catamaran then 40 else 12)*(lineRate[j]-der(linePaid[j])));
-    sheetForce[j,:]=(lineTension[j]-(if j==1 then blockContact else 0))*lineDirection[j,:];
+    sheetForce[j,:]=(lineTension[j]-(if j==1 then blockContact else jibBlockContact[j]))*lineDirection[j,:];
     ropeTorque[j,:]=cross(attachment[sailOf[j],:],sheetForce[j,:]);
     sheetYaw[j]=ropeTorque[j,:]*{axisX[sailOf[j]],0,axisZ[sailOf[j]]};
   end for;
