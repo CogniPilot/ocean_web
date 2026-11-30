@@ -1,10 +1,12 @@
 // Simulation transport is shared by training environments. CPU and device
 // lanes expose the same FMI value names to the policy and observation code.
 import {prepareInstance} from './fmi3/instance.mjs';
+import {binaryObservationType,decodeObservations} from './training-observations.mjs';
 
-async function request(path,body){
+async function request(path,body,metadata){
   const reply=await fetch('/api/training/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!reply.ok)throw Error((await reply.json().catch(()=>({}))).error??'Local GPU physics service unavailable');
+  if(metadata&&reply.headers.get('content-type')===binaryObservationType)return decodeObservations(await reply.arrayBuffer(),metadata,body);
   return reply.json();
 }
 function availableOutputs({variables},required,optional){
@@ -203,7 +205,7 @@ export async function trainingPhysics(backend,name,onSession,cpuWorkers=defaultT
     return released;
   }
   async function acquire(){
-    const session=await request('sessions',{plant:name,token:metadata.token});
+    const session=await request('sessions',{plant:name,token:metadata.token,binaryObservations:true});
     id=session.id;endpoint='sessions/'+encodeURIComponent(id);onSession?.(id);
     return session;
   }
@@ -222,7 +224,7 @@ export async function trainingPhysics(backend,name,onSession,cpuWorkers=defaultT
     async reset(inputs,outputs){
       if(!id)await acquire();
       let rows;
-      try{rows=await request(endpoint,{op:'reset',lanes:inputs.map(inputs=>({inputs})),outputs});}
+      try{rows=await request(endpoint,{op:'reset',lanes:inputs.map(inputs=>({inputs})),outputs},metadata);}
       catch(error){await close();throw error;}
       if(rows.lanes.length!==inputs.length)throw Error('Incomplete GPU batch');
       if(rows.token!==metadata.token||rows.dispatches!==0)throw Error('GPU physics and viewer must use the same FMU version.');
@@ -230,7 +232,7 @@ export async function trainingPhysics(backend,name,onSession,cpuWorkers=defaultT
     },
     async advance(models,dt,outputs){
       let result;
-      try{result=await request(endpoint,{op:'advance',lanes:models.map(model=>({inputs:model.takeInputs()})),dt,outputs});}
+      try{result=await request(endpoint,{op:'advance',lanes:models.map(model=>({inputs:model.takeInputs()})),dt,outputs},metadata);}
       catch(error){await close();throw error;}
       if(result.lanes.length!==models.length)throw Error('Incomplete GPU step');
       if(result.dispatches!==batchDispatches+1)throw Error('The GPU runner did not acknowledge the physics step.');
