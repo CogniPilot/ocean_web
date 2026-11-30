@@ -19,8 +19,7 @@ export function sailTopology(rows){
 
 export const clothTopology=sailTopology(6);
 
-// Positions inside the first chord cell of a telltale panel, one on each face.
-export const jibTelltaleAnchors=[[.78,.44],[.89,.51]];
+const jibPatternField='cloth[2].mesh';
 
 export const sailPanelFields=[1,2].map(sail=>
   ['rowLuff','rowLeech','telltalePanelRows','vertex'].map(name=>`cloth[${sail}].${name}`));
@@ -29,7 +28,8 @@ export function readSailPanels(model){
   if(!sailPanelFields.flat().every(name=>model.has(name)))return null;
   return sailPanelFields.map((fields,index)=>{
     const [luff,leech,telltales]=model.getMany(fields.slice(0,3));
-    return {luff,leech,telltaleRows:Array.from(telltales).slice(0,index===0?3:2).map(row=>row-1)};
+    const pattern=index===1&&model.has(jibPatternField)?model.get(jibPatternField):null;
+    return {luff,leech,pattern,telltaleRows:Array.from(telltales).slice(0,index===0?3:2).map(row=>row-1)};
   });
 }
 
@@ -48,11 +48,47 @@ export function sailPanelTexture(luff,leech,telltaleRows){
     const i=8*row;
     return 1-(.40*uv[i+1]+.12*uv[i+3]+.48*uv[i+11]);
   });
-  const jibTelltaleTabs=telltaleRows.map(row=>jibTelltaleAnchors.map(([chord,span])=>{
-    const i=8*row;
-    return [chord/3,1-((1-chord)*uv[i+1]+(chord-span)*uv[i+3]+span*uv[i+11])];
-  }));
-  return {uv,pockets,telltaleTabs,jibTelltaleTabs};
+  return {uv,pockets,telltaleTabs};
+}
+
+function roundedTriangle(corners){
+  const inset=(corner,other)=>corner.map((value,i)=>.87*value+.13*other[i]);
+  return corners.flatMap((corner,i)=>{
+    const before=inset(corner,corners[(i+2)%3]),after=inset(corner,corners[(i+1)%3]);
+    return Array.from({length:5},(_,j)=>{
+      const t=j/4;
+      return corner.map((value,k)=>(1-t)**2*before[k]+2*t*(1-t)*value+t*t*after[k]);
+    });
+  });
+}
+
+// Trace one metre-scale vinyl pattern through the flat sail triangles. Using
+// chord fractions for its dimensions would shrink and skew the upper pocket.
+export function jibTelltalePockets(panel,uv,triangles,rows){
+  const {span,foot,rake,clewDrop}=design[1];
+  const pattern=panel?.pattern??Array.from({length:uv.length/2},(_,i)=>{
+    const u=uv[2*i],v=uv[2*i+1],leech=uv[2*(4*Math.floor(i/4)+3)+1];
+    return [-rake*v-u*foot*(1-.985*leech),0,span*v+u*clewDrop*(1-leech)];
+  }).flat();
+  const window=roundedTriangle([[0,0],[-.375,.125],[-.375,-.125]]);
+  const texel=([a,b,c,wa,wb,wc])=>[
+    wa*uv[2*a]+wb*uv[2*b]+wc*uv[2*c],
+    1-(wa*uv[2*a+1]+wb*uv[2*b+1]+wc*uv[2*c+1]),
+  ];
+  return rows.map(row=>{
+    const start=12*row;
+    const origin=[0,2].map(axis=>.40*pattern[start+axis]+.12*pattern[start+3+axis]+.48*pattern[start+15+axis]);
+    const outline=window.flatMap(([x,z],i)=>{
+      const [nextX,nextZ]=window[(i+1)%window.length];
+      return traceClothLine(pattern,triangles,[[origin[0]+x,origin[1]+z],
+        [origin[0]+nextX,origin[1]+nextZ]]).map(piece=>texel(piece.from));
+    });
+    const anchors=[-.013,.013].map(z=>{
+      const point=[origin[0]-.110,origin[1]+z];
+      return traceClothLine(pattern,triangles,[point,point])[0]?.from;
+    });
+    return {outline,anchors};
+  });
 }
 
 export function battenPath(mesh,triangles,luff,leech){
@@ -63,7 +99,11 @@ export function battenPath(mesh,triangles,luff,leech){
   }
   // Cut a straight seam in the flat cloth pattern. A diagonal in normalized
   // UV space backtracks near the head because the last sail panel tapers so far.
-  const ends=[edgePoint(luff,0),edgePoint(leech,3)],segments=[];
+  return traceClothLine(mesh,triangles,[edgePoint(luff,0),edgePoint(leech,3)]);
+}
+
+function traceClothLine(mesh,triangles,ends){
+  const segments=[];
   for(let face=0;face<triangles.length;face+=3){
     const [i,j,k]=triangles.subarray(face,face+3);
     const x=mesh[3*i],z=mesh[3*i+2];

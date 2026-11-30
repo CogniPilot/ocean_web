@@ -784,7 +784,8 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real contactBody[2,3],mainMomentBody[3],jibWireLoad[3];
   output Real sailTail[2,6,3] "Paired face telltales on main and jib";
   output Real sailLuff[2] "Airflow-weighted luffing intensity on main and jib";
-  output Real shroudTail[2,3] "Direction of each sidestay streamer in hull coordinates, port first";
+  output Real shroudTail[2,3] "Direction of each bow bridle streamer in hull coordinates, port first";
+  final parameter Real bridleTailAnchors[2,3]=[2.405,.508,.43805;2.405,-.508,.43805];
   function streamerDirection
     input Real relativeVelocity[3],gravityDown[3],density;
     output Real direction[3];
@@ -792,7 +793,8 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
     Real resultant[3];
   algorithm
     // Drag and weight per unit projected area for a light polyester ribbon.
-    resultant:=.5*density*sqrt(relativeVelocity*relativeVelocity)*relativeVelocity+.05*9.80665*(1-density/1380)*gravityDown;
+    resultant:=.5*density*.29*sqrt(relativeVelocity*relativeVelocity)*relativeVelocity+
+      .034*9.80665*(1-density/1380)*gravityDown;
     direction:=resultant/max(1e-8,sqrt(resultant*resultant));
   end streamerDirection;
   Real tailArm[2,3],tailFluid[2,3];
@@ -1614,7 +1616,7 @@ equation
        -orbitalEast*sin(heading)+orbitalNorth*cos(heading)-sway,orbitalUp-vertical};
   surfaceNormal={-tan(wavePitch),tan(waveRoll),-1};
   for side in 1:2 loop
-    tailArm[side,:]=rotation*(.44*stayPath[side,1,:]+.56*stayPath[side,2,:]);
+    tailArm[side,:]=rotation*bridleTailAnchors[side,:];
     tailImmersion[side]=noEvent(max(0,min(1,.5+(waveHeight-heave+surfaceNormal*tailArm[side,:]+
       swellAmplitude*sin(swellPhase+swellLocal*tailArm[side,1:2]))/.03)));
     tailFluid[side,:]=transpose(rotation)*((1-tailImmersion[side])*{awx,awy,-vertical}+tailImmersion[side]*waterRelative-cross(spin,tailArm[side,:]));
