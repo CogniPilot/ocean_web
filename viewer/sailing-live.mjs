@@ -1907,6 +1907,7 @@ async function run(saved=readReset(),carried){
       trim();
     };
     const autoDeck=$('autoDeck'),autoJib=$('autoJib'),main=$('mainCar'),jib=$('jibCar'),sheet=$('jibSheet');
+    let previousJibSide=0;
     const automaticTravelers=()=>autoDeck.checked&&roomAllowsSails;
     const automaticJib=()=>autoJib.checked&&roomAllowsSails;
     const jibSide=()=>model.has('jibWorkingSide')?-Math.sign(model.get('jibWorkingSide')):Math.sign(Math.sin(model.get('vane')));
@@ -1919,6 +1920,7 @@ async function run(saved=readReset(),carried){
         model.set(input,value/100);
       }
       const command=sheet.valueAsNumber;
+      if(command)previousJibSide=Math.sign(command);
       $('jibSheetValue').value=automaticJib()?'Auto':command?Math.abs(command)+'% '+(command<0?'port':'starboard'):'Slack';
       if(hasSignedJib)model.set('jibSheetCommand',automaticJib()?2:command/100);
     }
@@ -1954,7 +1956,7 @@ async function run(saved=readReset(),carried){
       if(code==='KeyR'||code==='KeyF'){
         if(!hasSignedJib)return;
         if(automaticJib())takeOverJib();
-        const value=sheet.valueAsNumber,direction=Math.sign(value)||jibSide()||1;
+        const value=sheet.valueAsNumber,direction=Math.sign(value)||previousJibSide||jibSide()||1;
         sheet.value=direction*Math.max(0,Math.abs(value)+(code==='KeyR'?-5:5)*gain);
         sheet.oninput();
       }else if(code==='KeyC'){
