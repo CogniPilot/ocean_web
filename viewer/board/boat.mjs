@@ -881,14 +881,11 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      hole.absarc(0,height,.009,0,Math.PI*2,true);
      clewPlate.holes.push(hole);
    }
-   const plateGeometry=new T.ExtrudeGeometry(clewPlate,{depth:.004,bevelEnabled:false,curveSegments:6});
+   const plateDepth=.004;
+   const plateGeometry=new T.ExtrudeGeometry(clewPlate,{depth:plateDepth,bevelEnabled:false,curveSegments:6});
    // The assembly manual starts with the shackle in the middle hole.
-   plateGeometry.translate(0,-.032,0);
-   const plateFront=mesh(plateGeometry,stainless,jibClewEye);
-   plateFront.position.z=.004;
-   plateFront.name='Five-hole jib clew plate';
-   const plateBack=mesh(plateGeometry,stainless,jibClewEye);
-   plateBack.position.z=-.008;
+   plateGeometry.translate(0,-.032,-plateDepth/2);
+   mesh(plateGeometry,stainless,jibClewEye).name='Five-hole jib clew plate';
    const clevis=mesh(new T.CylinderGeometry(.008,.008,.040,12).rotateX(Math.PI/2),stainless,jibClewEye);
    clevis.name='Jib clew pin through working hole';
    const sheetColor=0xd6c388;
