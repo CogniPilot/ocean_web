@@ -159,7 +159,7 @@ body:has(#sticks.hobie .touch-trim[open]) #raceSidebar {max-height:36dvh;overflo
   }
   body:has(#sticks.hobie .touch-trim[open]) #raceSidebar {max-height:26dvh}
 }
-@media(min-width:580px) and (max-height:520px){
+@media(min-width:520px) and (max-height:520px){
   body:has(#sticks.hobie) #raceSidebar {top:max(8px,env(safe-area-inset-top))}
 }
 @media(max-width:579px) and (max-height:640px){

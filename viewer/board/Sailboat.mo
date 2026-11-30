@@ -1390,7 +1390,7 @@ equation
   jibTrimTarget=if rightingSide<>0 then 1
     elseif jibAssistSide<>0 or ((tackRecovery==1 or tackRecovery==2) and deckManual<.5) then .07
     elseif deckManual>.5 then jibTrimInput
-    else min(1,.050+.47*jibReach+.14*jibDepower^2);
+    else min(1,.025+.47*jibReach+.14*jibDepower^2);
   der(jibSheet)=if catamaran then max(-.7,min(.7,(jibTrimTarget-jibSheet)/.5)) else 0;
   sheet=trim[1];
   fairlead[1,:]=if catamaran then {travelerPinX-footX[1],mainCar,travelerDeckZ+travelerRiser-footZ[1]}
