@@ -60,6 +60,8 @@ The coupled development scene uses one FMI 3 LS-WASM component for the Hobie, RD
 
 The playable models use FMI 3 Co-Simulation in both the direct WebAssembly and LS-WASM runtimes. When the camera follows a controllable NPC drone, the viewer prepares a flight FMU in the background. The patrol retains control until the receiving FMU has accepted the latest position, attitude, linear velocity and angular velocity. The receiving FMU stays at its initial communication point until takeover.
 
+Hold **Tab** with the simulation focused to see the name, model, and controller above other players and NPCs. In multiplayer you can also toggle nameplates with **Players**.
+
 Prepare the browser component with `node scripts/prepare-world-runtime.mjs` and run `node scripts/check-world-survey.mjs --clearance` to check the Yatush circuit, forward travel and hull clearance. Add `--satil` to start at Satil and check its separate circuit. Each visits eight stations around the selected wreck, then returns to its first station. The clearance check samples a 0.8 m sphere enclosing the submarine at 20 Hz. It reports the minimum margin against each collision scan and the seabed in metres. Add `--follow` with the combined OceanWorld runtime to engage the drone escort.
 
 The Pages build also serves a dedicated simulation worker at `world/ocean-world-worker.mjs`. From a same-origin page, open a module worker, bind input and observation names once, then send fixed-step requests. Entire arrays such as `waves.height` and `subPilot` bind by name. The opening reply includes their shapes, offsets and lengths in FMI row-major order. Replies echo the request ID and contain simulation time and a transferable Float64Array. This example advances the world through one navigation update.

@@ -301,11 +301,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   </div>
 </section>
 <canvas id="view" tabindex="0" aria-label="Interactive ocean simulation"></canvas>
-<button type="button" id="showPlayerNames" aria-controls="tabRoster" aria-keyshortcuts="Tab" aria-pressed="false" hidden>Players</button>
-<section class="hud-panel" id="tabRoster" aria-labelledby="tabRosterTitle" hidden>
-  <h2 id="tabRosterTitle">Players &amp; NPCs</h2>
-  <table><thead><tr><th scope="col">Name</th><th scope="col">Model</th><th scope="col">Control policy</th></tr></thead><tbody id="tabFleetEntries"></tbody></table>
-</section>
+<button type="button" id="showPlayerNames" aria-controls="fleetNameplates" aria-keyshortcuts="Tab" aria-pressed="false" hidden>Players</button>
+<div id="fleetNameplates" aria-hidden="true" hidden></div>
 <output id="loadProbe" hidden style="position:fixed;z-index:5;pointer-events:none;padding:.35em .6em;color:white;background:#092935;border-radius:.3em"></output>
 <output id="stallWarning" role="status" hidden></output>
 <section id="performanceTimeline" class="hud-panel" aria-labelledby="performanceTitle" hidden>
