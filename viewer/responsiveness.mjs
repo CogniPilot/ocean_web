@@ -3,7 +3,7 @@ const visibleStallMs=100;
 const reportIntervalMs=1000;
 const loopbackHosts=['127.0.0.1','localhost','[::1]'];
 
-export function responsivenessLog(warning,context,signal){
+export function responsivenessLog(warning,context,signal,onRecord){
   const monitor=new URLSearchParams(location.search).get('stallMonitor')==='1'
     &&loopbackHosts.includes(location.hostname);
   const events=Array(logCapacity),pending=[];
@@ -20,6 +20,7 @@ export function responsivenessLog(warning,context,signal){
   function record(event){
     const entry={atMs:performance.now(),...context(),...event};
     events[count++%logCapacity]=entry;
+    onRecord?.(entry);
     if(monitor){
       pending.push(entry);
       if(pending.length>=25)flush();
@@ -33,7 +34,9 @@ export function responsivenessLog(warning,context,signal){
   }
 
   let observer;
-  if(monitor&&typeof PerformanceObserver!=='undefined'){
+  function observe(enabled){
+    if(!monitor&&!enabled){observer?.disconnect();observer=undefined;return;}
+    if(observer||typeof PerformanceObserver==='undefined')return;
     const available=PerformanceObserver.supportedEntryTypes??[];
     const type=available.includes('long-animation-frame')?'long-animation-frame':
       available.includes('longtask')?'longtask':null;
@@ -53,6 +56,7 @@ export function responsivenessLog(warning,context,signal){
       observer.observe({type});
     }
   }
+  observe(false);
   const heartbeat=monitor?setInterval(()=>{
     if(!document.hidden)record({type:'monitor-active'});
   },8000):null;
@@ -65,28 +69,30 @@ export function responsivenessLog(warning,context,signal){
     observer?.disconnect();flush();
   },{once:true});
   if(monitor)record({type:'monitor-start'});
-  return {record,monitor,snapshot:()=>({
+  return {record,monitor,observe,snapshot:()=>({
     version:2,timeOrigin:performance.timeOrigin,
     events:Array.from({length:Math.min(count,logCapacity)},(_,index)=>
       events[(Math.max(0,count-logCapacity)+index)%logCapacity]),
   })};
 }
 
-export function renderProbe(gl,record,signal){
+export function renderProbe(gl,record,signal,sample){
   const extension=gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const stages=[];
   let startedAt,checkpoint,query,queryStartedAt,queryEndedAt,nextQueryAt=0;
   signal.addEventListener('abort',()=>{if(query)gl.deleteQuery(query);},{once:true});
 
   return {
+    get gpuSupported(){return Boolean(extension);},
     begin(start){
       startedAt=checkpoint=start;
       stages.length=0;
       if(!extension)return;
       if(query&&gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE)){
         if(!gl.getParameter(extension.GPU_DISJOINT_EXT)){
-          record({type:'gpu-draw',startMs:queryStartedAt,endMs:queryEndedAt,
-            gpuMs:gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6});
+          const result={type:'gpu-draw',startMs:queryStartedAt,endMs:queryEndedAt,
+            gpuMs:gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6};
+          record(result);sample(result);
         }
         gl.deleteQuery(query);query=undefined;
       }
@@ -101,12 +107,14 @@ export function renderProbe(gl,record,signal){
       const now=performance.now();
       stages.push({name,wallMs:now-checkpoint});checkpoint=now;
     },
-    end(end,time){
+    end(end,time,frame){
       if(query&&queryEndedAt===undefined){
         gl.endQuery(extension.TIME_ELAPSED_EXT);queryEndedAt=end;
       }
-      if(end-startedAt>=50)record({type:'render-work',time,startMs:startedAt,endMs:end,
-        durationMs:end-startedAt,stages:[...stages]});
+      const result={type:'render-work',time,startMs:startedAt,endMs:end,
+        durationMs:end-startedAt,stages:[...stages],...frame};
+      if(result.durationMs>=50)record(result);
+      sample(result);
     },
   };
 }

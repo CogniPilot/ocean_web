@@ -10,6 +10,7 @@ let session,observations,inputs,surveyMap,updateScanContact,transferPose,hoistOf
 let bowField,bowFields,breakingBows=false,singleBow=false,bowLength=8;
 let sampledGroups=[],stepCount=0,stepTicks=1,mobileSailing=false;
 let flightStart;
+let droneProfileBinding,droneProfileFields;
 // These discrete outputs share sample events in OceanWorld. The initial
 // right limit can differ from the initialization snapshot on the first step.
 function sampleEpoch(step,interval){
@@ -27,6 +28,9 @@ function expand(names,variables){
 }
 async function handle(request){
   const started=performance.now();
+  const profile=request.type==='advance'&&request.profile?{
+    startedAt:performance.timeOrigin+started,calls:0,maxStepMs:0,
+  }:null;
   let layout;
   if(request.type==='open'){
     if(session)throw Error('World already initialized');
@@ -41,6 +45,8 @@ async function handle(request){
     const onProgress=request.reportProgress?progress=>self.postMessage({progress}):undefined;
     session=await openFmuSession({index,base,parameters,instanceName:'ocean_web',onProgress});
     const variables=new Map(index.variables.map(v=>[v.name,v]));
+    droneProfileFields=expand(['immersed','waterLoad','droneContactWrench','landingWrench']
+      .map(name=>'drone.'+name).filter(name=>variables.has(name)),variables);
     singleBow=Boolean(request.singleBow&&variables.has('bowSources'));
     bowLength=request.bowLength??8;
     breakingBows=Boolean(request.breakingBows&&(!request.singleBow||singleBow));
@@ -169,22 +175,50 @@ async function handle(request){
         if(pose)pendingContactPose=pose;
       }
     }
+    let currentMs=0,contactMs=0,stepMs=0;
+    const stepsStarted=profile?performance.now():0;
     for(let i=0;i<request.steps;){
-      updateMappedCurrent?.();
-      if(updateScanContact)updateScanContact(pendingContactPose);
+      if(updateMappedCurrent){
+        const start=profile?performance.now():0;
+        updateMappedCurrent();
+        if(profile)currentMs+=performance.now()-start;
+      }
+      if(updateScanContact){
+        const start=profile?performance.now():0;
+        updateScanContact(pendingContactPose);
+        if(profile)contactMs+=performance.now()-start;
+      }
       pendingContactPose=undefined;
       // When the mobile helm has queued multiple ticks on Low, amortize the
       // FMI call while still landing on each 100 ms water update boundary.
       const coalesce=mobileSailing && request.surveyView?.wakeSurface===false &&
         request.steps-i>=4 && (stepCount+i)%10<=6;
       const ticks=updateScanContact?1:coalesce?4:stepTicks;
+      const start=profile?performance.now():0;
       session.step(.01*ticks);
+      if(profile){
+        const elapsed=performance.now()-start;
+        profile.calls++;
+        stepMs+=elapsed;
+        if(elapsed>profile.maxStepMs){
+          profile.maxStepMs=elapsed;
+          profile.maxStepTime=(stepCount+i)*.01;
+          profile.maxStepSimMs=ticks*10;
+        }
+      }
       i+=ticks;
     }
+    if(profile)profile.phases=[
+      ['Control input',stepsStarted-started],
+      ['Modelica FMI solve¹',stepMs],
+      ...(updateScanContact?[['Wreck mesh contacts',contactMs]]:[]),
+      ...(updateMappedCurrent?[['Mapped water current',currentMs]]:[]),
+    ];
     stepCount+=request.steps;
   }else if(request.type==='close'){
     session?.free();self.close();return;
   }else throw Error('Unknown world request');
+  const outputsStarted=profile?performance.now():0;
   const values=session.read_bound(observations);
   const transfer=[values.buffer];
   const sampled=sampledGroups.map(group=>{
@@ -199,6 +233,7 @@ async function handle(request){
     transfer.push(data.buffer);
     return data;
   });
+  const bowStarted=profile?performance.now():0;
   let bowHeight,bowFoam,bowSpray;
   const bowSnapshot=bowFields&&sampled[bowFields.index];
   if(bowSnapshot){
@@ -220,6 +255,7 @@ async function handle(request){
       }
     }
   }
+  const mapStarted=profile?performance.now():0;
   let mapRows;
   if(surveyMap && request.surveyView?.map!==false){
     // The estimator appends a keyframe or optimizes on loop closure. Send the
@@ -232,7 +268,25 @@ async function handle(request){
       surveyMap.closures=closures;
     }
   }
-  self.postMessage({id:request.id,time:session.time(),values,layout,mapRows,sampled,bowHeight,bowFoam,bowSpray,serviceMs:performance.now()-started},transfer);
+  const time=session.time();
+  let finished=performance.now();
+  if(profile){
+    profile.phases.push(['FMI output readback',bowStarted-outputsStarted]);
+    if(bowSnapshot)profile.phases.push(['Bow wave patch',mapStarted-bowStarted]);
+    if(surveyMap)profile.phases.push(['Survey map readback',finished-mapStarted]);
+    if(droneProfileFields.elements.length){
+      droneProfileBinding??=session.bind_outputs(JSON.stringify(droneProfileFields.elements));
+      const readback=session.read_bound(droneProfileBinding);
+      profile.droneContacts=Object.fromEntries(droneProfileFields.layout.map(({name,offset,count})=>
+        [name.slice(6),count===1?readback[offset]:Array.from(readback.subarray(offset,offset+count))]));
+      const contactEnd=performance.now();
+      profile.phases.push(['Contact telemetry readback',contactEnd-finished]);
+      finished=contactEnd;
+    }
+    profile.finishedAt=performance.timeOrigin+finished;
+  }
+  self.postMessage({id:request.id,time,values,layout,mapRows,sampled,bowHeight,bowFoam,bowSpray,
+    serviceMs:finished-started,profile},transfer);
 }
 // Opening the guest is asynchronous. Process later control packets in order.
 let queue=Promise.resolve();

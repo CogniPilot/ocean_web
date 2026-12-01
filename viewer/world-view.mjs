@@ -166,7 +166,8 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  // serially on the same FMU. Step counts here are centiseconds, even when
  // the FMU takes two ticks per communication point.
  let batchSize=5,wallMsPerTick=10,workerMilliseconds=0;
- let outstanding=0,queued=0,afterAdvance,appliedHoistCommand=0;
+ let outstanding=0,queued=0,afterAdvance,appliedHoistCommand=0,profileRequested=false;
+ const batchStarts=new Set();
  const hoistOffset=offsets.get('subHoist');
  function advance(steps,headroom=false,rate=1){
    if(error)throw error;
@@ -188,8 +189,11 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
      outstanding+=steps;
      const revision=wakeRevision,started=performance.now();
      const hoistCommand=hoistOffset===undefined?0:controls[hoistOffset];
-     send({type:'advance',steps,values:controls,surveyView}).then(f=>{
-       const wallMs=performance.now()-started;
+     const batch=profileRequested?{started}:null;
+     if(batch)batchStarts.add(batch);
+     send({type:'advance',steps,values:controls,surveyView,profile:Boolean(batch)}).then(f=>{
+       const arrived=performance.now(),wallMs=arrived-started;
+       if(batch)batchStarts.delete(batch);
        appliedHoistCommand=hoistCommand;
        outstanding-=steps;
        // A second queued request also waits for the first one and browser
@@ -198,9 +202,16 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
        workerMilliseconds+=serviceMs;
        wallMsPerTick=.8*wallMsPerTick+.2*serviceMs/steps;
        receive(f,revision);
-       afterAdvance?.(time,wallMs,serviceMs,steps);
+       const endMs=batch?performance.now():arrived;
+       const profile=f.profile&&{
+         ...f.profile,
+         requestMs:Math.max(0,f.profile.startedAt-performance.timeOrigin-started),
+         responseMs:Math.max(0,arrived-(f.profile.finishedAt-performance.timeOrigin)),
+         unpackMs:endMs-arrived,
+       };
+       afterAdvance?.(time,wallMs,serviceMs,steps,profile,started,endMs);
        dispatch();
-     }).catch(e=>{queued=0;fail(e);});
+     }).catch(e=>{if(batch)batchStarts.delete(batch);queued=0;fail(e);});
    }
  }
  function view(prefix,write){
@@ -223,7 +234,10 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
    set('station',[east,north]);
    set('stationUp',altitude);
  }
- return {advance,seedFlight,get workerMilliseconds(){return workerMilliseconds;},get appliedHoistCommand(){return appliedHoistCommand;},get scheduledSteps(){return outstanding+queued;},setAfterAdvance(callback){afterAdvance=callback;},setLoadInspection(enabled){surveyView.loads=enabled;},setPhysicsRequested(enabled){surveyView.physics=enabled;},setRigContactRequested(enabled){surveyView.rigContacts=enabled;},setWakeSourceRequested(enabled){
+ return {advance,seedFlight,get workerMilliseconds(){return workerMilliseconds;},get appliedHoistCommand(){return appliedHoistCommand;},get scheduledSteps(){return outstanding+queued;},setAfterAdvance(callback){afterAdvance=callback;},
+ setPerformanceProfiling(enabled){profileRequested=enabled;},
+ get oldestProfiledBatch(){return batchStarts.values().next().value?.started;},
+ setLoadInspection(enabled){surveyView.loads=enabled;},setPhysicsRequested(enabled){surveyView.physics=enabled;},setRigContactRequested(enabled){surveyView.rigContacts=enabled;},setWakeSourceRequested(enabled){
    surveyView.wakeSource=enabled;
    if(!enabled)state.delete('waves.sourceStrips');
   },setWakeEnabled(enabled){

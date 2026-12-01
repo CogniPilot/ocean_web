@@ -185,6 +185,11 @@ export async function surveyDrone(T,scene,world,spawnOnPad=false,localOrigin){
       const names=['droneContactParts','droneContactFaces'];
       return names.every(name=>flight.has(name))?flight.getMany(names):null;
     },
+    contactTelemetry(){
+      const fields=['immersed','waterLoad','droneContactWrench','landingWrench'].filter(name=>flight.has(name));
+      const values=fields.length?flight.getMany(fields):[];
+      return Object.fromEntries(fields.map((name,index)=>[name,values[index]]));
+    },
     wakeSources(rows){if(hasRotorWake)flight.set('rotorWakeTraffic',rows);},
     contactTraffic(rows){if(hasDroneContact)flight.set('droneTraffic',rows);},
     wakeLoad(){return flight.has('rotorWakeWrench')?flight.getMany(['rotorWakeWind','rotorWakeWrench']):null;},
