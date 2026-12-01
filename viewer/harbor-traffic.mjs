@@ -693,6 +693,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
   const animalJoints=new Float64Array(40);
   function contacts(){return writeAnimalContacts(room.animals,current,animals,animalJoints);}
   function cameraSubject(view){
+    if(view==='breakwater')return breakwater?.group;
     const index=gullIndex(view);
     if(index>=0){
       const gull=feeding.gull(index);

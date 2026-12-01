@@ -1,4 +1,5 @@
 import {islandObstacleSlots} from './island-obstacles.mjs';
+import {requireComponentCoSimulation} from './fmi3/co-simulation.mjs';
 
 export const microduckModel='MicroduckWholeSystem';
 export const microduckDt=.02;
@@ -49,6 +50,7 @@ async function loadRuntime(terrain,rollers){
     return actions.get(motion);
   }
   const [index]=await Promise.all([loadFmuIndex(base,offer.sha256),motionPolicy(rollers?'roller':'walk')]);
+  requireComponentCoSimulation(index);
   if(terrain&&!rollers){
     for(const motion of ['stand','sit']){
       void motionPolicy(motion).catch(error=>{

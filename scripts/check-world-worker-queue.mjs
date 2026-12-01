@@ -16,7 +16,7 @@ globalThis.Worker=class {
     this.time+=(request.steps??0)*.01;
     const frame={id:request.id,time:this.time,values:new Float64Array(),sampled:[Float64Array.of(1)]};
     if(request.type==='open')frame.layout={
-      inputs:[...request.inputs,'omitWake'].map((name,offset)=>({name,offset,count:1})),outputs:[],
+      inputs:[...request.inputs,'omitWake',...(request.inputs.includes('flightPilot')?['stationUp']:[])].map((name,offset)=>({name,offset,count:1})),outputs:[],
       sampled:[[{name:'waves.height',offset:0,count:1,shape:[1]}]]
     };
     this.onmessage({data:frame});
@@ -86,4 +86,23 @@ assert.deepEqual(worker.requests.map(request=>request.steps),[6,2]);
 await worker.reply();
 await worker.reply();
 assert(Math.abs(mobile.time-.12)<1e-9);
-console.log('Worker scheduling, control snapshots, pause, visibility and faults passed.');
+
+const openingStandby=openWorld('flight',.45,0,1);
+const seaStateIndex=worker.requests[0].inputs.indexOf('seaState');
+await worker.reply();
+const standby=await openingStandby;
+assert.equal(standby.time,0);
+assert.equal(worker.requests.length,0,'A standby must stay at its initial communication point');
+const handoff=standby.seedFlight({position:[2,3,4],quaternion:[1,0,0,0],velocity:[5,6,7],angularVelocity:[0,0,.1]},
+  {seaState:.2,windSpeed:10,windBearing:0,epoch:100});
+assert.equal(worker.requests[0].type,'seedFlight');
+assert.deepEqual(worker.requests[0].initial.slice(-3),[['station[1]',2],['station[2]',3],['stationUp',4]]);
+assert.deepEqual(worker.requests[0].initial.slice(0,2),[['seaState',.2],['windSpeed',10]]);
+await worker.reply();
+await handoff;
+assert.equal(standby.time,0);
+assert.equal(standby.advance(1),1);
+assert.equal(worker.requests[0].values[seaStateIndex],.2);
+await worker.reply();
+assert.equal(standby.time,.01);
+console.log('Worker scheduling, control snapshots, pause, visibility, faults and flight handoff passed.');

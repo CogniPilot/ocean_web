@@ -7,6 +7,7 @@ import {openFmuSession} from '../.deps/microduck_web/site/fmu-session.js';
 import {fileFetch} from '../.deps/microduck_web/scripts/fmu-test-support.mjs';
 import {abyssCave} from '../viewer/abyss-cave.mjs';
 import {sailingStart, startGate, windBearing, windSpeed} from '../viewer/sailing-start.mjs';
+import {requireComponentCoSimulation} from '../viewer/fmi3/co-simulation.mjs';
 
 const [root='build/pages', role='sailing', count='400', ...options]=process.argv.slice(2);
 const ticks=Number(count), step=.01;
@@ -74,6 +75,7 @@ async function openRobot(){
     session=await create(sessionOptions);
   }else{
     const index=JSON.parse(readFileSync(new URL(filename,runtime)));
+    requireComponentCoSimulation(index);
     session=await openFmuSession({index,base:runtime,fetch:fileFetch,...sessionOptions});
   }
   try{
@@ -106,6 +108,7 @@ async function openVehicle(){
   const runtime=new URL((scenario.runtime??role)+'/',base);
   const load=async name=>(await read(new URL(name,runtime))).json();
   const manifest=await load('manifest.json'),index=await load(manifest.index);
+  requireComponentCoSimulation(index);
   const variables=new Map(index.variables.map(v=>[v.name,v]));
   const parameters={prevailingBearing:windBearing};
   if(cave){

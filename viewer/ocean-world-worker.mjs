@@ -4,6 +4,7 @@ import {openFmuSession} from './fmu-session.js';
 
 import {scalarNames} from './fmu-page-contract.js';
 import {loadInstance} from '../fmi3/instance.mjs';
+import {requireComponentCoSimulation} from '../fmi3/co-simulation.mjs';
 
 let updateMappedCurrent;
 let session,observations,inputs,surveyMap,updateScanContact,transferPose,hoistOffset,hoistQOffset,pendingContactPose;
@@ -39,6 +40,7 @@ async function handle(request){
     const base=new URL('./',import.meta.url);
     const {index:file}=await (await fetch(new URL('manifest.json',base),{cache:'no-cache'})).json();
     const index=await (await fetch(new URL(file,base))).json();
+    requireComponentCoSimulation(index);
     twoTickSailing=stepTicks===2&&index.modelName==='OceanSailing';
     const parameters={...request.parameters};
     if(request.surveyView && index.variables.some(v=>v.name==='surveyAtStartup'))parameters.surveyAtStartup=0;

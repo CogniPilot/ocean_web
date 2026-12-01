@@ -121,6 +121,8 @@ A checked item records the specific result described. Open items include partial
 
 ## Single-FMU architecture
 
+- [x] Require FMI 3 Co-Simulation for playable browser and benchmark runtimes.
+- [x] Keep an initialized receiving flight FMU ready while viewing a controllable NPC drone. Transfer the latest pose and velocities on takeover.
 - [ ] Export one Rumoca FMI 3 LS-WASM component that owns the vehicle plants, actuators, electrical systems, ocean, all sensors, estimation, control, contact, race state and simulation clocks.
 - [x] Compare native and LS-WASM trajectories, sonar, image features, and mapped keyframes over the first 0.4 s of the integrated Hobie scene.
 - [ ] Replace browser co-simulation and GPU sensor acquisition with one instance. Keep Three.js as an output renderer, including photometric caustics and material shading. Extend the native trajectory comparison through a complete survey.

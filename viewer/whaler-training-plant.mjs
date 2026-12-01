@@ -1,4 +1,5 @@
 import {cpuTrainingPhysics} from './training-physics.mjs';
+import {requireComponentCoSimulation} from './fmi3/co-simulation.mjs';
 
 // Reuse the same packaged FMI component the harbor uses for this boat.
 const base=new URL('./whaler/',import.meta.url);
@@ -14,6 +15,7 @@ async function prepare(){
     readIndex('manifest.json')
   ]);
   const index=await readIndex(manifest.index);
+  requireComponentCoSimulation(index);
   if(index.modelName!=='BostonWhaler190')throw Error('The Boston Whaler FMI package contains a different plant');
   const variables=Object.fromEntries(index.variables.map(variable=>[variable.name,variable]));
   return {variables,scalarNames,open:parameters=>openFmuSession({base,index,parameters})};

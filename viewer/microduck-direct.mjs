@@ -1,3 +1,5 @@
+import {coSimulationClock,requireDirectCoSimulation} from './fmi3/co-simulation.mjs';
+
 // The direct browser runtime and the component use the same FMI 3 plant.
 export async function prepareMicroduckDirect(base, files) {
   const asset = name => new URL(files[name].file, base);
@@ -12,6 +14,7 @@ export async function prepareMicroduckDirect(base, files) {
     read('wasm').then(reply => reply.headers.get('Content-Type')?.includes('application/wasm')
       ? WebAssembly.compileStreaming(reply) : reply.arrayBuffer().then(buffer => WebAssembly.compile(buffer))),
   ]);
+  requireDirectCoSimulation(metadata,'MicroDuck');
   return async options => {
     const runtime = await create({instantiateWasm(imports, ready) {
       const instance = new WebAssembly.Instance(wasm, imports);
@@ -43,7 +46,7 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
   const count = shape => shape.reduce((size, dim) => size * dim, 1);
   const buffer = () => wasm.HEAPF64.subarray(wasm._buffer() / 8);
   const readers = {Float64: wasm._read_real, Int64: wasm._read_integer, Boolean: wasm._read_boolean};
-  let current;
+  const clock=coSimulationClock('MicroDuck',(time,size)=>wasm._advance(time,size));
   function initialize() {
     check(wasm.ccall('create_instance', 'number', ['string'], [token]), 'create');
     for (const [name, value] of Object.entries(parameters)) {
@@ -57,7 +60,6 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
       check(readers[kind](reference, count(shape)), 'reading ' + name);
       if (shape.length || buffer()[0] !== expected) throw Error('MicroDuck browser fixed value mismatch ' + name);
     }
-    current = 0;
   }
   function bind(namesJSON) {
     const names = JSON.parse(namesJSON);
@@ -118,7 +120,7 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
   }
   function reset() {
     wasm._free_current_instance();
-    try { initialize(); }
+    try { initialize(); clock.reset(); }
     catch (error) { wasm._free_current_instance(); throw error; }
   }
   reset();
@@ -127,11 +129,8 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
     bind_outputs: bind,
     write_bound: write,
     read_bound: read,
-    time: () => current,
-    advance_to(target) {
-      check(wasm._advance(current, target - current), 'advance at ' + current);
-      current = target;
-    },
+    time: clock.time,
+    advance_to: clock.advanceTo,
     reset,
     free() { wasm._free_current_instance(); },
   };

@@ -16,12 +16,17 @@ for scenario in "$@"; do
     microduck-*)
       if [[ ! -f $output/microduck/rollers/manifest.json ]]; then
         cp "$source_root/viewer/microduck-direct.mjs" "$output/"
+        if [[ -f $source_root/viewer/fmi3/co-simulation.mjs ]]; then
+          mkdir -p "$output/fmi3"
+          cp "$source_root/viewer/fmi3/co-simulation.mjs" "$output/fmi3/"
+        fi
         node scripts/prepare-microduck.mjs "$output/microduck" "$source_root/viewer/fmi3"
       fi
       continue ;;
     *)
-      if [[ ! -d $output/fmi3 ]]; then
-        cp -R "$source_root/viewer/fmi3" "$output/fmi3"
+      if [[ ! -f $output/fmi3/instance.mjs ]]; then
+        mkdir -p "$output/fmi3"
+        cp -R "$source_root/viewer/fmi3/." "$output/fmi3/"
       fi
       continue ;;
   esac
