@@ -1298,7 +1298,10 @@ async function run(saved=readReset(),carried){
   let effectsRequested=audio.enabled,effectsRevision=0;
   async function syncEffects(){
     const request=++effectsRevision;
-    try{await audio.setEnabled(effectsRequested&&!document.hidden);}
+    try{
+      await audio.setEnabled(effectsRequested&&!document.hidden);
+      if(cat)audio.prepareHobieSplash();
+    }
     catch(error){
       if(signal.aborted||request!==effectsRevision)return;
       effectsRequested=false;
@@ -1395,7 +1398,7 @@ async function run(saved=readReset(),carried){
     lastHullSlap=time;
     slapPosition.sub(camera.position);
     const distance=slapPosition.length(),balance=slapPosition.dot(listenerRight.set(1,0,0).applyQuaternion(camera.quaternion))/Math.max(1,distance);
-    audio.waterSlap(distance,balance,wet,strongest/1.8);
+    audio.waterSlap(distance,balance,wet,strongest/1.8,cat&&group===boat?.group?'hobie':'hull');
   }
   const wildlifeBed=(east,north)=>harborBed.surfaceHeight(east,north);
   const fishWaterLimits=fishObstacles(wildlifeBed,harborBed,signal);

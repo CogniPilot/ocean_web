@@ -5,7 +5,7 @@ import {join} from 'node:path';
 
 const root=process.argv[2];
 const scripts=(await readdir(root)).filter(name=>/\.m?js$/.test(name)).sort();
-const files=['index.html','onrt.html','onrt-propeller.html',...scripts,'board/boat.mjs','board/sail-battens.mjs','board/sail-telltale.mjs','board/mast-sheet-route.mjs','fmi3/instance.mjs'];
+const files=['index.html','onrt.html','onrt-propeller.html',...scripts,'board/boat.mjs','board/hobie-batten-tips.mjs','board/sail-battens.mjs','board/sail-telltale.mjs','board/mast-sheet-route.mjs','fmi3/instance.mjs'];
 const sources=await Promise.all(files.map(name=>readFile(join(root,name),'utf8')));
 for(const kind of ['turn','lobby']){
   const variable='OCEAN_'+kind.toUpperCase()+'_ENDPOINT';

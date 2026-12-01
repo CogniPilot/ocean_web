@@ -269,6 +269,7 @@ The editable geometry and export commands for the [Boston Whaler 190](assets-src
 * Sailboat inspiration and autonomous sailing background. [Pilothouse, a robotic sailboat](https://srlm.io/2015/07/02/introducing-pilothouse-a-robotic-sailboat/)
 * Submarine and marine dynamics inspiration. [Piccard](https://piccard.science/)
 * Animated fish and swim cycle, licensed CC0. [Quaternius Animated Fish Pack](https://quaternius.com/packs/animatedfish.html)
+* Hobie hull impact sound by Michel Baradari. [Water splashes](https://opengameart.org/content/water-splashes) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 * Spectral ocean synthesis. [Tessendorf, Simulating Ocean Water](https://people.computing.clemson.edu/~jtessen/reports/papers_files/simdoc.pdf)
 * Finite-depth orbital motion and pressure. [USACE Automated Coastal Engineering System Technical Reference](https://usace.contentdm.oclc.org/digital/api/collection/p266001coll1/id/2320/download)
 * Depth-specific current data. [NOAA current predictions FAQ](https://tidesandcurrents.noaa.gov/noaacurrents/faq.html)

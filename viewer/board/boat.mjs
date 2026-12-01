@@ -1,3 +1,4 @@
+import {attachHobieBattenTips} from './hobie-batten-tips.mjs';
 import {sailTelltales} from './sail-telltale.mjs';
 import {battenTexturePaths,clothTopology,sailPanelTexture,sailTopology} from './sail-battens.mjs';
 import {vehicleShell} from '../vehicle-assets.mjs';
@@ -979,6 +980,9 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    geo.setAttribute('position',coords);geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
    geo.setIndex(new T.BufferAttribute(panel?sailTopology(rows):clothTopology,1));
    showInLowWaterCapture(mesh(geo,sailMaterial(T,cat,index,telltaleRows,panelTexture,numberMap),pivot)).frustumCulled=false;
+   const battenRows=panel?Array.from({length:rows-2},(_,i)=>i+1):
+     cat?battenTexturePaths(index).map(path=>(rows-1)*(1-path.at(-1)[1])):[];
+   const updateBattens=cat?attachHobieBattenTips(T,pivot,coords,battenRows,index===1):null;
    const boomHinge=new T.Group();pivot.add(boomHinge);
    let outhaul,bail,downhaulBase;
    if(cat&&index===0){
@@ -1001,7 +1005,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      rod([-.055,-.014,-.03],[-.055,.014,-.03],.013,black,boomHinge);
    }
    const tufts=[];
-   return {pivot,geo,coords,boomHinge,bail,vang,downhaul,downhaulBase,outhaul,tufts,telltaleRows,
+   return {pivot,geo,coords,boomHinge,bail,vang,downhaul,downhaulBase,outhaul,tufts,telltaleRows,updateBattens,
      battenRows:panel?rows-2:0};
  });
  const cameraPorts=[];
@@ -1071,7 +1075,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      }
    }
    setPose(s);rudder.rotation.z=-s[7];
-   sails.forEach(({pivot,geo,coords,boomHinge,bail,vang,downhaul,downhaulBase,outhaul,tufts,telltaleRows},m)=>{
+   sails.forEach(({pivot,geo,coords,boomHinge,bail,vang,downhaul,downhaulBase,outhaul,tufts,telltaleRows,updateBattens},m)=>{
      const r=42+2*24*3+m*9;
      sheetMatrix.set(s[r],s[r+1],s[r+2],0,s[r+3],s[r+4],s[r+5],0,s[r+6],s[r+7],s[r+8],0,0,0,0,1);
      pivot.quaternion.setFromRotationMatrix(sheetMatrix);
@@ -1132,6 +1136,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        jibHalyard.quaternion.setFromUnitVectors(stayUp,tangent.normalize());
      }
      coords.needsUpdate=true;geo.computeVertexNormals();
+     updateBattens?.();
      if(faceTails){
        ribbonGravity.set(0,0,-9.81).applyQuaternion(inverse.copy(group.quaternion).invert())
          .applyQuaternion(inverse.copy(pivot.quaternion).invert());

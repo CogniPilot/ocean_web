@@ -875,7 +875,7 @@ export function raceAudio(T){
   }
   function wildlife(kind,distance,pan,underwater,strength){
     if(!enabled||audio.state!=='running'||distance>240)return;
-    if(kind==='fluke slap'){waterSlap(distance,pan,Number(underwater),strength,true);return;}
+    if(kind==='fluke slap'){waterSlap(distance,pan,Number(underwater),strength,'fluke');return;}
     if(kind==='fin'){
       if(!level||distance>12||strength<=0)return;
       const t=audio.currentTime,source=audio.createBufferSource(),band=audio.createBiquadFilter();
@@ -983,24 +983,27 @@ export function raceAudio(T){
     }).finally(()=>{if(loadingWhale===recording)loadingWhale=undefined;});
   }
   const launches=new Map(),entryBuffers=new Map();
+  const hobieImpact='hobie-hull-impact.wav';
   let splashVariant=0;
-  function entryRecording(variant){
-    if(!entryBuffers.has(variant)){
-      const file='hull-entry-'+variant+'.mp3';
-      entryBuffers.set(variant,decodeRecording(file).catch(error=>{
-        entryBuffers.delete(variant);console.warn('Hull entry recording unavailable',file,error);
+  const entryClip=variant=>'hull-entry-'+variant+'.mp3';
+  function entryRecording(file){
+    if(!entryBuffers.has(file)){
+      entryBuffers.set(file,decodeRecording(file).catch(error=>{
+        entryBuffers.delete(file);console.warn('Hull entry recording unavailable',file,error);
       }));
     }
-    return entryBuffers.get(variant);
+    return entryBuffers.get(file);
   }
-  function waterSlap(distance,balance,wet,strength,fluke=false){
+  function prepareHobieSplash(){if(audio&&enabled)void entryRecording(hobieImpact);}
+  function waterSlap(distance,balance,wet,strength,kind='hull'){
+    const fluke=kind==='fluke',hobie=kind==='hobie';
     const reach=fluke?65:27;
     if(!enabled||!level||audio.state!=='running'||distance>reach||!(strength>0))return;
-    const at=audio.currentTime,variant=splashVariant++%2+1;
-    void entryRecording(variant).then(buffer=>{
+    const at=audio.currentTime,variant=hobie?1:splashVariant++%2+1;
+    void entryRecording(hobie?hobieImpact:entryClip(variant)).then(buffer=>{
       if(!buffer||!enabled||!level||audio.state!=='running'||audio.currentTime-at>.28)return;
       const sound=audio.createBufferSource(),pan=audio.createStereoPanner(),gain=audio.createGain(),filter=audio.createBiquadFilter();
-      sound.buffer=buffer;sound.playbackRate.value=(fluke?.69:1.16)+.16*(variant-1);
+      sound.buffer=buffer;sound.playbackRate.value=hobie?1:(fluke?.69:1.16)+.16*(variant-1);
       pan.pan.value=balance;filter.type='lowpass';
       filter.frequency.value=(fluke?8600:11500)*(1-wet)+1250*wet;
       gain.gain.value=(fluke?1.1:.72)*(1-.35*wet)*Math.min(1,strength)/(1+distance/(fluke?13:6))*(1-distance/reach);
@@ -1019,13 +1022,13 @@ export function raceAudio(T){
       let entered=launches.get(id);
       if(!entered){entered=hoistWaterEntry();launches.set(id,entered);}
       // Build the buffers while lowering the loaded cable, before water entry.
-      if(lift.goal===0&&lift.level>.3){entryRecording(1);entryRecording(2);}
+      if(lift.goal===0&&lift.level>.3){entryRecording(entryClip(1));entryRecording(entryClip(2));}
       const clearance=p[2]-.09325*p[11]-surface(p[0],p[1],true);
       if(!entered(lift,clearance))return;
       const dx=p[0]-camera.position.x,dy=p[1]-camera.position.y,dz=p[2]-camera.position.z;
       const distance=Math.hypot(dx,dy,dz),right=camera.matrixWorld.elements,at=audio.currentTime;
       const variant=splashVariant++%2+1;
-      entryRecording(variant).then(buffer=>{
+      entryRecording(entryClip(variant)).then(buffer=>{
         if(!buffer||!enabled||!level||audio.state!=='running'||audio.currentTime-at>.3||launches.get(id)!==entered)return;
         const source=audio.createBufferSource(),pan=audio.createStereoPanner(),gain=audio.createGain(),filter=audio.createBiquadFilter();
         source.buffer=buffer;
@@ -1116,7 +1119,7 @@ export function raceAudio(T){
       if(audio&&audio.state!=='closed')void audio.close().catch(()=>{});
     }};
   let outputFailed=false;
-  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,footstep};
+  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,prepareHobieSplash,footstep};
   for(const [name,mix] of Object.entries(effectsMethods)){
     mixer[name]=(...args)=>{
       if(outputFailed)return;
