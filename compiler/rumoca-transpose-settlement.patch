@@ -1,25 +1,20 @@
 diff --git a/crates/rumoca-ir-solve/src/fmi/static_assertions/scalar_dependencies.rs b/crates/rumoca-ir-solve/src/fmi/static_assertions/scalar_dependencies.rs
-index 38d31ab..95467e3 100644
+index 1e458b1b..cdbd5c53 100644
 --- a/crates/rumoca-ir-solve/src/fmi/static_assertions/scalar_dependencies.rs
 +++ b/crates/rumoca-ir-solve/src/fmi/static_assertions/scalar_dependencies.rs
-@@ -220,6 +220,32 @@ fn transfer(
-             let start = *dst_start as usize;
-             r.get_mut(start..start + count * lanes)?.fill(stable);
-         }
-+        Op::TensorTranspose {
-+            dst_start,
-+            src_start,
-+            rows,
-+            columns,
-+            element_width,
-+            lanes,
-+        } => {
+@@ -355,11 +355,22 @@ fn tensor_kernel(op: &Op, r: &mut [bool]) -> Option<()> {
+             element_width,
+             lanes,
+         } => {
+-            let count = rows
+-                .checked_mul(*columns)?
+-                .checked_mul(*element_width)?
+-                .checked_mul(*lanes)?;
+-            settle_from_ranges(r, &[(*src_start, count)], *dst_start, count)
 +            let width = element_width.checked_mul(*lanes)?;
 +            let count = rows.checked_mul(*columns)?.checked_mul(width)?;
 +            let src = *src_start as usize;
 +            let dst = *dst_start as usize;
-+            // A destination register range may overlap the source. The proof
-+            // must apply the transpose to the original lanes.
 +            let values = r.get(src..src.checked_add(count)?)?.to_vec();
 +            for (index, value) in r
 +                .get_mut(dst..dst.checked_add(count)?)?
@@ -31,66 +26,42 @@ index 38d31ab..95467e3 100644
 +                );
 +                *value = values[source];
 +            }
-+        }
-         Op::MatrixMultiply { .. } | Op::TensorCross { .. } | Op::TensorConcatenate { .. } => {
-             tensor_kernel(op, r)?
++            Some(())
          }
-@@ -417,3 +443,47 @@ pub(in crate::fmi) fn dependency_order(
+         _ => None,
      }
-     Ok((order, levels))
+diff --git a/crates/rumoca-ir-solve/src/fmi/static_assertions/tests.rs b/crates/rumoca-ir-solve/src/fmi/static_assertions/tests.rs
+index ee6a80c4..80182226 100644
+--- a/crates/rumoca-ir-solve/src/fmi/static_assertions/tests.rs
++++ b/crates/rumoca-ir-solve/src/fmi/static_assertions/tests.rs
+@@ -116,8 +116,8 @@ fn runtime_post_commit_and_structured_updates_need_event_iteration() {
+     });
  }
-+
-+#[cfg(test)]
-+mod tests {
-+    use super::*;
-+
-+    #[test]
-+    fn transpose_settles_output_lanes_from_their_own_source() {
-+        // The destination overlaps its source. Each tensor element has two
-+        // trailing scalar values with two lanes apiece.
-+        let parameters = [
-+            true, true, true, true, false, true, true, false, false, false, false, false, true,
-+            false, false, true, true, true, false, false, false, false, true, true,
-+        ];
-+        let program = [
-+            Op::TensorLoad {
-+                dst_start: 0,
-+                input: TensorInputKind::P,
-+                input_start: 0,
-+                count: parameters.len(),
-+                seed_start: None,
-+                lanes: 1,
-+            },
-+            Op::TensorTranspose {
-+                dst_start: 2,
-+                src_start: 0,
-+                rows: 2,
-+                columns: 3,
-+                element_width: 2,
-+                lanes: 2,
-+            },
-+            Op::StoreOutputRange {
-+                start: 2,
-+                count: parameters.len(),
-+                stride: 1,
-+            },
-+        ];
-+        let settled = program_outputs(&SolvePureCallTable::default(), &program, &[], &parameters);
-+        let expected = [0, 2, 4, 1, 3, 5]
-+            .into_iter()
-+            .flat_map(|index| parameters[index * 4..(index + 1) * 4].iter().copied())
-+            .collect::<Vec<_>>();
-+        assert_eq!(settled, Some(expected));
-+    }
-+}
+
+-/// Whole-tensor kernels settle exactly when every operand element settles; a
+-/// state operand anywhere in a range keeps the result unsettled.
++/// Arithmetic and concatenation require settled operand ranges. A transpose
++/// preserves the settled status of each source coordinate.
+ #[test]
+ fn tensor_kernels_settle_from_their_complete_operand_ranges() {
+     use crate::{TensorConcatenateSource, TensorInputKind};
+@@ -206,7 +206,7 @@ fn tensor_kernels_settle_from_their_complete_operand_ranges() {
+     assert_eq!(
+         settled,
+         Some(vec![
+-            false, true, true, false, true, true, true, true, false, false, false, false,
++            false, true, true, false, true, true, true, true, true, true, false, true,
+         ])
+     );
+ }
 diff --git a/crates/rumoca-ir-solve/src/structural_pattern.rs b/crates/rumoca-ir-solve/src/structural_pattern.rs
-index f29edc1..5306f2f 100644
+index f29edc1d..5306f2f1 100644
 --- a/crates/rumoca-ir-solve/src/structural_pattern.rs
 +++ b/crates/rumoca-ir-solve/src/structural_pattern.rs
 @@ -3475,7 +3475,12 @@ fn disjoint_register_ranges(
      first + first_count as u64 <= second || second + second_count as u64 <= first
  }
- 
+
 -fn transpose_source_offset(index: usize, rows: usize, columns: usize, value_width: usize) -> usize {
 +pub(crate) fn transpose_source_offset(
 +    index: usize,

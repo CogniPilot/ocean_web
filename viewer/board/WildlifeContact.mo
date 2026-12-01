@@ -23,7 +23,7 @@ algorithm
     if a[1]>.5 and a[1]<2.5 and dx*dx+dy*dy<(hullLength*.5+6.5)^2 and abs(dz)<6+draft then
       c:=cos(a[5]);s:=sin(a[5]);cp:=cos(a[6]);sp:=sin(a[6]);cr:=cos(a[9]);sr:=sin(a[9]);
       frame:=SwimmerCollision.worldFrame(a[5],a[6],a[9]);
-      frames:=SwimmerCollision.skinFrames(a[1]<1.5,articulation[k,:]);
+      frames:=SwimmerCollision.skinFrames(a[1]<1.5,articulation[k,:],articulation[k,4]);
       best:=0;nx:=0;ny:=0;armE:=0;armN:=0;
       for h in 1:(if spacing>0 then 2 else 1) loop
         across:=(3-2*h)*spacing;

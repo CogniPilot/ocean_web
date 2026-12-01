@@ -1019,6 +1019,7 @@ export function raceAudio(T){
     }
     return entryBuffers.get(file);
   }
+  function prepareHobieSplash(){if(audio&&enabled)void entryRecording(hobieImpact);}
   function waterSlap(distance,balance,wet,strength,kind='hull'){
     const fluke=kind==='fluke',hobie=kind==='hobie';
     const reach=fluke?65:27;
@@ -1143,7 +1144,7 @@ export function raceAudio(T){
       if(audio&&audio.state!=='closed')void audio.close().catch(()=>{});
     }};
   let outputFailed=false;
-  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,footstep};
+  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,prepareHobieSplash,footstep};
   for(const [name,mix] of Object.entries(effectsMethods)){
     mixer[name]=(...args)=>{
       if(outputFailed)return;

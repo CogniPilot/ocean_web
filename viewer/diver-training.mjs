@@ -14,16 +14,23 @@ export const diverTask={id:'diver',label:'Scuba diver',plant:'ScubaDiverOpenWate
   summary:'Train the swimmer to follow translation and attitude commands while maintaining trim.'};
 
 export async function diverTrainingView(canvas,signal,onStatus){
-  const {trainingView}=await import('./diver-training-view.mjs');
+  const {trainingView,diverOverviewLanes}=await import('./diver-training-view.mjs');
   if(signal.aborted)return;
   const view=await trainingView(globalThis.THREE,canvas,signal,onStatus);
   if(!view||signal.aborted)return;
   const playback=document.getElementById('trainingPlayback');
-  const recorded=playback.querySelector('[value=replay]'),replay=trainingReplay();
-  let raf,latest;
+  const recorded=playback.querySelector('[value=replay]'),replay=trainingReplay(diverOverviewLanes);
+  let raf,latest,selected=-1;
   function play(now){
-    const rows=replay.sample(now);if(rows)view.frames(rows);
+    const rows=replay.sample(now,selected);if(rows)view.frames(rows);
     raf=requestAnimationFrame(play);
+  }
+  function syncPlayback(){
+    recorded.disabled=!replay.available(selected);
+    if(recorded.disabled&&playback.value==='replay'){
+      playback.value='live';cancelAnimationFrame(raf);replay.stop();
+    }
+    if(playback.value==='live'&&latest)view.frames(latest);
   }
   playback.value='live';recorded.disabled=true;
   playback.addEventListener('change',()=>{
@@ -34,7 +41,13 @@ export async function diverTrainingView(canvas,signal,onStatus){
   signal.addEventListener('abort',()=>{cancelAnimationFrame(raf);replay.clear();},{once:true});
   return {frames(data){
     latest=data.frames;
-    if(data.phase!=='sizing'){replay.record(latest,data.batchSeconds);recorded.disabled=!replay.available();}
-    if(playback.value==='live')view.frames(latest);
-  },focus:view.focus,magnify:view.magnify,overlay:view.overlay};
+    if(data.phase!=='sizing')replay.record(latest,data.batchSeconds,selected);
+    syncPlayback();
+  },focus(i){
+    if(i===selected)return;
+    selected=i;replay.stop();view.focus(i);syncPlayback();
+    if(playback.value==='replay'){
+      const rows=replay.sample(performance.now(),selected);if(rows)view.frames(rows);
+    }
+  },magnify:view.magnify,overlay:view.overlay};
 }
