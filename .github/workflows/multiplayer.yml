@@ -33,3 +33,16 @@ jobs:
       - run: node scripts/check-vehicle-catalog.mjs
       - run: node scripts/check-fleet-drone.mjs
       - run: node scripts/check-fleet-browser.cjs ${{ matrix.engine }}
+      - name: Verify direct play and TURN fallback
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends coturn
+          turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=43478 \
+            --realm=fleet-test --lt-cred-mech --user=fleet-test:fleet-test-password \
+            --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 \
+            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$RUNNER_TEMP/ocean-test-turn.log" 2>&1 &
+          turn_pid=$!
+          trap 'kill "$turn_pid" 2>/dev/null || true' EXIT
+          OCEAN_TEST_TURN_URL='turn:127.0.0.1:43478?transport=tcp' node scripts/check-fleet-browser.cjs chromium

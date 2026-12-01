@@ -92,6 +92,6 @@ export function observeDirectory({signal,onList,getFleet}){
   }
   refresh();
   if(globalThis.crypto?.subtle)void import('./vendor/trystero.mjs').then(module=>{
-    events=module;if(!signal.aborted)for(const address of fleetRelays.slice(0,2))connect(address);
+    events=module;if(!signal.aborted)for(const address of fleetRelays)connect(address);
   }).catch(()=>{});
 }
