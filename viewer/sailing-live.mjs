@@ -60,7 +60,7 @@ import {oceanVehicles,vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs
 import {validRoomName} from './vendor/names.js';
 import {namedRoomId,observeDirectory,privateRoom,publicChannel,publicRoom,validFleetRoom} from './fleet-directory.mjs';
 import {reserveFleetSeat} from './fleet-seat.mjs';
-import {fleet,loadFleetTurn} from "./fleet.mjs";
+import {fleet} from "./fleet.mjs";
 const $=id=>document.getElementById(id);
 const renderInterval=1000/30,knotsPerMetrePerSecond=3600/1852;
 const objectDrawRange=5500,longSwell='1.5';
@@ -1227,7 +1227,7 @@ async function run(saved=readReset(),carried){
     $('online').textContent=lobbyEndpoint&&!namedRoom?'Finding a seat…':'Joining…';
     try{
       const endpoint=document.querySelector('meta[name="ocean-turn-endpoint"]')?.content;
-      const [transport,turn]=await Promise.all([import('./vendor/trystero.mjs'),loadFleetTurn(endpoint)]);
+      const transport=await import('./vendor/trystero.mjs');
       if(signal.aborted||attempt!==joinAttempt)return;
       const reservation=landingSeat??(lobbyEndpoint&&!namedRoom?await reserveFleetSeat(lobbyEndpoint,roomName,preferredFleet):null);
       landingSeat=null;
@@ -1237,12 +1237,11 @@ async function run(saved=readReset(),carried){
         watchSeat(seat);
         preferredFleet=seat.fleet;
         history.replaceState(history.state,'',joinRoomLink(url,roomName,preferredFleet));
-        if(seat.servers.length){turn.servers=seat.servers;turn.unavailable=false;}
       }
       const label=namedRoom?.name??(seat||preferredFleet>1?roomName+' · Fleet '+preferredFleet:roomName);
       const channel=namedRoom?.channel??seat?.channel??(roomName===publicRoom?publicChannel(preferredFleet):roomName);
       if(privateRoom(roomName)&&!namedRoom?.channel)throw Error('Enter the server password from the main menu.');
-      remote.join(transport,label,{...turn,locked:privateRoom(roomName)&&!namedRoom?.host},channel);
+      remote.join(transport,label,{endpoint,servers:seat?.servers,locked:privateRoom(roomName)&&!namedRoom?.host},channel);
       advertiseFleet();
       restoreNpcRoster();
       $('invite').hidden=false;

@@ -23,22 +23,20 @@ const dronePoseFloats=13,poseFormat=2;
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000;
 
-export async function loadFleetTurn(endpoint){
-  if(!endpoint)return {};
+async function loadFleetTurn(endpoint){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4000);
   try{
     const response=await fetch(endpoint,{signal:controller.signal,cache:'no-store',credentials:'omit'});
-    if(!response.ok)return {unavailable:true};
+    if(!response.ok)return [];
     const payload=await response.json(),iceServers=payload?.iceServers??payload;
-    if(!Array.isArray(iceServers))return {unavailable:true};
-    const servers=iceServers.flatMap(server=>{
+    if(!Array.isArray(iceServers))return [];
+    return iceServers.flatMap(server=>{
       if(typeof server?.username!=='string'||!server.username||
         typeof server.credential!=='string'||!server.credential)return [];
       const urls=[].concat(server.urls).filter(url=>typeof url==='string'&&/^turns?:[^\s]+$/i.test(url));
       return urls.length?[{urls,username:server.username,credential:server.credential}]:[];
     });
-    return servers.length?{servers}:{unavailable:true};
-  }catch{return {unavailable:true};}
+  }catch{return [];}
   finally{clearTimeout(timer);}
 }
 
@@ -413,14 +411,18 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     connectionIssue='';
     waitingForPrivateHost=Boolean(turn.locked);
     const config={appId:'pelagic-sailing-v1',relayConfig:{urls:relays}};
-    if(turn.servers)config.turnConfig=turn.servers;
+    if(turn.servers?.length)config.loadTurnServers=async()=>turn.servers;
+    else if(turn.endpoint){
+      let pending;
+      config.loadTurnServers=()=>pending??=(loadFleetTurn(turn.endpoint).finally(()=>{pending=null;}));
+    }
     let active;
     active=room=joinFleetRoom(transport,config,channel,{
       onJoinError({error,peerId}){
         if(!active||room!==active||participants.has(peerId)||!String(error).includes('after exchanging SDP'))return;
         const firstFailure=!failedPeers.has(peerId);
         failedPeers.set(peerId,performance.now()+60000);
-        connectionIssue=turn.servers?'Peer found · Connection failed. Retrying…':
+        connectionIssue=config.loadTurnServers?'Peer found · Connection failed. Retrying…':
           'Peer found · Direct connection failed. Try Firefox on Android or connect both devices to the same Wi-Fi.';
         report();
         if(firstFailure)active.recover(12000);
