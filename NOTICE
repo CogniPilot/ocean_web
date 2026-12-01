@@ -147,8 +147,9 @@ are listed in viewer/assets/red-sea/ATTRIBUTION.md.
 Abyss tentacle mesh, rig and animations from the Quaternius Pirate Kit, CC0 1.0. Ocean Web refines the mesh and animates two arms along the cave passage. The skin and sucker material uses an ImageGen-derived color atlas with matching normal and roughness maps.
 https://quaternius.com/packs/piratekit.html
 
-The scuba diver uses the adult male humanoid rig and body mesh from Quaternius's
-Universal Base Characters (Standard), CC0 1.0. Ocean Web adds the wetsuit,
+The scuba diver uses the adult male humanoid rig, body, eyes, eyebrows, and skin
+and eye textures from Quaternius's Universal Base Characters (Standard), CC0 1.0.
+Ocean Web adds the wetsuit,
 breathing apparatus, tank, fins, buoyancy vest and swimming pose and motion.
 https://quaternius.com/packs/universalbasecharacters.html
 https://creativecommons.org/publicdomain/zero/1.0/

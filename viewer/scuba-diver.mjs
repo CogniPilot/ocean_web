@@ -306,7 +306,7 @@ function dressedRig(T,asset,physics,playSound,training=false){
   const palmBlend=[0,0];
   function pose(phase,effort=1,breath=phase/(Math.PI*5),time=phase/3.8,surfaceTrim=0,venting=surfaceTrim<.98,surfaceZ=Infinity,ground=0,bedHeight,joints=null,footLoad=null,lateral=null,axial=null){
     const trim=ground>0?T.MathUtils.clamp(surfaceTrim,0,1):0,treadBlend=0;
-    group.getWorldQuaternion(orientation);
+    if(!training)group.getWorldQuaternion(orientation);
     if(joints)trimFrame.quaternion.copy(links.torso.quaternion);
     else trimFrame.quaternion.setFromAxisAngle(port,-Math.PI/2*trim);
     trimFrame.position.set(0,0,0);
@@ -379,7 +379,7 @@ function dressedRig(T,asset,physics,playSound,training=false){
       // Translate the complete skeleton (including the eye) by the measured sole contact.
       trimFrame.position.addScaledVector(soleUp.copy(up).applyQuaternion(orientation),ground*shift);
     }
-    if(!exhaust){group.updateMatrixWorld(true);return;}
+    if(!exhaust){if(!training)group.updateMatrixWorld(true);return;}
     for(let i=0;i<2;i++)head.localToWorld(vents[i].copy(ventLocal[i]));
     exhaust.update(vents,time,breath,strength,venting,surfaceZ);
   }

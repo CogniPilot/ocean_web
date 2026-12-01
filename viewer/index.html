@@ -230,6 +230,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #vehiclePicker select,#launchFleet{width:100%;min-height:44px}
 #fleetDirectoryStatus,#fleetLaunchStatus{display:block;margin-top:5px}
 #launchFleet{margin-top:14px;background:#9adbd2;color:#102b35;font-weight:650}
+#showPlayerNames{position:fixed;z-index:8;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);min-height:44px;touch-action:manipulation;border:1px solid #82b7b6;border-radius:6px;background:#103540;color:#effdf9;padding:0 12px;cursor:pointer}
+#showPlayerNames[aria-pressed=true]{background:#24545e}
 </style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
   <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
     <progress id="startupProgress" max="1" value="0" aria-label="Loading simulator"></progress>
@@ -237,6 +239,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   </div>
 </section>
 <canvas id="view" tabindex="0" aria-label="Interactive ocean simulation"></canvas>
+<button type="button" id="showPlayerNames" aria-controls="tabRoster" aria-keyshortcuts="Tab" aria-pressed="false" hidden>Players</button>
 <section class="hud-panel" id="tabRoster" aria-labelledby="tabRosterTitle" hidden>
   <h2 id="tabRosterTitle">Players &amp; NPCs</h2>
   <table><thead><tr><th scope="col">Name</th><th scope="col">Model</th><th scope="col">Control policy</th></tr></thead><tbody id="tabFleetEntries"></tbody></table>
@@ -470,6 +473,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="control-fields">
 <div class="control-row">
 <label class="control-select"><span>Room name</span><input type="text" id="roomName" value="regatta" maxlength="64" size="10" spellcheck="false" autocomplete="off"></label>
+<label class="control-select"><span>Player name</span><input id="playerName" type="text" maxlength="24" autocomplete="nickname" placeholder="Automatic"></label>
 <button id="multiplayer" type="button" aria-pressed="false">Multiplayer</button>
 <button id="invite" type="button" hidden>Copy room link</button>
 <button id="showRoomQr" type="button" aria-haspopup="dialog" aria-controls="roomQrDialog">Show room QR</button>
@@ -501,7 +505,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <p id="subKeys" hidden>↑/↓ pitch the bow · ←/→ or A/D yaw · W/S forward/back · Q/E strafe · R/F rise/dive · Release pitch to hold the angle · V view · Z lamp · X sonar map · C DVL rays</p>
 <p id="flightKeys" hidden>RDD2 · W/S forward/back · A/D yaw · Q/E strafe · R/F climb/descend · Z flight mode · X lights · Shift+C arm/disarm</p>
 <p id="sailKeys" data-boat>A/D steer · W eases the sheets · S hauls them in.</p>
-<p>Hold Shift for faster vehicle control or Ctrl for finer control. P pauses or resumes the simulation, V cycles cameras, M opens the map, and Enter opens room chat. Hold Tab in the game view to see player names.</p>
+<p>Hold Shift for faster vehicle control or Ctrl for finer control. P pauses or resumes the simulation, V cycles cameras, M opens the map, and Enter opens room chat. Hold Tab in the game view or use Players to show nameplates.</p>
 <p>External camera · Numpad 8/2 forward/back, 4/6 left/right, 9/3 up/down. Hold Shift to fly faster, drag to look around, and press Home to return to the vehicle.</p>
 <button type="button" id="closeKeyboardHelp">Close shortcuts</button>
 </div></details>
@@ -512,7 +516,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <button type="button" id="resetSimulation" title="Choose a spawn point">Respawn</button>
 <button type="button" id="fleetButton">Invite a friend</button>
 <button id="openChat" type="button" aria-controls="roomChat" aria-keyshortcuts="Enter" hidden>Chat</button>
-<button type="button" id="mainMenu">Main menu</button></div>
+<button type="button" id="mainMenu">Main menu</button>
+<button type="button" data-about-ocean aria-haspopup="dialog" aria-controls="aboutOcean">About</button></div>
 <div id="hudCustomize" hidden>
 <button type="button" id="openGroundStation" aria-haspopup="dialog" aria-controls="groundStation" hidden>Ground station</button>
 <details id="droneSensors" class="control-pane" hidden>
@@ -615,13 +620,25 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label for="fleetPassword" id="fleetPasswordLabel" hidden>Password <input id="fleetPassword" type="password" maxlength="128" autocomplete="off"></label>
 <output id="fleetDirectoryStatus" aria-live="polite"></output></fieldset>
 <form method="dialog">
+<label id="entryPlayerNameLabel" for="entryPlayerName" hidden>Player name <input id="entryPlayerName" type="text" maxlength="24" autocomplete="nickname" placeholder="Automatic"></label>
 <label for="vehicleType">Vehicle type</label>
 <select id="vehicleType"></select>
 <div id="entrySpawnFields" hidden><label for="entrySpawn">Spawn point</label>
 <div class="entry-spawn-row"><select id="entrySpawn"></select><button type="button" id="entryMapOpen" aria-haspopup="dialog" aria-controls="entryMap">Choose on map</button></div></div>
 <button id="launchFleet" type="submit">Start simulation</button>
 <button id="entryModelTraining" type="button" aria-haspopup="dialog" aria-controls="modelTraining">Model training</button>
+<button type="button" data-about-ocean aria-haspopup="dialog" aria-controls="aboutOcean">About</button>
 </form><output id="fleetLaunchStatus" aria-live="polite"></output>
+</dialog>
+<dialog id="aboutOcean" class="hud-panel" aria-labelledby="aboutOceanTitle">
+  <header><h2 id="aboutOceanTitle">About Ocean Web</h2><form method="dialog"><button type="submit" autofocus>Close</button></form></header>
+  <h3>Thank you</h3>
+  <ul>
+    <li>Quaternius for the base character models, rigs, and animations used by the diver and marine life. <a href="https://quaternius.com/packs/universalbasecharacters.html" target="_blank" rel="noopener">Character pack</a></li>
+    <li>Olivier Bérubé, Kevin MacLeod, and Bryan Teoh for the radio music, and Brett VanDonsel for guitar on <cite>Maccary Bay</cite>. <a href="./NOTICE" target="_blank" rel="noopener">Track credits and licenses</a></li>
+    <li>The University of Iowa’s IIHR Wave Basin team for the measurements used in the ONR Tumblehome wave basin comparison. <a href="https://iihr.uiowa.edu/facilities-and-resources/wave-basin-and-towing-tank" target="_blank" rel="noopener">IIHR Wave Basin</a></li>
+    <li>The University of Auckland’s Yacht Research Unit and Twisted Flow Wind Tunnel team for publishing the sail pressure measurements that our comparison uses. <a href="./yru-tunnel.html" target="_blank" rel="noopener">Wind tunnel comparison</a></li>
+  </ul>
 </dialog>
 <dialog class="hud-panel" id="entryMap" aria-labelledby="entryMapTitle"><div class="entry-map-header"><h2 id="entryMapTitle">Choose a spawn point</h2><button type="button" id="entryMapBack" autofocus>Back</button></div>
 <canvas id="entryMapCanvas" tabindex="0" aria-label="Spawn map. Select a pin, drag or use arrow keys to pan, and pinch or use plus and minus to zoom."></canvas>
