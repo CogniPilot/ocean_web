@@ -63,7 +63,11 @@ steering, sheet and trim inputs, the maximum position difference was
 0.033 mm, the maximum attitude difference was 0.00013°, and the maximum
 vertical buoyancy difference was 0.038 N. The same three-pair limit check
 against `abe10e1` measured median step-cost ratios of 0.86 with wakes off
-and 0.84 with wakes on.
+and 0.84 with wakes on. The rebuild from the pinned compiler and
+`compiler/sailing-solver.toml` measured 0.96 and 0.87 respectively. The
+rebuilt sloop measured 0.70 in its paired comparison. Over the sloop's
+400 measured steps, its position differed by at most 0.029 mm from the
+previous solver.
 
 
 ## Published integrated Hobie scene
