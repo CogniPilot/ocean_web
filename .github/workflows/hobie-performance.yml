@@ -1,6 +1,7 @@
 name: Physics performance
 on:
   pull_request:
+    types: [opened, reopened, synchronize, closed]
   workflow_dispatch:
     inputs:
       baseline:
@@ -9,8 +10,12 @@ on:
         default: main
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('manual-{0}', github.run_id) }}
+  cancel-in-progress: true
 jobs:
   compare:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -49,6 +54,7 @@ jobs:
           path: build/hobie-performance.json
           if-no-files-found: ignore
   models:
+    if: github.event.action != 'closed'
     name: Compare ${{ matrix.suite }} physics
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -108,6 +114,7 @@ jobs:
           path: build/model-performance.json
           if-no-files-found: ignore
   npc-laps:
+    if: github.event.action != 'closed'
     name: Score Hobie NPC laps (${{ matrix.wind }} wind)
     runs-on: ubuntu-latest
     timeout-minutes: 15
