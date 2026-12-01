@@ -67,7 +67,13 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
       globalThis.RTCPeerConnection=class extends NativePeer{
         constructor(config){
           super(relayOnly?{...config,iceTransportPolicy:'relay'}:config);
+          this.usesTurn=config.iceServers.some(server=>[server.urls].flat().some(url=>/^turns?:/.test(url)));
+          this.directExchangedBeforeTurn=connections.some(pc=>!pc.usesTurn&&pc.didSetRemoteDescription);
           connections.push(this);
+        }
+        async setRemoteDescription(description){
+          await super.setRemoteDescription(description);
+          this.didSetRemoteDescription=true;
         }
       };
     },{host,reachable,relayOnly});
@@ -127,9 +133,10 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
       const channel=await namedRoomChannel(id,password);
       window.received=[];
       window.joinErrors=[];
+      window.turnRequests=0;
       window.fleet=joinFleetRoom(transport,{
         appId:'ocean-fleet-ci',relayConfig:{urls:fleetRelays,warnOnRelayFailure:false},
-        ...(turn?{turnConfig:[turn]}:{})
+        ...(turn?{loadTurnServers:async()=>{turnRequests++;return [turn];}}:{})
       },channel,
         {onJoinError({error}){window.joinErrors.push(String(error));}});
       window.peers=new Set();
@@ -165,6 +172,13 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
       }
       return false;
     },relayOnly)));
+    if(turn)for(const page of [first,second]){
+      assert.equal(await page.evaluate(()=>turnRequests),relayOnly?1:0,'TURN credentials should be requested only for the fallback');
+      const attempts=await page.evaluate(()=>testConnections.filter(pc=>pc.usesTurn)
+        .map(pc=>pc.directExchangedBeforeTurn));
+      if(relayOnly)assert.deepEqual(attempts,[true],'exactly one TURN attempt should follow a direct exchange');
+      else assert.deepEqual(attempts,[],'direct success should avoid configuring a TURN connection');
+    }
     await second.evaluate(()=>fleet.leave());
     await second.close();
     // Closing the page also releases transport resources if the engine

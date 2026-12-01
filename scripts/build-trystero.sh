@@ -4,6 +4,11 @@ cd "$(dirname "$0")/.."
 work=build/trystero-refresh
 npm install --prefix "$work" --no-save --no-package-lock \
   esbuild@0.27.4 @trystero-p2p/nostr@0.25.3 @noble/secp256k1@3.1.0
+turn_patch=tools/peers/trystero-turn-fallback.patch
+turn_dir="$work/node_modules/@trystero-p2p/core/dist"
+if ! git apply --reverse --check --directory "$turn_dir" "$turn_patch" 2>/dev/null; then
+  git apply --directory "$turn_dir" "$turn_patch"
+fi
 node --input-type=module - "$work" <<'JS'
 import {readFileSync,writeFileSync} from 'node:fs';
 const work=process.argv[2];

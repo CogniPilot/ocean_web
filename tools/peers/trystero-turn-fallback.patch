@@ -1,0 +1,248 @@
+--- a/signal-handler.mjs
++++ b/signal-handler.mjs
+@@ -4,6 +4,7 @@
+ import { getConnectedPeerHealth } from "./shared-peer.mjs";
+ //#region src/signal-handler.ts
+ const offerPostAnswerTtlMs = 23333;
++const directIceTimeoutMs = 7500;
+ const offerIdSize = 12;
+ const disconnectedPeerGraceMs = 7533;
+ const answeringTtlMs = 23333;
+@@ -38,6 +39,8 @@
+ 	offerSdp: null,
+ 	offerInitPromise: null,
+ 	offerAnswered: false,
++	retryWithTurn: null,
++	offerWithTurn: false,
+ 	offerRelays: [],
+ 	offerSignalRelays: [],
+ 	offerSignalBacklog: [],
+@@ -47,15 +50,20 @@
+ 	connectedPeerUnhealthySinceMs: null,
+ 	answeringExpiryTimer: null,
+ 	answeringPeer: null,
++	answeringWithTurn: false,
+ 	answerSent: false,
+ 	connectionErrorReported: false,
+ 	pendingCandidates: {}
+ });
+ const hasTurnServer = (config) => {
+-	return [...config.turnConfig ?? [], ...config.rtcConfig?.iceServers ?? []].some(({ urls }) => {
++	return !!config.loadTurnServers || [...config.turnConfig ?? [], ...config.rtcConfig?.iceServers ?? []].some(({ urls }) => {
+ 		return (Array.isArray(urls) ? urls : [urls]).some((url) => /^turns?:/i.test(url));
+ 	});
+ };
++const withTurnServers = async (config) => ({
++	...config,
++	turnConfig: await config.loadTurnServers?.() ?? config.turnConfig
++});
+ const getSdpExchangeConnectionError = (peerId, config) => `could not connect to peer ${peerId} after exchanging SDP; ${hasTurnServer(config) ? "check that your TURN server URLs and credentials are reachable by both peers" : "configure TURN servers with turnConfig or rtcConfig.iceServers"}`;
+ const reportSdpExchangeConnectionFailure = (ctx, state, peerId) => {
+ 	if (ctx.isLeaving() || state.connectedPeer || state.connectionErrorReported) return;
+@@ -78,6 +86,7 @@
+ 	if (state.answeringPeer === peer) {
+ 		state.answeringExpiryTimer = resetTimer(state.answeringExpiryTimer);
+ 		state.answeringPeer = null;
++		state.answeringWithTurn = false;
+ 		state.answerSent = false;
+ 		updateStatus(state);
+ 	}
+@@ -109,6 +118,7 @@
+ };
+ const resetOfferState = (state, offerPool) => {
+ 	const previousOfferAnswered = state.offerAnswered;
++	const previousOfferWithTurn = state.offerWithTurn;
+ 	state.offerExpiryTimer = resetTimer(state.offerExpiryTimer);
+ 	state.offerInitPromise = null;
+ 	state.offerRelays.forEach((_, relayId) => clearOfferRelay(state, relayId));
+@@ -116,7 +126,9 @@
+ 	state.offerSignalRelays = [];
+ 	state.offerRelayTimers = [];
+ 	state.offerSignalBacklog = [];
+-	if (state.offerPeer && state.offerPeer !== state.connectedPeer) if (previousOfferAnswered || hasRemoteDescription(state.offerPeer)) {
++	state.retryWithTurn = null;
++	state.offerWithTurn = false;
++	if (state.offerPeer && state.offerPeer !== state.connectedPeer) if (previousOfferWithTurn || previousOfferAnswered || hasRemoteDescription(state.offerPeer)) {
+ 		if (!state.offerPeer.isDead) state.offerPeer.destroy();
+ 	} else offerPool.recycle(state.offerPeer);
+ 	state.offerPeer = null;
+@@ -131,7 +143,7 @@
+ 	state.answeringExpiryTimer = setTimeout(() => {
+ 		const current = ctx.peerStates[peerId];
+ 		if (!current || current.connectedPeer || current.answeringPeer !== peer) return;
+-		if (current.answerSent) reportSdpExchangeConnectionFailure(ctx, current, peerId);
++		if (current.answerSent && (!ctx.config.loadTurnServers || current.answeringWithTurn)) reportSdpExchangeConnectionFailure(ctx, current, peerId);
+ 		peer.destroy();
+ 		clearAnswering(current, peer);
+ 		ctx.checkDeactivate();
+@@ -165,9 +177,24 @@
+ 	});
+ 	if (state.offerInitPromise) return state.offerInitPromise;
+ 	state.offerInitPromise = (async () => {
+-		const firstOffer = (await ctx.offerPool.checkout(1, false, ctx.encryptOffer))[0];
++		let fallbackPeer = null;
++		if (state.offerWithTurn) {
++			const config = await withTurnServers(ctx.config);
++			if (ctx.isLeaving() || !state.offerWithTurn) throw mkErr("TURN retry was cancelled");
++			fallbackPeer = ctx.initPeer(true, config);
++		}
++		const firstOffer = fallbackPeer
++			? { peer: fallbackPeer, offer: await ctx.encryptOffer(fallbackPeer).catch((error) => {
++				fallbackPeer.destroy();
++				throw error;
++			}) }
++			: (await ctx.offerPool.checkout(1, false, ctx.encryptOffer))[0];
+ 		if (!firstOffer) throw mkErr("failed to allocate offer peer");
+ 		const { peer, offer } = firstOffer;
++		if (fallbackPeer && (ctx.isLeaving() || !state.offerWithTurn)) {
++			peer.destroy();
++			throw mkErr("TURN retry was cancelled");
++		}
+ 		state.offerPeer = peer;
+ 		state.offerId = genId(offerIdSize);
+ 		state.offerSdp = offer;
+@@ -177,6 +204,10 @@
+ 		updateStatus(state);
+ 		const onOfferPeerClosedOrError = () => {
+ 			if (state.offerPeer === peer && !state.connectedPeer) {
++				if (state.offerAnswered && state.retryWithTurn) {
++					state.retryWithTurn();
++					return;
++				}
+ 				if (state.offerAnswered) reportSdpExchangeConnectionFailure(ctx, state, peerId);
+ 				resetOfferState(state, ctx.offerPool);
+ 			}
+@@ -238,25 +269,50 @@
+ 		peerId: selfId,
+ 		offerId: offerInfo.offerId,
+ 		offer: offerInfo.offer,
++		...state.offerWithTurn ? { turnFallback: true } : {},
+ 		...ctx.isPassive ? { passive: true } : {}
+ 	}));
+ 	didSendOffer = true;
+ 	state.offerSignalBacklog.forEach((signal) => state.offerSignalRelays[relayId]?.(signal));
+ };
+-const handleOffer = async (ctx, relayId, peerId, offer, offerId, hasOutgoingOfferHint, signalPeer) => {
++const handleOffer = async (ctx, relayId, peerId, offer, offerId, hasOutgoingOfferHint, signalPeer, turnFallback) => {
+ 	const state = getState(ctx.peerStates, peerId);
+-	if (state.answeringPeer || state.offerAnswered) return;
+-	const hasTrackedOutgoingOffer = Boolean(state.offerPeer || state.offerRelays.some(Boolean));
+-	if ((hasTrackedOutgoingOffer || hasOutgoingOfferHint) && selfId < peerId) return;
+-	if (hasTrackedOutgoingOffer) resetOfferState(state, ctx.offerPool);
+-	const answerPeer = ctx.initPeer(false, ctx.config);
++	if (state.offerAnswered || state.answeringPeer && (!turnFallback || state.answeringWithTurn)) return;
++	const hasTrackedOutgoingOffer = () => Boolean(state.offerPeer || state.offerRelays.some(Boolean));
++	if ((hasTrackedOutgoingOffer() || hasOutgoingOfferHint) && selfId < peerId) return;
++	let plainOffer;
++	try {
++		plainOffer = await ctx.toPlain({ type: "offer", sdp: offer });
++	} catch {
++		ctx.onJoinError?.({
++			error: "incorrect room password when decrypting offer",
++			appId: ctx.appId,
++			peerId,
++			roomId: ctx.roomId
++		});
++		return;
++	}
++	const config = turnFallback ? await withTurnServers(ctx.config) : ctx.config;
++	if (ctx.isLeaving() || state.connectedPeer || state.offerAnswered ||
++		state.answeringPeer && (!turnFallback || state.answeringWithTurn)) return;
++	const outgoing = hasTrackedOutgoingOffer();
++	if (outgoing && selfId < peerId) return;
++	if (state.answeringPeer) {
++		const directPeer = state.answeringPeer;
++		clearAnswering(state, directPeer);
++		directPeer.destroy();
++	}
++	if (outgoing) resetOfferState(state, ctx.offerPool);
++	const answerPeer = ctx.initPeer(false, config);
+ 	state.answeringPeer = answerPeer;
++	state.answeringWithTurn = turnFallback;
+ 	state.answerSent = false;
+ 	state.connectionErrorReported = false;
+ 	scheduleAnsweringExpiry(ctx, state, peerId, answerPeer);
+ 	updateStatus(state);
+ 	const onAnswerPeerClosedOrError = () => {
+-		if (state.answeringPeer === answerPeer && !state.connectedPeer && state.answerSent) reportSdpExchangeConnectionFailure(ctx, state, peerId);
++		if (state.answeringPeer === answerPeer && !state.connectedPeer && state.answerSent &&
++			(!ctx.config.loadTurnServers || state.answeringWithTurn)) reportSdpExchangeConnectionFailure(ctx, state, peerId);
+ 		clearAnswering(state, answerPeer);
+ 		ctx.disconnectPeer(answerPeer, peerId);
+ 		ctx.checkDeactivate();
+@@ -266,22 +322,6 @@
+ 		close: onAnswerPeerClosedOrError,
+ 		error: onAnswerPeerClosedOrError
+ 	});
+-	let plainOffer;
+-	try {
+-		plainOffer = await ctx.toPlain({
+-			type: "offer",
+-			sdp: offer
+-		});
+-	} catch {
+-		clearAnswering(state, answerPeer);
+-		ctx.onJoinError?.({
+-			error: "incorrect room password when decrypting offer",
+-			appId: ctx.appId,
+-			peerId,
+-			roomId: ctx.roomId
+-		});
+-		return;
+-	}
+ 	if (answerPeer.isDead) {
+ 		clearAnswering(state, answerPeer);
+ 		return;
+@@ -327,7 +367,7 @@
+ 	}
+ 	targetPeer.signal(plainCandidate);
+ };
+-const handleAnswer = async (ctx, relayId, peerId, answer, offerId, peer) => {
++const handleAnswer = async (ctx, relayId, peerId, answer, offerId, peer, signalPeer) => {
+ 	let plainAnswer;
+ 	try {
+ 		plainAnswer = await ctx.toPlain({
+@@ -354,7 +394,26 @@
+ 		const state = ctx.peerStates[peerId];
+ 		if (!state || !state.offerPeer || state.offerAnswered || offerId && state.offerId && offerId !== state.offerId || state.offerPeer.isDead) return;
+ 		state.offerAnswered = true;
+-		scheduleOfferExpiry(ctx, state, peerId, offerPostAnswerTtlMs);
++		if (ctx.config.loadTurnServers && !state.offerWithTurn) {
++			const directPeer = state.offerPeer;
++			state.retryWithTurn = () => {
++				if (ctx.isLeaving() || state.connectedPeer || state.offerPeer !== directPeer) return;
++				resetOfferState(state, ctx.offerPool);
++				state.offerWithTurn = true;
++				state.offerRelays[relayId] = offerRelayPlaceholder;
++				void handleAnnouncement(ctx, relayId, peerId, null, signalPeer).catch(() => {
++					clearOfferRelayIfPlaceholder(state, relayId);
++					ctx.requeueAnnounce?.();
++				});
++			};
++			resetTimer(state.offerExpiryTimer);
++			state.offerExpiryTimer = setTimeout(() => {
++				if (state.connectedPeer || state.offerPeer !== directPeer) return;
++				const iceState = directPeer.connection.iceConnectionState;
++				if (iceState === "connected" || iceState === "completed") scheduleOfferExpiry(ctx, state, peerId, offerPostAnswerTtlMs - directIceTimeoutMs);
++				else state.retryWithTurn?.();
++			}, directIceTimeoutMs);
++		} else scheduleOfferExpiry(ctx, state, peerId, offerPostAnswerTtlMs);
+ 		state.offerPeer.signal(plainAnswer);
+ 	}
+ };
+@@ -430,11 +489,11 @@
+ 		return;
+ 	}
+ 	if (isAnnouncement) return handleAnnouncement(ctx, relayId, peerId, shared, signalPeer);
+-	if (offer) return handleOffer(ctx, relayId, peerId, offer, offerId, hasOutgoingOfferHint, signalPeer);
++	if (offer) return handleOffer(ctx, relayId, peerId, offer, offerId, hasOutgoingOfferHint, signalPeer, payload.turnFallback === true);
+ 	if (candidate) return handleCandidate(ctx, peerId, candidate, offerId, peer);
+-	if (answer) return handleAnswer(ctx, relayId, peerId, answer, offerId, peer);
++	if (answer) return handleAnswer(ctx, relayId, peerId, answer, offerId, peer, signalPeer);
+ };
+ //#endregion
+ export { clearConnectedPeer, createSignalHandler, getState, resetOfferState, updateStatus };
+
+-//# sourceMappingURL=signal-handler.mjs.map
+\ No newline at end of file
++//# sourceMappingURL=signal-handler.mjs.map
