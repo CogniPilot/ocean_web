@@ -1,3 +1,5 @@
+import {coSimulationClock,requireDirectCoSimulation} from './co-simulation.mjs';
+
 export async function loadInstance(name,inputs,read=fetch,optionalInputs){
   const factory=await prepareInstance(name,read);
   return factory(inputs,optionalInputs);
@@ -8,6 +10,7 @@ export async function loadInstance(name,inputs,read=fetch,optionalInputs){
 export async function prepareInstance(name,read=fetch,shareBinary=false){
   const url=new URL(name+'.json',import.meta.url);
   const metadata=await read(url,{cache:'no-cache'}).then(r=>r.json());
+  requireDirectCoSimulation(metadata,name);
   const browser=url.protocol!=='file:';
   function asset(file){
     const path=new URL(file,url);
@@ -48,7 +51,7 @@ function bindInstance(name,metadata,m,inputs,shared=false){
     m.HEAPF64.set(value,m._buffer()/8);check(m._set_reals(variable[0],value.length));}
   try{for(const [name,value] of Object.entries(inputs))set(name,value);check(m._initialize());}
   catch(error){close();throw error;}
-  let time=0;
+  const clock=coSimulationClock(name,(time,size)=>{select();return m._advance(time,size);});
   function result(offset, count) {
     return count===1 ? m.HEAPF64[offset] : Array.from(m.HEAPF64.subarray(offset,offset+count));
   }
@@ -78,5 +81,5 @@ function bindInstance(name,metadata,m,inputs,shared=false){
       return value;
     });
   }
-  return {set,get,getMany,close,has:name=>Object.hasOwn(metadata.variables,name),get time(){return time;},advance(dt){select();check(m._advance(time,dt));time+=dt;}};
+  return {set,get,getMany,close,has:name=>Object.hasOwn(metadata.variables,name),get time(){return clock.time();},advance:clock.step};
 }

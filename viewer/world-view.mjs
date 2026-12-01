@@ -226,11 +226,12 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const flight=view('drone',(n,v)=>{const i=axes.indexOf(n);if(i>=0)controls[offsets.get('flightPilot')+i]=v;
    else if(n==='stationEast'||n==='stationNorth')controls[offsets.get('station')+Number(n==='stationNorth')]=v;
    else set(n==='pilot'?'flightManual':n,v);});
- async function seedFlight(start){
+ async function seedFlight(start,environment={}){
    const [east,north,altitude]=start.position;
-   const initial=[['station[1]',east],['station[2]',north],['stationUp',altitude]];
+   const initial=[...Object.entries(environment),['station[1]',east],['station[2]',north],['stationUp',altitude]];
    const started=await send({type:'seedFlight',parameters:flightStartParameters(start),initial,surveyView});
    receive(started,wakeRevision);
+   for(const [name,value] of Object.entries(environment))set(name,value);
    set('station',[east,north]);
    set('stationUp',altitude);
  }

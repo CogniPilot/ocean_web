@@ -9,8 +9,10 @@ from xml.etree import ElementTree as ET
 source, destination = map(Path, sys.argv[1:3])
 microduck = sys.argv[3:] == ['--microduck']
 xml = ET.parse(source / 'modelDescription.xml').getroot()
-if xml.get('generationTool') != 'Rumoca' or xml.get('fmiVersion') != '3.0':
-    raise ValueError('Expected a Rumoca FMI 3 model')
+co_simulation = xml.find('CoSimulation')
+if (xml.get('generationTool') != 'Rumoca' or xml.get('fmiVersion') != '3.0'
+        or co_simulation is None or not co_simulation.get('modelIdentifier')):
+    raise ValueError('Expected a Rumoca FMI 3 Co-Simulation model')
 destination.mkdir(parents=True, exist_ok=True)
 name = xml.attrib['modelName']
 headers = Path('.deps/rumoca-upstream/crates/rumoca-phase-codegen/src/templates/fmi-ls-wasm/fmi3-headers')
@@ -43,4 +45,4 @@ def dimensions(variable):
     return [int(d.get('start') or starts[d.attrib['valueReference']]) for d in variable.findall('Dimension')]
 variables = {v.attrib['name']: [int(v.attrib['valueReference']), v.tag,
               dimensions(v) if microduck else math.prod(dimensions(v))] for v in entries}
-(destination / (name+'.json')).write_text(json.dumps(dict(token=xml.attrib['instantiationToken'],variables=variables)))
+(destination / (name+'.json')).write_text(json.dumps(dict(profile='fmi3-co-simulation',token=xml.attrib['instantiationToken'],variables=variables)))

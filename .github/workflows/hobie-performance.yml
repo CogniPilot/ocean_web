@@ -33,6 +33,8 @@ jobs:
           node-version: 22
       - name: Check world worker scheduling
         run: node scripts/check-world-worker-queue.mjs
+      - name: Check the FMI Co-Simulation contract
+        run: node scripts/check-co-simulation.mjs
       - run: npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
       - name: Package both shipped sailing models with the same runtime
         run: |

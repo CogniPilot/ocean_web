@@ -1,4 +1,5 @@
 #include "model.h"
+#include <math.h>
 static fmi3Instance instance;
 // Calls are synchronous. Each lane selects its own FMI state; scratch is shared.
 fmi3Instance current_instance(void) {return instance;}
@@ -45,8 +46,14 @@ void free_current_instance(void) {
     if (instance) release_instance(instance);
 }
 int advance(double time,double dt) {
+    double target=time+dt;
+    if (!isfinite(time) || !isfinite(dt) || !isfinite(target) || target<=time) return fmi3Error;
     bool event=false,end=false,early=false;
     double last=time;
     int status=fmi3DoStep(instance,time,dt,true,&event,&end,&early,&last);
-    return end || early ? fmi3Error : status;
+    if (status!=fmi3OK && status!=fmi3Warning) return status;
+    if (event || end || early || !isfinite(last) || last<=time) return fmi3Error;
+    // Match the component host's tolerance for arithmetic at the step boundary.
+    for (int ulps=0; target!=last && ulps<4; ++ulps) target=nextafter(target,last);
+    return target==last ? status : fmi3Error;
 }

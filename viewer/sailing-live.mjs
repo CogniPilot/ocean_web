@@ -3326,6 +3326,7 @@ async function run(saved=readReset(),carried){
   const takeoverButton=$('takeNpcControl');
   const takeoverStatus=$('takeNpcStatus');
   let parkedLocalBoat=false,parkedLocalDrone=false,parkedLocalSub=false,preparingFlightTakeover=false;
+  let flightStandby;
   const parkedTargets={
     'local-boat':{vehicle:hullChoice,selection:'boat',available:()=>parkedLocalBoat},
     'local-drone':{vehicle:vehicleCatalog.drone,selection:'drone',available:()=>parkedLocalDrone},
@@ -3367,8 +3368,10 @@ async function run(saved=readReset(),carried){
     return view===animalKind()&&!flyingGull()?animalId:view;
   }
   function refreshTakeover(){
-    const hidden=!canTakeover(cameraTakeover());
+    const id=cameraTakeover(),hidden=!canTakeover(id);
     if(takeoverButton.hidden!==hidden)takeoverButton.hidden=hidden;
+    if(!starting&&!hidden&&!flightStandby&&!preparingFlightTakeover&&npcControlTarget(id)?.vessel?.kind==='drone')
+      prepareFlightStandby();
   }
   async function takeControl(id){
     const target=npcControlTarget(id);
@@ -3451,35 +3454,49 @@ async function run(saved=readReset(),carried){
       return {kind:cat?'hobie':'sloop',started,patrolPose:[east,north,up,yaw,Math.hypot(ve,vn)]};
     }
   }
+  function prepareFlightStandby(){
+    if(flightStandby)return flightStandby;
+    // Keep the receiving FMU ready at its initial communication point while the patrol owns motion.
+    const lifetime=new AbortController();
+    const cancel=()=>lifetime.abort();
+    signal.addEventListener('abort',cancel,{once:true});
+    const standby={lifetime,detach:()=>signal.removeEventListener('abort',cancel)};
+    standby.ready=import('./world-view.mjs').then(({openWorld})=>openWorld('flight',Number($('seaState').value),omitWake,1,{
+      weatherBearing:ocean.U.bearing.value,wind:$('wind').valueAsNumber,warmSolver:true,signal:lifetime.signal
+    }));
+    void standby.ready.catch(()=>{standby.failed=true;standby.detach();lifetime.abort();});
+    return flightStandby=standby;
+  }
   async function takeVesselControl({id,vessel}){
     const pose=npcTraffic?.pose(id,vessel);
     if(!vessel||!pose||preparingFlightTakeover)return;
     if(vessel.kind!=='drone'){finishVesselControl(vessel,pose);return;}
-    const lifetime=new AbortController(),previousSelection=targetSelect.value,previousDuck=microduck;
-    const cancel=()=>lifetime.abort();
-    signal.addEventListener('abort',cancel,{once:true});
+    if(flightStandby?.failed)flightStandby=undefined;
+    const {ready,lifetime,detach}=prepareFlightStandby();
+    const previousSelection=targetSelect.value,previousDuck=microduck;
     preparingFlightTakeover=true;
     takeoverButton.disabled=true;
     takeoverStatus.value='Preparing RDD2 flight';
     takeoverStatus.hidden=false;
     let adopted=false;
     try{
-      const {openWorld}=await import('./world-view.mjs');
-      const next=await openWorld('flight',Number($('seaState').value),omitWake,1,{
-        weatherBearing:ocean.U.bearing.value,wind:$('wind').valueAsNumber,warmSolver:true,signal:lifetime.signal
-      });
+      const next=await ready;
       const latest=npcTraffic?.pose(id,vessel);
       if(!latest?.flight||lifetime.signal.aborted||targetSelect.value!==previousSelection||microduck!==previousDuck||
         remote.npc.controlTarget(id)?.vessel!==vessel)return;
-      await next.seedFlight(latest.flight);
+      await next.seedFlight(latest.flight,{
+        windSpeed:$('wind').valueAsNumber,windBearing:ocean.U.bearing.value,seaState:Number($('seaState').value),epoch:Date.now()/1000
+      });
+      next.setWakeEnabled(!omitWake);
       if(lifetime.signal.aborted||targetSelect.value!==previousSelection||microduck!==previousDuck||
         remote.npc.controlTarget(id)?.vessel!==vessel||!canLeaveControl({vessel}))return;
-      signal.removeEventListener('abort',cancel);
+      detach();
       adopted=finishVesselControl(vessel,latest,{world:next,lifetime});
     }catch(error){
       if(!signal.aborted)takeoverStatus.value='RDD2 unavailable · '+error.message;
     }finally{
-      signal.removeEventListener('abort',cancel);
+      flightStandby=undefined;
+      detach();
       if(!adopted)lifetime.abort();
       preparingFlightTakeover=false;
       takeoverButton.disabled=false;
