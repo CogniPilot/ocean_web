@@ -8,7 +8,7 @@ import {loadInstance} from '../fmi3/instance.mjs';
 let updateMappedCurrent;
 let session,observations,inputs,surveyMap,updateScanContact,transferPose,hoistOffset,hoistQOffset,pendingContactPose;
 let bowField,bowFields,breakingBows=false,singleBow=false,bowLength=8;
-let sampledGroups=[],stepCount=0,stepTicks=1,mobileSailing=false;
+let sampledGroups=[],stepCount=0,stepTicks=1,twoTickSailing=false;
 let flightStart;
 let droneProfileBinding,droneProfileFields;
 // These discrete outputs share sample events in OceanWorld. The initial
@@ -39,7 +39,7 @@ async function handle(request){
     const base=new URL('./',import.meta.url);
     const {index:file}=await (await fetch(new URL('manifest.json',base),{cache:'no-cache'})).json();
     const index=await (await fetch(new URL(file,base))).json();
-    mobileSailing=stepTicks===2&&index.modelName==='OceanSailing';
+    twoTickSailing=stepTicks===2&&index.modelName==='OceanSailing';
     const parameters={...request.parameters};
     if(request.surveyView && index.variables.some(v=>v.name==='surveyAtStartup'))parameters.surveyAtStartup=0;
     const onProgress=request.reportProgress?progress=>self.postMessage({progress}):undefined;
@@ -189,9 +189,9 @@ async function handle(request){
         if(profile)contactMs+=performance.now()-start;
       }
       pendingContactPose=undefined;
-      // When the mobile helm has queued multiple ticks on Low, amortize the
+      // With the wake display off, amortize the
       // FMI call while still landing on each 100 ms water update boundary.
-      const coalesce=mobileSailing && request.surveyView?.wakeSurface===false &&
+      const coalesce=twoTickSailing && request.surveyView?.wakeSurface===false &&
         request.steps-i>=4 && (stepCount+i)%10<=6;
       const ticks=updateScanContact?1:coalesce?4:stepTicks;
       const start=profile?performance.now():0;

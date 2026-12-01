@@ -33,7 +33,7 @@ import {sailboatMesh,observeBoat,sailingRigFields} from './board/boat.mjs';
 import {sailPanelFields,readSailPanels} from './board/sail-battens.mjs';
 import {bowFoamGrid,cruiserBowLength} from './bow-grid.mjs';
 import {viewport as piccardPort,piccardScale} from './piccard-geometry.mjs';
-import {splitCamera} from "./waterline.mjs";
+import {waterCamera} from "./waterline.mjs";
 import {drawRaceDial,raceClock,raceGroundTrack} from './compass.mjs';
 import {forceDisplay,firstPersonInstruments} from './instrumentation.mjs?hud=2';
 import {mastCamera} from "./mast-camera.mjs";
@@ -307,7 +307,7 @@ async function run(saved=readReset(),carried){
   const helipadStart=droneStart==='committee-pad'||droneStart==='island-pad';
   const simulationReady=Promise.all([
     flightTakeover?.world??(mode==='motorboat'&&cruiserRuntime.world?cruiserRuntime.world:
-      mode?import('./world-view.mjs').then(module=>module.openWorld(mode,Number($('seaState').value),omitWake,mobile&&mode==='sailing'?2:1,{
+      mode?import('./world-view.mjs').then(module=>module.openWorld(mode,Number($('seaState').value),omitWake,mode==='sailing'?2:1,{
         start,weatherBearing,wind:initialWind,motorStart:launchPosition,subStart,droneStart,
         warmSolver:true,onProgress:reportModelProgress,
         signal:mode==='motorboat'?cruiserRuntime.lifetime.signal:signal
@@ -1358,11 +1358,11 @@ async function run(saved=readReset(),carried){
     try{localStorage.setItem(effectsVolumeKey,effectsVolume.value);}catch{}
   });
   let effectsRequested=audio.enabled,effectsRevision=0;
+  audio.preloadWater(cat);
   async function syncEffects(){
     const request=++effectsRevision;
     try{
       await audio.setEnabled(effectsRequested&&!document.hidden);
-      if(cat)audio.prepareHobieSplash();
     }
     catch(error){
       if(signal.aborted||request!==effectsRevision)return;
@@ -1472,12 +1472,14 @@ async function run(saved=readReset(),carried){
   // These objects are wholly below mean sea level, including their animation ranges.
   const submergedScenery=new T.Group();scene.add(submergedScenery);
   const diveTextures=diveSurfaces(T);cleanup(()=>diveTextures.dispose());
+  const diveTexturesReady=cat||selectedRole==='diver'||hasSub?diveTextures.load():null;
   const bottom=island.userData.sand;
   bottom.material.dispose();
   bottom.material=harborTerrainMaterial(T,caustics.uniforms,island.userData.terrainTextures,ocean.U.tide,diveTextures);
   cleanup(()=>{bottom.geometry.dispose();bottom.material.dispose();});
   const reef=fringingReef(T,submergedScenery,island.userData.chartTerrain,mobile,renderer.capabilities.isWebGL2,signal,visitors.nearbyActors,fishWaterLimits,visitors.fishSchools,()=>collisionToggle.checked);
   cleanup(()=>reef.dispose());
+  const reefTexturesReady=diveTexturesReady&&reef.preload();
   const cave=abyssCaveScenery(T,submergedScenery,harborBed);
   cleanup(()=>cave.dispose());
   const updateAbyssEncounter=abyssEncounter(T,submergedScenery,signal);
@@ -1694,8 +1696,8 @@ async function run(saved=readReset(),carried){
   collisionToggle.addEventListener('change',()=>life.refreshSchool(),{signal});
   // FogExp2 leaves five percent of object contrast at the visibility distance.
   const visibilityFactor=Math.sqrt(Math.log(20));
-  const underwaterFog=new T.FogExp2(0x124759,visibilityFactor/15),cabinWaterFog=new T.FogExp2(0x124759,.48),split=splitCamera(T,renderer);
-  cleanup(()=>split.dispose());
+  const underwaterFog=new T.FogExp2(0x124759,visibilityFactor/15),cabinWaterFog=new T.FogExp2(0x124759,.48),drawWaterCamera=waterCamera(T,renderer,ocean);
+  cleanup(()=>drawWaterCamera.dispose());
   const fpvForward=new T.Vector3(),cabinEye=new T.Vector3(),drawInstruments=firstPersonInstruments($('flightHud'));
   const helmSeat=new T.Vector3(cat ? -1.2 : -.73,0,cat ? .65 : .18),orbitCenter=new T.Vector3();
   const cameraMenu=$('cameraDepth'),skipperDefault={yaw:0,pitch:-.12},skipper={...skipperDefault};
@@ -2446,10 +2448,12 @@ async function run(saved=readReset(),carried){
       flowCanvas:$('droneFlowRaw'),padCanvas:$('dronePadRaw'),rangeAt:droneRangeAt,
       tags:stationAircraft?shorePad.userData.landingTags:course.landingTags,
       render(eye,target){
-        const visible=aircraft.group.visible,fog=scene.fog,background=scene.background,under=ocean.U.under.value;
-        aircraft.group.visible=false;scene.fog=null;scene.background=null;ocean.U.under.value=0;
-        try{renderer.setRenderTarget(target);renderer.render(scene,eye);}
-        finally{aircraft.group.visible=visible;scene.fog=fog;scene.background=background;ocean.U.under.value=under;}
+        const visible=aircraft.group.visible;
+        aircraft.group.visible=false;
+        try{
+          renderer.setRenderTarget(target);
+          drawWaterCamera(scene,eye,{airOnly:true,thumbnail:true});
+        }finally{aircraft.group.visible=visible;}
       },
       reportFlow(sample,simulationTime){
         const {pixelFlow,quality,range}=sample;
@@ -2527,14 +2531,14 @@ async function run(saved=readReset(),carried){
     const view=$('echoCamera').value;
     const {canvas,ctx,image}=view==='all'?feeds[feedIndex++%feeds.length]:feeds.find(f=>f.canvas.dataset.camera===view);
     placeCruiserCamera(motorEye,canvas.dataset.camera);lastFeed=now;
-    const fog=scene.fog,background=scene.background,dome=ocean.dome.visible,under=ocean.U.under.value,destination=renderer.getRenderTarget();
-    const submerged=motorEye.position.z<ocean.sampleSurface(motorEye.position.x,motorEye.position.y);
-    scene.fog=submerged?underwaterFog:null;scene.background=submerged?underwaterFog.color:null;
-    ocean.dome.visible=!submerged;ocean.U.under.value=Number(submerged);
-    renderer.setRenderTarget(feedTarget);
-    if(submerged)renderBelow(scene,motorEye,true);else renderer.render(scene,motorEye);
-    renderer.readRenderTargetPixels(feedTarget,0,0,feedWidth,feedHeight,feedPixels);
-    renderer.setRenderTarget(destination);scene.fog=fog;scene.background=background;ocean.dome.visible=dome;ocean.U.under.value=under;
+    const destination=renderer.getRenderTarget();
+    try{
+      renderer.setRenderTarget(feedTarget);
+      drawWaterCamera(scene,motorEye,{waterFog:underwaterFog,renderBelow,thumbnail:true});
+      renderer.readRenderTargetPixels(feedTarget,0,0,feedWidth,feedHeight,feedPixels);
+    }finally{
+      renderer.setRenderTarget(destination);
+    }
     const stride=4*feedWidth;
     for(let y=0;y<feedHeight;y++)image.data.set(feedPixels.subarray(y*stride,(y+1)*stride),(feedHeight-1-y)*stride);
     ctx.putImageData(image,0,0);
@@ -2577,19 +2581,13 @@ async function run(saved=readReset(),carried){
     // The sensor has fixed intrinsics in both FPV and external views.
     sensorEye.layers.enable(1);
     placeSensor(sensorEye);
-    const fog=scene.fog,background=scene.background,dome=ocean.dome.visible,under=ocean.U.under.value,map=sub.mapGroup.visible;
-    const eyeHeight=sensorEye.position.z-ocean.sampleSurface(sensorEye.position.x,sensorEye.position.y,true);
-    const underwater=eyeHeight<0;
-    sub.mapGroup.visible=false;scene.fog=underwater?underwaterFog:null;scene.background=underwater?underwaterFog.color:null;
-    ocean.dome.visible=!underwater;ocean.U.under.value=Number(underwater);
+    const map=sub.mapGroup.visible;
+    sub.mapGroup.visible=false;
     const destination=renderer.getRenderTarget();
     try{
       renderer.setRenderTarget(sensorTarget);
-      if(Math.abs(eyeHeight)<.60){
-        split(renderer,scene,sensorEye,ocean,underwaterFog,(w,e)=>renderBelow(w,e,true),
-          {width:320,height:238},opticalPort);
-      }else if(underwater)renderBelow(scene,sensorEye,true);
-      else renderer.render(scene,sensorEye);
+      drawWaterCamera(scene,sensorEye,{waterFog:underwaterFog,renderBelow,thumbnail:true,band:.6,
+        pictureSize:{width:320,height:238},physicalPort:opticalPort});
       if(sensorPack){
         // Queue the transfer while the sensor framebuffer is bound. The next
         // rendered frame polls the fence without waiting for the GPU.
@@ -2603,7 +2601,7 @@ async function run(saved=readReset(),carried){
       if(!sensorFence)renderer.readRenderTargetPixels(sensorTarget,0,0,320,238,sensorPixels);
     }finally{
       renderer.setRenderTarget(destination);
-      scene.fog=fog;scene.background=background;ocean.dome.visible=dome;ocean.U.under.value=under;sub.mapGroup.visible=map;
+      sub.mapGroup.visible=map;
     }
     if(!sensorFence)publishOpticalFrame(time);
   }
@@ -4798,6 +4796,35 @@ async function run(saved=readReset(),carried){
       creatures.traverse(object=>{if(object.isInstancedMesh)object.dispose();});
     }
   }
+  if(diveTexturesReady){
+    reportStartup('Preparing underwater view',.79);
+    const textureSets=await Promise.all([diveTexturesReady,reefTexturesReady]);
+    for(const texture of textureSets.flat())renderer.initTexture(texture);
+    if(cat||selectedRole==='diver'){
+      const target=new T.WebGLRenderTarget(1,1),previousTarget=renderer.getRenderTarget();
+      const fog=scene.fog,background=scene.background,under=ocean.U.under.value,dome=ocean.dome.visible;
+      try{
+        await drawWaterCamera.preload();
+        const eye=camera.clone();
+        eye.position.set(inputs.launchEast,inputs.launchNorth,ocean.U.tide.value-.5);
+        eye.lookAt(eye.position.clone().add(new T.Vector3(1,0,0)));
+        eye.updateMatrixWorld();
+        scene.fog=underwaterFog;scene.background=underwaterFog.color;
+        ocean.U.under.value=1;ocean.dome.visible=false;
+        await renderer.compileAsync(scene,eye);
+        renderer.setRenderTarget(target);
+        renderBelow(scene,eye);
+        if(!profile.skipCaptures){
+          renderer.setRenderTarget(previousTarget);
+          drawWaterCamera(scene,eye,{waterFog:underwaterFog,renderBelow,eyeHeight:-.5,band:.6});
+        }
+      }finally{
+        renderer.setRenderTarget(previousTarget);target.dispose();
+        scene.fog=fog;scene.background=background;
+        ocean.U.under.value=under;ocean.dome.visible=dome;
+      }
+    }
+  }
   const groundSpeed=raceGroundTrack();
   let physicsTimer,courseTarget,courseDial,drawDeadline,appliedRaceStart=0;
   let firstWarmFrame,lastWarmFrame;
@@ -5822,7 +5849,9 @@ async function run(saved=readReset(),carried){
       // The waterline refraction pass shares the eye camera and can see inside the mask.
       const face=diverEye&&subject.userData.exteriorOnly;
       if(face)face.visible=false;
-      if(drawOcean&&!profile.skipCaptures&&eyeHeight>=-surfaceBand)
+      // Underwater draws capture their own view through the surface. Keep the
+      // last above-water capture for the air portion of a straddling view.
+      if(drawOcean&&!profile.skipCaptures&&eyeHeight>=0)
         ocean.capture(renderer,camera,submergedScenery,bottom.geometry);
       probe?.mark('water captures');
       rain.visible=storm && eyeHeight>=-surfaceBand;
@@ -5864,15 +5893,8 @@ async function run(saved=readReset(),carried){
         motor.group.worldToLocal(cabinEye.copy(camera.position)).z<motor.cabinWaterLevel;
       const waterFog=floodedCabin?cabinWaterFog:underwaterFog;
       probe?.mark('audio and view state');
-      if(drawOcean){
-        if(Math.abs(eyeHeight)<=surfaceBand){split(renderer,scene,camera,ocean,waterFog,renderBelow,undefined,subFpv?opticalPort:null);}
-        else{
-          const submerged=eyeHeight<0;
-          scene.fog=submerged?waterFog:cloudFog;scene.background=submerged?waterFog.color:null;
-          ocean.U.under.value=Number(submerged);ocean.dome.visible=!submerged;
-          if(submerged)renderBelow(scene,camera,false);else renderer.render(scene,camera);
-        }
-      }
+      if(drawOcean)drawWaterCamera(scene,camera,{waterFog,airFog:cloudFog,renderBelow,eyeHeight,
+        band:surfaceBand,physicalPort:subFpv?opticalPort:null});
       if(face)face.visible=true;
       probe?.mark('main scene render');
       if(drawOcean&&showPlacards)remote.drawPlacards(renderer,camera);
@@ -5964,24 +5986,26 @@ async function run(saved=readReset(),carried){
               water.swimmerKind=swimmer.kind;
               water.swimmer=ocean.swimmerWater.inspection(swimmer.kind,swimmer.id);
             }
+            if(waveLayer.value==='contours')water.swimmers=ocean.swimmerWater.inspections();
             if(previousSurface?.tile)water.wind={values:previousSurface.tile,length:64};
-            if(world&&lastHullHeight){
+            const wakeWindow={wakeWeight:periodicWakeWeight,focus:ocean.U.boat.value};
+            if(world&&lastHullHeight&&!omitWake){
               const drift=ocean.U.spectrumDrift.value;
-              water.wake={values:lastHullHeight,length:world.get('waves.period'),east:drift.x,north:drift.y};
-              const localHull=sailing||inspected===poweredHull?.group;
-              const showBowGrid=waveLayer.value==='near'||waveLayer.value==='all';
-              if(localHull&&showBowGrid&&ocean.U.bowAvailable.value){
-                hullGridSamples??=new Float32Array(32*32);
-                ocean.readBowGrid(hullGridSamples);
-                const {x:east,y:north,z:heading}=ocean.U.boat.value;
-                const cos=Math.cos(heading),sin=Math.sin(heading);
-                water.near={values:hullGridSamples,east,north,cos,sin,length:ocean.U.bowLength.value,local:true,
-                  height:ocean.sampleSurface(east,north),sources:world.get('bowSources')};
-              }
+              water.wake={values:lastHullHeight,length:world.get('waves.period'),east:drift.x,north:drift.y,...wakeWindow};
             }else if(!world&&lastWaveFrame){
               const {height,wake,origin:[east,north],period:length}=lastWaveFrame;
               water.wind={values:height,subtract:wake,east,north,length,advected:true};
-              if(wake&&!omitWake)water.wake={values:wake,east,north,length};
+              if(wake&&!omitWake)water.wake={values:wake,east,north,length,...wakeWindow};
+            }
+            const localHull=sailing||inspected===poweredHull?.group;
+            const showBowGrid=waveLayer.value==='near'||waveLayer.value==='all';
+            if(world&&localHull&&showBowGrid&&!omitWake&&ocean.U.bowAvailable.value){
+              hullGridSamples??=new Float32Array(32*32);
+              ocean.readBowGrid(hullGridSamples);
+              const {x:east,y:north,z:heading}=ocean.U.boat.value;
+              water.near={values:hullGridSamples,east,north,cos:Math.cos(heading),sin:Math.sin(heading),
+                length:ocean.U.bowLength.value,local:true,height:ocean.sampleSurface(east,north),
+                sources:world.get('bowSources')};
             }
           }
           if(!body.probes&&showHulls&&sailing&&inspectionHull?.heights){

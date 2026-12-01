@@ -509,22 +509,29 @@ export function physicsView(T,canvas,status,viewport,select,signal){
   }
 
   const contourLevels=[-.4,-.2,-.1,-.05,-.02,-.005,.005,.02,.05,.1,.2,.4];
+  const swimmerContourLevels=[-.1,-.05,-.02,-.005,-.0025,-.001,.001,.0025,.005,.02,.05,.1];
   const cornerX=[0,1,1,0],cornerY=[0,0,1,1],crossings=new Float64Array(8);
-  let wakeContours;
+  const contourCache=new Map();
   function drawWakeContours(field,x,y,tide){
-    const {values,length,east=0,north=0}=field;
-    const side=Math.sqrt(values.length),step=length/side;
-    const ix=Math.floor((x-east)/step),iy=Math.floor((y-north)/step),radius=Math.min(side/2,Math.ceil(24/step));
-    if(wakeContours?.values!==values||wakeContours.ix!==ix||wakeContours.iy!==iy){
+    const {values,length,east=0,north=0,wakeWeight,focus,bounded=false,kind,stamp}=field;
+    const side=field.size??Math.sqrt(values.length),step=length/side;
+    const levels=bounded?swimmerContourLevels:contourLevels;
+    const ix=bounded?0:Math.floor((x-east)/step),iy=bounded?0:Math.floor((y-north)/step);
+    const radius=Math.min(side/2,Math.ceil(24/step));
+    let wakeContours=contourCache.get(kind??'hull');
+    if(wakeContours?.values!==values||wakeContours.stamp!==stamp||wakeContours.ix!==ix||wakeContours.iy!==iy){
       const wrap=index=>(index%side+side)%side;
-      const at=(i,j)=>values[wrap(j)*side+wrap(i)];
-      const z=new Float64Array(4),paths=contourLevels.map(()=>[]);
+      const at=(i,j)=>values[bounded?j*side+i:wrap(j)*side+wrap(i)]*
+        (wakeWeight?wakeWeight(Math.hypot(east+i*step-focus.x,north+j*step-focus.y),length):1);
+      const z=new Float64Array(4),paths=levels.map(()=>[]);
+      const i0=bounded?0:ix-radius,i1=bounded?side-1:ix+radius;
+      const j0=bounded?0:iy-radius,j1=bounded?side-1:iy+radius;
       let low=0,high=0;
-      for(let j=iy-radius;j<iy+radius;j++)for(let i=ix-radius;i<ix+radius;i++){
+      for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){
         z[0]=at(i,j);z[1]=at(i+1,j);z[2]=at(i+1,j+1);z[3]=at(i,j+1);
         const min=Math.min(...z),max=Math.max(...z),centre=.25*(z[0]+z[1]+z[2]+z[3]);
         low=Math.min(low,min);high=Math.max(high,max);
-        for(const [line,level] of contourLevels.entries()){
+        for(const [line,level] of levels.entries()){
           if(level<min||level>=max)continue;
           let edges=0;
           for(let k=0;k<4;k++){
@@ -539,11 +546,12 @@ export function physicsView(T,canvas,status,viewport,select,signal){
           if(edges===8)path.push(crossings[4],crossings[5],crossings[other?2:6],crossings[other?3:7]);
         }
       }
-      wakeContours={values,ix,iy,paths,low,high};
+      wakeContours={values,stamp,ix,iy,paths,low,high};
+      contourCache.set(kind??'hull',wakeContours);
     }
     for(const [index,path] of wakeContours.paths.entries()){
       if(!path.length)continue;
-      const level=contourLevels[index];
+      const level=levels[index];
       ink.strokeStyle=level>0?'#ffc582':'#80cdff';ink.lineWidth=1.4;ink.beginPath();
       for(let i=0;i<path.length;i+=4){
         a.set(east+step*path[i],north+step*path[i+1],tide+level);
@@ -552,8 +560,8 @@ export function physicsView(T,canvas,status,viewport,select,signal){
       }
       ink.stroke();
     }
-    return `Modelica wake elevation ${(100*wakeContours.low).toFixed(1)} to ${(100*wakeContours.high).toFixed(1)} cm\n`+
-      'Warm colors above tide · blue below · levels ±0.5, 2, 5, 10, 20, 40 cm';
+    const name=kind==='whale'?'Humpback wake':kind==='shark'?'Great white wake':'Hull wake';
+    return `${name} ${(100*wakeContours.low).toFixed(2)} to ${(100*wakeContours.high).toFixed(2)} cm`;
   }
   function drawPontoonTraces({points,sections}){
     for(let side=0;side<2;side++){
@@ -569,8 +577,12 @@ export function physicsView(T,canvas,status,viewport,select,signal){
     return sections+' native Modelica water samples per pontoon';
   }
   function drawWater(fields,x,y,layer){
-    if(layer==='contours')return fields?.wake?.values?
-      drawWakeContours(fields.wake,x,y,fields.tide):'Wake contours require an active displacement field. Use Medium or High graphics.';
+    if(layer==='contours'){
+      const patches=[...(fields?.swimmers??[])];
+      if(fields?.wake?.values)patches.unshift(fields.wake);
+      return patches.length?patches.map(field=>drawWakeContours(field,x,y,fields.tide)).join(' · ')+
+        '\nModelica wake elevation · warm positive · blue negative':'Waiting for active hull or swimmer wake samples';
+    }
     if(layer==='auto')layer=fields?.swimmerKind?'swimmer':fields?.pontoons?'pontoons':'surface';
     if(layer==='near'){
       if(fields?.swimmerKind)layer='swimmer';

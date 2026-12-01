@@ -405,14 +405,8 @@ function deckHardware(T,traveler=false,blockFace=.1475,withCleat=false){
      eye(-mainSheaveSpacing,mainSheetTurn,axleHeight-.036,.005,.0018);
      const tail=[[mainSheaveSpacing,0,axleHeight-mainSheetTurn],[mainSheaveSpacing,.016,axleHeight-mainSheetTurn],
        [0,.057,axleHeight-mainOutletDrop],[0,mainOutletY,axleHeight-mainOutletDrop]].map(point=>new T.Vector3(...point));
-     const ropeAxis=new T.Vector3(),up=new T.Vector3(0,1,0),rotation=new T.Quaternion();
-     for(let i=1;i<tail.length;i++){
-       ropeAxis.subVectors(tail[i],tail[i-1]);
-       const lead=new T.CylinderGeometry(.0038,.0038,ropeAxis.length(),8);
-       lead.applyQuaternion(rotation.setFromUnitVectors(up,ropeAxis.normalize()));
-       const center=tail[i-1].clone().lerp(tail[i],.5);
-       part(lead,rope,.04,center.x,center.y,center.z);
-     }
+     const lead=new T.TubeGeometry(new T.CatmullRomCurve3(tail),20,.004,6,false);
+     part(lead,rope,.04,0,0,0);
    }
  }
  for(const [color,{positions,normals,metal}] of batches){
@@ -531,7 +525,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  const travelerExit=new T.Vector3(),mainOutlet=new T.Vector3();
  const jibEyes=[new T.Vector3(),new T.Vector3()],jibExits=[new T.Vector3(),new T.Vector3()];
  const jibBight=new T.Vector3(.15,0,.431);
- let travelerCam,coilStart,coilEnd,jibClewEye;
+ let travelerCam,coilStart,coilEnd,coilStartDirection,coilEndDirection,jibClewEye;
  const jibPin=new T.Vector3();
  const stayCables=[],chainplates=[];
  const jibTackZ=.93,jibTackX=2.26-(jibTackZ-.75)*1.82/5.1;
@@ -560,6 +554,9 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  const ropeSides=6,ropeRings=9;
  const jibRings=17,jibRoute=new Float64Array(3*jibRings);
  const sheetCurve=new Float64Array(3*jibRings);
+ const tailStations=Array.from({length:33},(_,i)=>(1-Math.cos(Math.PI*i/32))/2);
+ const coilTailCurve=new Float64Array(3*tailStations.length);
+ const tailControlStart=new T.Vector3(),tailControlEnd=new T.Vector3(),outletDirection=new T.Vector3();
  const circle=Array.from({length:ropeSides},(_,i)=>[Math.cos(i*2*Math.PI/ropeSides),Math.sin(i*2*Math.PI/ropeSides)]);
  const stayUp=new T.Vector3(0,1,0);
  const connectorPose=new T.Matrix4(),connectorRotation=new T.Quaternion(),connectorAxis=new T.Vector3();
@@ -629,24 +626,29 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      forestayShockCord.quaternion.setFromUnitVectors(stayUp,connectorAxis.normalize());
    }
  }
- function ropeBatch(color,count,rings=ropeRings){
-   const span=ropeSides*rings,vertices=count*span;
+ function ropeBatch(color,ringCounts){
+   let vertices=0;
+   const ropes=ringCounts.map(rings=>{
+     const offset=vertices;
+     vertices+=rings*ropeSides;
+     return {offset,rings};
+   });
    const geometry=new T.BufferGeometry(),faces=[];
    for(const attribute of ['position','normal'])
      geometry.setAttribute(attribute,new T.BufferAttribute(new Float32Array(vertices*3),3).setUsage(T.DynamicDrawUsage));
    if(cat)geometry.setAttribute('uv',new T.BufferAttribute(new Float32Array(vertices*2),2).setUsage(T.DynamicDrawUsage));
-   for(let rope=0;rope<count;rope++)for(let i=0;i<rings-1;i++)for(let j=0;j<ropeSides;j++){
-     const a=rope*span+i*ropeSides+j,b=rope*span+i*ropeSides+(j+1)%ropeSides;
+   for(const {offset,rings} of ropes)for(let i=0;i<rings-1;i++)for(let j=0;j<ropeSides;j++){
+     const a=offset+i*ropeSides+j,b=offset+i*ropeSides+(j+1)%ropeSides;
      faces.push(a,b,b+ropeSides,a,b+ropeSides,a+ropeSides);
    }
    geometry.setIndex(faces);
    const batch=mesh(geometry,new T.MeshStandardMaterial({color:cat?0xffffff:color,
      map:cat?braidedCover(color):null,roughness:.94}));
    batch.frustumCulled=false;
-   return Array.from({length:count},(_,i)=>({batch,offset:i*span,rings}));
+   return ropes.map(rope=>({...rope,batch}));
  }
  function sheetRope(color){
-   return ropeBatch(color,1)[0].batch;
+   return ropeBatch(color,[ropeRings])[0].batch;
  }
  function drawRope(rope,from,to,sag,route){
    const {position,normal,uv}=(rope.batch??rope).geometry.attributes;
@@ -681,6 +683,20 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    const routed=routeMastSheet(from,to,sag,mastStations,.085,jibRoute,rope.mastSide);
    if(routed)rope.mastSide=routed;
    drawRope(rope,from,to,sag,routed?jibRoute:undefined);
+ }
+ function drawCoilTail(rope,from,to,startDirection,endDirection,lift){
+   const span=from.distanceTo(to);
+   tailControlStart.copy(from).addScaledVector(startDirection,Math.min(.09,span*.30));
+   tailControlEnd.copy(to).addScaledVector(endDirection,-Math.min(.09,span*.30));
+   for(let i=0;i<rope.rings;i++){
+     const u=tailStations[i],v=1-u;
+     cableCenter.copy(from).multiplyScalar(v*v*v)
+       .addScaledVector(tailControlStart,3*v*v*u).addScaledVector(tailControlEnd,3*v*u*u).addScaledVector(to,u*u*u);
+     // Lift the loose tail over the coil with zero slope at each attachment.
+     cableCenter.z+=16*lift*u*u*v*v;
+     cableCenter.toArray(coilTailCurve,3*i);
+   }
+   drawRope(rope,from,to,0,coilTailCurve);
  }
  function drawSheetCurve(rope,from,to,sag,paths,sheet,mastStations,lead){
    if(!paths){
@@ -1042,7 +1058,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      eye.rotation.x=Math.PI/2;eye.position.z=jibSwivelLength-.004;cheeks.push(eye);
      mergeFittings(T,block,cheeks,stainless);
    }
-   const mainRopes=ropeBatch(mainSheetColor,13),jibRopes=ropeBatch(sheetColor,10,jibRings);
+   const mainRopes=ropeBatch(mainSheetColor,[...Array(10).fill(ropeRings),tailStations.length,tailStations.length,ropeRings]);
+   const jibRopes=ropeBatch(sheetColor,Array(10).fill(jibRings));
    mainRopes[0].batch.name='Mainsheet and traveler line';jibRopes[0].batch.name='Jib sheets';
    sheets.push(...mainRopes.slice(0,6),...jibRopes.slice(0,4));
    travelerRopes.push(...mainRopes.slice(6));jibTails.push(...jibRopes.slice(4));
@@ -1054,7 +1071,9 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        .421+.0017*Math.cos(phase));
    });
    coilStart=coil[0];coilEnd=coil.at(-1);
-   const coilGeometry=new T.TubeGeometry(new T.CatmullRomCurve3(coil),84,.004,6,false);
+   const coilPath=new T.CatmullRomCurve3(coil);
+   coilStartDirection=coilPath.getTangent(0);coilEndDirection=coilPath.getTangent(1);
+   const coilGeometry=new T.TubeGeometry(coilPath,84,.004,6,false);
    const knot=new T.SphereGeometry(.008,8,6).scale(1.15,1,.79);
    knot.translate(travelerDeadeye.x-.010,0,travelerDeadeye.z-.003);
    const ropeMaterial=mainRopes[0].batch.material;
@@ -1372,7 +1391,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      travelerExit.set(deckCleatScale*(camExitX-camEyeX),0,deckCleatScale*(camExitZ-camEyeZ))
        .applyQuaternion(travelerCam.quaternion).add(travelerCleat);
      drawRope(travelerRopes[3],travelerExit,travelerCleat,0);
-     drawRope(travelerRopes[4],coilEnd,travelerExit,.021);
+     outletDirection.subVectors(travelerCleat,travelerExit).normalize();
+     drawCoilTail(travelerRopes[4],coilEnd,travelerExit,coilEndDirection,outletDirection,.018);
      // Attachment positions in the hull frame. The front clew follows the actual cloth.
      const {bail,boomHinge,pivot}=sails[0];
      const top=blockPins?new T.Vector3().fromArray(blockPins,3):
@@ -1403,7 +1423,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      });
      mainOutlet.set(0,mainOutletY,.50*blockStack-mainSheaveInset-mainOutletDrop)
        .applyQuaternion(sheetBlocks[0].quaternion).add(lowerBlock);
-     drawRope(travelerRopes[5],mainOutlet,coilStart,Math.min(.075,Math.max(0,.45*(mainOutlet.z-.423))));
+     outletDirection.set(0,1,0).applyQuaternion(sheetBlocks[0].quaternion);
+     drawCoilTail(travelerRopes[5],mainOutlet,coilStart,outletDirection,coilStartDirection,.009);
      mainOutlet.copy(travelerDeadeye);mainOutlet.x-=.010;mainOutlet.z-=.003;
      drawRope(travelerRopes[6],travelerDeadeye,mainOutlet,0);
      for(let i=0;i<6;i++){

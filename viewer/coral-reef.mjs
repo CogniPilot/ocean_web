@@ -282,7 +282,7 @@ export function fringingReef(T,parent,terrain,mobile,webgl2,signal,nearbyActors,
       if(mesh.visible){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;}
     }
   }
-  return {update,dispose(){
+  return {preload:fish.preload,update,dispose(){
     for(const mesh of batches){mesh.geometry.dispose();mesh.dispose();}
     fishWaterLimits?.setReef?.(null);fish.dispose();material.dispose();group.removeFromParent();
   }};
@@ -323,9 +323,14 @@ function reefFish(T,group,terrain,mobile,webgl2,signal,fishSchools,isCollisionVi
     const loader=new T.TextureLoader();
     for(const [i,file] of files.entries()) {
       const atlas='reef-fish-'+(i+1);
-      const albedo=loader.load(asset(atlas+'-albedo.webp')),surface=loader.load(asset(atlas+'-surface.webp'));
+      const [albedo,surface]=await Promise.all(['albedo','surface'].map(async layer=>{
+        const texture=await loader.loadAsync(asset(atlas+'-'+layer+'.webp'));
+        if(disposed||signal?.aborted)texture.dispose();
+        else textures.push(texture);
+        return texture;
+      }));
+      if(disposed||signal?.aborted)return;
       albedo.colorSpace=T.SRGBColorSpace;
-      textures.push(albedo,surface);
       const phase={value:0},cycle=file.swimProfile?.cycle??1.2;
       const geometry=fishGeometry(T,file,true),material=schoolFishMaterial(T,phase,webgl2,undefined,true);
       material.vertexColors=false;material.roughness=.79;material.map=albedo;material.roughnessMap=surface;material.bumpMap=surface;material.bumpScale=.00024;
@@ -348,12 +353,15 @@ function reefFish(T,group,terrain,mobile,webgl2,signal,fishSchools,isCollisionVi
     }
     stamp=-Infinity;
   }
+  function preload(){
+    return load??=build().catch(err=>{
+      if(!signal?.aborted&&!disposed)console.warn('Reef fish unavailable',err);
+    }).then(()=>textures);
+  }
   function update(eye,time) {
     if(disposed)return;
     const close=shoals.some(s=>Math.hypot(eye.x-terrain.center[0]-s.cx,eye.y-terrain.center[1]-s.cy)<loadRadius&&eye.z<(s.rise===undefined?8:0));
-    if(close&&!load) load=build().catch(err=>{
-      if(!signal?.aborted&&!disposed)console.warn('Reef fish unavailable',err);
-    });
+    if(close)preload();
     if(!batches.length)return;
     const showCollision=close&&isCollisionVisible?.();
     if(overlay&&!showCollision){overlay.dispose();overlay=undefined;}
@@ -420,7 +428,7 @@ function reefFish(T,group,terrain,mobile,webgl2,signal,fishSchools,isCollisionVi
     }
     overlay?.end();
   }
-  return {update,dispose(){
+  return {preload,update,dispose(){
     disposed=true;
     overlay?.dispose();
     for(const b of batches){b.geometry.dispose();b.material.dispose();b.root.dispose?.();}

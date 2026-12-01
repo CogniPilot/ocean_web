@@ -2,6 +2,7 @@ import {loadInstance} from './fmi3/instance.mjs';
 
 export const greatWhiteLength=4.8;
 const n=64,count=n*n;
+const wakeKinds=['whale','shark'];
 const geometry={
   hobie:{stations:[-2.520,-1.9,-.9,.15,1.12,1.95,2.52],separation:1.02},
   sloop:{stations:[-1.1,-.82,-.3,.18,.63,.98,1.22],separation:0},
@@ -81,7 +82,8 @@ export function wildlifeWater(T,uniforms,load=loadInstance,halfFloat=false){
     const field=current.field??=new Float64Array(3*count);
     m.get('field',field);
     const halfSpan=(n-1)*p.cell/2;
-    current.inspection={id,sources:Float64Array.from(sources),east:center[0]-halfSpan,north:center[1]-halfSpan,
+    current.inspection={id,kind:wakeKinds[i],stamp:time,values:current.height??=field.subarray(0,count),
+      sources:Float64Array.from(sources),east:center[0]-halfSpan,north:center[1]-halfSpan,
       length:n*p.cell,size:n,stride:2,bounded:true,heightAt:heightReaders[i]};
     for(let k=0;k<count;k++){
       const out=4*(current.region.w*count+k);
@@ -129,6 +131,12 @@ export function wildlifeWater(T,uniforms,load=loadInstance,halfFloat=false){
     for(let i=0;i<patches.length;i++)z+=patchElevation(i,x,y);
     return z;
   }
+  function inspections(){
+    return patches.flatMap(({current,previous},i)=>{
+      const visible=current.inspection??(mix.getComponent(i)<1?previous.inspection:null);
+      return visible?[visible]:[];
+    });
+  }
   const loads=new Float64Array(15);
   function hullWater(kind,x,y,yaw,heel,pitch){
     loads.fill(0);
@@ -147,5 +155,5 @@ export function wildlifeWater(T,uniforms,load=loadInstance,halfFloat=false){
     loads[14]=(elevation(x-step*s,y+step*c)-elevation(x+step*s,y-step*c))/(2*step);
     return loads;
   }
-  return {sample,clear,elevation,hullWater,inspection};
+  return {sample,clear,elevation,hullWater,inspection,inspections};
 }

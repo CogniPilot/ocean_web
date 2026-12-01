@@ -1,4 +1,9 @@
 const bowAtlasLayout={width:80,height:64,coarse:1,foam:35};
+const wakeFadeStart=.35,wakeFadeEnd=.49;
+function periodicWakeWeight(distance,period){
+  const f=Math.max(0,Math.min(1,(distance/period-wakeFadeStart)/(wakeFadeEnd-wakeFadeStart)));
+  return 1-f*f*(3-2*f);
+}
 const oceanHeightGLSL=`
  // Packed high/low bytes must reach the decode without sampler precision loss.
  uniform highp sampler2D tile;uniform float blend,tide;
@@ -40,7 +45,7 @@ const oceanHeightGLSL=`
    vec2 uv=spectralUV(p);
    if(wakeAvailable<.5)return vec2(elevationSample(spectrumMap,uv));
    float incident=hullSpectrumOnly>.5?0.:elevationSample(incidentMap,uv);
-   float falloff=smoothstep(.35,.49,length(p-boat.xy)/spectrumPeriod);
+   float falloff=smoothstep(${wakeFadeStart},${wakeFadeEnd},length(p-boat.xy)/spectrumPeriod);
    if(falloff>=1.)return vec2(incident);
    return vec2(mix(elevationSample(spectrumMap,uv),incident,falloff),incident);
  }
@@ -591,13 +596,13 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    U.hullSpectrumOnly.value=U.wakeAvailable.value=1;
    updateFullSpectrum(heights,x,y,period,bow,foam);
  }
- function updateSpectrum(heights,x,y,period,wake,bow){
+ function updateSpectrum(heights,x,y,period,wake){
    U.hullSpectrumOnly.value=0;
    if(wake){
      encodeSpectrum(incidentBytes,heights,U.wakeAvailable.value,wake);
      incidentTexture.needsUpdate=true;U.wakeAvailable.value=1;
    }
-   updateFullSpectrum(heights,x,y,period,bow);
+   updateFullSpectrum(heights,x,y,period);
  }
  const pixels=new Uint8Array(32*32*4),tile=new THREE.DataTexture(pixels,32,32);
  tile.wrapS=tile.wrapT=THREE.RepeatWrapping;tile.minFilter=tile.magFilter=THREE.LinearFilter;tile.needsUpdate=true;
@@ -1249,8 +1254,8 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      let packed=U.hullSpectrumOnly.value?32768:sample(data,64,x,y,blend);
      if(optical&&U.wakeAvailable.value){
        const boat=U.boat.value,r=Math.hypot(east-boat.x,north-boat.y);
-       const f=Math.max(0,Math.min(1,(r/period-.35)/.14));
-       if(f<1){const w=f*f*(3-2*f);packed=w*packed+(1-w)*sample(spectrumBytes,64,x,y,blend);}
+       const weight=periodicWakeWeight(r,period);
+       if(weight>0)packed+=(sample(spectrumBytes,64,x,y,blend)-packed)*weight;
        if(U.bowAvailable.value&&r<bowLength/2){
          const c=Math.cos(boat.z),s=Math.sin(boat.z),dx=east-boat.x,dy=north-boat.y;
          const u=dx*c+dy*s,v=-dx*s+dy*c;
@@ -1354,7 +1359,14 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      renderer.setRenderTarget(throughRT);scene.background=clearThrough;
      const viewLayers=camera.layers.mask;
      if(simpleCapture)camera.layers.set(waterCaptureLayer);
-     try {renderer.render(scene,camera);} finally {camera.layers.mask=viewLayers;}
+     // The mirror pass already updated the scene transforms. Only the view,
+     // visibility and draw range changed between these two captures.
+     const updateSceneMatrices=scene.matrixWorldAutoUpdate;
+     scene.matrixWorldAutoUpdate=false;
+     try {renderer.render(scene,camera);} finally {
+       scene.matrixWorldAutoUpdate=updateSceneMatrices;
+       camera.layers.mask=viewLayers;
+     }
    }
    renderer.setRenderTarget(null);
    scene.fog=oldFog;scene.background=oldBackground;water.visible=true;dome.visible=true;
