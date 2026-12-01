@@ -23,12 +23,12 @@
  {%- endfor %}
  {%- elif op.kind == "LoadFunctionConditionalCapture" %}    r[{{ op.dst }}] = fc_captures[{{ op.index }}];
 diff --git a/crates/rumoca-phase-codegen/src/codegen/native_range_render_tests.rs b/crates/rumoca-phase-codegen/src/codegen/native_range_render_tests.rs
-index 2fa65ac..37f4bb2 100644
+index 760fa293..5e82802f 100644
 --- a/crates/rumoca-phase-codegen/src/codegen/native_range_render_tests.rs
 +++ b/crates/rumoca-phase-codegen/src/codegen/native_range_render_tests.rs
-@@ -144,3 +144,35 @@ fn native_range_c_preserves_strided_descending_and_irregular_first_faults() {
-         );
-     }
+@@ -193,3 +193,35 @@ fn run_c(source: &str) {
+             .success()
+     );
  }
 +
 +#[test]

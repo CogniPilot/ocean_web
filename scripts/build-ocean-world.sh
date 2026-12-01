@@ -33,7 +33,7 @@ case $modelName in
   OceanMotorboat) roots+=(--source-root models/OceanMission.mo --source-root viewer/board/BreakwaterEncounter.mo --source-root models/CruiserAnchor.mo --source-root models/TwinSterndrive.mo --source-root models/SurfaceHullWake.mo) ;;
 esac
 case $modelName in
-  OceanWorld|OceanSailing|OceanSloop)
+  OceanWorld|OceanSailing|OceanSloop|OceanMotorboat)
     bash scripts/prepare-sail-membrane.sh
     roots+=(--source-root build/sail-source/SailMembrane.mo --source-root viewer/board/SailVortexLattice.mo --source-root viewer/board/SailUnsteadyVortexLattice.mo)
     ;;
