@@ -89,38 +89,43 @@ function paintClewReinforcement(context,uv,width,height){
  sailStitches(context,seam,width,height);
 }
 
-const jibEyeHeights=[0,.027,.054,.081,.108];
+const jibEyeStations=[-.056,-.028,0,.028,.056];
 const jibEyeRadius=.0085,jibEyeSegments=10;
+const jibClewCut=.012,jibPlateSin=Math.sin(Math.PI/5),jibPlateCos=Math.cos(Math.PI/5);
+const jibPlatePoint=(along,inboard)=>[
+ -jibPlateSin*along+jibPlateCos*inboard,
+ jibPlateCos*along+jibPlateSin*inboard
+];
 
-function jibClewOutline(T,cloth=false){
+function jibClewPlate(T){
  const shape=new T.Shape();
- if(cloth){shape.moveTo(2,0);shape.lineTo(.063,0);}
- else{shape.moveTo(.063,0);shape.lineTo(.059,.023);shape.lineTo(.020,.119);
-   shape.quadraticCurveTo(.007,.132,-.012,.119);}
- if(cloth){
-   shape.lineTo(-.014,-.013);
-   shape.lineTo(-.016,.008);
-   shape.quadraticCurveTo(-.016,.079,-.012,.119);
-   shape.lineTo(0,1);
- }else{
-   shape.quadraticCurveTo(-.016,.079,-.016,.008);
-   shape.lineTo(-.014,-.013);
-   shape.lineTo(.022,0);
- }
+ shape.moveTo(...jibPlatePoint(-.078,.021));
+ shape.quadraticCurveTo(...jibPlatePoint(-.079,-.009),...jibPlatePoint(-.067,-.016));
+ shape.lineTo(...jibPlatePoint(.064,-.016));
+ shape.quadraticCurveTo(...jibPlatePoint(.080,-.016),...jibPlatePoint(.081,.004));
+ shape.quadraticCurveTo(...jibPlatePoint(.083,.029),...jibPlatePoint(.067,.031));
+ shape.lineTo(...jibPlatePoint(-.071,.032));
+ shape.quadraticCurveTo(...jibPlatePoint(-.077,.031),...jibPlatePoint(-.078,.021));
  shape.closePath();
- for(const height of jibEyeHeights){
-   const hole=new T.Path();hole.absarc(0,height,jibEyeRadius,0,Math.PI*2,true);
+ for(const along of jibEyeStations){
+   const hole=new T.Path();hole.absarc(...jibPlatePoint(along,0),jibEyeRadius,0,Math.PI*2,true);
    shape.holes.push(hole);
  }
  return shape;
 }
 
 function jibClewCloth(T,pivot,material,uv){
- const geo=new T.ShapeGeometry(jibClewOutline(T,true),jibEyeSegments),pos=geo.attributes.position;
+ const shape=new T.Shape();
+ shape.moveTo(2,0);
+ shape.lineTo(...jibPlatePoint(-.076,jibClewCut));
+ shape.lineTo(...jibPlatePoint(.078,jibClewCut));
+ shape.lineTo(0,1);
+ shape.closePath();
+ const geo=new T.ShapeGeometry(shape),pos=geo.attributes.position;
  const xy=pos.array.slice(),uvs=geo.attributes.uv,normals=geo.attributes.normal;
  const tip=new T.Vector3(),forward=new T.Vector3(),up=new T.Vector3(),point=new T.Vector3(),normal=new T.Vector3();
  const surface=new T.Mesh(geo,material);
- surface.name='Jib cloth with five cut clew eyelets';surface.frustumCulled=false;
+ surface.name='Diagonal jib clew cut';surface.frustumCulled=false;
  pivot.add(showInLowWaterCapture(surface));
  return coords=>{
    tip.fromBufferAttribute(coords,3);
@@ -960,14 +965,20 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    jibClewEye.name='Jib clew attachment';
    group.add(jibClewEye);
    // IHCA Hobie 16 rule 3.1 allows five holes and a 203.2 mm plate.
-   const clewPlate=jibClewOutline(T);
+   const clewPlate=jibClewPlate(T);
    const plateDepth=.0018;
    const plateGeometry=new T.ExtrudeGeometry(clewPlate,{depth:plateDepth,bevelEnabled:false,curveSegments:6});
    plateGeometry.translate(0,0,-plateDepth/2);
-   const clewAlloy=new T.MeshStandardMaterial({color:0xc4c8c6,roughness:.46,metalness:.28});
+   const clewAlloy=new T.MeshStandardMaterial({color:0xad733b,roughness:.49,metalness:.32});
    mesh(plateGeometry,clewAlloy,jibClewEye).name='Five-hole jib clew plate';
+   const rivet=new T.CylinderGeometry(.0035,.0035,.0046,10).rotateX(Math.PI/2);
+   for(const along of [-.069,...jibEyeStations,.069]){
+     const [x,z]=jibPlatePoint(along,.023);
+     const head=mesh(rivet,stainless,jibClewEye);
+     head.position.set(x,z,0);head.name='Jib clew rivet';
+   }
    const clevis=mesh(new T.CylinderGeometry(.008,.008,.040,12).rotateX(Math.PI/2),stainless,jibClewEye);
-   clevis.name='Jib clew pin through working hole';
+   clevis.name='Jib clew pin through middle hole';
    const shacklePath=new T.CatmullRomCurve3([
      [0,0,-.017],[-.006,-.017,-.017],jibShackleEyes[0],
      [-.013,-.030,0],jibShackleEyes[1],[-.006,-.017,.017],[0,0,.017],
