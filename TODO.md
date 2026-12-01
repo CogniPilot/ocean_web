@@ -7,6 +7,9 @@ A checked item records the specific result described. Open items include partial
 - [ ] Keep reusable Modelica vehicle, animal, controller and fluid equations in modelica_models. Pin their revision, preserve browser FMU interfaces, and identify the remaining world assembly, generated geometry and fixtures in MODEL-SOURCES.md.
 - [x] Fix the moving gap between the Hobie hulls and their water reflections. Chromium coverage includes calm water, wave crests and troughs at three quality settings.
 - [x] Select Manual, VMG autopilot and learned helm on a Hobie. Spawn VMG, RL, scenario NMPC and MPPI opponents in one heat. Short-course timings and research references are in PERFORMANCE.md.
+- [ ] Verify a scored lap for each selectable Hobie NPC controller through the production worker, including both mark roundings and a valid finish.
+- [x] Add paired physics performance CI for the playable Ocean Web models, including both MicroDuck modes.
+- [ ] Fix optimized WebAssembly compilation for the MicroDuck roller model and verify the shipped browser runtime.
 - [ ] Compare full regatta outcomes over held-out wind shifts and gusts, including non-finishes, penalties and controller latency. Keep wind forecasts probabilistic.
 - [x] Profile island collision on the cabin cruiser. Verified contact loads and offshore, reef, shoal and beach step times in PERFORMANCE.md.
 - [ ] Compare convex/mesh collision with MuJoCo, Rapier/Parry and Pinocchio/Coal on identical geometry.

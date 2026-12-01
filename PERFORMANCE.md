@@ -1,5 +1,23 @@
 # Ocean simulator performance
 
+## Per-model CI benchmark
+
+The **Physics performance** workflow compares the PR and its base commit with
+the same runner, runtime tooling, environment, control inputs and output
+readbacks. Each scenario discards 200 warmup ticks and measures 400 ticks in
+three alternating pairs. The median paired step-cost increase must stay within
+25%. The workflow reports throughput and p95 step time and uploads the raw JSON.
+
+The Hobie retains its two Swell cases with wakes on and off. The remaining
+jobs cover the coupled world, the isolated sailing, motorboat, flight,
+submarine and habitat runtimes, the ONR vessel, the physical race worker
+plant and each playable wildlife model. MicroDuck has separate walking and
+roller-skate plant cases with identical prescribed joint targets on both
+releases. Those two cases use V8's Liftoff tier so the base roller artifact
+can enter the comparison. The benchmark measures headless physics and
+readback. Browser rendering, policy inference and phone performance have
+their own measurements.
+
 ## Desktop simulation headroom
 
 In an offline vehicle, open **Settings** and choose **Test simulation headroom (15 s)**. The test advances the vehicle as quickly as possible and includes wildlife throughput when the session has wildlife. With wildlife active, the result uses the slower clock. The regular frame-rate test keeps normal pacing. Changing quality, pausing or hiding the tab interrupts the measurement.

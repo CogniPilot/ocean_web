@@ -3,10 +3,10 @@ import {copyFile,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-const [output]=process.argv.slice(2);
-if(!output)throw Error('Usage: node scripts/prepare-microduck.mjs OUTPUT');
+const [output,modelRoot='viewer/fmi3']=process.argv.slice(2);
+if(!output)throw Error('Usage: node scripts/prepare-microduck.mjs OUTPUT [MODEL_ROOT]');
 const configuredBrowserSource=process.env.MICRODUCK_DIRECT_RUNTIME;
-const browserSource=configuredBrowserSource||'viewer/fmi3/microduck-browser';
+const browserSource=configuredBrowserSource||resolve(modelRoot,'microduck-browser');
 const browserFiles=[['module','mjs'],['wasm','wasm'],['metadata','json']];
 async function browserAssets(directory,archive){
   const from=resolve(browserSource,directory);
@@ -25,7 +25,7 @@ async function browserAssets(directory,archive){
   })));
 }
 const variants=await Promise.all([['island','MicroduckIsland'],['rollers','MicroduckRollers']].map(async ([directory,model])=>{
-  const archive=await readFile(new URL(`../viewer/fmi3/${model}.fmu`,import.meta.url));
+  const archive=await readFile(resolve(modelRoot,model+'.fmu'));
   return {directory,archive,browser:await browserAssets(directory,archive)};
 }));
 const source=new URL('site/',process.env.MICRODUCK_WEB?
