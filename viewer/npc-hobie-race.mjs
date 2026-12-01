@@ -1,3 +1,5 @@
+import {raceGateEnds} from './regatta.mjs';
+
 const noGo=1.04,heatSeconds=300,roundingLimit=18;
 export const nextFleetStart=(utc,countdown)=>Math.round((utc+countdown)/heatSeconds)*heatSeconds;
 const dot=([x,y],[a,b])=>x*a+y*b;
@@ -23,8 +25,8 @@ function crossing(a,b,origin,normal,across,min,max){
 
 export function hobieRace(race,index,startAt,windSpeed=11,resetLane){
   const prevailing=race.get('windBearing');
-  const upwind=prevailing+Math.PI,pin=[race.get('pinEast'),race.get('pinNorth')];
-  const committee=[race.get('committeeEast'),race.get('committeeNorth')];
+  const upwind=prevailing+Math.PI,[pinEast,pinNorth,committeeEast,committeeNorth]=raceGateEnds(race);
+  const pin=[pinEast,pinNorth],committee=[committeeEast,committeeNorth];
   const gate=add(pin,difference(committee,pin),.5),halfLine=Math.hypot(...difference(committee,pin))/2;
   const crosswind=unit(difference(pin,committee)),up=left(crosswind).map(x=>-x);
   const markEast=race.get('markEast'),markNorth=race.get('markNorth');

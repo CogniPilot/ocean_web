@@ -58,7 +58,7 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
     end for;
   end samplePontoons;
   discrete Real contactFlag(start=0,fixed=true);
-  Real markRange,buoyTraffic[3,9],finishAlong,finishAcross;
+  Real markRange,roundingRange,buoyTraffic[3,9],finishAlong,finishAcross;
   Real goal[2],windward[2],startLine[2],turnPoint[2],turnHeading,marks[3,2];
   final parameter Real startBearing=prevailing+Modelica.Constants.pi;
   Real courseUp[2],courseSide[2];
@@ -121,9 +121,15 @@ equation
       (if along>1 then startLine-18*courseUp else startLine+14*courseUp)
     elseif race.stage==4 then race.gateCenter+courseUp*(if finishReady then -26 else 22)
     else race.pilotTarget;
+  roundingRange=sqrt((east-race.markEast[if race.stage==2 then 1 else 2])^2+
+    (north-race.markNorth[if race.stage==2 then 1 else 2])^2);
+  // Ease the sheets before turning inside the scoring zone. At full power
+  // the boat can carry enough speed to sail wide of the mark on every pass.
   pace=if owed>.5 then 1
     elseif race.stage==0 and seconds>27 then min(1,max(.0,sqrt((goal-{east,north})*(goal-{east,north}))/5))
     elseif race.stage==0 and along<0 then min(1,max(.05,(-along)/(max(.4,seconds+.5)*max(.45,abs(speed)))))
+    elseif (race.stage==2 or race.stage==3) and abs(speed)>3.5 then
+      1-min(.62,min(max(0,(43-roundingRange)/30),max(0,(abs(speed)-3.5)/3)))
     else 1;
   pose={east,north,boat.heave,heading,speed,ve,vn,yawRate};
   markLoad=sum(abs(race.markWrench[:,1]))+sum(abs(race.markWrench[:,2]));

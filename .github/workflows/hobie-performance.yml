@@ -90,6 +90,11 @@ jobs:
           read -ra scenarios <<< "$SCENARIOS"
           bash scripts/prepare-physics-benchmarks.sh .reference build/base-models "${scenarios[@]}"
           bash scripts/prepare-physics-benchmarks.sh . build/pr-models "${scenarios[@]}"
+      - name: Verify optimized MicroDuck roller compilation
+        if: matrix.suite == 'MicroDuck'
+        run: |
+          node --no-liftoff --no-wasm-lazy-compilation --no-wasm-async-compilation \
+            scripts/profile-physics.mjs build/pr-models microduck-rollers 20 --warmup=20
       - name: Compare warmed steps for each model
         run: |
           read -ra scenarios <<< "$SCENARIOS"
@@ -100,3 +105,20 @@ jobs:
           name: physics-timings-${{ matrix.suite }}
           path: build/model-performance.json
           if-no-files-found: ignore
+  npc-laps:
+    name: Score Hobie NPC laps (${{ matrix.wind }} wind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        wind: [default, '11']
+    env:
+      RACE_WIND: ${{ matrix.wind }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-npc-hobie-race.mjs
+      - run: node scripts/check-npc-hobie-controllers.mjs all "$RACE_WIND"

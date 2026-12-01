@@ -18,7 +18,7 @@ self.onmessage=async({data})=>{
       if(!entry){
         const kind=racer.controller??'vmg';
         const pilot=await raceController(kind,racer.weights);
-        const model=await loadInstance('HobieFleetPilot',{...racer.initial,learnedHelm:Number(kind==='rl'),predictiveHelm:Number(kind==='mppi'||kind==='nmpc'),...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
+        const model=await loadInstance('HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
           undefined,courseGateEnds?{courseGateEnds}:{});
         if(model.has('collisionRank'))model.set('collisionRank',sailCollisionRank(racer.id));
         entry={model,pilot,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);

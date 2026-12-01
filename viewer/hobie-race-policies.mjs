@@ -6,7 +6,6 @@ import {validateWeights} from './live-training-tasks.mjs';
 
 export const hobieControllers=Object.freeze({vmg:'VMG autopilot',rl:'RL policy',nmpc:'Scenario NMPC',mppi:'Path integral (MPPI)'});
 const task=sailTrainingTasks[0];
-const channels=['rudderInput','trimInput','mainCarInput','jibCarInput','jibTrimInput','downhaulInput','outhaulInput','jibHalyardInput','ballastCmdX','ballastCmdY'];
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 function normalGenerator(seed){
   const uniform=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)+.5)/4294967296;
@@ -30,28 +29,70 @@ function forecasts(direction,speed,meanDirection,meanLogSpeed,noise){
   return paths;
 }
 export async function raceController(mode,weights){
-  if(mode==='vmg')return {step(){},close(){}};
   const rl=mode==='rl';
+  const vmg=mode==='vmg';
   if(!Object.hasOwn(hobieControllers,mode))throw Error('Unknown Hobie race controller');
   const actor=rl?await openPolicyActor():null;
-  const predictor=rl?null:await loadInstance('HobieCoursePrediction',{});
+  const predictor=rl||vmg?null:await loadInstance('HobieCoursePrediction',{});
   if(rl)weights=validateWeights(task,weights??await task.pretrained());
   const weatherNoise=normalGenerator(90119),controlNoise=normalGenerator(215609);
-  let previousTime=-Infinity,meanDirection,meanLogSpeed,previousPlan;
+  let previousTime=-Infinity,nextPlan=-Infinity,meanDirection,meanLogSpeed,previousPlan,predicting=false;
   function step(model){
     const time=model.time,elapsed=time-previousTime;
-    if(elapsed+1e-9<(rl?task.dt*task.ticksPerDecision:1))return;
+    if(elapsed+1e-9<.2)return;
     previousTime=time;
-    const [eastWind,northWind,reference]=model.getMany(['windEast','windNorth','course']);
+    const [eastWind,northWind,reference,goal,pose,status,heel,pitch]=model.getMany([
+      'windEast','windNorth','course','goal','pose','raceStatus','boat.heel','boat.pitch',
+    ]);
     const direction=Math.atan2(-northWind,-eastWind),speed=Math.hypot(eastWind,northWind);
-    if(rl){
-      const commands=[],boat={get:name=>model.get('boat.'+name),set:(name,value)=>{commands[channels.indexOf(name)]=value;}};
-      const goal={pointOfSail:wrap(direction-reference)};
-      task.act(boat,goal,actor.decide(weights,task.observe(boat,goal)));
-      model.set('actuators',commands);return;
+    const fromWind=wrap(reference-direction);
+    const stage=status[0],range=Math.hypot(goal[0]-pose[0],goal[1]-pose[1]);
+    // Through the scoring gate, steer at the departure waypoint. The VMG
+    // planner normally favours faster broad reaches, which can cross wide of
+    // the gate when the tangent points straight downwind.
+    if((stage===2||stage===3)&&status[4]===0&&range<34
+      &&model.get('race.markDeparture').every((coordinate,i)=>Math.abs(coordinate-goal[i])<.01)){
+      const heading=Math.atan2(goal[1]-pose[1],goal[0]-pose[0]);
+      const nearby=model.get('traffic');
+      const clear=!nearby.some((active,i)=>i%9===0&&active>.5&&
+        Math.hypot(nearby[i+1]-pose[0],nearby[i+2]-pose[1])<23);
+      if(clear&&Math.abs(wrap(heading-direction))>1.12){
+        if(!predicting){model.set('predictiveHelm',1);predicting=true;}
+        model.set('predictedHeading',heading);
+        previousPlan=undefined;
+        nextPlan=-Infinity;
+        return;
+      }
     }
-    const [goal,pose,currentEast,currentNorth]=model.getMany(['goal','pose','boat.currentEast','boat.currentNorth']);
-    const blend=1-Math.exp(-elapsed/40);
+    // Keep automatic seamanship at starts, marks, finishes and during recovery.
+    // The planners optimize the heading only on an established leg.
+    const sailingLeg=!vmg&&(stage===2||stage===3||(stage===4&&range>65))&&range>42
+      &&status[4]===0&&pose[4]>1.5&&Math.abs(heel)<.42&&Math.abs(pitch)<.28
+      &&Math.abs(fromWind)>=1.03&&Math.abs(wrap(reference-pose[3]))<.55;
+    if(predicting!==sailingLeg){
+      model.set('predictiveHelm',Number(sailingLeg));
+      predicting=sailingLeg;
+    }
+    if(!sailingLeg){previousPlan=undefined;nextPlan=-Infinity;return;}
+    if(time+1e-9<nextPlan)return;
+    nextPlan=time+(rl?task.dt*task.ticksPerDecision:1);
+    const limit=.24;
+    const towardWind=Math.min(limit,Math.max(0,Math.abs(fromWind)-1.035));
+    const headingWithinLeg=heading=>{
+      const side=Math.sign(fromWind),offset=side*wrap(heading-reference);
+      return wrap(reference+side*Math.max(-towardWind,Math.min(limit,offset)));
+    };
+    if(rl){
+      // The checkpoint was trained to hold a point of sail. Apply its steering
+      // correction while the boat manages its own sheets, crew and stalled tacks.
+      const boat={get:name=>model.get('boat.'+name)};
+      const goal={pointOfSail:wrap(direction-reference)};
+      const [rudder]=actor.decide(weights,task.observe(boat,goal));
+      model.set('predictedHeading',headingWithinLeg(reference+.24*rudder));
+      return;
+    }
+    const [currentEast,currentNorth]=model.getMany(['boat.currentEast','boat.currentNorth']);
+    const blend=1-Math.exp(-1/40);
     meanDirection=meanDirection===undefined?direction:meanDirection+blend*wrap(direction-meanDirection);
     const logSpeed=Math.log(Math.max(.1,speed));
     meanLogSpeed=meanLogSpeed===undefined?logSpeed:meanLogSpeed+blend*(logSpeed-meanLogSpeed);
@@ -59,7 +100,7 @@ export async function raceController(mode,weights){
     predictor.set('state',[goal[0]-pose[0],goal[1]-pose[1],pose[3],pose[7],pose[4]]);
     predictor.set('current',[currentEast,currentNorth]);
     function cost(plan){
-      predictor.set('bearings',plan);
+      predictor.set('bearings',plan.map(headingWithinLeg));
       let sum=0,worst=-Infinity;
       for(const sample of wind){
         predictor.set('forecast',sample);
@@ -67,10 +108,11 @@ export async function raceController(mode,weights){
       }
       return .8*sum/wind.length+.2*worst;
     }
-    // Compare distinct tack families before local refinement so a mean command
-    // never averages opposing tacks into the wind.
+    // Start with the tactical course and the edges of the permitted heading
+    // range. The tactical pilot still chooses when to tack.
     const shifted=previousPlan?.map((v,i,a)=>v+.2*wrap(a[Math.min(i+1,2)]-v));
-    const initial=[reference,direction-1.035,direction+1.035].map(h=>[h,h,h]);
+    const initial=[reference,reference-Math.sign(fromWind)*towardWind,reference+Math.sign(fromWind)*limit]
+      .map(h=>[h,h,h]);
     if(shifted)initial.push(shifted);
     let plan=initial[0],best=Infinity;
     for(const guess of initial){const value=cost(guess);if(value<best){best=value;plan=guess;}}
@@ -99,7 +141,8 @@ export async function raceController(mode,weights){
       plan=plan.map((h,i)=>h+delta[i]/total);
     }
     if(!plan.every(Number.isFinite))throw Error('Nonfinite predictive heading');
-    previousPlan=plan;model.set('predictedHeading',wrap(plan[0]));
+    previousPlan=plan.map(headingWithinLeg);
+    model.set('predictedHeading',previousPlan[0]);
   }
   return {step,close:()=>predictor?.close()};
 }

@@ -14,7 +14,8 @@ submarine and habitat runtimes, the ONR vessel, the physical race worker
 plant and each playable wildlife model. MicroDuck has separate walking and
 roller-skate plant cases with identical prescribed joint targets on both
 releases. Those two cases use V8's Liftoff tier so the base roller artifact
-can enter the comparison. The benchmark measures headless physics and
+can enter the comparison. A separate check runs the PR's roller artifact with
+optimized V8 compilation. The benchmark measures headless physics and
 readback. Browser rendering, policy inference and phone performance have
 their own measurements.
 
@@ -1660,11 +1661,17 @@ In Controls, choose Manual, VMG autopilot or RL policy. To enter all four automa
 | Controller | Decisions |
 | --- | --- |
 | VMG autopilot | Scores candidate headings by progress toward the mark, tack cost and traffic. A heading controller drives the rudder and the boat trims the sails. |
-| RL policy | The actor commands ten helm, sail and crew settings. A locally applied checkpoint takes precedence over the bundled policy. |
+| RL policy | The NPC uses the actor's rudder output as a bounded steering correction on established legs. The automated pilot manages the sheets, crew, mark turns and recovery. A locally applied checkpoint takes precedence over the bundled policy. |
 | Scenario NMPC | Searches three successive target headings using a nonlinear Modelica predictor of surge and yaw. Forecasts include four possible wind histories over 15 seconds. |
 | Path integral (MPPI) | Samples heading sequences around a rolling plan and updates that plan using importance weights. It uses the same Modelica predictor, wind scenarios, low-level helm and trim as scenario NMPC. |
 
-Both predictive helms use observed wind to estimate the mean direction and speed. Their forecasts include correlated shifts and speed changes. The forecast time constants and variance are engineering assumptions. The full boat physics determines the race outcome. The smaller prediction model makes replanning feasible inside a browser worker.
+Both predictive helms use observed wind to estimate the mean direction and speed. Their forecasts include correlated shifts and speed changes. The forecast time constants and variance are engineering assumptions. The full boat physics determines the race outcome. The smaller prediction model makes replanning feasible inside a browser worker. The tactical pilot selects the tack and handles starts, mark approaches, finishes and recovery. A clear, sailable mark departure uses the scoring gate's waypoint.
+
+The production NPC worker and scorer verified each controller separately in
+flat water with the committee boat present. The four controllers completed
+the default 10-knot course in 235–323 seconds and the 11 m/s course in
+115–120 seconds. CI repeats both wind cases and requires the official
+sequence of start, two mark roundings and finish with no outstanding penalty.
 
 ### Research informing the comparison
 
