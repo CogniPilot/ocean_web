@@ -67,7 +67,10 @@ and 0.84 with wakes on. The rebuild from the pinned compiler and
 `compiler/sailing-solver.toml` measured 0.96 and 0.87 respectively. The
 rebuilt sloop measured 0.70 in its paired comparison. Over the sloop's
 400 measured steps, its position differed by at most 0.029 mm from the
-previous solver.
+previous solver. The coupled OceanWorld benchmark measured a 0.85 median
+step-cost ratio. Its 400 measured steps differed by at most 0.077 mm in
+boat position, 0.003 mm in drone position and 0.0001 mm in submarine
+position from the previous solver.
 
 
 ## Published integrated Hobie scene
