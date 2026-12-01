@@ -23,7 +23,7 @@ for(const windNorth of [-6,6]){
         'jibWorkingSide','jibSheetLoads','jibBlockClearance','mainBlockClearance'
       ]);
       const working=windNorth>0?0:1;
-      if(mainGap<.0254&&Math.sign(side)===Math.sign(windNorth)&&loads[working]>1&&loads[1-working]===0){
+      if(mainGap<.0254&&Math.sign(side)===Math.sign(windNorth)&&loads[working]>1&&loads[1-working]<2){
         clearance=Math.min(clearance,gaps[working]);
       }
     }
@@ -48,17 +48,37 @@ for(const command of [-1,1]){
     for(let step=0;step<450;step++){
       boat.advance(.01);
       const loads=boat.get('jibSheetLoads');
-      assert.equal(loads[1-working],0,'The released jib sheet stays slack');
+      assert(loads[1-working]<2,'A released sheet carries only its passive weight');
       load=Math.max(load,loads[working]);
     }
     assert(load>5,'The selected windward sheet gains load');
     assert(Math.abs(boat.get('payout')-(.012+.578*.6))<.001,'The mainsheet follows the payout command');
     boat.set('jibSheetCommand',0);boat.advance(.01);
-    assert.deepEqual(Array.from(boat.get('jibSheetLoads')),[0,0]);
+    const passiveLoads=Array.from(boat.get('jibSheetLoads'));
+    assert(passiveLoads.every(value=>value>0&&value<2),'Neutral releases both sheets while retaining their weight');
     boat.set('jibSheetCommand',2);boat.advance(.01);
     assert(boat.get('jibTrimTarget')<1,'Auto jib resumes with manual travelers');
-    console.log({command,load,centerLoads:[0,0]});
+    console.log({command,load,centerLoads:passiveLoads});
   }finally{
     boat.close();
   }
+}
+
+for(const windNorth of [-3,3]){
+  const boat=await loadInstance('Hobie16',{
+    launchEast:-700,launchNorth:-700,launchHeading:0,launchSpeed:2,manualHelm:1,
+    windEast:-5,windNorth,jibSheetCommand:2,mainsheetCommand:0
+  },read);
+  try{
+    const working=windNorth>0?0:1;
+    let closed=0;
+    for(let i=0;i<900;i++){
+      boat.advance(.01);
+      if(i>=600&&i%10===0&&boat.get('jibBlockClearance')[working]<.0254)closed++;
+    }
+    assert.equal(boat.get('jibTrimTarget'),0,'Auto jib aims for block to block upwind');
+    assert(closed>=24,'The working jib stays within an inch of block to block upwind');
+    assert.equal(boat.get('jibPurchase'),1);
+    assert.equal(boat.get('purchase'),1);
+  }finally{boat.close();}
 }

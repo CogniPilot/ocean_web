@@ -97,11 +97,12 @@ export function physicsView(T,canvas,status,viewport,select,signal){
   const picker=rigSelection(T,viewport,select,signal);
   const ink=canvas.getContext('2d');
   const clip=new T.Vector3(),projected=new T.Vector2();
-  const colors={main:'#79edff',jib:'#b2ffa8',mast:'#ffd080',joint:'#ff9cce',batten:'#fff07b',
+  const colors={main:'#79edff',jib:'#b2ffa8',mast:'#ffd080',joint:'#ff9cce',batten:'#fff07b',stay:'#ffc58f',sheet:'#f4a9dc',traveler:'#e2bafa',rudder:'#87dcff',
     wet:'#5af2e9',dry:'#a1aab7',wind:'#7ebaff',wake:'#bd96ff',near:'#ffce74',swimmer:'#62ffe3',surface:surfaceGridColor};
   const surfaceField={size:32,length:64,emphasis:true};
   let gridPixels=new Float64Array(32*32*2);
-  const a=new T.Vector3(),b=new T.Vector3(),center=new T.Vector3(),airflowOffset=new T.Vector3(),priorFlow=new T.Vector3();
+  const a=new T.Vector3(),b=new T.Vector3(),center=new T.Vector3(),rigLead=new T.Vector3();
+  const airflowOffset=new T.Vector3(),priorFlow=new T.Vector3();
   let pontoonPoints;
   let width,height,camera,labelsVisible=true;
   const labelRects=[],markCache=new WeakMap(),battenPaths=new WeakMap(),rigMeshes=new WeakMap();
@@ -142,7 +143,9 @@ export function physicsView(T,canvas,status,viewport,select,signal){
       ink.strokeStyle=color;ink.lineWidth=.7;ink.beginPath();ink.moveTo(p.x,p.y);ink.lineTo(x,y-5);ink.stroke();
     }
     ink.strokeStyle='#071d2b';ink.lineWidth=3;
+    const join=ink.lineJoin;ink.lineJoin='round';
     ink.strokeText(caption,x,y);
+    ink.lineJoin=join;
     ink.fillStyle=color;ink.fillText(caption,x,y);
   }
   function rigMesh(sail){
@@ -185,7 +188,78 @@ export function physicsView(T,canvas,status,viewport,select,signal){
         }
       }
     }
+    const frame=rig.sails[0].pivot.parent;
+    if(rig.stayPaths){
+      const names=['Port shroud','Starboard shroud','Jib luff wire','Forestay'];
+      for(let i=0;i<(rig.forestayPath?4:3);i++){
+        const path=i===3?rig.forestayPath:rig.stayPaths,offset=i===3?0:9*i;
+        drawCable(path,offset,3,frame,names[i],colors.stay,rigLead.set(0,0,0));
+      }
+      if(rig.bridle){
+        const {hub,eyes}=rig.bridle;
+        ink.strokeStyle=colors.stay;ink.lineWidth=1.5;ink.beginPath();
+        for(const eye of eyes)segment(a.fromArray(eye),hub,frame);
+        segment(hub,a.fromArray(rig.stayPaths,18),frame);
+        if(rig.forestayPath)segment(a.fromArray(rig.stayPaths,18),b.fromArray(rig.forestayPath),frame);
+        ink.stroke();
+        label(hub,frame,'Bow bridle',colors.stay);
+      }
+    }
+    if(rig.sheetPath&&rig.mainBlockPins&&rig.jibSheetPins){
+      const names=['Mainsheet','Port jib sheet','Starboard jib sheet'];
+      const samples=rig.sheetPath.length/9;
+      for(let i=0;i<3;i++){
+        if(i===0)rigLead.fromArray(rig.mainBlockPins);
+        else rigLead.fromArray(rig.jibSheetPins,6*i-3).lerp(b.fromArray(rig.jibSheetPins,6*i),.5);
+        drawCable(rig.sheetPath,3*samples*i,samples,frame,names[i],colors.sheet,rigLead);
+      }
+    }
+    if(rig.travelers?.length)drawTravelers(rig.travelers);
+    if(rig.rudders)drawRudderPanels(rig.rudders);
     drawJoints(rig.joints,.27);
+  }
+  function drawTravelers(cars){
+    const names=['Main traveler','Port jib traveler','Starboard jib traveler'];
+    for(const [index,car] of cars.entries()){
+      const half=index===0?[.024,.055,.014]:[.036,.028,.015];
+      ink.beginPath();
+      for(let corner=0;corner<8;corner++){
+        a.set((corner&1?1:-1)*half[0],(corner&2?1:-1)*half[1],(corner&4?1:-1)*half[2]);
+        for(let axis=0;axis<3;axis++)if(!(corner&(1<<axis))){
+          b.copy(a).setComponent(axis,half[axis]);segment(a,b,car);
+        }
+      }
+      segment(a.set(0,-.13,0),b.set(0,.13,0),car);
+      strokePath(colors.traveler,1.4);
+      label(a.set(0,0,0),car,names[index],colors.traveler,6,15);
+    }
+  }
+  function drawRudderPanels({blades,sections}){
+    for(const [index,blade] of blades.entries()){
+      ink.beginPath();
+      for(const [row,[z,x,chord]] of sections.entries()){
+        segment(a.set(x,0,z),b.set(x-chord,0,z),blade);
+        if(row>0){
+          const [prevZ,prevX,prevChord]=sections[row-1];
+          segment(a.set(prevX,0,prevZ),b.set(x,0,z),blade);
+          segment(a.set(prevX-prevChord,0,prevZ),b.set(x-chord,0,z),blade);
+        }
+      }
+      strokePath(colors.rudder,1.1);
+      label(a.set(-.16,0,-.31),blade,index===0?'Port rudder blade':'Starboard rudder blade',colors.rudder);
+    }
+  }
+  function drawCable(path,offset,count,frame,name,color,lead){
+    ink.strokeStyle=color;ink.lineWidth=1.5;ink.beginPath();
+    for(let j=1;j<count;j++){
+      a.fromArray(path,offset+3*(j-1)).add(lead);
+      b.fromArray(path,offset+3*j).add(lead);
+      segment(a,b,frame);
+    }
+    ink.stroke();
+    for(let j=0;j<count;j++)dot(a.fromArray(path,offset+3*j).add(lead),frame,color,2.2);
+    a.fromArray(path,offset+3*Math.floor(count/2)).add(lead);
+    label(a,frame,name,color);
   }
   function drawBattens(sail,rigPoints,battens){
     const count=sail.battenRows||battens[0];

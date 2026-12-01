@@ -6,6 +6,8 @@ Third-party materials retain their own terms.
 
 Submarine inspiration: Piccard, https://piccard.science/
 Sailboat inspiration: Pilothouse, https://srlm.io/2015/07/02/introducing-pilothouse-a-robotic-sailboat/
+Hobie hull impact audio: splash1.wav from Water splashes by Michel Baradari.
+https://opengameart.org/content/water-splashes (CC BY 3.0, https://creativecommons.org/licenses/by/3.0/)
 Spectral synthesis reference: Jerry Tessendorf, Simulating Ocean Water.
 https://people.computing.clemson.edu/~jtessen/reports/papers_files/simdoc.pdf
 

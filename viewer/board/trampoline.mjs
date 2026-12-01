@@ -49,6 +49,34 @@ export function forwardTravelerSeat(y){
   return {x:.405+.035*crown,z:.477+.033*crown};
 }
 
+const sheetSupports=[[-1.37,.39,-.99,.99,.425],[-1.475,-1.325,-1.075,1.075,.470],
+  [.38,.49,-1.075,1.075,.481],[-1.43,.44,.977,1.075,.446],[-1.43,.44,-1.075,-.977,.446]];
+
+export function keepFallsAboveTrampoline(points,count,radius){
+  for(let i=0;i<count-1;i++){
+    const a=3*i,b=a+3;
+    if(Math.min(points[a+2],points[b+2])>=.481+radius)continue;
+    for(const [xmin,xmax,ymin,ymax,top] of sheetSupports){
+      const dx=points[b]-points[a],dy=points[b+1]-points[a+1];
+      if(!dx&&(points[a]<xmin||points[a]>xmax)||!dy&&(points[a+1]<ymin||points[a+1]>ymax))continue;
+      const x0=dx?(xmin-points[a])/dx:0,x1=dx?(xmax-points[a])/dx:1;
+      const y0=dy?(ymin-points[a+1])/dy:0,y1=dy?(ymax-points[a+1])/dy:1;
+      const first=Math.max(0,Math.min(x0,x1),Math.min(y0,y1));
+      const last=Math.min(1,Math.max(x0,x1),Math.max(y0,y1));
+      if(first>last)continue;
+      for(const t of [first,last]){
+        const from=i===0?0:1-t,to=i===count-2?0:t;
+        const delta=top+radius-points[a+2]*(1-t)-points[b+2]*t;
+        const weight=from*from+to*to;
+        if(delta>0&&weight>1e-6){
+          points[a+2]+=from*delta/weight;
+          points[b+2]+=to*delta/weight;
+        }
+      }
+    }
+  }
+}
+
 export function hobieTrampoline(T){
   const deck=new T.Group();
   deck.name='Laced Hobie 16 trampoline';

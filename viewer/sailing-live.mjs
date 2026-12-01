@@ -412,6 +412,7 @@ async function run(saved=readReset(),carried){
   const positionText=(cm,positive,negative)=>cm===0?'Centered':Math.abs(cm)+' cm '+(cm>0?positive:negative);
   const hasTraveler=cat&&['travelerEase','travelerTension','travelerSag'].every(name=>model.has(name));
   const hasJibTackle=cat&&['jibSheetPins','jibSheetLoads'].every(name=>model.has(name));
+  const hasSheetPath=cat&&model.has('sheetPath');
   const hasRigGeometry=cat&&sailingRigFields.every(name=>model.has(name));
   const hasMastRotation=cat&&model.has("mastRotation");
   const sailPanels=cat?readSailPanels(model):null;
@@ -1359,7 +1360,10 @@ async function run(saved=readReset(),carried){
   let effectsRequested=audio.enabled,effectsRevision=0;
   async function syncEffects(){
     const request=++effectsRevision;
-    try{await audio.setEnabled(effectsRequested&&!document.hidden);}
+    try{
+      await audio.setEnabled(effectsRequested&&!document.hidden);
+      if(cat)audio.prepareHobieSplash();
+    }
     catch(error){
       if(signal.aborted||request!==effectsRevision)return;
       effectsRequested=false;
@@ -1456,7 +1460,7 @@ async function run(saved=readReset(),carried){
     lastHullSlap=time;
     slapPosition.sub(camera.position);
     const distance=slapPosition.length(),balance=slapPosition.dot(listenerRight.set(1,0,0).applyQuaternion(camera.quaternion))/Math.max(1,distance);
-    audio.waterSlap(distance,balance,wet,strongest/1.8);
+    audio.waterSlap(distance,balance,wet,strongest/1.8,cat&&group===boat?.group?'hobie':'hull');
   }
   const wildlifeBed=(east,north)=>harborBed.surfaceHeight(east,north);
   const fishWaterLimits=fishObstacles(wildlifeBed,harborBed,signal);
@@ -3089,8 +3093,8 @@ async function run(saved=readReset(),carried){
   cleanup(()=>panelSize.disconnect());
   const manualSelected=()=>microduck?false:animalId?ownsAnimal()&&!remote.npc.animals.get(animalId)?.auto:sub?.active?sub.manual&&!sub.seatedOnLift:drone?.active?drone.manual:manual;
   const cockpit=$('hobieCockpit'),rudderSlider=$('hobieRudder'),mainsheetSlider=$('mainsheetSlider');
-  let heldRudder=0;
-  const trimSync=[];
+  let heldRudder=0,lastHelmLoad;
+  const trimSync=[],trimStepSync=[];
   if(cat){
     rudderSlider.oninput=()=>{
       const value=rudderSlider.valueAsNumber;
@@ -3113,7 +3117,7 @@ async function run(saved=readReset(),carried){
       drawCockpit();
     };
     for(const slider of cockpit.querySelectorAll('[data-trim]')){
-      const id=slider.dataset.trim,control=$(id),readout=slider.parentElement.querySelector('output');
+      const id=slider.dataset.trim,control=$(id),readout=slider.closest('.trim-control').querySelector('output');
       slider.min=control.min;slider.max=control.max;slider.step=control.step||1;
       trimSync.push(()=>{
         slider.value=control.value;slider.disabled=control.disabled;
@@ -3131,15 +3135,37 @@ async function run(saved=readReset(),carried){
         control.checked=toggle.checked;control.dispatchEvent(new Event('input'));drawCockpit();
       };
     }
+    for(const slider of cockpit.querySelectorAll('.trim-stepper input')){
+      const label=slider.labels[0].textContent;
+      for(const [direction,caption,place] of [[-1,'Decrease','before'],[1,'Increase','after']]){
+        const button=document.createElement('button');
+        button.type='button';button.textContent=direction<0?'−':'+';
+        button.setAttribute('aria-label',caption+' '+label);
+        slider[place](button);
+        button.onclick=()=>{
+          if(direction<0)slider.stepDown();else slider.stepUp();
+          slider.dispatchEvent(new Event('input'));
+        };
+        trimStepSync.push(()=>{
+          const limit=Number(direction<0?slider.min:slider.max);
+          const disabled=slider.disabled||slider.valueAsNumber===limit;
+          if(button.disabled!==disabled)button.disabled=disabled;
+        });
+      }
+    }
   }
   function drawCockpit(){
     if(cockpit.hidden)return;
     const lift=model.has('foilLift')?model.get('foilLift'):null;
     const load=Number.isFinite(lift?.[1]+lift?.[3])?Math.round(Math.abs(lift[1]+lift[3])):0;
-    const readout=$('hobieRudderLoad'),color=Math.round(255*(1-clamp01(load/250)));
-    if(readout.value!==load+' N'){
-      readout.value=load+' N';
-      rudderSlider.style.setProperty('--helm-pressure','rgb(255 '+color+' '+color+')');
+    const angle=model.has('rudder')?model.get('rudder'):heldRudder;
+    // The tiller swings opposite the signed turn command.
+    const pressure=Math.abs(angle)<.005?0:-Math.sign(angle)*clamp01(load/300);
+    if(lastHelmLoad!==pressure){
+      lastHelmLoad=pressure;
+      const blue=[36,92,122],target=pressure<0?[48,173,105]:[227,61,69];
+      const rgb=blue.map((value,index)=>Math.round(value+(target[index]-value)*Math.abs(pressure)));
+      rudderSlider.style.setProperty('--helm-pressure','rgb('+rgb.join(' ')+')');
     }
     if(!$('crewTrim').open)return;
     for(const sync of trimSync)sync();
@@ -3148,6 +3174,7 @@ async function run(saved=readReset(),carried){
     if($('mainsheetValue').value!==payoutLabel){
       $('mainsheetValue').value=payoutLabel;mainsheetSlider.setAttribute('aria-valuetext',payoutLabel);
     }
+    for(const sync of trimStepSync)sync();
   }
   function touchControls(){
     syncSharkController();
@@ -4304,7 +4331,7 @@ async function run(saved=readReset(),carried){
   const halyard=$('jibHalyard'),halyardControl=halyard.closest('.control-slider');
   halyardControl.hidden=!cat||!model.has('jibHalyardTension');
   halyard.oninput=()=>{
-    $('jibHalyardSetting').textContent=halyard.value+'%';
+    $('jibHalyardValue').value=halyard.value+'%';
     if(!halyardControl.hidden)model.set('jibHalyardInput',halyard.valueAsNumber/100);
   };
   halyard.oninput();
@@ -5150,6 +5177,7 @@ async function run(saved=readReset(),carried){
         if(t!==meshTime||cat&&drawOcean!==ribbonsInView){
           const geometry={mastRotation,travelerSag:hasTraveler?model.get('travelerSag'):0,
             jibSheetPins:hasJibTackle?model.get('jibSheetPins'):null,rig:hasRigGeometry?model.getMany(sailingRigFields):null,
+            sheetPath:hasSheetPath?model.get('sheetPath'):null,
             forestay:cat&&model.has('forestayPath')?model.get('forestayPath'):null,
             cloth:hasClothPanels?model.getMany(verticesFields):null};
           boat.update(s,ballast,cat?[mainCar,jibCar]:null,sag,cat?model.get('shroudTail'):null,

@@ -30,7 +30,7 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
   input Real animalTraffic[10,9](each start=0);
   input Real animals[2,6](each start=0);
   discrete Real animalWrench[6](each start=0,each fixed=true);
-  Sailboat boat(seaClockOffset=seaClockOffset,catamaran=hobie,droneLoad=sailLandingWrench+race.racerLoad+animalWrench,mass=if hobie then 205 else 64,
+  Sailboat boat(seaClockOffset=seaClockOffset,catamaran=hobie,hobie16=hobie,droneLoad=sailLandingWrench+race.racerLoad+animalWrench,mass=if hobie then 205 else 64,
     // Launch the Hobie near static flotation at the default initial tide (.28766 m).
     launchHeight=if hobie then .45737 else .069,ballastMass=if hobie then 60 else 0,
     halfSpacing=if hobie then 1.02 else 0,deckZ=if hobie then .23 else .077,
