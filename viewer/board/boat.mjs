@@ -1062,7 +1062,37 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  const tapeShape=cat?new T.CircleGeometry(.016,16):null;
  const tapeFinish=cat?paint(0x7d6a51):null;
  const battenGlass=cat?paint(0xe4dfc6):null,battenCap=cat?paint(0x303735):null;
+ const jibBattenParts=[];
+ if(cat){
+   const strip=new T.BoxGeometry(.014,.018,.0025).translate(0,.003,0);
+   jibBattenParts.push([strip,paint(0xa4cfd2)]);
+   const cap=new T.Shape();
+   cap.moveTo(-.007,.011);
+   cap.quadraticCurveTo(-.0085,.012,-.0085,.018);
+   cap.lineTo(-.0085,.036);
+   cap.quadraticCurveTo(-.0085,.039,-.006,.039);
+   cap.quadraticCurveTo(-.004,.039,-.004,.0365);
+   cap.lineTo(-.004,.024);
+   cap.quadraticCurveTo(-.004,.021,-.0025,.021);
+   cap.quadraticCurveTo(-.001,.021,-.001,.024);
+   cap.lineTo(-.001,.0355);
+   cap.quadraticCurveTo(-.001,.038,.002,.038);
+   cap.lineTo(.006,.038);
+   cap.quadraticCurveTo(.0085,.038,.0085,.0355);
+   cap.lineTo(.0085,.018);
+   cap.quadraticCurveTo(.0085,.012,.007,.011);
+   cap.closePath();
+   const eye=new T.Path();
+   eye.absarc(.0038,.029,.0022,0,Math.PI*2,true);
+   cap.holes.push(eye);
+   const depth=.004;
+   const fitting=new T.ExtrudeGeometry(cap,{
+     depth,bevelEnabled:true,bevelThickness:.0005,bevelSize:.0005,bevelSegments:1,curveSegments:6
+   }).translate(0,0,-depth/2);
+   jibBattenParts.push([fitting,paint(0xf1efe1)]);
+ }
  const battenDirection=new T.Vector3(),battenEnd=new T.Vector3(),battenNeighbor=new T.Vector3(),battenAxis=new T.Vector3(0,1,0);
+ const battenLeech=new T.Vector3(),battenNormal=new T.Vector3(),battenAcross=new T.Vector3(),battenBasis=new T.Matrix4();
  const sails=(cat?[{width:2.743,z:.97},{width:1.805,z:jibTackZ}]:[{width:1.28,z:.19},{width:.60,z:.19}]).map((spec,index)=>{
    const pivot=new T.Group();pivot.position.z=spec.z;group.add(pivot);
    const geo=new T.BufferGeometry();
@@ -1093,11 +1123,15 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    const battenRows=panel?Array.from({length:rows-2},(_,i)=>i+1):
      cat?battenTexturePaths(index).map(path=>(rows-1)*(1-path.at(-1)[1])):[];
    const battens=cat?battenRows.map(row=>{
-     const tip=new T.Group(),length=index?.024:.038,width=index?.004:.005;
+     const tip=new T.Group();
      tip.name=(index?'Jib':'Main')+' batten tip';
-     const shaft=new T.CylinderGeometry(width*.65,width,length,7).translate(0,length/2,0);
-     const cap=new T.CylinderGeometry(width*.82,width*.87,.010,7).translate(0,length-.004,0);
-     mesh(shaft,battenGlass,tip);mesh(cap,battenCap,tip);
+     if(index){
+       for(const [geometry,finish] of jibBattenParts)mesh(geometry,finish,tip);
+     }else{
+       const shaft=new T.CylinderGeometry(.00325,.005,.038,7).translate(0,.019,0);
+       const cap=new T.CylinderGeometry(.0041,.00435,.010,7).translate(0,.034,0);
+       mesh(shaft,battenGlass,tip);mesh(cap,battenCap,tip);
+     }
      pivot.add(tip);
      return {row,tip};
    }):[];
@@ -1266,7 +1300,12 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        tip.position.fromBufferAttribute(coords,j).lerp(battenEnd.fromBufferAttribute(coords,j+4),f);
        battenNeighbor.fromBufferAttribute(coords,j-1).lerp(battenEnd.fromBufferAttribute(coords,j+3),f);
        battenDirection.copy(tip.position).sub(battenNeighbor).normalize();
-       tip.quaternion.setFromUnitVectors(battenAxis,battenDirection);
+       if(m===1){
+         battenLeech.fromBufferAttribute(coords,j+4).sub(battenEnd.fromBufferAttribute(coords,j));
+         battenNormal.crossVectors(battenLeech,battenDirection).normalize();
+         battenAcross.crossVectors(battenDirection,battenNormal);
+         tip.quaternion.setFromRotationMatrix(battenBasis.makeBasis(battenAcross,battenDirection,battenNormal));
+       }else tip.quaternion.setFromUnitVectors(battenAxis,battenDirection);
      }
      if(faceTails){
        ribbonGravity.set(0,0,-9.81).applyQuaternion(inverse.copy(group.quaternion).invert())
