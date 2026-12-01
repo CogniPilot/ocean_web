@@ -56,6 +56,15 @@ The incident sea skips modes whose directional energy is zero. Rumoca saves only
 
 The existing paired benchmark compared the new Hobie component against `152a0cf` on the Ryzen 9 5950X with Node 22. Three alternating pairs per wake setting each measured 400 fixed 10 ms steps after 200 warmup steps, including a pose read after every step. Median paired step cost fell 9.1% with wakes off and 6.1% with wakes on. Median throughput went from 1.24× to 1.35× real time with wakes off and from 1.03× to 1.10× with wakes on. A separate eight-second replay matched all 410,960 sampled values across changes in wind, sea state, trim, steering and wake settings.
 
+The updated rig and hull build uses adaptive Bogacki–Shampine 3(2) for its
+Hobie co-simulation component. Its 1,256 FMI variable declarations matched
+the previous component. Over a 12-second Swell replay with varying
+steering, sheet and trim inputs, the maximum position difference was
+0.033 mm, the maximum attitude difference was 0.00013°, and the maximum
+vertical buoyancy difference was 0.038 N. The same three-pair limit check
+against `abe10e1` measured median step-cost ratios of 0.86 with wakes off
+and 0.84 with wakes on.
+
 
 ## Published integrated Hobie scene
 

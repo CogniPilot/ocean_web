@@ -22,6 +22,7 @@ assert(Number.isSafeInteger(ticks)&&ticks>=20,'Provide at least 20 timed steps')
 assert(Number.isSafeInteger(warmup)&&warmup>=0&&(!warmupOption||/^--warmup=\d+$/.test(warmupOption)),
   'Provide a nonnegative whole number of warmup steps');
 assert(options.every(option=>option===warmupOption||option==='--no-wakes'||(role==='shark'&&option==='--banked')||
+  (robot&&option==='--require-direct')||
   (role==='submarine'&&['--manual','--idle-sensors','--cave'].includes(option))),'Unknown profiling option');
 const base=pathToFileURL(resolve(root)+'/');
 const read=async url=>new Response(readFileSync(url));
@@ -57,6 +58,7 @@ async function openRobot(){
   const rollers=role==='microduck-rollers';
   const runtime=new URL(`microduck/${rollers?'rollers':'island'}/`,base);
   const {index:filename,browser}=JSON.parse(readFileSync(new URL('manifest.json',runtime)));
+  if(options.includes('--require-direct'))assert(browser,'The packaged direct MicroDuck runtime is required');
   const [{prepareMicroduckDirect},{wholeModelOptions,PAGE_FIXED_VALUES},{modelOptions}]=await Promise.all([
     import(new URL('microduck-direct.mjs',base)),
     import(new URL('microduck/fmu-page-contract.js',base)),
@@ -64,15 +66,15 @@ async function openRobot(){
   ]);
   const {parameters}=wholeModelOptions(modelOptions('MicroduckJawLocked'));
   if(rollers){parameters['plant.leftSoleContact.k']=0;parameters['plant.rightSoleContact.k']=0;}
-  const options={parameters,fixedValues:PAGE_FIXED_VALUES};
+  const sessionOptions={parameters,fixedValues:PAGE_FIXED_VALUES};
   let session;
   if(browser){
     globalThis.fetch=fileFetch;
     const create=await prepareMicroduckDirect(runtime,browser);
-    session=await create(options);
+    session=await create(sessionOptions);
   }else{
     const index=JSON.parse(readFileSync(new URL(filename,runtime)));
-    session=await openFmuSession({index,base:runtime,fetch:fileFetch,...options});
+    session=await openFmuSession({index,base:runtime,fetch:fileFetch,...sessionOptions});
   }
   try{
     const names=arrays('jointPosition',15),home=session.read_bound(session.bind_outputs(JSON.stringify(names)));

@@ -94,7 +94,7 @@ jobs:
         if: matrix.suite == 'MicroDuck'
         run: |
           node --no-liftoff --no-wasm-lazy-compilation --no-wasm-async-compilation \
-            scripts/profile-physics.mjs build/pr-models microduck-rollers 20 --warmup=20
+            scripts/profile-physics.mjs build/pr-models microduck-rollers 20 --warmup=20 --require-direct
       - name: Compare warmed steps for each model
         run: |
           read -ra scenarios <<< "$SCENARIOS"
