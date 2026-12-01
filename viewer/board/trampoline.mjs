@@ -39,26 +39,58 @@ function trampolineMaterials(T){
   return materials;
 }
 
-// Same crowned extrusion as the baked forward crossbeam, in hull coordinates.
-export function forwardBeam(y){
-  const crown=Math.max(0,1-(y/1.02)**2);
-  return {x:.405+.035*crown,z:.410+.033*crown};
+function beamCrown(y){
+  return Math.max(0,1-(y/1.02)**2);
+}
+
+// The forward extrusion and its raised track share the same plan-view sweep.
+export function forwardTravelerSeat(y){
+  const crown=beamCrown(y);
+  return {x:.405+.035*crown,z:.477+.033*crown};
+}
+
+const sheetSupports=[[-1.37,.39,-.99,.99,.425],[-1.475,-1.325,-1.075,1.075,.470],
+  [.38,.49,-1.075,1.075,.481],[-1.43,.44,.977,1.075,.446],[-1.43,.44,-1.075,-.977,.446]];
+
+export function keepFallsAboveTrampoline(points,count,radius){
+  for(let i=0;i<count-1;i++){
+    const a=3*i,b=a+3;
+    if(Math.min(points[a+2],points[b+2])>=.481+radius)continue;
+    for(const [xmin,xmax,ymin,ymax,top] of sheetSupports){
+      const dx=points[b]-points[a],dy=points[b+1]-points[a+1];
+      if(!dx&&(points[a]<xmin||points[a]>xmax)||!dy&&(points[a+1]<ymin||points[a+1]>ymax))continue;
+      const x0=dx?(xmin-points[a])/dx:0,x1=dx?(xmax-points[a])/dx:1;
+      const y0=dy?(ymin-points[a+1])/dy:0,y1=dy?(ymax-points[a+1])/dy:1;
+      const first=Math.max(0,Math.min(x0,x1),Math.min(y0,y1));
+      const last=Math.min(1,Math.max(x0,x1),Math.max(y0,y1));
+      if(first>last)continue;
+      for(const t of [first,last]){
+        const from=i===0?0:1-t,to=i===count-2?0:t;
+        const delta=top+radius-points[a+2]*(1-t)-points[b+2]*t;
+        const weight=from*from+to*to;
+        if(delta>0&&weight>1e-6){
+          points[a+2]+=from*delta/weight;
+          points[b+2]+=to*delta/weight;
+        }
+      }
+    }
+  }
 }
 
 export function hobieTrampoline(T){
   const deck=new T.Group();
   deck.name='Laced Hobie 16 trampoline';
   const cloth=trampolineMaterials(T);
-  const rear=-1.225,edge=.910,seam=.040,surface=.414;
-  // Canvas slides into the sidebars and the curved front beam. It is tensioned
-  // aft and at the centre seam. The corners are cut back around the castings.
+  const rear=-1.225,edge=.996,seam=.040,sideSeat=.387;
+  // The front edge feeds into the bowed crossbeam and the two outer hems feed
+  // into the side rails. The aft edge and centre seam are laced under tension.
   function clothPoint(u,y){
-    const corner=Math.max(0,(Math.abs(y)-(edge-.12))/.12);
-    const relief=.105*(1-Math.sqrt(Math.max(0,1-corner*corner)));
-    const bow=forwardBeam(y),aft=rear+relief,fore=bow.x-.047-relief;
+    const crown=beamCrown(y),fore=.405+.035*crown-.049;
     const span=(Math.abs(y)-seam)/(edge-seam);
+    const aft=.414+(sideSeat-.414)*span**2;
+    const height=aft+u**3*(.379+.068*crown-aft);
     const sag=.024*Math.sin(Math.PI*u)*Math.sin(Math.PI*span);
-    return [aft+(fore-aft)*u,y,surface+u**3*(bow.z-.41)-sag];
+    return [rear+(fore-rear)*u,y,height-sag];
   }
   const eyelets=[],laces=[];
   function mesh(position,index,material,uv){
@@ -78,24 +110,24 @@ export function hobieTrampoline(T){
   }
   const vertices=[],triangles=[],uv=[],straps=[],strapTriangles=[];
   for(const side of [-1,1]){
-    const inner=side===1?seam:-edge,outer=side===1?edge:-seam;
+    const minY=side===1?seam:-edge,maxY=side===1?edge:-seam;
     sheet(vertices,triangles,18,18,(u,v)=>{
       uv.push(u*19,v*9);
-      return clothPoint(u,inner+(outer-inner)*v);
+      return clothPoint(u,minY+(maxY-minY)*v);
     });
     sheet(straps,strapTriangles,20,1,(u,v)=>{
       const point=clothPoint(.035+.93*u,side*.40+(v-.5)*.058);
       point[2]+=.007+.039*Math.sin(Math.PI*u);
       return point;
     });
-    for(const y of [inner,outer])sheet(straps,strapTriangles,18,1,(u,v)=>{
-      const inward=y===inner?side:-side;
+    for(const y of [minY,maxY])sheet(straps,strapTriangles,18,1,(u,v)=>{
+      const inward=y===minY?1:-1;
       const point=clothPoint(u,y+.035*v*inward);
       point[2]+=.0015;
       return point;
     });
     for(const end of [0,1])sheet(straps,strapTriangles,1,18,(u,v)=>{
-      const point=clothPoint(end===0?.024*u:1-.024*u,inner+(outer-inner)*v);
+      const point=clothPoint(end===0?.024*u:1-.024*u,minY+(maxY-minY)*v);
       point[2]+=.0016;
       return point;
     });
@@ -103,7 +135,8 @@ export function hobieTrampoline(T){
   // The third piece feeds into the rear crossbar and carries the aft row of
   // grommets. Its forward edge slopes down toward the two trampoline halves.
   function aftStripPoint(u,y){
-    return [-1.414+.106*u,y,.458-.017*u];
+    const crown=Math.max(0,1-(y/1.02)**2);
+    return [-1.414+.106*u,y,.375+.035*crown+.024-.013*u];
   }
   sheet(vertices,triangles,3,24,(u,v)=>{
     uv.push(u*1.25,v*19);

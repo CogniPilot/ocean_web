@@ -213,8 +213,14 @@ def hobie_frame(stations):
     vertices, faces, colors, smooth = [], [], [], []
     alloy, casting, socket, steel = (.22,.24,.25), (.13,.14,.15), (.89,.91,.88), (.68,.71,.72)
 
-    def loft(rings, u, v, tint, count=12):
+    def loft(rings, u, v, tint, count=12, caps=(True,True)):
         start = len(vertices)
+        outward = np.dot(np.cross(u,v),np.subtract(rings[-1][:3],rings[0][:3])) > 0
+
+        def face(corners, shade):
+            faces.append(corners if outward else corners[::-1])
+            smooth.append(shade)
+
         for x,y,z,ru,rv in rings:
             for j in range(count):
                 a = j*math.tau/count
@@ -224,53 +230,83 @@ def hobie_frame(stations):
         for k in range(len(rings)-1):
             for j in range(count):
                 a,b = start+k*count+j,start+k*count+(j+1)%count
-                faces.append((a,b,b+count,a+count))
-                smooth.append(True)
+                face((a,b,b+count,a+count),True)
         end = start+(len(rings)-1)*count
-        faces.extend((tuple(reversed(range(start,start+count))),tuple(range(end,end+count))))
-        smooth.extend((False,False))
+        if caps[0]:
+            face(tuple(reversed(range(start,start+count))),False)
+        if caps[1]:
+            face(tuple(range(end,end+count)),False)
 
-    # X forward, Y port. Sidebars overlap each cloth edge and enter both corner castings.
+    # Match the seating profiles in viewer/board/trampoline.mjs. The rail
+    # grooves are level along the sides, with both crossbeams crowned inboard.
+    corner_z = .375
+
+    def fore_beam(y):
+        crown = max(0,1-(y/1.02)**2)
+        return .405+.035*crown,corner_z+.068*crown
+
+    def aft_beam(y):
+        return -1.40,corner_z+.035*max(0,1-(y/1.02)**2)
+
     for side in (-1,1):
-        loft([(x,side*.938,.413,.042,.034) for x in (-1.40,.405)],
-             (0,1,0),(0,0,1),alloy)
-    for beam_x in (-1.40,.405):
-        if beam_x > 0:
-            # Slight crown and sweep. Ease both ends into the corner castings.
-            rings = []
-            for y in np.linspace(-1.075,1.075,25):
-                crown = max(0, 1-(y/1.02)**2)
-                tip = max(0, (abs(y)-1.02)/.055)
-                rings.append((beam_x+.035*crown,y,.41+.033*crown,
-                              .057*(1-.25*tip),.050*(1-.25*tip)))
-        else:
-            rings = [(beam_x,y,.41,.056,.05) for y in (-1.075,1.075)]
-        loft(rings,(1,0,0),(0,0,1),alloy)
-        # Integral traveler tracks follow the extrusion and share its draw call.
-        if beam_x > 0:
+        rail_y = side*1.02
+        loft([(x,rail_y,corner_z,.042,.034) for x in (-1.315,.320)],
+             (0,1,0),(0,0,1),alloy,16,caps=(False,False))
+        for x,direction in ((-1.40,-1),(.405,1)):
+            # The socket meets the extrusion with the same section at the seam.
+            loft([(x+direction*dx,rail_y,corner_z,ry,rz)
+                  for dx,ry,rz in ((-.085,.042,.034),(-.066,.044,.036),
+                                  (-.044,.050,.043),(-.017,.053,.046),(.022,.050,.045))],
+                 (0,1,0),(0,0,1),casting,16,caps=(False,True))
+    for beam,beam_x in ((aft_beam,-1.40),(fore_beam,.405)):
+        bow = beam_x > 0
+        rings = []
+        for y in np.linspace(-1.02,1.02,53):
+            x,z = beam(y)
+            rings.append((x,y,z,.057,.050))
+        loft(rings,(1,0,0),(0,0,1),alloy,16,caps=(False,False))
+        if bow:
             for side in (-1,1):
-                track = []
-                for y in np.linspace(.16,.90,9):
+                track,web = [],[]
+                for y in np.linspace(.16,.90,17):
+                    x,z = fore_beam(y)
                     crown = 1-(y/1.02)**2
-                    track.append((beam_x+.035*crown,side*y,.460+.033*crown,.014,.007))
+                    rail_z = .460+.033*crown
+                    # Seat the track on a narrow web above the constant-section beam.
+                    bottom,top = z+.043,rail_z-.004
+                    web.append((x,side*y,(bottom+top)/2,.014,(top-bottom)/2))
+                    track.append((x,side*y,rail_z,.014,.007))
+                loft(web,(1,0,0),(0,0,1),alloy,8)
                 loft(track,(1,0,0),(0,0,1),steel,8)
         else:
-            loft([(beam_x,y,.460,.015,.008) for y in (-.94,.94)],
-                 (1,0,0),(0,0,1),steel,8)
+            # A contoured mounting web seats the straight mainsheet track.
+            rings = []
+            for y in np.linspace(-.94,.94,25):
+                _,z = aft_beam(y)
+                bottom,top = z+.04,.458
+                rings.append((beam_x,y,(bottom+top)/2,.024,(top-bottom)/2))
+            loft(rings,(1,0,0),(0,0,1),alloy,8)
         for side in (-1,1):
-            # Pylons are vertical in hull coordinates. The beam overhangs the casting.
             crown = float(np.interp(beam_x,[s[0] for s in stations],
                                     [sheer+.036*depth for _,_,depth,sheer in stations]))
             pylon_y = side*1.02
-            loft([(beam_x,pylon_y,crown-.017,.094,.063),
-                  (beam_x,pylon_y,crown+.005,.080,.054),
-                  (beam_x,pylon_y,crown+.024,.055,.040)],(1,0,0),(0,1,0),socket)
-            loft([(beam_x,pylon_y,crown+.010,.053,.039),
-                  (beam_x,pylon_y,.387,.054,.040)],(1,0,0),(0,1,0),alloy)
-            loft([(beam_x,pylon_y,.348,.058,.048),(beam_x,pylon_y,.376,.070,.062),
-                  (beam_x,pylon_y,.423,.076,.068),(beam_x,pylon_y,.446,.062,.060)],
-                 (1,0,0),(0,1,0),casting)
-            loft([(beam_x,pylon_y+side*d,.372,.010,.010) for d in (.056,.067)],
+            loft([(beam_x,pylon_y,crown-.017,.178,.122),
+                  (beam_x,pylon_y,crown+.002,.158,.105),
+                  (beam_x,pylon_y,crown+.020,.114,.083),
+                  (beam_x,pylon_y,crown+.042,.079,.059),
+                  (beam_x,pylon_y,crown+.063,.057,.044),
+                  (beam_x,pylon_y,crown+.070,.054,.041)],
+                 (1,0,0),(0,1,0),socket,24)
+            loft([(beam_x,pylon_y,crown+.024,.053,.039),
+                  (beam_x,pylon_y,.350,.054,.040)],(1,0,0),(0,1,0),alloy,16)
+            loft([(beam_x,pylon_y,.327,.055,.042),(beam_x,pylon_y,.344,.067,.055),
+                  (beam_x,pylon_y,.367,.078,.062),(beam_x,pylon_y,.393,.077,.060)],
+                 (1,0,0),(0,1,0),casting,16)
+            loft([(beam_x,side*y,corner_z,rx,rz)
+                  for y,rx,rz in ((1.02,.057,.050),(1.036,.066,.051),(1.063,.068,.047),
+                                  (1.087,.056,.036),(1.103,.028,.019),(1.107,.013,.010))],
+                 (1,0,0),(0,0,1),casting,16,caps=(False,True))
+            loft([(beam_x,pylon_y+side*d,.357,.009,.009) for d in (.056,.067)],
                  (1,0,0),(0,0,1),steel,8)
     # Dolphin striker on the underside of the forward beam, on the mast axis.
     # The post bottoms in a saddle that carries the bent transverse tension rod.
@@ -288,12 +324,6 @@ def hobie_frame(stations):
     mesh.update()
     for poly,shade in zip(mesh.polygons,smooth):
         poly.use_smooth=shade
-    import bmesh
-    bm=bmesh.new()
-    bm.from_mesh(mesh)
-    bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
-    bm.to_mesh(mesh)
-    bm.free()
     color=mesh.color_attributes.new(name='Finish',type='BYTE_COLOR',domain='POINT')
     for vertex,tint in zip(color.data,colors):
         vertex.color_srgb=(*tint,1)
@@ -327,6 +357,8 @@ for side in (-1,1):
     hull('Port hull' if side==1 else 'Starboard hull',stations,section,white,side,side*1.02,deck_joint=True)
 hobie_frame(stations)
 export('hobie-hulls')
+if '--hobie-only' in sys.argv:
+    sys.exit(0)
 red=coating('Vermilion gelcoat',(.80,.105,.08))
 stations=[(x,w,(.077+.19*(.48+1.55*w)),.077) for x,w in
           [(-1.1,.22),(-.82,.29),(-.3,.335),(.18,.32),(.63,.235),(.98,.12),(1.22,.01)]]

@@ -97,11 +97,12 @@ export function physicsView(T,canvas,status,viewport,select,signal){
   const picker=rigSelection(T,viewport,select,signal);
   const ink=canvas.getContext('2d');
   const clip=new T.Vector3(),projected=new T.Vector2();
-  const colors={main:'#79edff',jib:'#b2ffa8',mast:'#ffd080',joint:'#ff9cce',batten:'#fff07b',
+  const colors={main:'#79edff',jib:'#b2ffa8',mast:'#ffd080',joint:'#ff9cce',batten:'#fff07b',stay:'#ffc58f',sheet:'#f4a9dc',traveler:'#e2bafa',rudder:'#87dcff',
     wet:'#5af2e9',dry:'#a1aab7',wind:'#7ebaff',wake:'#bd96ff',near:'#ffce74',swimmer:'#62ffe3',surface:surfaceGridColor};
   const surfaceField={size:32,length:64,emphasis:true};
   let gridPixels=new Float64Array(32*32*2);
-  const a=new T.Vector3(),b=new T.Vector3(),center=new T.Vector3(),airflowOffset=new T.Vector3(),priorFlow=new T.Vector3();
+  const a=new T.Vector3(),b=new T.Vector3(),center=new T.Vector3(),rigLead=new T.Vector3();
+  const airflowOffset=new T.Vector3(),priorFlow=new T.Vector3();
   let pontoonPoints;
   let width,height,camera,labelsVisible=true;
   const labelRects=[],markCache=new WeakMap(),battenPaths=new WeakMap(),rigMeshes=new WeakMap();
@@ -142,7 +143,9 @@ export function physicsView(T,canvas,status,viewport,select,signal){
       ink.strokeStyle=color;ink.lineWidth=.7;ink.beginPath();ink.moveTo(p.x,p.y);ink.lineTo(x,y-5);ink.stroke();
     }
     ink.strokeStyle='#071d2b';ink.lineWidth=3;
+    const join=ink.lineJoin;ink.lineJoin='round';
     ink.strokeText(caption,x,y);
+    ink.lineJoin=join;
     ink.fillStyle=color;ink.fillText(caption,x,y);
   }
   function rigMesh(sail){
@@ -185,7 +188,78 @@ export function physicsView(T,canvas,status,viewport,select,signal){
         }
       }
     }
+    const frame=rig.sails[0].pivot.parent;
+    if(rig.stayPaths){
+      const names=['Port shroud','Starboard shroud','Jib luff wire','Forestay'];
+      for(let i=0;i<(rig.forestayPath?4:3);i++){
+        const path=i===3?rig.forestayPath:rig.stayPaths,offset=i===3?0:9*i;
+        drawCable(path,offset,3,frame,names[i],colors.stay,rigLead.set(0,0,0));
+      }
+      if(rig.bridle){
+        const {hub,eyes}=rig.bridle;
+        ink.strokeStyle=colors.stay;ink.lineWidth=1.5;ink.beginPath();
+        for(const eye of eyes)segment(a.fromArray(eye),hub,frame);
+        segment(hub,a.fromArray(rig.stayPaths,18),frame);
+        if(rig.forestayPath)segment(a.fromArray(rig.stayPaths,18),b.fromArray(rig.forestayPath),frame);
+        ink.stroke();
+        label(hub,frame,'Bow bridle',colors.stay);
+      }
+    }
+    if(rig.sheetPath&&rig.mainBlockPins&&rig.jibSheetPins){
+      const names=['Mainsheet','Port jib sheet','Starboard jib sheet'];
+      const samples=rig.sheetPath.length/9;
+      for(let i=0;i<3;i++){
+        if(i===0)rigLead.fromArray(rig.mainBlockPins);
+        else rigLead.fromArray(rig.jibSheetPins,6*i-3).lerp(b.fromArray(rig.jibSheetPins,6*i),.5);
+        drawCable(rig.sheetPath,3*samples*i,samples,frame,names[i],colors.sheet,rigLead);
+      }
+    }
+    if(rig.travelers?.length)drawTravelers(rig.travelers);
+    if(rig.rudders)drawRudderPanels(rig.rudders);
     drawJoints(rig.joints,.27);
+  }
+  function drawTravelers(cars){
+    const names=['Main traveler','Port jib traveler','Starboard jib traveler'];
+    for(const [index,car] of cars.entries()){
+      const half=index===0?[.024,.055,.014]:[.036,.028,.015];
+      ink.beginPath();
+      for(let corner=0;corner<8;corner++){
+        a.set((corner&1?1:-1)*half[0],(corner&2?1:-1)*half[1],(corner&4?1:-1)*half[2]);
+        for(let axis=0;axis<3;axis++)if(!(corner&(1<<axis))){
+          b.copy(a).setComponent(axis,half[axis]);segment(a,b,car);
+        }
+      }
+      segment(a.set(0,-.13,0),b.set(0,.13,0),car);
+      strokePath(colors.traveler,1.4);
+      label(a.set(0,0,0),car,names[index],colors.traveler,6,15);
+    }
+  }
+  function drawRudderPanels({blades,sections}){
+    for(const [index,blade] of blades.entries()){
+      ink.beginPath();
+      for(const [row,[z,x,chord]] of sections.entries()){
+        segment(a.set(x,0,z),b.set(x-chord,0,z),blade);
+        if(row>0){
+          const [prevZ,prevX,prevChord]=sections[row-1];
+          segment(a.set(prevX,0,prevZ),b.set(x,0,z),blade);
+          segment(a.set(prevX-prevChord,0,prevZ),b.set(x-chord,0,z),blade);
+        }
+      }
+      strokePath(colors.rudder,1.1);
+      label(a.set(-.16,0,-.31),blade,index===0?'Port rudder blade':'Starboard rudder blade',colors.rudder);
+    }
+  }
+  function drawCable(path,offset,count,frame,name,color,lead){
+    ink.strokeStyle=color;ink.lineWidth=1.5;ink.beginPath();
+    for(let j=1;j<count;j++){
+      a.fromArray(path,offset+3*(j-1)).add(lead);
+      b.fromArray(path,offset+3*j).add(lead);
+      segment(a,b,frame);
+    }
+    ink.stroke();
+    for(let j=0;j<count;j++)dot(a.fromArray(path,offset+3*j).add(lead),frame,color,2.2);
+    a.fromArray(path,offset+3*Math.floor(count/2)).add(lead);
+    label(a,frame,name,color);
   }
   function drawBattens(sail,rigPoints,battens){
     const count=sail.battenRows||battens[0];
@@ -435,22 +509,29 @@ export function physicsView(T,canvas,status,viewport,select,signal){
   }
 
   const contourLevels=[-.4,-.2,-.1,-.05,-.02,-.005,.005,.02,.05,.1,.2,.4];
+  const swimmerContourLevels=[-.1,-.05,-.02,-.005,-.0025,-.001,.001,.0025,.005,.02,.05,.1];
   const cornerX=[0,1,1,0],cornerY=[0,0,1,1],crossings=new Float64Array(8);
-  let wakeContours;
+  const contourCache=new Map();
   function drawWakeContours(field,x,y,tide){
-    const {values,length,east=0,north=0}=field;
-    const side=Math.sqrt(values.length),step=length/side;
-    const ix=Math.floor((x-east)/step),iy=Math.floor((y-north)/step),radius=Math.min(side/2,Math.ceil(24/step));
-    if(wakeContours?.values!==values||wakeContours.ix!==ix||wakeContours.iy!==iy){
+    const {values,length,east=0,north=0,wakeWeight,focus,bounded=false,kind,stamp}=field;
+    const side=field.size??Math.sqrt(values.length),step=length/side;
+    const levels=bounded?swimmerContourLevels:contourLevels;
+    const ix=bounded?0:Math.floor((x-east)/step),iy=bounded?0:Math.floor((y-north)/step);
+    const radius=Math.min(side/2,Math.ceil(24/step));
+    let wakeContours=contourCache.get(kind??'hull');
+    if(wakeContours?.values!==values||wakeContours.stamp!==stamp||wakeContours.ix!==ix||wakeContours.iy!==iy){
       const wrap=index=>(index%side+side)%side;
-      const at=(i,j)=>values[wrap(j)*side+wrap(i)];
-      const z=new Float64Array(4),paths=contourLevels.map(()=>[]);
+      const at=(i,j)=>values[bounded?j*side+i:wrap(j)*side+wrap(i)]*
+        (wakeWeight?wakeWeight(Math.hypot(east+i*step-focus.x,north+j*step-focus.y),length):1);
+      const z=new Float64Array(4),paths=levels.map(()=>[]);
+      const i0=bounded?0:ix-radius,i1=bounded?side-1:ix+radius;
+      const j0=bounded?0:iy-radius,j1=bounded?side-1:iy+radius;
       let low=0,high=0;
-      for(let j=iy-radius;j<iy+radius;j++)for(let i=ix-radius;i<ix+radius;i++){
+      for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){
         z[0]=at(i,j);z[1]=at(i+1,j);z[2]=at(i+1,j+1);z[3]=at(i,j+1);
         const min=Math.min(...z),max=Math.max(...z),centre=.25*(z[0]+z[1]+z[2]+z[3]);
         low=Math.min(low,min);high=Math.max(high,max);
-        for(const [line,level] of contourLevels.entries()){
+        for(const [line,level] of levels.entries()){
           if(level<min||level>=max)continue;
           let edges=0;
           for(let k=0;k<4;k++){
@@ -465,11 +546,12 @@ export function physicsView(T,canvas,status,viewport,select,signal){
           if(edges===8)path.push(crossings[4],crossings[5],crossings[other?2:6],crossings[other?3:7]);
         }
       }
-      wakeContours={values,ix,iy,paths,low,high};
+      wakeContours={values,stamp,ix,iy,paths,low,high};
+      contourCache.set(kind??'hull',wakeContours);
     }
     for(const [index,path] of wakeContours.paths.entries()){
       if(!path.length)continue;
-      const level=contourLevels[index];
+      const level=levels[index];
       ink.strokeStyle=level>0?'#ffc582':'#80cdff';ink.lineWidth=1.4;ink.beginPath();
       for(let i=0;i<path.length;i+=4){
         a.set(east+step*path[i],north+step*path[i+1],tide+level);
@@ -478,8 +560,8 @@ export function physicsView(T,canvas,status,viewport,select,signal){
       }
       ink.stroke();
     }
-    return `Modelica wake elevation ${(100*wakeContours.low).toFixed(1)} to ${(100*wakeContours.high).toFixed(1)} cm\n`+
-      'Warm colors above tide · blue below · levels ±0.5, 2, 5, 10, 20, 40 cm';
+    const name=kind==='whale'?'Humpback wake':kind==='shark'?'Great white wake':'Hull wake';
+    return `${name} ${(100*wakeContours.low).toFixed(2)} to ${(100*wakeContours.high).toFixed(2)} cm`;
   }
   function drawPontoonTraces({points,sections}){
     for(let side=0;side<2;side++){
@@ -495,8 +577,12 @@ export function physicsView(T,canvas,status,viewport,select,signal){
     return sections+' native Modelica water samples per pontoon';
   }
   function drawWater(fields,x,y,layer){
-    if(layer==='contours')return fields?.wake?.values?
-      drawWakeContours(fields.wake,x,y,fields.tide):'Wake contours require an active displacement field. Use Medium or High graphics.';
+    if(layer==='contours'){
+      const patches=[...(fields?.swimmers??[])];
+      if(fields?.wake?.values)patches.unshift(fields.wake);
+      return patches.length?patches.map(field=>drawWakeContours(field,x,y,fields.tide)).join(' · ')+
+        '\nModelica wake elevation · warm positive · blue negative':'Waiting for active hull or swimmer wake samples';
+    }
     if(layer==='auto')layer=fields?.swimmerKind?'swimmer':fields?.pontoons?'pontoons':'surface';
     if(layer==='near'){
       if(fields?.swimmerKind)layer='swimmer';

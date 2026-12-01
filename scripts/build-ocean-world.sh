@@ -46,5 +46,12 @@ done
 export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-3}"
 export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:--Dwarnings}"$'\x1f'"-Clink-arg=-zstack-size=8388608"
 target=${OCEAN_WORLD_TARGET:-fmi-ls-wasm}
+if [[ -z ${OCEAN_WORLD_TARGET:-} && $modelName =~ ^Ocean(World|Sailing|Sloop)$ ]]; then
+  # Reuse the standard component layout with the qualified sailing solver.
+  target=$(mktemp -d "$PWD/build/sailing-component-target.XXXXXX")
+  trap 'rm -r -- "$target"' EXIT
+  cp -R .deps/rumoca-upstream/crates/rumoca-phase-codegen/src/templates/fmi-ls-wasm/. "$target/"
+  cat compiler/sailing-solver.toml >> "$target/target.toml"
+fi
 if [[ $target == fmi3 ]]; then defaultOut+=-numeric; fi
-exec "$compiler" compile "models/$modelName.mo" -m "$modelName" "${roots[@]}" --target "$target" -o "${OCEAN_WORLD_OUT:-$defaultOut}"
+"$compiler" compile "models/$modelName.mo" -m "$modelName" "${roots[@]}" --target "$target" -o "${OCEAN_WORLD_OUT:-$defaultOut}"

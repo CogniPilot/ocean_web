@@ -1,7 +1,36 @@
-import {openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
+import {microduckWalkingBatch,openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
+import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped} from './microduck-ground.mjs';
+import {islandObstacleInput} from './island-obstacles.mjs';
+import './bathymetry.js';
 
-let session,obstacles,rollers=false;
-self.onmessage=async({data})=>{
+let session,obstacles,rollers=false,terrain,contactPose;
+
+function terrainFor({layout,roof,site,top,obstacles},frame){
+  const walk=boardwalkSurfaceFromLayout(layout,roof),start=frame.rig.slice(0,2);
+  const ground=(x,y)=>globalThis.harborBed.surfaceHeight(x,y);
+  const surface=(x,y,z)=>microduckSurface(walk,ground,site,start,top,x,y,z);
+  const nearby=islandObstacleInput(obstacles,{x:site.x-start[0],y:site.y-start[1],z:top});
+  return {surface,nearby,top};
+}
+
+function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe}){
+  const pads=new Float64Array((probes.length+(wheelProbe?.length??0))/3);
+  for(let j=0;j<probes.length;j+=3)pads[j/3]=surface(probes[j],probes[j+1],probes[j+2]).height;
+  if(wheelProbe)for(let j=0;j<wheelProbe.length;j+=3)
+    pads[(probes.length+j)/3]=surface(wheelProbe[j],wheelProbe[j+1],wheelProbe[j+2]).height;
+  const {x,y}=surface(rig[0],rig[1],rig[2]);
+  return {pads,nearby:nearby({x,y,z:top+rig[2]+.05})};
+}
+
+function publish(frame){
+  if(terrain)contactPose={time:frame.time,rig:frame.rig.slice(0,12),probes:frame.probes.slice(),wheelProbe:frame.wheelProbe?.slice()};
+  self.postMessage(frame,Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
+}
+function canContinueWalk({rig}){
+  const [x,y,z]=rig;
+  return terrain.top+z>0&&!microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
+}
+async function handle(data){
   try{
     if(!session||data.rollers!==undefined&&data.rollers!==rollers){
       const next=await openMicroduck(true,!!data.rollers);
@@ -10,14 +39,36 @@ self.onmessage=async({data})=>{
       rollers=!!data.rollers;
       if(obstacles)session.setObstacles(obstacles);
     }
-    if(data.obstacles){obstacles=data.obstacles;session.setObstacles(obstacles);}
-    const start=performance.now();
-    const frame=data.reset?session.reset():data.twist?await session.advance(data.twist,data.heights,data.motion):session.frame();
-    if(data.twist){frame.serviceMs=performance.now()-start;frame.motion=data.motion;}
-    self.postMessage(frame,Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
+    if(data.twist){
+      const steps=data.steps??1;
+      if(!Number.isSafeInteger(steps)||steps<1||steps>microduckWalkingBatch||steps>1&&!terrain)throw Error('Invalid MicroDuck batch length');
+      if(data.continueAt!==undefined&&(!terrain||!(Math.abs(contactPose.time-data.continueAt)<=1e-9)||!canContinueWalk(contactPose))){
+        self.postMessage({skipped:true});
+        return;
+      }
+      for(let i=0;i<steps;i++){
+        const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose):null;
+        const nearby=inputs?.nearby??data.obstacles;
+        if(nearby){obstacles=nearby;session.setObstacles(obstacles);}
+        const frame=await session.advance(data.twist,inputs?.pads??data.heights,data.motion);
+        const more=i+1<steps&&canContinueWalk(frame);
+        frame.serviceMs=performance.now()-start;frame.motion=data.motion;
+        frame.batchMore=more;frame.batchIndex=i;
+        publish(frame);
+        if(!more)break;
+      }
+    }else{
+      if(data.obstacles){obstacles=data.obstacles;session.setObstacles(obstacles);}
+      const frame=data.reset?session.reset():session.frame();
+      if(data.terrain)terrain=terrainFor(data.terrain,frame);
+      publish(frame);
+    }
     if(data.warmAlternate){
       const alternate=!rollers;
       setTimeout(()=>preloadMicroduck(alternate).catch(error=>console.warn('MicroDuck alternate runtime:',error)),750);
     }
   }catch(error){self.postMessage({error:error.message,recoverable:!!session&&data.rollers!==undefined&&data.rollers!==rollers});}
-};
+}
+
+let queue=Promise.resolve();
+self.onmessage=({data})=>{queue=queue.then(()=>handle(data));};

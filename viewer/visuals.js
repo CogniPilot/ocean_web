@@ -23,9 +23,9 @@ function batchScenery(T,group,attributes=[]){
 }
 
 const seabedTime={value:0};
-// Keep one shared texture pair per substrate. Above-water sailing never downloads them.
+// Keep one shared texture pair per substrate.
 function diveSurfaces(T){
- const files=[],loader=new T.ImageLoader();let requested=false,disposed=false;
+ const files=[],loader=new T.ImageLoader();let loading,disposed=false;
  function map(name,suffix,color,srgb){
    const c=document.createElement('canvas');c.width=c.height=1;
    const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
@@ -38,8 +38,16 @@ function diveSurfaces(T){
    return {albedo:map(name,'albedo',color,true),relief:map(name,'surface','#80dcdb',false),tileMeters};
  }
  return {sand:material('carbonate-sand','#acaa91',.8),rubble:material('reef-rubble','#80786c',1.5),weed:material('ribbon-algae','#69814b',1),
-   load(){if(requested||disposed)return;requested=true;
-     for(const [texture,url] of files)loader.load(url,img=>{if(!disposed){texture.dispose();texture.image=img;texture.needsUpdate=true;}});},
+   load(){
+     if(disposed)return;
+     loading??=Promise.all(files.map(async ([texture,url])=>{
+       try{
+         const image=await loader.loadAsync(url);
+         if(!disposed){texture.dispose();texture.image=image;texture.needsUpdate=true;return texture;}
+       }catch(error){console.warn('Subsea texture unavailable',url,error);}
+     })).then(textures=>textures.filter(Boolean));
+     return loading;
+   },
    dispose(){disposed=true;for(const [texture] of files)texture.dispose();}
  };
 }

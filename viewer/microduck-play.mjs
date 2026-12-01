@@ -2,8 +2,8 @@ import {loadMicroduckModel} from './microduck-model.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
 import {walkCommand,walkFeatures} from './microduck-training.mjs';
-import {microduckDt} from './microduck-physics.mjs';
-import {islandObstacleInput} from './island-obstacles.mjs';
+import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
+import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped} from './microduck-ground.mjs';
 
 const actionKeys={KeyC:'sit',KeyT:'sit',KeyK:'kick',KeyQ:'kickLeft',KeyE:'kickRight',KeyZ:'rollers',KeyR:'reset'};
 const fastKeys=['ShiftLeft','ShiftRight'];
@@ -17,47 +17,9 @@ const behaviorMotions={falling:'hold',settle:'hold',stand:'stand',down:'hold',ro
 export function boardwalkSurface(group,roof){
   let layout;
   group.traverse(object=>{if(object.userData.centerline)layout=object.userData;});
-  const {deckHeight,halfWidth,helipadSpurBounds}=layout,points=JSON.parse(layout.centerline);
-  const segments=points.map(([x,y,z=deckHeight],i)=>{
-    const [nx,ny,nz=deckHeight]=points[(i+1)%points.length],dx=nx-x,dy=ny-y;
-    return {x,y,z,dx,dy,dz:nz-z,lengthSquared:dx*dx+dy*dy,
-      xMin:Math.min(x,nx)-halfWidth,xMax:Math.max(x,nx)+halfWidth,
-      yMin:Math.min(y,ny)-halfWidth,yMax:Math.max(y,ny)+halfWidth};
-  });
-  const normals=layout.deckNormals?JSON.parse(layout.deckNormals):segments.map(({dx,dy,lengthSquared})=>{
-    const length=Math.sqrt(lengthSquared);return [dy/length,-dx/length];
-  });
-  const sections=points.map(([x,y,z=deckHeight],i)=>{
-    const [nx,ny]=normals[i];
-    return [-1,1].map(side=>[x+side*halfWidth*nx,y+side*halfWidth*ny,z]);
-  });
-  const wire=[];
-  sections.forEach(([left,right],i)=>{
-    const [nextLeft,nextRight]=sections[(i+1)%sections.length];
-    wire.push(...left,...right,...left,...nextLeft,...right,...nextRight);
-  });
-  function rectangle(west,east,south,north,z){
-    wire.push(west,south,z,east,south,z,east,south,z,east,north,z,east,north,z,west,north,z,west,north,z,west,south,z);
-  }
-  if(helipadSpurBounds)rectangle(...helipadSpurBounds,deckHeight);
-  if(roof)rectangle(roof.x-roof.width/2,roof.x+roof.width/2,roof.y-roof.length/2,roof.y+roof.length/2,roof.height);
-  function heightAt(x,y){
-    if(roof&&Math.abs(x-roof.x)<=roof.width/2&&Math.abs(y-roof.y)<=roof.length/2)return roof.height;
-    if(helipadSpurBounds){
-      const [west,east,south,north]=helipadSpurBounds;
-      if(x>=west&&x<=east&&y>=south&&y<=north)return deckHeight;
-    }
-    let nearest=halfWidth*halfWidth,height=null;
-    for(const segment of segments){
-      if(x<segment.xMin||x>segment.xMax||y<segment.yMin||y>segment.yMax)continue;
-      const {x:sx,y:sy,z,dx,dy,dz,lengthSquared}=segment,rx=x-sx,ry=y-sy;
-      const u=Math.min(1,Math.max(0,(rx*dx+ry*dy)/lengthSquared)),ex=rx-u*dx,ey=ry-u*dy;
-      const d=ex*ex+ey*ey;
-      if(d<=nearest){nearest=d;height=z+u*dz;}
-    }
-    return height;
-  }
-  return {deckHeight,heightAt,centerline:points,wire,contains:(x,y)=>heightAt(x,y)!==null};
+  const {centerline,deckHeight,halfWidth,helipadSpurBounds,deckNormals}=layout;
+  const terrain={layout:{centerline,deckHeight,halfWidth,helipadSpurBounds,deckNormals},roof};
+  return {...boardwalkSurfaceFromLayout(terrain.layout,roof),terrain};
 }
 
 export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance,signal,controller,rollers=false){
@@ -73,12 +35,13 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   let viewSignal,mayStep,reportStep;
   const stepping=()=>!viewSignal?.aborted&&canAdvance();
   const worker=new Worker(new URL('./microduck-worker.mjs',import.meta.url),{type:'module'});
-  let state,drawnState,start,pending=false,failure,modeError,next=0,speed=0,requestedAction,obstaclesAt;
+  let state,drawnState,start,preparing=false,failure,modeError,next=0,speed=0,requestedAction;
   let behavior='walk',behaviorStart=0,tippedAt,uprightSince,kick='kickLeft';
   let mouth=0,mouthTime,touchForward=0,touchTurn=0;
   const planted=[false,false],lastStrike=[-Infinity,-Infinity];
   let policyActor,loadingPolicy;
-  let sentAt;
+  let lastReplyAt;
+  const requests=[];
   function setController(next){
     pressed.clear();touchForward=touchTurn=0;
     requestedAction=undefined;
@@ -90,20 +53,30 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   setController(controller);
   const ready=new Promise((resolve,reject)=>{
     worker.onmessage=({data})=>{
-      const wallMs=performance.now()-sentAt;
-      pending=false;
+      if(failure)return;
+      const replyAt=performance.now();
+      const request=data.batchMore?requests[0]:requests.shift();
+      const wallMs=replyAt-(data.batchIndex>0?lastReplyAt:request?.sentAt??replyAt);
+      lastReplyAt=replyAt;
       if(data.error){
         if(data.recoverable){modeError=data.error;return;}
         failure=data.error;reject(Error(failure));return;
       }
+      if(data.skipped){
+        next-=1000*request.steps*microduckDt/clockRate;
+        if(timer!==undefined)tick();
+        return;
+      }
       const dt=data.time-(state?.time??0);
+      if(data.batchMore===false&&request?.endsAt>data.time){
+        next-=1000*(request.endsAt-data.time)/clockRate;
+      }
       speed=dt>0 ? .84*speed+.16*Math.hypot(data.rig[0]-state.rig[0],data.rig[1]-state.rig[1])/dt : 0;
       state=data;
       reportStep?.({time:data.time,dt,wallMs,serviceMs:data.serviceMs,rollers:!!data.rollers,motion:data.motion});
       if(!start){
         start=data.rig.slice(0,2);
         robot.group.position.set(site.x-start[0],site.y-start[1],top);
-        obstaclesAt=islandObstacleInput(walk.obstacles,robot.group.position);
       }
       const [x,y,z]=data.rig;
       if(dt<=0){
@@ -133,8 +106,11 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     };
     worker.onerror=event=>{failure=event.message||'MicroDuck physics worker failed';reject(Error(failure));};
   });
-  const send=request=>{pending=true;sentAt=performance.now();worker.postMessage(request);};
-  send({rollers,warmAlternate:!controller});
+  function send(request,endsAt){
+    requests.push({sentAt:performance.now(),endsAt,steps:request.steps});
+    worker.postMessage(request);
+  }
+  send({rollers,warmAlternate:!controller,terrain:{...walk.terrain,obstacles:walk.obstacles,site:{x:site.x,y:site.y},top}});
   const clear=()=>{pressed.clear();touchForward=touchTurn=0;};
   window.addEventListener('keydown',event=>{
     if(controller||viewSignal?.aborted||!keys.has(event.code)||event.ctrlKey||event.metaKey||event.altKey||document.querySelector('dialog[open]:not(.ground-station-side)')||
@@ -192,7 +168,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   // Pollen's fall debounce, settle and upright confirmation use simulation time.
   function updateBehavior(support,z,up){
     const time=state.time,elapsed=time-behaviorStart,aboveGround=z-support.height;
-    const tipped=up<.5||aboveGround<.035&&['walk','kick','kickPause'].includes(behavior);
+    const tipped=microduckTipped(up,aboveGround,['walk','kick','kickPause'].includes(behavior));
     if(top+z<=0){if(behavior!=='wet')enter('wet');return;}
     if(behavior==='wet'||behavior==='down'||behavior==='rollerDown')return;
     if(behavior==='falling'){
@@ -217,11 +193,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     }
   }
   function surface(localX,localY,localZ){
-    const x=site.x+localX-start[0],y=site.y+localY-start[1];
-    const support=walk.heightAt(x,y);
-    const elevated=support!==null&&top+localZ>=support-.055;
-    const worldHeight=elevated?support:ground(x,y);
-    return {x,y,height:worldHeight-top,worldHeight,wood:elevated};
+    return microduckSurface(walk,ground,site,start,top,localX,localY,localZ);
   }
   function walkTwist(){
     if(controller){
@@ -241,7 +213,12 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     return twist;
   }
   function tick(){
-    if(pending||failure||!stepping())return;
+    if(preparing||failure||!stepping()||requests.length>1)return;
+    const inFlight=requests[0];
+    const walking=clockRate>1&&behavior==='walk'&&!controller&&!state?.rollers&&tippedAt===undefined&&!requestedAction;
+    // Queue one continuation while the worker finishes the current walk batch.
+    // Wait until at most two steps remain, then reserve under the same clock limit.
+    if(inFlight&&(!walking||inFlight.endsAt===undefined||inFlight.endsAt-state.time>2*microduckDt+1e-9))return;
     const now=performance.now();
     if(now<next){
       if(clockRate>1&&deadlineTimer===undefined)deadlineTimer=setTimeout(()=>{
@@ -255,14 +232,14 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     if(action==='rollers'){
       modeError=undefined;
       if(state.rollers){send({rollers:false});return;}
-      pending=true;
+      preparing=true;
       robot.prepareRollers(signal).then(()=>{if(!signal.aborted)send({rollers:true});}).catch(error=>{
-        pending=false;
         if(!signal.aborted)modeError=error.message;
-      });
+      }).finally(()=>{preparing=false;});
       return;
     }
-    if(mayStep&&!mayStep(state.time+microduckDt)){
+    const from=inFlight?.endsAt??state.time;
+    if(mayStep&&!mayStep(from+microduckDt)){
       requestedAction=action;
       return;
     }
@@ -278,10 +255,15 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const phase=(state.time-behaviorStart)*2*Math.PI/5;
     const twist=behavior==='walk'&&tippedAt===undefined?walkTwist():behavior==='crouch'?[Math.cos(phase),Math.sin(phase),0]:
       [Number(behavior==='sit'),0,0];
-    const probeHeights=probes=>Array.from({length:probes.length/3},(_,i)=>surface(...probes.subarray(i*3,i*3+3)).height);
-    const heights=Float64Array.from(state.wheelProbe?[...probeHeights(state.probes),...probeHeights(state.wheelProbe)]:probeHeights(state.probes));
-    send({twist,heights,motion,obstacles:obstaclesAt(subject.position)});
+    let steps=1;
+    // Accelerated manual walking can reuse the same helm input for a short run.
+    // Terrain and obstacle inputs are still sampled from every committed pose.
+    if(walking){
+      while(steps<microduckWalkingBatch&&(!mayStep||mayStep(from+(steps+1)*microduckDt)))steps++;
+    }
+    const endsAt=from+steps*microduckDt;
+    send({twist,motion,steps,continueAt:inFlight?from:undefined},walking?endsAt:undefined);
     const period=1000*microduckDt/clockRate;
-    next=Math.max(now-period,next)+period;
+    next=Math.max(now-period,next)+steps*period;
   }
 }

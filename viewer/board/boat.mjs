@@ -1,9 +1,9 @@
 import {attachHobieBattenTips} from './hobie-batten-tips.mjs';
 import {sailTelltales} from './sail-telltale.mjs';
-import {battenTexturePaths,clothTopology,sailPanelTexture,sailTopology} from './sail-battens.mjs';
+import {battenTexturePaths,clothTopology,sailTelltalePockets,sailPanelTexture,sailTopology} from './sail-battens.mjs';
 import {vehicleShell} from '../vehicle-assets.mjs';
 import {showInLowWaterCapture} from '../render-layers.mjs';
-import {hobieTrampoline,forwardBeam} from './trampoline.mjs';
+import {hobieTrampoline,forwardTravelerSeat,keepFallsAboveTrampoline} from './trampoline.mjs';
 import {routeMastSheet} from './mast-sheet-route.mjs';
 import {loadInstance} from '../fmi3/instance.mjs?api=3';
 export function advanceHullWake(model,wake){
@@ -54,7 +54,7 @@ function sailclothLighting(shader){
    roughnessFactor = mix( 0.23, roughnessFactor, fabricCoverage );`);
 }
 
-function sailStitches(context,path,width,height){
+function sailStitches(context,path,width,height,color='rgba(255,241,225,.45)'){
  context.beginPath();
  let distance=0,remaining=0;
  for(let segment=1;segment<path.length;segment++){
@@ -71,12 +71,92 @@ function sailStitches(context,path,width,height){
    }
    remaining-=length;
  }
- context.strokeStyle='rgba(255,241,225,.45)';
+ context.strokeStyle=color;
  context.lineWidth=.86;
  context.stroke();
 }
 
-function sailMaterial(T,cat,sail,telltaleRows,panelTexture,numbers){
+function stitchClewReinforcement(context,uv,width,height){
+ const tack=uv?.[1]??0,clew=uv?.[7]??0;
+ const foot=u=>1-(tack+u*(clew-tack));
+ sailStitches(context,[[.83,foot(.83)],[.925,foot(.925)-.034],[1,foot(1)-.073]],width,height);
+}
+
+const jibEyeStations=[-.056,-.028,0,.028,.056];
+const jibEyeRadius=.0085,jibEyeSegments=10;
+const jibClewCut=.012,jibPlateSin=Math.sin(Math.PI/5),jibPlateCos=Math.cos(Math.PI/5);
+const jibPlatePoint=(along,inboard)=>[
+ -jibPlateSin*along+jibPlateCos*inboard,
+ jibPlateCos*along+jibPlateSin*inboard
+];
+
+function jibClewPlate(T){
+ const shape=new T.Shape();
+ shape.moveTo(...jibPlatePoint(-.078,.021));
+ shape.quadraticCurveTo(...jibPlatePoint(-.079,-.009),...jibPlatePoint(-.067,-.016));
+ shape.lineTo(...jibPlatePoint(.064,-.016));
+ shape.quadraticCurveTo(...jibPlatePoint(.080,-.016),...jibPlatePoint(.081,.004));
+ shape.quadraticCurveTo(...jibPlatePoint(.083,.029),...jibPlatePoint(.067,.031));
+ shape.lineTo(...jibPlatePoint(-.071,.032));
+ shape.quadraticCurveTo(...jibPlatePoint(-.077,.031),...jibPlatePoint(-.078,.021));
+ shape.closePath();
+ for(const along of jibEyeStations){
+   const hole=new T.Path();hole.absarc(...jibPlatePoint(along,0),jibEyeRadius,0,Math.PI*2,true);
+   shape.holes.push(hole);
+ }
+ return shape;
+}
+
+function jibClewCloth(T,geo,coords,uv,topology){
+ const a=coords.count,b=a+1;
+ const pos=new T.Float32BufferAttribute(new Float32Array((b+1)*3),3);
+ const uvs=new T.Float32BufferAttribute(new Float32Array((b+1)*2),2);
+ const normals=new T.Float32BufferAttribute(new Float32Array((b+1)*3),3);
+ const uncut=new T.BufferGeometry();
+ uncut.setAttribute('position',coords);
+ uncut.setIndex(new T.BufferAttribute(topology,1));
+ uvs.array.set(uv);
+ geo.setAttribute('position',pos);
+ geo.setAttribute('uv',uvs);
+ geo.setAttribute('normal',normals);
+ // Replace the clew triangle with two faces sharing the sail's cloth vertices.
+ geo.setIndex(new T.BufferAttribute(new Uint16Array([...topology.slice(0,12),2,a,b,2,b,7,...topology.slice(15)]),1));
+ const cut=[jibPlatePoint(-.076,jibClewCut),jibPlatePoint(.078,jibClewCut)];
+ const tip=new T.Vector3(),forward=new T.Vector3(),up=new T.Vector3(),point=new T.Vector3();
+ const normal=new T.Vector3(),cornerNormal=new T.Vector3();
+ return ()=>{
+   pos.array.set(coords.array);
+   // Interpolate the uncut cloth normals so the diagonal does not change
+   // lighting along the seam between the sail and the reinforcement.
+   uncut.computeVertexNormals();
+   const sourceNormals=uncut.attributes.normal;
+   normals.array.set(sourceNormals.array);
+   tip.fromBufferAttribute(coords,3);
+   forward.fromBufferAttribute(coords,2).sub(tip);
+   const footLength=forward.length();
+   forward.normalize();
+   up.fromBufferAttribute(coords,7).sub(tip);
+   const leechX=forward.dot(up);
+   up.addScaledVector(forward,-leechX);
+   const leechZ=up.length();
+   up.normalize();
+   const cutFits=footLength>.1&&leechZ>.13;
+   for(let i=0;i<cut.length;i++){
+     const [x,z]=cutFits?cut[i]:[0,0];
+     const upper=cutFits?z/leechZ:0,inboard=cutFits?(x-upper*leechX)/footLength:0,clew=1-inboard-upper;
+     point.copy(tip).addScaledVector(forward,x).addScaledVector(up,z);
+     pos.setXYZ(a+i,point.x,point.y,point.z);
+     uvs.setXY(a+i,clew*uv[6]+inboard*uv[4]+upper*uv[14],clew*uv[7]+inboard*uv[5]+upper*uv[15]);
+     normal.fromBufferAttribute(sourceNormals,3).multiplyScalar(clew)
+       .addScaledVector(cornerNormal.fromBufferAttribute(sourceNormals,2),inboard)
+       .addScaledVector(cornerNormal.fromBufferAttribute(sourceNormals,7),upper).normalize();
+     normals.setXYZ(a+i,normal.x,normal.y,normal.z);
+   }
+   pos.needsUpdate=uvs.needsUpdate=normals.needsUpdate=true;
+ };
+}
+
+function sailMaterial(T,cat,sail,panelTexture,windows,numbers){
  const c=document.createElement('canvas');c.width=512;c.height=1024;
  let pocketRelief;
  const g=c.getContext('2d');g.fillStyle='#e9edef';g.fillRect(0,0,512,1024);
@@ -107,16 +187,21 @@ function sailMaterial(T,cat,sail,telltaleRows,panelTexture,numbers){
    g.fillStyle=finish;g.fillRect(0,0,512,1024);
    g.fillStyle='rgba(52,39,31,.21)';
    g.fillRect(0,0,7,1024);g.fillRect(508,0,4,1024);g.fillRect(0,1018,512,6);
-   // Tinted inspection windows make the ribbon on the far face visible.
-   const tabs=panelTexture?.telltaleTabs??telltaleRows.map(row=>1-(row+.48)/5);
-   const windowDepth=sail===1?126:55,windowHalfHeight=sail===1?22:13;
-   for(const v of tabs){
-     const x=.20*512,y=v*1024;
-     g.beginPath();g.moveTo(x+6,y);g.lineTo(x+windowDepth,y-windowHalfHeight);g.lineTo(x+windowDepth,y+windowHalfHeight);g.closePath();
-     g.save();g.clip();g.clearRect(x+4,y-windowHalfHeight-3,windowDepth,2*windowHalfHeight+6);g.restore();
-     g.fillStyle='rgba(52,86,105,.56)';g.fill();
-     g.strokeStyle='#4b5260';g.lineWidth=3;g.stroke();
-     g.beginPath();g.arc(x,y,4.2,0,2*Math.PI);g.fillStyle='#7d6a51';g.fill();
+   // The clear vinyl reveals the telltale flying on the far face.
+   for(const {outline,seam} of windows){
+     if(outline.length<3)continue;
+     const [first,...edge]=outline;
+     g.beginPath();g.moveTo(first[0]*512,first[1]*1024);
+     for(const [u,v] of edge)g.lineTo(u*512,v*1024);
+     g.closePath();
+     g.save();g.clip();g.clearRect(0,0,512,1024);g.restore();
+     g.fillStyle='rgba(131,158,164,.17)';g.fill();
+     g.strokeStyle='rgba(65,52,48,.8)';g.lineWidth=sail===0?1.45:2.1;g.stroke();
+     if(seam.length){
+       g.beginPath();g.moveTo(seam[0][0]*512,seam[0][1]*1024);
+       for(const [u,v] of seam.slice(1))g.lineTo(u*512,v*1024);
+       g.closePath();g.strokeStyle='rgba(48,38,35,.7)';g.lineWidth=sail===0?.62:.86;g.stroke();
+     }
    }
    // The vinyl inspection windows sit below the lowest batten on both sails.
    g.clearRect(110,963,124,34);g.fillStyle='rgba(155,184,185,.28)';g.fillRect(110,963,124,34);
@@ -156,6 +241,7 @@ function sailMaterial(T,cat,sail,telltaleRows,panelTexture,numbers){
      const y1=1024*path.at(-1)[1];
      g.fillStyle='rgba(53,42,36,.5)';g.fillRect(508,y1-2,4,4);
    }
+   if(sail===1)stitchClewReinforcement(g,panelTexture?.uv,c.width,c.height);
    pocketRelief=new T.CanvasTexture(relief);pocketRelief.anisotropy=4;
  }
  const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;
@@ -212,6 +298,12 @@ const mainOutletY=.097,mainOutletDrop=.017;
 const deckCleatScale=.60;
 const mainSheetColor=0x818187;
 const jibSheaveRadius=.015,jibLineRadius=.004,jibSwivelLength=.031;
+const jibShackleEyes=[[-.010,-.024,-.012],[-.010,-.024,.012]];
+// With rudders down and centered, the tiller tube clears the aft deck beam by
+// 139 mm horizontally and 54 mm above its crown, scaled from the side drawing.
+const hobieTillerArm=.928,hobieTillerHeight=.535;
+// Matches the unloaded standing-rig anchor in Sailboat.mo.
+const hobieSidestay=[-.30,1.15,.329];
 const defaultTravelerMounts=[-1.3546,0,.499,-1.378,0,.495,-1.427,0,.493,-1.469,0,.434];
 // Bake the small fixed fittings by material so each swivel moves as one unit.
 function deckHardware(T,traveler=false,blockFace=.1475,withCleat=false){
@@ -313,14 +405,8 @@ function deckHardware(T,traveler=false,blockFace=.1475,withCleat=false){
      eye(-mainSheaveSpacing,mainSheetTurn,axleHeight-.036,.005,.0018);
      const tail=[[mainSheaveSpacing,0,axleHeight-mainSheetTurn],[mainSheaveSpacing,.016,axleHeight-mainSheetTurn],
        [0,.057,axleHeight-mainOutletDrop],[0,mainOutletY,axleHeight-mainOutletDrop]].map(point=>new T.Vector3(...point));
-     const ropeAxis=new T.Vector3(),up=new T.Vector3(0,1,0),rotation=new T.Quaternion();
-     for(let i=1;i<tail.length;i++){
-       ropeAxis.subVectors(tail[i],tail[i-1]);
-       const lead=new T.CylinderGeometry(.0038,.0038,ropeAxis.length(),8);
-       lead.applyQuaternion(rotation.setFromUnitVectors(up,ropeAxis.normalize()));
-       const center=tail[i-1].clone().lerp(tail[i],.5);
-       part(lead,rope,.04,center.x,center.y,center.z);
-     }
+     const lead=new T.TubeGeometry(new T.CatmullRomCurve3(tail),20,.004,6,false);
+     part(lead,rope,.04,0,0,0);
    }
  }
  for(const [color,{positions,normals,metal}] of batches){
@@ -433,16 +519,19 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  let vane,drum,rudder,otherRudder,carriage,crossTiller,rightingLine;
  let jibHalyard,stayEyes,staySleeves,lowerBowAdjuster,upperBowAdjuster,forestayShockCord;
  const deckCars=[],sheets=[],sheetBlocks=[],jibBlocks=[],travelerRopes=[],jibTails=[],streamers=[];
+ const rudderSections=[[.10,-.06,.13],[.05,-.04,.20],[-.12,-.025,.25],[-.32,-.045,.26],
+     [-.49,-.072,.23],[-.62,-.10,.18],[-.68,-.127,.12],[-.705,-.158,.057],[-.712,-.18,.011]];
  const [travelerCleat,travelerForward,travelerAft,travelerDeadeye]=[0,3,6,9].map(i=>new T.Vector3().fromArray(travelerMounts,i));
  const travelerExit=new T.Vector3(),mainOutlet=new T.Vector3();
  const jibEyes=[new T.Vector3(),new T.Vector3()],jibExits=[new T.Vector3(),new T.Vector3()];
  const jibBight=new T.Vector3(.15,0,.431);
- let travelerCam,coilStart,coilEnd,jibClewEye;
- const jibClewSide=new T.Vector3(),jibPin=new T.Vector3();
+ let travelerCam,coilStart,coilEnd,coilStartDirection,coilEndDirection,jibClewEye;
+ const jibPin=new T.Vector3();
  const stayCables=[],chainplates=[];
  const jibTackZ=.93,jibTackX=2.26-(jibTackZ-.75)*1.82/5.1;
  const cordEye=new T.Vector3(2.43,0,.65);
  const bridlePin=new T.Vector3(2.29,0,.65),jibTackPin=new T.Vector3(jibTackX,0,jibTackZ);
+ const bowEyes=[1,-1].map(side=>[2.520,side*(1.02-.004),.2261]);
  let mastGeometry,mastRest,mastRestNormal,mastWeights,mastHeel,gooseneckSlider;
  const mastAxis=new T.Vector3(-Math.sin(.112),0,Math.cos(.112));
  const mastQuaternion=new T.Quaternion();
@@ -464,6 +553,10 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  }
  const ropeSides=6,ropeRings=9;
  const jibRings=17,jibRoute=new Float64Array(3*jibRings);
+ const sheetCurve=new Float64Array(3*jibRings);
+ const tailStations=Array.from({length:33},(_,i)=>(1-Math.cos(Math.PI*i/32))/2);
+ const coilTailCurve=new Float64Array(3*tailStations.length);
+ const tailControlStart=new T.Vector3(),tailControlEnd=new T.Vector3(),outletDirection=new T.Vector3();
  const circle=Array.from({length:ropeSides},(_,i)=>[Math.cos(i*2*Math.PI/ropeSides),Math.sin(i*2*Math.PI/ropeSides)]);
  const stayUp=new T.Vector3(0,1,0);
  const connectorPose=new T.Matrix4(),connectorRotation=new T.Quaternion(),connectorAxis=new T.Vector3();
@@ -509,7 +602,6 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    }
    position.needsUpdate=normal.needsUpdate=true;
    if(isSidestay)chainplates[index].position.copy(anchor);
-   streamers[index]?.position.copy(anchor).addScaledVector(cableChord,.28).addScaledVector(cableSag,4*.28*.72);
  }
  function positionAdjuster(adjuster,lower,upper){
    plateAxis.subVectors(upper,lower);
@@ -534,24 +626,29 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      forestayShockCord.quaternion.setFromUnitVectors(stayUp,connectorAxis.normalize());
    }
  }
- function ropeBatch(color,count,rings=ropeRings){
-   const span=ropeSides*rings,vertices=count*span;
+ function ropeBatch(color,ringCounts){
+   let vertices=0;
+   const ropes=ringCounts.map(rings=>{
+     const offset=vertices;
+     vertices+=rings*ropeSides;
+     return {offset,rings};
+   });
    const geometry=new T.BufferGeometry(),faces=[];
    for(const attribute of ['position','normal'])
      geometry.setAttribute(attribute,new T.BufferAttribute(new Float32Array(vertices*3),3).setUsage(T.DynamicDrawUsage));
    if(cat)geometry.setAttribute('uv',new T.BufferAttribute(new Float32Array(vertices*2),2).setUsage(T.DynamicDrawUsage));
-   for(let rope=0;rope<count;rope++)for(let i=0;i<rings-1;i++)for(let j=0;j<ropeSides;j++){
-     const a=rope*span+i*ropeSides+j,b=rope*span+i*ropeSides+(j+1)%ropeSides;
+   for(const {offset,rings} of ropes)for(let i=0;i<rings-1;i++)for(let j=0;j<ropeSides;j++){
+     const a=offset+i*ropeSides+j,b=offset+i*ropeSides+(j+1)%ropeSides;
      faces.push(a,b,b+ropeSides,a,b+ropeSides,a+ropeSides);
    }
    geometry.setIndex(faces);
    const batch=mesh(geometry,new T.MeshStandardMaterial({color:cat?0xffffff:color,
      map:cat?braidedCover(color):null,roughness:.94}));
    batch.frustumCulled=false;
-   return Array.from({length:count},(_,i)=>({batch,offset:i*span,rings}));
+   return ropes.map(rope=>({...rope,batch}));
  }
  function sheetRope(color){
-   return ropeBatch(color,1)[0].batch;
+   return ropeBatch(color,[ropeRings])[0].batch;
  }
  function drawRope(rope,from,to,sag,route){
    const {position,normal,uv}=(rope.batch??rope).geometry.attributes;
@@ -587,10 +684,54 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    if(routed)rope.mastSide=routed;
    drawRope(rope,from,to,sag,routed?jibRoute:undefined);
  }
+ function drawCoilTail(rope,from,to,startDirection,endDirection,lift){
+   const span=from.distanceTo(to);
+   tailControlStart.copy(from).addScaledVector(startDirection,Math.min(.09,span*.30));
+   tailControlEnd.copy(to).addScaledVector(endDirection,-Math.min(.09,span*.30));
+   for(let i=0;i<rope.rings;i++){
+     const u=tailStations[i],v=1-u;
+     cableCenter.copy(from).multiplyScalar(v*v*v)
+       .addScaledVector(tailControlStart,3*v*v*u).addScaledVector(tailControlEnd,3*v*u*u).addScaledVector(to,u*u*u);
+     // Lift the loose tail over the coil with zero slope at each attachment.
+     cableCenter.z+=16*lift*u*u*v*v;
+     cableCenter.toArray(coilTailCurve,3*i);
+   }
+   drawRope(rope,from,to,0,coilTailCurve);
+ }
+ function drawSheetCurve(rope,from,to,sag,paths,sheet,mastStations,lead){
+   if(!paths){
+     if(sheet)drawJibSheet(rope,from,to,sag,mastStations);
+     else drawRope(rope,from,to,sag);
+     return;
+   }
+   const count=paths.length/9,offset=sheet*3*count,rings=rope.rings??ropeRings,last=count-1;
+   const start=from.toArray(),end=to.toArray(),base=lead.toArray();
+   function point(node,axis){
+     if(node<=0)return start[axis];
+     if(node>=last)return end[axis];
+     const startOffset=start[axis]-base[axis],endOffset=end[axis]-base[axis]-paths[offset+3*last+axis];
+     const offsetAtNode=T.MathUtils.lerp(startOffset,endOffset,node/last);
+     return base[axis]+paths[offset+3*node+axis]+offsetAtNode;
+   }
+   function slope(before,after){return before*after>0?2*before*after/(before+after):0;}
+   for(let i=0;i<rings;i++){
+     const sample=last*i/(rings-1),low=Math.min(last-1,Math.floor(sample)),fraction=sample-low;
+     const crossfade=fraction*(1-fraction);
+     for(let axis=0;axis<3;axis++){
+       const u=point(low,axis),v=point(low+1,axis),dv=v-u;
+       const left=low===0?dv:slope(u-point(low-1,axis),dv);
+       const right=low===last-1?dv:slope(dv,point(low+2,axis)-v);
+       sheetCurve[3*i+axis]=u+fraction*dv+crossfade*((1-fraction)*(left-dv)-fraction*(right-dv));
+     }
+   }
+   // Fall offsets and the spline can move a strand below its supported
+   // physics centerline. Keep the visible line clear of the rails as well.
+   keepFallsAboveTrampoline(sheetCurve,rings,sheet?jibLineRadius:.005);
+   drawRope(rope,from,to,0,sheetCurve.subarray(0,3*rings));
+ }
  if(cat){
    // Loft the white blades through progressively narrower foil sections.
-   const sections=[[.10,-.06,.13],[.05,-.04,.20],[-.12,-.025,.25],[-.32,-.045,.26],
-     [-.49,-.072,.23],[-.62,-.10,.18],[-.68,-.127,.12],[-.705,-.158,.057],[-.712,-.18,.011]];
+   const sections=rudderSections;
    const vertices=[],faces=[],ring=24;
    for(const [height,leadingEdge,chord] of sections){
      for(let j=0;j<ring;j++){
@@ -644,7 +785,10 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        return;
      }
      const plate=new T.Group();plate.name=cable.name+' chainplate';group.add(plate);chainplates[index]=plate;
+     const hullSide=Math.sign(anchor[1]);
+     plate.rotation.x=hullSide*.085;
      const flange=new T.Mesh(new T.BoxGeometry(.123,.040,.013),stainless);
+     flange.rotation.x=-hullSide*.20;
      flange.position.z=-.216;plate.add(flange);
      const adjuster=new T.Shape();
      adjuster.moveTo(-.028,-.216);adjuster.lineTo(-.021,-.035);
@@ -679,7 +823,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        const opening=new T.Path();
        opening.absarc(0,length*hole/7,.0037,0,2*Math.PI,true);cheek.holes.push(opening);
      }
-     const plate=new T.ExtrudeGeometry(cheek,{depth:.0025,bevelEnabled:false,curveSegments:6});
+     const plate=new T.ExtrudeGeometry(cheek,{depth:.0025,bevelEnabled:false,curveSegments:jibEyeSegments});
      for(const z of [-.011,.0085])mesh(plate,stainless,adjuster).position.z=z;
      for(const y of [0,length])rod([0,y,-.016],[0,y,.016],.0045,stainless,adjuster);
      return adjuster;
@@ -689,44 +833,62 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    group.add(hulls);
    const identifiers=new T.MeshStandardMaterial({map:numberMap,roughness:.72,side:T.DoubleSide,alphaTest:.42});
    showInLowWaterCapture(mesh(bowNumbers(T,hulls),identifiers)).name='Bow race numbers';
+   const cheek=new T.Shape();
+   cheek.moveTo(-.054,.128);
+   cheek.quadraticCurveTo(.004,.132,.006,.084);
+   cheek.lineTo(.006,-.045);
+   cheek.quadraticCurveTo(.004,-.057,-.014,-.053);
+   cheek.quadraticCurveTo(-.115,-.024,-.181,.054);
+   cheek.quadraticCurveTo(-.206,.084,-.177,.099);
+   cheek.quadraticCurveTo(-.131,.122,-.054,.128);
+   const cheekGeometry=new T.ExtrudeGeometry(cheek,{depth:.012,curveSegments:8,
+     bevelEnabled:true,bevelSize:.003,bevelThickness:.0025,bevelSegments:2})
+     .rotateX(Math.PI/2).translate(0,.006,0);
    for(const side of [-1,1]){
      const blade=new T.Group();group.add(blade);blade.position.set(-2.545,side*1.02,.16);
      showInLowWaterCapture(mesh(foilShape,white,blade));
      const casting=[];
      for(const y of [-.025,.025]){
-       casting.push(rod([-.18,y,.08],[-.035,y,.13],.027,black,blade),
-         rod([-.035,y,.13],[-.018,y,-.045],.024,black,blade),
-         rod([-.018,y,-.045],[-.18,y,.08],.022,black,blade));
+       const plate=mesh(cheekGeometry.clone(),black,blade);
+       plate.position.y=y;
+       casting.push(plate);
      }
-     casting.push(rod([-.16,0,.09],[-.13,0,.24],.027,black,blade),
-       rod([-.13,0,.24],[.89,0,.31],.023,black,blade));
-     mergeFittings(T,blade,casting,black);
+     const armAft=new T.Vector3(-.15,0,.094);
+     const armFore=new T.Vector3(hobieTillerArm,0,hobieTillerHeight-.16);
+     const socketEnd=armAft.clone().lerp(armFore,.24);
+     const tubeStart=armAft.clone().lerp(armFore,.23);
+     casting.push(rod(armAft.toArray(),socketEnd.toArray(),.032,black,blade),
+       rod(tubeStart.toArray(),armFore.toArray(),.023,black,blade));
+     mergeFittings(T,blade,casting,black).name='Hobie rudder casting and inclined tiller arm';
      mergeFittings(T,blade,[rod([-.15,-.06,.072],[-.15,.06,.072],.017,pin,blade),
        rod([0,0,-.05],[0,0,.145],.018,pin,blade)],pin);
      if(side===1)rudder=blade;else otherRudder=blade;
      // Terminal loft station of Shore.pontoon: 4 mm half-beam at the deck seam.
-     const bowEye=[2.520,side*(1.02-.004),.2261];
+     const bowEye=bowEyes[side===1?0:1];
      rod([2.513,side*1.02,.222],bowEye,.004,pin);
      const bridle=rod(bowEye,bridlePin.toArray(),.003,stainless);
      bridle.name=side===1?'Port bow bridle':'Starboard bow bridle';
-     installStay(side===1?0:1,[-.30,side*1.02,.34]);
-     // Woven tape, 42.5 cm long and 15 mm wide, with a square-cut free end.
+     const [stayX,stayY,stayZ]=hobieSidestay;
+     installStay(side===1?0:1,[stayX,side*stayY,stayZ]);
+     // Woven tape, 27 cm long and 11 mm wide, at the midpoint of each bridle leg.
      // A slight twist keeps both edges legible when seen from the helm.
      const ribbon=new T.BufferGeometry(),vertices=[],indices=[];
      for(let j=0;j<=12;j++){
        const t=j/12,twist=1.25*Math.sin(1.5*Math.PI*t);
-       const w=.0075*Math.min(1,.45+8*t);
+       const w=.0055*Math.min(1,.45+8*t);
        const fold=.007*t*Math.sin(2*Math.PI*t),hem=.009*t*t*Math.sin(2.5*Math.PI*t);
-       for(const edge of [-1,1])vertices.push(.425*t,fold+w*edge*Math.sin(twist),hem+w*edge*Math.cos(twist));
+       for(const edge of [-1,1])vertices.push(.270*t,fold+w*edge*Math.sin(twist),hem+w*edge*Math.cos(twist));
        if(j>0){const i=2*j;indices.push(i-2,i-1,i,i-1,i+1,i);}
      }
      ribbon.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
      ribbon.setIndex(indices);
      ribbon.computeVertexNormals();
-     const yarn=mesh(ribbon,new T.MeshStandardMaterial({color:side===1?0xf94748:0x67ee85,roughness:.95,side:T.DoubleSide}));
-     yarn.position.set(-.30+.28*.132,side*1.02*.72,.34+.28*5.51);
+     const yarn=mesh(ribbon,new T.MeshStandardMaterial({color:side===1?0xc83e44:0x5bb873,roughness:.88,side:T.DoubleSide}));
+     yarn.name=side===1?'Port bridle telltale':'Starboard bridle telltale';
+     yarn.position.copy(bridle.position);
      yarn.visible=false;streamers[side===1?0:1]=yarn;
    }
+   cheekGeometry.dispose();
    group.add(hobieTrampoline(T));
    carriage=ballastMarker(T);group.add(carriage);carriage.position.set(-.425,0,.52);
    rightingLine=sheetRope(0xc65845);
@@ -791,7 +953,9 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    stayEyes.instanceMatrix.needsUpdate=staySleeves.instanceMatrix.needsUpdate=true;
    jibHalyard=rod([0,0,0],[0,1,0],.004,paint(0xe7c85c));
    jibHalyard.name="Jib head halyard";
-   crossTiller=rod([-1.655,-1.02,.47],[-1.655,1.02,.47],.021,black);
+   const tillerX=-2.545+hobieTillerArm;
+   crossTiller=rod([tillerX,-1.02,hobieTillerHeight],[tillerX,1.02,hobieTillerHeight],.021,black);
+   crossTiller.name='Hobie tiller crossbar';
    const traveler=new T.Group();
    traveler.name='Mainsheet traveler car';
    traveler.position.set(-1.40,0,.48);
@@ -853,43 +1017,26 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    jibClewEye=new T.Group();
    jibClewEye.name='Jib clew attachment';
    group.add(jibClewEye);
-   const clewPlate=new T.Shape();
-   clewPlate.moveTo(-.018,-.05);
-   clewPlate.lineTo(.055,-.027);
-   clewPlate.lineTo(.071,.027);
-   clewPlate.lineTo(.037,.13);
-   clewPlate.quadraticCurveTo(.014,.147,-.013,.132);
-   clewPlate.quadraticCurveTo(-.028,.094,-.027,.007);
-   clewPlate.closePath();
    // IHCA Hobie 16 rule 3.1 allows five holes and a 203.2 mm plate.
-   for(const height of [-.032,0,.032,.064,.096]){
-     const hole=new T.Path();
-     hole.absarc(0,height,.009,0,Math.PI*2,true);
-     clewPlate.holes.push(hole);
-   }
-   const plateGeometry=new T.ExtrudeGeometry(clewPlate,{depth:.004,bevelEnabled:false,curveSegments:6});
-   // The assembly manual starts with the shackle in the middle hole.
-   plateGeometry.translate(0,-.032,0);
-   const plateFront=mesh(plateGeometry,stainless,jibClewEye);
-   plateFront.position.z=.004;
-   plateFront.name='Five-hole jib clew plate';
-   const plateBack=mesh(plateGeometry,stainless,jibClewEye);
-   plateBack.position.z=-.008;
-   const clewPatch=new T.Shape();
-   clewPatch.moveTo(.022,-.015);
-   clewPatch.lineTo(.31,.026);
-   clewPatch.quadraticCurveTo(.145,.12,.037,.255);
-   clewPatch.lineTo(.022,.072);
-   clewPatch.closePath();
-   const reinforcement=new T.ShapeGeometry(clewPatch,9);
-   const patchMaterial=new T.MeshStandardMaterial({color:0x9f2928,roughness:.94,side:T.DoubleSide});
-   for(const face of [-1,1]){
-     const patch=mesh(reinforcement,patchMaterial,jibClewEye);
-     patch.position.z=face*.003;
-     patch.name='Jib clew cloth reinforcement';
+   const clewPlate=jibClewPlate(T);
+   const plateDepth=.0018;
+   const plateGeometry=new T.ExtrudeGeometry(clewPlate,{depth:plateDepth,bevelEnabled:false,curveSegments:6});
+   plateGeometry.translate(0,0,-plateDepth/2);
+   const clewAlloy=new T.MeshStandardMaterial({color:0xad733b,roughness:.49,metalness:.32});
+   mesh(plateGeometry,clewAlloy,jibClewEye).name='Five-hole jib clew plate';
+   const rivet=new T.CylinderGeometry(.0035,.0035,.0046,10).rotateX(Math.PI/2);
+   for(const along of [-.069,...jibEyeStations,.069]){
+     const [x,z]=jibPlatePoint(along,.023);
+     const head=mesh(rivet,stainless,jibClewEye);
+     head.position.set(x,z,0);head.name='Jib clew rivet';
    }
    const clevis=mesh(new T.CylinderGeometry(.008,.008,.040,12).rotateX(Math.PI/2),stainless,jibClewEye);
-   clevis.name='Jib clew pin through working hole';
+   clevis.name='Jib clew pin through middle hole';
+   const shacklePath=new T.CatmullRomCurve3([
+     [0,0,-.017],[-.006,-.017,-.017],jibShackleEyes[0],
+     [-.013,-.030,0],jibShackleEyes[1],[-.006,-.017,.017],[0,0,.017],
+   ].map(point=>new T.Vector3(...point)));
+   mesh(new T.TubeGeometry(shacklePath,18,.0038,8,false),stainless,jibClewEye).name='Jib clew U shackle';
    const sheetColor=0xd6c388;
    const wrapMat=new T.MeshStandardMaterial({color:sheetColor,roughness:.92});
    const wrapRadius=jibSheaveRadius+jibLineRadius;
@@ -911,7 +1058,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      eye.rotation.x=Math.PI/2;eye.position.z=jibSwivelLength-.004;cheeks.push(eye);
      mergeFittings(T,block,cheeks,stainless);
    }
-   const mainRopes=ropeBatch(mainSheetColor,13),jibRopes=ropeBatch(sheetColor,10,jibRings);
+   const mainRopes=ropeBatch(mainSheetColor,[...Array(10).fill(ropeRings),tailStations.length,tailStations.length,ropeRings]);
+   const jibRopes=ropeBatch(sheetColor,Array(10).fill(jibRings));
    mainRopes[0].batch.name='Mainsheet and traveler line';jibRopes[0].batch.name='Jib sheets';
    sheets.push(...mainRopes.slice(0,6),...jibRopes.slice(0,4));
    travelerRopes.push(...mainRopes.slice(6));jibTails.push(...jibRopes.slice(4));
@@ -923,7 +1071,9 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        .421+.0017*Math.cos(phase));
    });
    coilStart=coil[0];coilEnd=coil.at(-1);
-   const coilGeometry=new T.TubeGeometry(new T.CatmullRomCurve3(coil),84,.004,6,false);
+   const coilPath=new T.CatmullRomCurve3(coil);
+   coilStartDirection=coilPath.getTangent(0);coilEndDirection=coilPath.getTangent(1);
+   const coilGeometry=new T.TubeGeometry(coilPath,84,.004,6,false);
    const knot=new T.SphereGeometry(.008,8,6).scale(1.15,1,.79);
    knot.translate(travelerDeadeye.x-.010,0,travelerDeadeye.z-.003);
    const ropeMaterial=mainRopes[0].batch.material;
@@ -965,21 +1115,35 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  const vangReach=.42,vangDrop=.115;
  const mainBail=new T.Vector3(-1.918,0,-.085);
  let ribbons;
- const sails=(cat?[{width:2.743,z:.97},{width:1.753,z:jibTackZ}]:[{width:1.28,z:.19},{width:.60,z:.19}]).map((spec,index)=>{
+ const tapeShape=cat?new T.CircleGeometry(.016,16):null;
+ const tapeFinish=cat?paint(0x7d6a51):null;
+ if(tapeFinish)tapeFinish.side=T.DoubleSide;
+ const sails=(cat?[{width:2.743,z:.97},{width:1.805,z:jibTackZ}]:[{width:1.28,z:.19},{width:.60,z:.19}]).map((spec,index)=>{
    const pivot=new T.Group();pivot.position.z=spec.z;group.add(pivot);
    const geo=new T.BufferGeometry();
    const panel=sailPanels?.[index],rows=panel?.luff.length??6;
    const coords=new T.Float32BufferAttribute(new Float32Array(rows*4*3),3);
    const airflowRows=panel?.telltaleRows??(index===0?[1,2]:[1,3]);
    const telltaleRows=cat&&index===0?airflowRows.slice(0,2):airflowRows;
-   const panelTexture=panel?sailPanelTexture(panel.luff,panel.leech,telltaleRows):null;
+   const panelTexture=panel?sailPanelTexture(panel.luff,panel.leech):null;
    const uv=panelTexture?.uv??[];
    if(!panelTexture){
      for(let row=0;row<rows;row++)for(let col=0;col<4;col++)uv.push(col/3,row/(rows-1));
    }
    geo.setAttribute('position',coords);geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-   geo.setIndex(new T.BufferAttribute(panel?sailTopology(rows):clothTopology,1));
-   showInLowWaterCapture(mesh(geo,sailMaterial(T,cat,index,telltaleRows,panelTexture,numberMap),pivot)).frustumCulled=false;
+   const topology=panel?sailTopology(rows):clothTopology;
+   const cutClew=cat&&index===1;
+   const updateClew=cutClew?jibClewCloth(T,geo,coords,uv,topology):null;
+   if(!updateClew)geo.setIndex(new T.BufferAttribute(topology,1));
+   const windows=cat?sailTelltalePockets(index,panel,uv,topology,telltaleRows):[];
+   const tape=windows.flatMap(({anchors})=>anchors.map(sample=>{
+     const dot=mesh(tapeShape,tapeFinish,pivot);
+     dot.name=index?'Round jib telltale sail tape':'Round main telltale sail tape';
+     dot.visible=false;
+     return {sample,dot};
+   }));
+   const material=sailMaterial(T,cat,index,panelTexture,windows,numberMap);
+   showInLowWaterCapture(mesh(geo,material,pivot)).frustumCulled=false;
    const battenRows=panel?Array.from({length:rows-2},(_,i)=>i+1):
      cat?battenTexturePaths(index).map(path=>(rows-1)*(1-path.at(-1)[1])):[];
    const updateBattens=cat?attachHobieBattenTips(T,pivot,coords,battenRows,index===1):null;
@@ -1005,8 +1169,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      rod([-.055,-.014,-.03],[-.055,.014,-.03],.013,black,boomHinge);
    }
    const tufts=[];
-   return {pivot,geo,coords,boomHinge,bail,vang,downhaul,downhaulBase,outhaul,tufts,telltaleRows,updateBattens,
-     battenRows:panel?rows-2:0};
+   return {pivot,geo,coords,boomHinge,bail,vang,downhaul,downhaulBase,outhaul,tufts,telltaleRows,tape,updateBattens,updateClew};
  });
  const cameraPorts=[];
  if(!cat){
@@ -1023,7 +1186,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  }
  const ribbonGravity=new T.Vector3(),inverse=new T.Quaternion(),anchor=new T.Vector3(),ribbonNormal=new T.Vector3();
  const rightingLead=new T.Vector3(),rightingGrip=new T.Vector3();
- const inspection={sails,joints:[
+ const inspection={sails,bridle:cat?{hub:bridlePin,eyes:bowEyes}:null,travelers:deckCars,
+   rudders:cat?{blades:[rudder,otherRudder],sections:rudderSections}:null,joints:[
    [sails[0].pivot,[0,0,1],'Main rotation'],[sails[0].boomHinge,[0,1,0],'Boom hinge'],
    [sails[1].pivot,[cat?-1.82/5.1:-1.04/2.69,0,1],'Jib rotation'],[rudder,[0,0,1],'Rudder hinge'],
    ...(otherRudder?[[otherRudder,[0,0,1],'']]:[])
@@ -1045,6 +1209,11 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
    }
    const [mastStations,gooseneck,blockPins]=geometry?.rig??[];
    inspection.mastStations=mastStations;
+   inspection.stayPaths=stayPath;
+   inspection.forestayPath=geometry?.forestay;
+   inspection.sheetPath=geometry?.sheetPath;
+   inspection.mainBlockPins=blockPins;
+   inspection.jibSheetPins=geometry?.jibSheetPins;
    if(stayPath){
      for(let i=0;i<2;i++){
        updateStay(i,stayAnchor.fromArray(stayPath,9*i),stayMid.fromArray(stayPath,9*i+3),
@@ -1075,7 +1244,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      }
    }
    setPose(s);rudder.rotation.z=-s[7];
-   sails.forEach(({pivot,geo,coords,boomHinge,bail,vang,downhaul,downhaulBase,outhaul,tufts,telltaleRows,updateBattens},m)=>{
+   sails.forEach(({pivot,geo,coords,boomHinge,bail,vang,downhaul,downhaulBase,outhaul,tufts,tape,updateBattens,updateClew},m)=>{
      const r=42+2*24*3+m*9;
      sheetMatrix.set(s[r],s[r+1],s[r+2],0,s[r+3],s[r+4],s[r+5],0,s[r+6],s[r+7],s[r+8],0,0,0,0,1);
      pivot.quaternion.setFromRotationMatrix(sheetMatrix);
@@ -1120,6 +1289,13 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        const offset=42+m*72+i*3;
        coords.setXYZ(i,s[offset],s[offset+1],s[offset+2]);
      }
+     if(m===1&&cat){
+       if(stayPath)pivot.position.copy(jibTackPin);
+       else if(geometry?.jibSheetPins){
+         const clewOffset=tangent.fromBufferAttribute(coords,3).applyQuaternion(pivot.quaternion);
+         pivot.position.fromArray(geometry.jibSheetPins).sub(clewOffset);
+       }else pivot.position.set(pivot.position.x,0,jibTackZ);
+     }
      if(outhaul){
        const clew=Math.hypot(coords.getX(3)-boomHinge.position.x,coords.getZ(3)-boomHinge.position.z);
        outhaul.line.position.x=(outhaul.end-clew)/2;
@@ -1135,20 +1311,28 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        jibHalyard.scale.y=tangent.length();
        jibHalyard.quaternion.setFromUnitVectors(stayUp,tangent.normalize());
      }
-     coords.needsUpdate=true;geo.computeVertexNormals();
+     coords.needsUpdate=true;
+     if(updateClew)updateClew();else geo.computeVertexNormals();
      updateBattens?.();
      if(faceTails){
        ribbonGravity.set(0,0,-9.81).applyQuaternion(inverse.copy(group.quaternion).invert())
          .applyQuaternion(inverse.copy(pivot.quaternion).invert());
      }
-     for(let k=0;faceTails&&k<tufts.length;k++){
-       const j=4*telltaleRows[Math.floor(k/2)];
-       anchor.fromBufferAttribute(coords,j);
-       tangent.fromBufferAttribute(coords,j+1).sub(anchor);
-       binormal.fromBufferAttribute(coords,j+5).sub(anchor).sub(tangent);
+     for(const [k,{sample,dot}] of tape.entries()){
+       if(!sample)continue;
+       const [a,b,c,wa,wb,wc]=sample;
+       anchor.fromBufferAttribute(coords,a);
+       tangent.fromBufferAttribute(coords,b).sub(anchor);
+       binormal.fromBufferAttribute(coords,c).sub(anchor);
        ribbonNormal.crossVectors(tangent,binormal).normalize();
-       anchor.addScaledVector(tangent,.60).addScaledVector(binormal,.48).addScaledVector(ribbonNormal,k%2?-.003:.003);
-       tufts[k].sample(anchor,ribbonNormal,ribbonGravity,side.fromArray(faceTails,m*18+k*3));
+       const facing=k%2?-1:1;
+       anchor.multiplyScalar(wa).addScaledVector(side.fromBufferAttribute(coords,b),wb)
+         .addScaledVector(side.fromBufferAttribute(coords,c),wc);
+       dot.position.copy(anchor).addScaledVector(ribbonNormal,facing*.0015);
+       dot.quaternion.setFromUnitVectors(pinAxis.set(0,0,1),plateAcross.copy(ribbonNormal).multiplyScalar(facing));
+       dot.visible=true;
+       if(faceTails)tufts[k].sample(anchor.addScaledVector(ribbonNormal,facing*.003),
+         ribbonNormal,ribbonGravity,side.fromArray(faceTails,m*18+k*3));
      }
    });
    ribbons?.draw(time,Boolean(faceTails));
@@ -1193,10 +1377,10 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      position.needsUpdate=normal.needsUpdate=true;
    }
    if(cars){
-     crossTiller.position.set(-2.545+.89*Math.cos(s[7]),-.89*Math.sin(s[7]),.47);
+     crossTiller.position.set(-2.545+hobieTillerArm*Math.cos(s[7]),-hobieTillerArm*Math.sin(s[7]),hobieTillerHeight);
      deckCars[0].position.y=cars[0];for(const [i,side] of [[1,1],[2,-1]]){
-       const y=side*cars[1],beam=forwardBeam(y);
-       deckCars[i].position.set(beam.x,y,beam.z+.067);
+       const y=side*cars[1],seat=forwardTravelerSeat(y);
+       deckCars[i].position.set(seat.x,y,seat.z);
      }
      travelerForward.y=travelerAft.y=cars[0];
      travelerCam.rotation.z=Math.atan2(travelerForward.y-travelerCleat.y,travelerForward.x-travelerCleat.x);
@@ -1207,7 +1391,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      travelerExit.set(deckCleatScale*(camExitX-camEyeX),0,deckCleatScale*(camExitZ-camEyeZ))
        .applyQuaternion(travelerCam.quaternion).add(travelerCleat);
      drawRope(travelerRopes[3],travelerExit,travelerCleat,0);
-     drawRope(travelerRopes[4],coilEnd,travelerExit,.021);
+     outletDirection.subVectors(travelerCleat,travelerExit).normalize();
+     drawCoilTail(travelerRopes[4],coilEnd,travelerExit,coilEndDirection,outletDirection,.018);
      // Attachment positions in the hull frame. The front clew follows the actual cloth.
      const {bail,boomHinge,pivot}=sails[0];
      const top=blockPins?new T.Vector3().fromArray(blockPins,3):
@@ -1218,17 +1403,28 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
      bail.position.z+=.016;
      const lowerBlock=blockPins?new T.Vector3().fromArray(blockPins):deckCars[0].position.clone();
      if(!blockPins)lowerBlock.z+=.04;
-     const axis=new T.Vector3().subVectors(top,lowerBlock).normalize();
-     const fore=side.set(1,0,0).addScaledVector(axis,-axis.x).normalize();
-     const across=binormal.crossVectors(fore,axis);
-     connectorPose.makeBasis(across,fore,axis);
+     const axis=new T.Vector3(),chord=new T.Vector3().subVectors(top,lowerBlock),path=geometry?.sheetPath;
+     const pathCount=path?path.length/9:0;
+     if(chord.lengthSq()<1e-8)chord.set(0,0,1);
+     const fore=side;
      sheetBlocks.forEach((block,i)=>{
+       axis.copy(chord);
+       if(path){
+         if(i)axis.fromArray(path,3*(pathCount-1)).sub(anchor.fromArray(path,3*(pathCount-2)));
+         else if(path[5]>.02)axis.fromArray(path,3);
+       }
+       if(axis.lengthSq()<1e-8)axis.copy(chord);
+       axis.normalize();
+       if(Math.abs(axis.x)>.9)fore.set(0,1,0);else fore.set(1,0,0);
+       fore.addScaledVector(axis,-axis.dot(fore)).normalize();
+       connectorPose.makeBasis(binormal.crossVectors(fore,axis),fore,axis);
        block.position.copy(i?top:lowerBlock);
        block.quaternion.setFromRotationMatrix(connectorPose);
      });
      mainOutlet.set(0,mainOutletY,.50*blockStack-mainSheaveInset-mainOutletDrop)
        .applyQuaternion(sheetBlocks[0].quaternion).add(lowerBlock);
-     drawRope(travelerRopes[5],mainOutlet,coilStart,Math.min(.075,Math.max(0,.45*(mainOutlet.z-.423))));
+     outletDirection.set(0,1,0).applyQuaternion(sheetBlocks[0].quaternion);
+     drawCoilTail(travelerRopes[5],mainOutlet,coilStart,outletDirection,coilStartDirection,.009);
      mainOutlet.copy(travelerDeadeye);mainOutlet.x-=.010;mainOutlet.z-=.003;
      drawRope(travelerRopes[6],travelerDeadeye,mainOutlet,0);
      for(let i=0;i<6;i++){
@@ -1238,16 +1434,15 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        const lowerZ=.50*blockStack-mainSheaveInset-(i===0?.036:0);
        const start=new T.Vector3(lowerX,y,lowerZ).applyQuaternion(sheetBlocks[0].quaternion).add(lowerBlock);
        const end=new T.Vector3(x,y,-.50*blockStack+mainSheaveInset).applyQuaternion(sheetBlocks[1].quaternion).add(top);
-       drawRope(sheets[i],start,end,rope?.[0]??0);
+       drawSheetCurve(sheets[i],start,end,rope?.[0]??0,path,0,null,lowerBlock);
      }
-     const jibPins=geometry?.jibSheetPins;
-     const clew=jibPins?new T.Vector3().fromArray(jibPins):
-       new T.Vector3().fromBufferAttribute(sails[1].coords,3).applyQuaternion(sails[1].pivot.quaternion).add(sails[1].pivot.position);
+     const jib=sails[1],jibPins=geometry?.jibSheetPins;
+     anchor.fromBufferAttribute(jib.coords,3);
+     const clew=anchor.clone().applyQuaternion(jib.pivot.quaternion).add(jib.pivot.position);
      jibClewEye.position.copy(clew);
-     const jib=sails[1];
-     const leech=side.fromBufferAttribute(jib.coords,7).sub(tangent.fromBufferAttribute(jib.coords,3)).normalize();
-     const foot=fore.fromBufferAttribute(jib.coords,2).sub(tangent);
-     foot.addScaledVector(leech,-foot.dot(leech)).normalize();
+     const foot=fore.fromBufferAttribute(jib.coords,2).sub(anchor).normalize();
+     const leech=tangent.fromBufferAttribute(jib.coords,7).sub(anchor);
+     leech.addScaledVector(foot,-leech.dot(foot)).normalize();
      if(leech.lengthSq()>.5&&foot.lengthSq()>.5){
        connectorPose.makeBasis(foot,leech,binormal.crossVectors(foot,leech));
        jibClewEye.quaternion.setFromRotationMatrix(connectorPose).premultiply(jib.pivot.quaternion);
@@ -1256,15 +1451,21 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        jibClewEye.quaternion.copy(jib.pivot.quaternion);
        jibClewEye.visible=false;
      }
-     jibClewSide.set(0,0,-1).applyQuaternion(jibClewEye.quaternion);
      for(let i=0;i<2;i++){
        const block=jibBlocks[i],car=deckCars[i+1].position;
        const forward=jibPins?new T.Vector3().fromArray(jibPins,6+6*i):new T.Vector3(car.x+.039,car.y,car.z+.043);
        const aft=jibPins?new T.Vector3().fromArray(jibPins,3+6*i):new T.Vector3(car.x+.001,car.y,car.z+.043);
-       jibPin.copy(clew).addScaledVector(jibClewSide,i===0?.012:-.012);
+       jibPin.fromArray(jibShackleEyes[i]).applyQuaternion(jibClewEye.quaternion).add(clew);
        const lead=tangent.subVectors(forward,aft);
-       const blockUp=new T.Vector3().copy(jibPin).sub(forward).addScaledVector(lead,.5).normalize();
+       const centerLead=forward.clone().addScaledVector(lead,-.5);
+       const blockUp=new T.Vector3().copy(jibPin).sub(centerLead).normalize();
+       if(path){
+         const last=3*(pathCount*(i+2)-1);
+         axis.fromArray(path,last).sub(anchor.fromArray(path,last-3));
+         if(axis.lengthSq()>1e-8)blockUp.copy(axis).normalize();
+       }
        const across=fore.copy(lead).addScaledVector(blockUp,-lead.dot(blockUp)).normalize();
+       if(across.lengthSq()<1e-8)across.set(0,1,0).addScaledVector(blockUp,-blockUp.y).normalize();
        connectorPose.makeBasis(across,binormal.crossVectors(blockUp,across),blockUp);
        block.quaternion.setFromRotationMatrix(connectorPose);
        block.position.copy(jibPin).addScaledVector(blockUp,-jibSwivelLength);
@@ -1272,8 +1473,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        const foreRim=block.position.clone().addScaledVector(across,radius);
        const aftRim=block.position.clone().addScaledVector(across,-radius);
        const sag=rope?.[i+1]??0;
-       drawJibSheet(sheets[6+2*i],aft,aftRim,sag,mastStations);
-       drawJibSheet(sheets[7+2*i],forward,foreRim,sag,mastStations);
+       drawSheetCurve(sheets[6+2*i],aft,aftRim,sag,path,i+1,mastStations,centerLead);
+       drawSheetCurve(sheets[7+2*i],forward,foreRim,sag,path,i+1,mastStations,centerLead);
        const eye=jibEyes[i].set(car.x+camEyeX*deckCleatScale,car.y,car.z+.014+camEyeZ*deckCleatScale);
        const exit=jibExits[i].set(car.x+camExitX*deckCleatScale,car.y,car.z+.014+camExitZ*deckCleatScale);
        drawRope(jibTails[2*i],forward,eye,0);

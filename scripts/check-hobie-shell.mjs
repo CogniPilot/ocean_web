@@ -32,8 +32,21 @@ const frame=vertices('Hobie trampoline frame');
 for(const [lateral,height] of [[0,.112],[0,.391],[-.995,.363],[.995,.363]]){
   assert(frame.some(p=>Math.abs(p[0]-(.44-.035*Math.abs(lateral)/1.02))<.022&&close(p[1],height)&&close(p[2],lateral)));
 }
-// At the mast the beam sweeps forward and rises above the two corner castings.
+// Keep the mast pad fixed and check the crown of both extrusions and their sleeves.
 assert(frame.some(p=>close(p[0],.44)&&close(p[1],.493)&&close(p[2],0)));
+for(const [x,height] of [[.44,.493],[-1.40,.460]]){
+  assert(frame.some(p=>close(p[0],x)&&close(p[1],height)&&close(p[2],0)),
+    'crossbeam crown at the centre');
+}
+// Sample the bow extrusion around the former steep bend and across the crown.
+for(const step of [0,13,22,24,25,26]){
+  const y=1.02*step/26,crown=1-(y/1.02)**2;
+  const x=.405+.035*crown,z=.375+.068*crown;
+  for(const side of [-1,1])for(const [dx,dz] of [[0,.050],[0,-.050],[.057,0],[-.057,0]]){
+    assert(frame.some(p=>close(p[0],x+dx)&&close(p[1],z+dz)&&close(p[2],side*y)),
+      'constant bow beam section at '+side*y);
+  }
+}
 for(const [x,bottom] of [[1.96,-.25766],[.018,-.37],[-1.829,-.19662]]){
   assert(close(Math.min(...hulls.filter(p=>close(p[0],x)).map(p=>p[1])),bottom),'rocker at '+x);
 }
@@ -46,9 +59,17 @@ for(const x of [-1.40,.405]){
     assert(foot,'upright seated above the hull centreline');
     assert(corner.some(p=>close(p[0],x-.053)&&close(p[1],foot[1])&&close(p[2],z)));
     for(const dx of [-.054,.054]){
-      assert(corner.some(p=>close(p[0],x+dx)&&close(p[1],.387)&&close(p[2],z)),'upright top over socket');
+      assert(corner.some(p=>close(p[0],x+dx)&&close(p[1],.350)&&close(p[2],z)),'upright top inside casting');
     }
-    assert(frame.some(p=>close(p[0],x)&&close(p[2],Math.sign(z)*1.075)),'crossbeam overhang');
+    const collar=frame.find(p=>close(p[0],x+.178)&&close(p[2],z)&&p[1]<foot[1]);
+    assert(collar&&frame.some(p=>close(p[0],x)&&close(p[1],collar[1])&&
+      close(p[2],z+Math.sign(z)*.122)),'wide molded collar seated in the hull');
+    const railEnd=x<0?-1.315:.320;
+    assert(frame.filter(p=>close(p[0],railEnd)&&close(p[1],.409)&&close(p[2],z)).length>=2,
+      'sidebar and casting have the same section at the join');
+    assert(corner.filter(p=>close(p[0],x)&&close(p[1],.425)&&close(p[2],z)).length>=2,
+      'lower crossbeam end meets the casting');
+    assert(corner.some(p=>close(p[0],x)&&close(p[2],Math.sign(z)*1.107)),'crossbeam overhang');
   }
 }
-console.log('Verified Hobie hull profile, upright pylons, crowned beam and dolphin striker.');
+console.log('Verified Hobie hull profile, support collars, crowned crossbeams, flush rails and dolphin striker.');

@@ -2,6 +2,7 @@ import {islandObstacleSlots} from './island-obstacles.mjs';
 
 export const microduckModel='MicroduckWholeSystem';
 export const microduckDt=.02;
+export const microduckWalkingBatch=4;
 const assets=new URL('./microduck/',import.meta.url);
 const indexed=(name,length)=>Array.from({length},(_,i)=>name+'['+(i+1)+']');
 const bodyNames=Array.from({length:15},(_,i)=>[

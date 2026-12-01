@@ -1,0 +1,1049 @@
+diff --git a/crates/rumoca-compile/src/codegen_target.rs b/crates/rumoca-compile/src/codegen_target.rs
+index 9fdbd6c4..2e0612b8 100644
+--- a/crates/rumoca-compile/src/codegen_target.rs
++++ b/crates/rumoca-compile/src/codegen_target.rs
+@@ -58,6 +58,7 @@ pub struct TargetManifest {
+     fmi_call_precision: Option<FmiCallPrecision>,
+     /// Opts in to fixed Heun substeps bounded by this duration in seconds.
+     pub fmi_fixed_step: Option<rumoca_ir_solve::fmi::FixedCoSimulationStep>,
++    pub fmi_co_simulation_accuracy: Option<rumoca_ir_solve::fmi::CoSimulationAccuracy>,
+     /// Final Solve IR construction profile; templates consume its issued plan.
+     pub specialization: Option<rumoca_ir_solve::SolveTargetProfile>,
+     pub fmi_deployment: Option<rumoca_ir_solve::fmi::FmiDeploymentCapabilities>,
+@@ -1274,6 +1275,9 @@ fn validate_target_manifest(manifest: &TargetManifest) -> Result<()> {
+     if manifest.fmi_fixed_step.is_some() && manifest.ir != TargetTemplateIr::Fmi {
+         bail!("fmi_fixed_step is only valid for ir = \"fmi\" targets");
+     }
++    if manifest.fmi_co_simulation_accuracy.is_some() && manifest.ir != TargetTemplateIr::Fmi {
++        bail!("fmi_co_simulation_accuracy is only valid for ir = \"fmi\" targets");
++    }
+     if let Some(precision) = manifest.fmi_call_precision {
+         if manifest.ir != TargetTemplateIr::Fmi {
+             bail!("fmi_call_precision is only valid for ir = \"fmi\" targets");
+diff --git a/crates/rumoca-compile/src/codegen_target/tests.rs b/crates/rumoca-compile/src/codegen_target/tests.rs
+index ac5bd410..a95201af 100644
+--- a/crates/rumoca-compile/src/codegen_target/tests.rs
++++ b/crates/rumoca-compile/src/codegen_target/tests.rs
+@@ -255,6 +255,44 @@ template = "model.c.jinja"
+     assert!(error.to_string().contains("only valid for"));
+ }
+
++#[test]
++fn fmi_accuracy_requires_positive_finite_values_and_an_fmi_target() {
++    let source = |ir, field, value| {
++        format!(
++            r#"
++version = 1
++ir = "{ir}"
++
++[capabilities]
++
++[fmi_co_simulation_accuracy]
++{field} = {value}
++
++[[files]]
++path = "model.c"
++template = "model.c.jinja"
++"#
++        )
++    };
++    for field in [
++        "integration_tolerance",
++        "max_root_scan_seconds",
++        "root_refinement_seconds",
++    ] {
++        assert!(parse_target_manifest(&source("fmi", field, "0.01")).is_ok());
++        for invalid in ["0.0", "-0.01", "inf", "nan"] {
++            let error = parse_target_manifest(&source("fmi", field, invalid)).unwrap_err();
++            assert!(format!("{error:#}").contains("must be finite and positive"));
++        }
++        let error = parse_target_manifest(&source("solve", field, "0.01")).unwrap_err();
++        assert!(error.to_string().contains("only valid for"));
++    }
++    for method in [r#""dormand_prince54""#, r#""bogacki_shampine32""#] {
++        assert!(parse_target_manifest(&source("fmi", "adaptive_method", method)).is_ok());
++    }
++    assert!(parse_target_manifest(&source("fmi", "adaptive_method", "\"heun\"")).is_err());
++}
++
+ fn solve_with_issued_exact_algebraic_assignment() -> rumoca_ir_solve::SolveProblem {
+     bulk_owner_union::fixture(1)
+ }
+diff --git a/crates/rumoca-ir-solve/src/fmi.rs b/crates/rumoca-ir-solve/src/fmi.rs
+index 38f0897b..d16f3b04 100644
+--- a/crates/rumoca-ir-solve/src/fmi.rs
++++ b/crates/rumoca-ir-solve/src/fmi.rs
+@@ -40,6 +40,7 @@ pub const FMI3_TIME_VALUE_REFERENCE: u32 = 0;
+ mod articulated_bindings;
+ pub use articulated_bindings::{FmiArticulatedReduction, FmiFactorChannel};
+ mod co_simulation;
++mod co_simulation_accuracy;
+ mod deployment;
+ mod derivative_operation;
+ mod event_free;
+@@ -68,11 +69,12 @@ mod tests;
+ mod time_events;
+
+ pub use binding_execution::{FmiBindingProgram, SolveBindingExecution};
+-pub use c_codegen::{FmiCCodegenError, FmiCCodegenView, FmiInstantiationBuffer};
++pub use c_codegen::{FmiCCodegenError, FmiCCodegenView, FmiInstantiationBuffer, ReusablePureCall};
+ pub use co_simulation::{
+     CoSimulationController, CoSimulationMethod, CoSimulationStepPlan, CoSimulationSubstep,
+     FixedCoSimulationStep, FixedCoSimulationStepError,
+ };
++pub use co_simulation_accuracy::CoSimulationAccuracy;
+ pub use deployment::{
+     FmiDeploymentCapabilities, FmiDeploymentError, FmiDeploymentView, FmiInterfaceProfile,
+ };
+diff --git a/crates/rumoca-ir-solve/src/fmi/c_codegen.rs b/crates/rumoca-ir-solve/src/fmi/c_codegen.rs
+index 9e347957..d95312b0 100644
+--- a/crates/rumoca-ir-solve/src/fmi/c_codegen.rs
++++ b/crates/rumoca-ir-solve/src/fmi/c_codegen.rs
+@@ -1,5 +1,8 @@
+ //! Consuming C profiles retain the checked component and its indicator order.
+
++#[path = "reusable_pure_calls.rs"]
++mod reusable_pure_calls;
++pub use reusable_pure_calls::ReusablePureCall;
+ mod typed_capabilities;
+
+ use super::{FmiCodegenView, FmiEventFreeCodegenView, FmiMetadata};
+@@ -33,6 +36,7 @@ pub struct FmiCCodegenView {
+     profile: Profile,
+     deployment: super::FmiDeploymentCapabilities,
+     fixed_step: Option<super::FixedCoSimulationStep>,
++    co_simulation_accuracy: super::CoSimulationAccuracy,
+     /// The dependency order of the parameter-binding programs.
+     update_order: Vec<usize>,
+     /// Whole-program evaluation and lifecycle-specific commits share one owner.
+@@ -93,6 +97,11 @@ impl FmiCodegenView {
+ }
+
+ impl FmiCCodegenView {
++    /// Reuse selected by Solve from complete value-only primal interfaces.
++    pub fn reusable_pure_calls(&self) -> std::collections::BTreeMap<u32, ReusablePureCall> {
++        reusable_pure_calls::derive(self.model())
++    }
++
+     pub(super) fn from_deployment(
+         deployment: super::FmiDeploymentView,
+     ) -> Result<Self, FmiCCodegenError> {
+@@ -112,6 +121,7 @@ impl FmiCCodegenView {
+             profile,
+             deployment,
+             fixed_step: None,
++            co_simulation_accuracy: super::CoSimulationAccuracy::default(),
+             update_order,
+             binding_execution,
+             update_levels,
+@@ -142,6 +152,7 @@ impl TryFrom<FmiEventFreeCodegenView> for FmiCCodegenView {
+             profile: Profile::EventFree(value),
+             deployment,
+             fixed_step: None,
++            co_simulation_accuracy: super::CoSimulationAccuracy::default(),
+             update_order,
+             binding_execution,
+             update_levels,
+@@ -272,13 +283,30 @@ impl FmiCCodegenView {
+         self
+     }
+
++    /// Apply the target's numerical policy before projecting the C template.
++    pub fn with_co_simulation_accuracy(mut self, accuracy: super::CoSimulationAccuracy) -> Self {
++        self.co_simulation_accuracy = accuracy;
++        self
++    }
++
+     fn co_simulation(&self) -> super::CoSimulationStepPlan {
+         if let Some(step) = self.fixed_step {
+             return super::CoSimulationStepPlan::fixed_step(step);
+         }
+-        match &self.profile {
++        let plan = match &self.profile {
+             Profile::EventFree(v) => v.co_simulation,
+             Profile::StaticAssertions(v) | Profile::ScalarEvents(v, _) => v.co_simulation,
++        };
++        plan.with_accuracy(self.co_simulation_accuracy)
++    }
++
++    fn root_location(&self) -> Option<super::RootLocationPlan> {
++        match &self.profile {
++            Profile::ScalarEvents(view, _) => Some(
++                view.root_location
++                    .with_accuracy(self.co_simulation_accuracy),
++            ),
++            _ => None,
+         }
+     }
+
+@@ -442,13 +470,7 @@ impl FmiCCodegenView {
+         )?;
+         entries.serialize_entry("event_indicator_roots", &self.event_indicator_roots())?;
+         entries.serialize_entry("co_simulation", &self.co_simulation())?;
+-        entries.serialize_entry(
+-            "root_location",
+-            &match &self.profile {
+-                Profile::ScalarEvents(view, _) => Some(&view.root_location),
+-                _ => None,
+-            },
+-        )?;
++        entries.serialize_entry("root_location", &self.root_location())?;
+         entries.serialize_entry(
+             "scalar_events",
+             &match &self.profile {
+diff --git a/crates/rumoca-ir-solve/src/fmi/co_simulation.rs b/crates/rumoca-ir-solve/src/fmi/co_simulation.rs
+index 95b143e2..f20efd71 100644
+--- a/crates/rumoca-ir-solve/src/fmi/co_simulation.rs
++++ b/crates/rumoca-ir-solve/src/fmi/co_simulation.rs
+@@ -2,7 +2,8 @@
+ //! (SPEC_0044 ME-LSW-001).
+ //!
+ //! The component owns the default step plan. An export target can opt into
+-//! a fixed step for the shared C executor used by FMI 2, FMI 3 and fmi-ls-wasm.
++//! a different adaptive pair or a fixed step for the shared C executor used
++//! by FMI 2, FMI 3 and fmi-ls-wasm.
+ //!
+ //! # References
+ //!
+@@ -14,6 +15,7 @@
+ //! Differential Equations I: Nonstiff Problems", 2nd rev. ed., Springer 1993,
+ //! section II.4 (equations II.4.12 and II.4.13), with the same constants.
+
++use super::co_simulation_accuracy::AdaptiveMethod;
+ use super::fixed_step_tableau::{HEUN_PREDICTOR, HEUN_UPDATE};
+ use serde::Serialize;
+
+@@ -24,6 +26,8 @@ pub enum CoSimulationMethod {
+     /// fourth-order solution estimates the local error, and the last stage is
+     /// the next substep's first (first same as last).
+     DormandPrince54,
++    /// Bogacki-Shampine 3(2), also first same as last.
++    BogackiShampine32,
+     /// The explicit two-stage, second-order trapezoidal rule.
+     Heun,
+ }
+@@ -71,7 +75,7 @@ pub struct CoSimulationController {
+     default_tolerance: f64,
+     /// `safety` of `factor = safety * err^exponent`.
+     safety: f64,
+-    /// `-1 / (p - 1)` for the fifth-order pair.
++    /// Negative reciprocal of the local error estimate's order in the step.
+     exponent: f64,
+     /// Smallest and largest factor one substep may change the step size by.
+     min_factor: f64,
+@@ -88,9 +92,100 @@ pub struct CoSimulationStepPlan {
+     substep: CoSimulationSubstep,
+     controller: CoSimulationController,
+     #[serde(skip_serializing_if = "Option::is_none")]
++    adaptive_step: Option<AdaptiveStepPlan>,
++    #[serde(skip_serializing_if = "Option::is_none")]
+     fixed_step: Option<HeunStepPlan>,
+ }
+
++/// An embedded explicit Runge-Kutta pair with first same as last. The first
++/// derivative is at the step start. The issued rows include the final blend
++/// that advances the state, with its derivative available to the lower blend.
++#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
++struct AdaptiveStepPlan {
++    stage_weights: &'static [&'static [f64]],
++    stage_times: &'static [f64],
++    error_estimate_weights: &'static [f64],
++    first_end_stage: usize,
++}
++
++impl AdaptiveStepPlan {
++    const DORMAND_PRINCE: Self = Self::construct(
++        &[
++            &[1.0 / 5.0],
++            &[3.0 / 40.0, 9.0 / 40.0],
++            &[44.0 / 45.0, -56.0 / 15.0, 32.0 / 9.0],
++            &[
++                19372.0 / 6561.0,
++                -25360.0 / 2187.0,
++                64448.0 / 6561.0,
++                -212.0 / 729.0,
++            ],
++            &[
++                9017.0 / 3168.0,
++                -355.0 / 33.0,
++                46732.0 / 5247.0,
++                49.0 / 176.0,
++                -5103.0 / 18656.0,
++            ],
++            &[
++                35.0 / 384.0,
++                0.0,
++                500.0 / 1113.0,
++                125.0 / 192.0,
++                -2187.0 / 6784.0,
++                11.0 / 84.0,
++            ],
++        ],
++        &[1.0 / 5.0, 3.0 / 10.0, 4.0 / 5.0, 8.0 / 9.0, 1.0, 1.0],
++        &[
++            5179.0 / 57600.0,
++            0.0,
++            7571.0 / 16695.0,
++            393.0 / 640.0,
++            -92097.0 / 339200.0,
++            187.0 / 2100.0,
++            1.0 / 40.0,
++        ],
++    );
++
++    // P. Bogacki and L. F. Shampine, "A 3(2) pair of Runge-Kutta formulas",
++    // Applied Mathematics Letters 2(4):321–325, 1989.
++    const BOGACKI_SHAMPINE: Self = Self::construct(
++        &[&[0.5], &[0.0, 0.75], &[2.0 / 9.0, 1.0 / 3.0, 4.0 / 9.0]],
++        &[0.5, 0.75, 1.0],
++        &[7.0 / 24.0, 0.25, 1.0 / 3.0, 0.125],
++    );
++
++    const fn construct(
++        stage_weights: &'static [&'static [f64]],
++        stage_times: &'static [f64],
++        error_estimate_weights: &'static [f64],
++    ) -> Self {
++        let count = stage_weights.len();
++        assert!(count > 0 && stage_times.len() == count);
++        assert!(error_estimate_weights.len() == count + 1);
++        let mut first_end_stage = count;
++        let mut stage = 0;
++        while stage < count {
++            assert!(stage_weights[stage].len() == stage + 1);
++            let time = stage_times[stage];
++            assert!(time > 0.0 && time <= 1.0);
++            if time == 1.0 && first_end_stage == count {
++                first_end_stage = stage;
++            }
++            assert!(stage < first_end_stage || time == 1.0);
++            stage += 1;
++        }
++        assert!(first_end_stage < count);
++        Self {
++            stage_weights,
++            stage_times,
++            error_estimate_weights,
++            first_end_stage,
++        }
++    }
++}
++
+ /// The two issued Heun folds and the maximum duration of their substep.
+ #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+ struct HeunStepPlan {
+@@ -100,6 +195,18 @@ struct HeunStepPlan {
+ }
+
+ impl CoSimulationStepPlan {
++    pub(super) fn with_accuracy(mut self, accuracy: super::CoSimulationAccuracy) -> Self {
++        if let Some(AdaptiveMethod::BogackiShampine32) = accuracy.adaptive_method() {
++            self.method = CoSimulationMethod::BogackiShampine32;
++            self.adaptive_step = Some(AdaptiveStepPlan::BOGACKI_SHAMPINE);
++            self.controller.exponent = -1.0 / 3.0;
++        }
++        if let Some(tolerance) = accuracy.integration_tolerance() {
++            self.controller.default_tolerance = tolerance;
++        }
++        self
++    }
++
+     #[must_use]
+     pub const fn default_tolerance(&self) -> f64 {
+         self.controller.default_tolerance
+@@ -119,6 +226,7 @@ impl CoSimulationStepPlan {
+             max_factor: 5.0,
+             max_substeps: 100_000,
+         },
++        adaptive_step: Some(AdaptiveStepPlan::DORMAND_PRINCE),
+         fixed_step: None,
+     };
+
+@@ -126,6 +234,7 @@ impl CoSimulationStepPlan {
+         Self {
+             method: CoSimulationMethod::Heun,
+             substep: CoSimulationSubstep::FixedMaximum,
++            adaptive_step: None,
+             fixed_step: Some(HeunStepPlan {
+                 max_step_seconds: max_step,
+                 predictor_weight: HEUN_PREDICTOR[0],
+@@ -145,19 +254,18 @@ mod tests {
+     #[test]
+     fn the_standard_plan_serializes_the_names_templates_read() {
+         let plan = serde_json::to_value(CoSimulationStepPlan::STANDARD).expect("serializes");
++        assert_eq!(plan["method"], "DormandPrince54");
++        assert_eq!(plan["substep"], "ErrorControlled");
++        assert_eq!(plan["adaptive_step"]["first_end_stage"], 4);
+         assert_eq!(
+-            plan,
++            plan["controller"],
+             serde_json::json!({
+-                "method": "DormandPrince54",
+-                "substep": "ErrorControlled",
+-                "controller": {
+-                    "default_tolerance": 1.0e-6,
+-                    "safety": 0.9,
+-                    "exponent": -0.2,
+-                    "min_factor": 0.2,
+-                    "max_factor": 5.0,
+-                    "max_substeps": 100_000,
+-                },
++                "default_tolerance": 1.0e-6,
++                "safety": 0.9,
++                "exponent": -0.2,
++                "min_factor": 0.2,
++                "max_factor": 5.0,
++                "max_substeps": 100_000,
+             })
+         );
+     }
+@@ -191,4 +299,26 @@ mod tests {
+             standard
+         );
+     }
++
++    #[test]
++    fn a_target_can_set_the_adaptive_default_tolerance() {
++        let accuracy =
++            serde_json::from_value(serde_json::json!({"integration_tolerance": 1e-5})).unwrap();
++        let plan = CoSimulationStepPlan::STANDARD.with_accuracy(accuracy);
++        assert_eq!(plan.default_tolerance(), 1e-5);
++        assert_eq!(plan.method, CoSimulationMethod::DormandPrince54);
++    }
++
++    #[test]
++    fn a_target_can_select_the_embedded_three_two_pair() {
++        let accuracy =
++            serde_json::from_value(serde_json::json!({"adaptive_method": "bogacki_shampine32"}))
++                .unwrap();
++        let plan = CoSimulationStepPlan::STANDARD.with_accuracy(accuracy);
++        assert_eq!(plan.method, CoSimulationMethod::BogackiShampine32);
++        assert_eq!(plan.controller.exponent, -1.0 / 3.0);
++        let pair = plan.adaptive_step.unwrap();
++        assert_eq!(pair.stage_times, [0.5, 0.75, 1.0]);
++        assert_eq!(pair.first_end_stage, 2);
++    }
+ }
+diff --git a/crates/rumoca-ir-solve/src/fmi/root_location.rs b/crates/rumoca-ir-solve/src/fmi/root_location.rs
+index d416a6a0..fad5107c 100644
+--- a/crates/rumoca-ir-solve/src/fmi/root_location.rs
++++ b/crates/rumoca-ir-solve/src/fmi/root_location.rs
+@@ -47,6 +47,10 @@ pub struct RootLocationPlan {
+     scan_fraction: f64,
+     /// The scan resolution of an experiment without a finite positive width.
+     fallback_scan_resolution: f64,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    maximum_scan_resolution: Option<f64>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    minimum_refinement_tolerance: Option<f64>,
+     refinement_method: RootRefinementMethod,
+     /// Evaluations the refinement may take beyond the bisection count of its
+     /// bracket: the `n0` of the minmax projection.
+@@ -72,6 +76,8 @@ impl RootLocationPlan {
+     pub const STANDARD: Self = Self {
+         scan_fraction: 1.0 / 8.0,
+         fallback_scan_resolution: 1.0e-3,
++        maximum_scan_resolution: None,
++        minimum_refinement_tolerance: None,
+         refinement_method: RootRefinementMethod::IllinoisMinmax,
+         minmax_slack: 4,
+         refinement_iteration_cap: 128,
+@@ -81,12 +87,23 @@ impl RootLocationPlan {
+         sliding_gap_fraction: 1.0e-5,
+     };
+
++    pub(super) fn with_accuracy(mut self, accuracy: super::CoSimulationAccuracy) -> Self {
++        if let Some(scan) = accuracy.max_root_scan_seconds() {
++            self.fallback_scan_resolution = scan;
++            self.maximum_scan_resolution = Some(scan);
++        }
++        self.minimum_refinement_tolerance = accuracy.root_refinement_seconds();
++        self
++    }
++
+     /// The adjacent-sample bound for an experiment of `experiment_width`.
+     #[must_use]
+     pub fn scan_resolution(&self, experiment_width: f64) -> f64 {
+         let width = experiment_width.abs();
+         if width.is_finite() && width > 0.0 {
+-            (width * self.scan_fraction).max(f64::MIN_POSITIVE)
++            (width * self.scan_fraction)
++                .max(f64::MIN_POSITIVE)
++                .min(self.maximum_scan_resolution.unwrap_or(f64::INFINITY))
+         } else {
+             self.fallback_scan_resolution
+         }
+@@ -196,6 +213,23 @@ mod tests {
+         assert_eq!(plan.sliding_gap(0.125), 1.25e-6);
+     }
+
++    #[test]
++    fn an_explicit_scan_bounds_finite_and_open_ended_experiments() {
++        let accuracy = serde_json::from_value(serde_json::json!({
++            "max_root_scan_seconds": 0.02,
++            "root_refinement_seconds": 0.00001,
++        }))
++        .unwrap();
++        let plan = RootLocationPlan::STANDARD.with_accuracy(accuracy);
++        assert_eq!(plan.scan_resolution(0.0), 0.02);
++        assert_eq!(plan.scan_resolution(8.0), 0.02);
++        assert_eq!(plan.scan_resolution(0.08), 0.01);
++        let view = serde_json::to_value(plan).unwrap();
++        assert_eq!(view["maximum_scan_resolution"], 0.02);
++        assert_eq!(view["minimum_refinement_tolerance"], 0.00001);
++        assert!(!plan.coincides_with_time_event(1.0 - 1.0e-6, 1.0, 0.99, 0.01));
++    }
++
+     /// The cap covers the minmax bound of the widest bracket the standard
+     /// plan issues: one scan resolution over a tolerance of the roundoff of
+     /// that resolution alone, about `2^46`.
+diff --git a/crates/rumoca-phase-codegen/src/codegen/solve_renderer.rs b/crates/rumoca-phase-codegen/src/codegen/solve_renderer.rs
+index da202a88..f9b3ceee 100644
+--- a/crates/rumoca-phase-codegen/src/codegen/solve_renderer.rs
++++ b/crates/rumoca-phase-codegen/src/codegen/solve_renderer.rs
+@@ -203,6 +203,7 @@ impl SolveTemplateRenderer {
+         };
+         let (constant_parameters, constant_parameter_index) =
+             super::fmi_constant_parameters::view(&component);
++        let reusable_pure_calls = Value::from_serialize(component.reusable_pure_calls());
+         let handle = super::solve_lazy::SolveRenderHandle::fmi(component);
+         let fmi = handle.fmi_value()?;
+         require_dense_value_references(&fmi)?;
+@@ -217,6 +218,7 @@ impl SolveTemplateRenderer {
+             typed_directional_calls => pure_calls.directional_value(),
+             pure_call_symbols => pure_calls.symbols_value(),
+             pure_call_variants => pure_calls.variants_value(),
++            reusable_pure_calls => reusable_pure_calls,
+             fmi_bound_scalar_callee => pure_calls.bound_scalar_callees(fixed_booleans),
+             fmi_assertion_observations => assertion_observations,
+             fmi_assertion_messages => assertion_messages,
+diff --git a/crates/rumoca-phase-codegen/src/templates/fmi3/README.md b/crates/rumoca-phase-codegen/src/templates/fmi3/README.md
+index e590e12a..42ea32eb 100644
+--- a/crates/rumoca-phase-codegen/src/templates/fmi3/README.md
++++ b/crates/rumoca-phase-codegen/src/templates/fmi3/README.md
+@@ -30,6 +30,17 @@ checked component state.
+   back and returns Discard. The FMI 2 target shares this rule.
+   A custom FMI manifest can set `fmi_fixed_step` to a positive duration in
+   seconds to select explicit Heun substeps with that maximum size.
++- A custom FMI manifest can set `[fmi_co_simulation_accuracy]` to control
++  the generated Co-Simulation integrator. `adaptive_method` selects
++  `dormand_prince54` (the default) or `bogacki_shampine32` for adaptive
++  substeps. `integration_tolerance` is the adaptive default when the
++  importer supplies no tolerance.
++  `max_root_scan_seconds` bounds the interval between state-indicator samples
++  and supplies the resolution for an open-ended experiment.
++  `root_refinement_seconds` sets the minimum search tolerance for state
++  crossings. It is capped by the current bracket width. Scheduled-event
++  coincidence still uses interval roundoff. Supplied tolerances and
++  durations must be positive and finite.
+
+ ## Unsupported
+
+diff --git a/crates/rumoca-phase-codegen/src/templates/fmi3/me_projection.jinja b/crates/rumoca-phase-codegen/src/templates/fmi3/me_projection.jinja
+index 9fe73d27..283102c4 100644
+--- a/crates/rumoca-phase-codegen/src/templates/fmi3/me_projection.jinja
++++ b/crates/rumoca-phase-codegen/src/templates/fmi3/me_projection.jinja
+@@ -2575,10 +2575,10 @@ RMC_COLD {{ q }} int rmc_mf_wide_solve(ModelInstance* m, const double* a, size_t
+ {%- set algebraic_steps = me.algebraic.steps if me.algebraic is defined else [] %}
+ {%- set refresh_steps = derivative_steps + algebraic_steps %}
+ {%- if not device and refresh_steps %}
+-/* Keep dispatch out of the hot refresh schedules in the numeric CUDA lane.
++/* Keep per-program dispatch out of hot WebAssembly and CUDA refresh schedules.
+    Keep direct sequences in bounded functions so backends can compile them
+    individually. Other schedules use the same shared dispatcher below. */
+-#if defined(RMC_CUDA_NUMERIC_LANE)
++#if defined(__wasm__) || defined(RMC_CUDA_NUMERIC_LANE)
+ {%- for step in refresh_steps if step[0] == 0 and step[2] >= 32 %}
+ {%- set first = step[1] %}
+ {%- for chunk in me.assign.sequence[first:first + step[2]]|batch(24) %}
+@@ -2605,7 +2605,7 @@ RMC_COLD {{ q }} int rmc_mf_wide_solve(ModelInstance* m, const double* a, size_t
+ /* One issued schedule, in order; the first non-zero program result stops it. */
+ {{ api }} int rmc_assign(ModelInstance* m, size_t first, size_t count) {
+ {%- if not device and refresh_steps %}
+-#if defined(RMC_CUDA_NUMERIC_LANE)
++#if defined(__wasm__) || defined(RMC_CUDA_NUMERIC_LANE)
+ {%- for step in refresh_steps if step[0] == 0 and step[2] >= 32 %}
+     if (first == {{ step[1] }} && count == {{ step[2] }}) return rmc_asg_schedule_{{ step[1] }}(m);
+ {%- endfor %}
+diff --git a/crates/rumoca-phase-codegen/src/templates/fmi3/model.h.jinja b/crates/rumoca-phase-codegen/src/templates/fmi3/model.h.jinja
+index 986677df..68c1449b 100644
+--- a/crates/rumoca-phase-codegen/src/templates/fmi3/model.h.jinja
++++ b/crates/rumoca-phase-codegen/src/templates/fmi3/model.h.jinja
+@@ -57,7 +57,12 @@ enum ModelState { MODEL_INSTANTIATED, MODEL_INITIALIZATION, MODEL_EVENT, MODEL_C
+ enum InterfaceType { INTERFACE_ME, INTERFACE_CS };
+ {{ storage_lengths(solve) }}
+ {{- lane_status_type(me_refresh) }}
+-typedef struct { bool assertions_initialized; bool assertion_failed; bool parameters_dirty; bool rmc_nonfinite; fmi3InstanceEnvironment environment; fmi3LogMessageCallback logger; double time; double tolerance; double rmc_cs_substep; double y[Y_LEN]; double p[P_LEN]; double derivative[STATE_LEN]; enum ModelState state; enum InterfaceType type;{{ text_fields(fmi_text_starts) }}{{ warning_fields(solve, fmi) }}{{ workspace_fields(me_refresh) }}{{ event_fields(fmi) }} } ModelInstance;
++typedef struct { bool assertions_initialized; bool assertion_failed; bool parameters_dirty; bool rmc_nonfinite; fmi3InstanceEnvironment environment; fmi3LogMessageCallback logger; double time; double tolerance; double rmc_cs_substep; double y[Y_LEN]; double p[P_LEN]; double derivative[STATE_LEN]; enum ModelState state; enum InterfaceType type;{{ text_fields(fmi_text_starts) }}{{ warning_fields(solve, fmi) }}{{ workspace_fields(me_refresh) }}{{ event_fields(fmi) }}
++{% for id, reuse in reusable_pure_calls|default({})|items -%}
++    bool pure_{{ id }}_ready;
++    double pure_{{ id }}_arguments[{{ reuse.arguments }}], pure_{{ id }}_results[{{ reuse.results }}];
++{% endfor -%}
++} ModelInstance;
+ {{ event_now(fmi) }}
+ {{ kernel_declarations(me_refresh) }}{{ linear_solve_kernel() }}
+ {% if fmi_constant_parameters|default([])|length > 0 -%}
+diff --git a/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_events.jinja b/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_events.jinja
+index 6f63b6f3..0dfa24a9 100644
+--- a/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_events.jinja
++++ b/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_events.jinja
+@@ -1171,7 +1171,11 @@ static void rmc_root_narrow(RmcRootBracket* b, double trial, bool entered) {
+ /* RootLocationPlan::scan_resolution. */
+ static double rmc_scan_resolution(double width) {
+     width = fabs(width);
++{%- if plan.maximum_scan_resolution is defined %}
++    return isfinite(width) && width > 0.0 ? fmin(fmax(width * {{ plan.scan_fraction }}, DBL_MIN), {{ plan.maximum_scan_resolution }}) : {{ plan.fallback_scan_resolution }};
++{%- else %}
+     return isfinite(width) && width > 0.0 ? fmax(width * {{ plan.scan_fraction }}, DBL_MIN) : {{ plan.fallback_scan_resolution }};
++{%- endif %}
+ }
+ /* RootLocationPlan::interval_roundoff. */
+ static double rmc_interval_roundoff(double start, double duration) {
+@@ -1218,7 +1222,11 @@ static double rmc_scan_now(const ModelInstance* m) {
+ static {{ prefix }}Status rmc_cs_locate(ModelInstance* m, double t, double h, const double* y0, double* z_low, double* z_high, double* application) {
+     double z[{{ [fmi.event_indicator_roots|length, 1]|max }}] = {0};
+     bool changed = false;
++{%- if plan.minimum_refinement_tolerance is defined %}
++    RmcRootBracket bracket = rmc_root_open(0.0, h, fmin(fmax(rmc_interval_roundoff(t, h), {{ plan.minimum_refinement_tolerance }}), h));
++{%- else %}
+     RmcRootBracket bracket = rmc_root_open(0.0, h, rmc_location_tolerance(t, h));
++{%- endif %}
+     bool exhausted = true;
+     for (size_t iter = 0; iter < {{ plan.refinement_iteration_cap }}; ++iter) {
+         double least = 1.0, trial = 0.0;
+diff --git a/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_kernel.jinja b/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_kernel.jinja
+index 00d4c69d..1a4c1e36 100644
+--- a/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_kernel.jinja
++++ b/crates/rumoca-phase-codegen/src/templates/fmi3/scalar_kernel.jinja
+@@ -146,7 +146,34 @@ seed[{% if lane_seed_slots is not none %}rmc_lane_seed_slot({{ index }}){% else
+ {%- set bound_callee = fmi_bound_scalar_callee(op.boolean_call) %}
+ {%- if bound_callee %}{% set callee = bound_callee %}{% endif -%}
+ {%- endif -%}
+-{%- if op.borrowed_call_inputs is defined %}
++{%- set reuse = reusable_pure_calls[op.owner]|default(none) if reusable_pure_calls is defined and not device and op.kind == "PureCall" and callee == "rumoca_scalar_pure_" ~ pure_symbol(op.owner) else none -%}
++{%- if reuse %}
++    const double* call_in[]={ {{ scalar_call_arguments(op) }} };
++    double* key=m->pure_{{ op.owner }}_arguments;
++    double* result=m->pure_{{ op.owner }}_results;
++    bool match=m->pure_{{ op.owner }}_ready;
++    size_t offset=0;
++    int status=0;
++    static const size_t widths[]={ {{ reuse.argument_widths|join(", ") }} };
++    for (size_t k=0; match && k<sizeof(widths)/sizeof(widths[0]); ++k) {
++        match=memcmp(key+offset,call_in[k],widths[k]*sizeof(double))==0;
++        offset+=widths[k];
++    }
++    if (match) memcpy(&r[{{ op.dst }}],result,{{ reuse.results }}*sizeof(double));
++    else {
++        m->pure_{{ op.owner }}_ready=false;
++        offset=0;
++        for (size_t k=0; k<sizeof(widths)/sizeof(widths[0]); ++k) {
++            memcpy(key+offset,call_in[k],widths[k]*sizeof(double));
++            offset+=widths[k];
++        }
++        status={{ callee }}(call_in, &r[{{ op.dst }}], &observer);
++        if (!status) {
++            memcpy(result,&r[{{ op.dst }}],{{ reuse.results }}*sizeof(double));
++            m->pure_{{ op.owner }}_ready=true;
++        }
++    }
++{%- elif op.borrowed_call_inputs is defined %}
+ #ifdef RMC_CUDA_NUMERIC_LANE
+     const double* call_in[]={ {{ scalar_call_arguments(op, op.borrowed_call_inputs) }} };
+ #else
+@@ -1031,7 +1058,7 @@ RMC_UNUSED static inline bool rmc_own_text(ModelInstance* dst, const ModelInstan
+ {#- The component's Co-Simulation step rule (ir-solve fmi::CoSimulationStepPlan,
+     SPEC_0044 ME-LSW-001): the name of the substep integrator it selects. -#}
+ {%- macro cs_integrator(fmi) -%}
+-{%- if fmi.co_simulation.method == "DormandPrince54" and fmi.co_simulation.substep == "ErrorControlled" -%}integrate_dopri5
++{%- if fmi.co_simulation.substep == "ErrorControlled" and fmi.co_simulation.adaptive_step -%}integrate_adaptive
+ {%- elif fmi.co_simulation.method == "Heun" and fmi.co_simulation.substep == "FixedMaximum" -%}integrate_heun
+ {%- else -%}{{ fail("unsupported-feature:fmi.c.co-simulation-step " ~ fmi.co_simulation.method ~ "/" ~ fmi.co_simulation.substep) }}
+ {%- endif -%}
+@@ -1041,7 +1068,7 @@ RMC_UNUSED static inline bool rmc_own_text(ModelInstance* dst, const ModelInstan
+ {%- if cs_integrator(fmi) == "integrate_heun" %}
+ {{- cs_integrator_heun(fmi, solve, me, prefix) }}
+ {%- else %}
+-{{- cs_integrator_dopri5(fmi, solve, prefix) }}
++{{- cs_integrator_adaptive(fmi, solve, prefix) }}
+ {%- endif %}
+ {%- endmacro %}
+
+@@ -1170,14 +1197,17 @@ static {{ prefix }}Status integrate_heun(ModelInstance* m, double start, double
+
+ {#- Adaptive tableau and controller of rumoca-solver-rk45, with the
+     controller constants read from the plan. -#}
+-{%- macro cs_integrator_dopri5(fmi, solve, prefix) %}
++{%- macro cs_integrator_adaptive(fmi, solve, prefix) %}
+ {%- set plan = fmi.co_simulation.controller %}
++{%- set pair = fmi.co_simulation.adaptive_step %}
++{%- set stages = pair.stage_weights|length %}
++{%- set slopes = pair.error_estimate_weights|length %}
+ /* Co-Simulation step rule (Solve IR CoSimulationStepPlan): error-controlled
+-   Dormand-Prince 5(4) over one communication step [start, start + step].
++   {{ fmi.co_simulation.method }} over one communication step [start, start + step].
+    - Substeps start from the step size the previous communication step
+      proposed and the last one ends exactly at start + step.
+    - A substep is accepted when the max-norm of the difference between the
+-     fifth- and embedded fourth-order solutions stays within
++     advancing and embedded solutions stays within
+      tol * (1 + max(|y|, |y_new|)); tol is the fmi*SetupExperiment /
+      fmi3EnterInitializationMode tolerance, or {{ plan.default_tolerance }} when
+      the importer defines none.
+@@ -1193,17 +1223,15 @@ static {{ prefix }}Status integrate_heun(ModelInstance* m, double start, double
+    Accuracy therefore follows the tolerance, not the importer's communication
+    step size: a stiff mode takes as many substeps as its stability needs. */
+ static {{ prefix }}Status {{ cs_integrator(fmi) }}(ModelInstance* m, double start, double step, bool update_history) {
+-    static const double a[6][6] = {
+-        {1.0 / 5.0},
+-        {3.0 / 40.0, 9.0 / 40.0},
+-        {44.0 / 45.0, -56.0 / 15.0, 32.0 / 9.0},
+-        {19372.0 / 6561.0, -25360.0 / 2187.0, 64448.0 / 6561.0, -212.0 / 729.0},
+-        {9017.0 / 3168.0, -355.0 / 33.0, 46732.0 / 5247.0, 49.0 / 176.0, -5103.0 / 18656.0},
+-        {35.0 / 384.0, 0.0, 500.0 / 1113.0, 125.0 / 192.0, -2187.0 / 6784.0, 11.0 / 84.0}};
+-    static const double c[6] = {1.0 / 5.0, 3.0 / 10.0, 4.0 / 5.0, 8.0 / 9.0, 1.0, 1.0};
+-    static const double low[7] = {5179.0 / 57600.0, 0.0, 7571.0 / 16695.0, 393.0 / 640.0, -92097.0 / 339200.0, 187.0 / 2100.0, 1.0 / 40.0};
++    static const double a[{{ stages }}][{{ stages }}] = {
++{%- for row in pair.stage_weights %}
++        { {{ row|join(", ") }} }{{ "," if not loop.last }}
++{%- endfor %}
++    };
++    static const double c[{{ stages }}] = { {{ pair.stage_times|join(", ") }} };
++    static const double low[{{ slopes }}] = { {{ pair.error_estimate_weights|join(", ") }} };
+     double y0[STATE_LEN];
+-    double k[7][STATE_LEN];
++    double k[{{ slopes }}][STATE_LEN];
+     const size_t n = {{ solve.solve_layout.state_scalar_count }};
+     const double tol = m->tolerance > 0.0 ? m->tolerance : {{ plan.default_tolerance }};
+     const double end = start + step;
+@@ -1232,13 +1260,13 @@ static {{ prefix }}Status {{ cs_integrator(fmi) }}(ModelInstance* m, double star
+             start_derivative = true;
+         }
+         bool stage_rejected = false;
+-        for (size_t s = 0; s < 6; ++s) {
++        for (size_t s = 0; s < {{ stages }}; ++s) {
+             for (size_t i = 0; i < n; ++i) {
+                 double sum = 0.0;
+                 for (size_t j = 0; j <= s; ++j) sum += a[s][j] * k[j][i];
+                 m->y[i] = y0[i] + h * sum;
+             }
+-            m->time = s >= 4 && last ? end : t + c[s] * h;
++            m->time = s >= {{ pair.first_end_stage }} && last ? end : t + c[s] * h;
+             m->rmc_nonfinite = false;
+             if (evaluate_derivatives(m) != {{ prefix }}OK) {
+                 if (!m->rmc_nonfinite || m->assertion_failed) { RMC_LOG(m, "Co-Simulation stage evaluation failed"); return {{ prefix }}Error; }
+@@ -1257,7 +1285,7 @@ static {{ prefix }}Status {{ cs_integrator(fmi) }}(ModelInstance* m, double star
+         double error = 0.0;
+         for (size_t i = 0; i < n; ++i) {
+             double estimate = 0.0;
+-            for (size_t j = 0; j < 7; ++j) estimate += low[j] * k[j][i];
++            for (size_t j = 0; j < {{ slopes }}; ++j) estimate += low[j] * k[j][i];
+             estimate = y0[i] + h * estimate;
+             double scale = tol + tol * fmax(fabs(y0[i]), fabs(m->y[i]));
+             double ratio = fabs(m->y[i] - estimate) / fmax(scale, DBL_MIN);
+@@ -1265,9 +1293,9 @@ static {{ prefix }}Status {{ cs_integrator(fmi) }}(ModelInstance* m, double star
+         }
+         double factor = error > 0.0 ? fmin(fmax({{ plan.safety }} * pow(error, {{ plan.exponent }}), {{ plan.min_factor }}), {{ plan.max_factor }}) : {{ plan.max_factor }};
+         if (error <= 1.0) {
+-            /* First same as last: the seventh stage is the derivative at the
++            /* First same as last: the last stage is the derivative at the
+                accepted state. */
+-            for (size_t i = 0; i < n; ++i) k[0][i] = k[6][i];
++            for (size_t i = 0; i < n; ++i) k[0][i] = k[{{ stages }}][i];
+             if (!last) m->rmc_cs_substep = h * factor;
+             t = last ? end : t + h;
+ {%- if fmi.accepted_assertions and not fmi.scalar_events %}
+diff --git a/crates/rumoca/src/target_manifest.rs b/crates/rumoca/src/target_manifest.rs
+index aa8949c2..8d0186ee 100644
+--- a/crates/rumoca/src/target_manifest.rs
++++ b/crates/rumoca/src/target_manifest.rs
+@@ -1097,7 +1097,8 @@ fn resolve_manifest_renderer(
+             let c_profile = deployment
+                 .try_c()
+                 .context("Project checked FMI component for a storage-backed target")?
+-                .with_fixed_co_simulation_step(manifest.fmi_fixed_step);
++                .with_fixed_co_simulation_step(manifest.fmi_fixed_step)
++                .with_co_simulation_accuracy(manifest.fmi_co_simulation_accuracy.unwrap_or_default());
+             let renderer =
+                 rumoca_phase_codegen::SolveTemplateRenderer::new_owned_with_fmi(c_profile)?;
+             let artifact = crate::packaging::ArtifactSession::new(&manifest.files)?;
+diff --git a/crates/rumoca/tests/suite_template_runtime/cli_target_fmi/co_simulation_step.rs b/crates/rumoca/tests/suite_template_runtime/cli_target_fmi/co_simulation_step.rs
+index 84d0241d..46d94d2e 100644
+--- a/crates/rumoca/tests/suite_template_runtime/cli_target_fmi/co_simulation_step.rs
++++ b/crates/rumoca/tests/suite_template_runtime/cli_target_fmi/co_simulation_step.rs
+@@ -8,7 +8,11 @@
+ use super::*;
+
+ fn fixed_target(work: &Path, step: f64) -> PathBuf {
+-    let target = work.join("fixed-fmi3");
++    custom_target(work, &format!("fmi_fixed_step = {step}\n"), "")
++}
++
++fn custom_target(work: &Path, fields: &str, tables: &str) -> PathBuf {
++    let target = work.join("custom-fmi3");
+     fs::create_dir(&target).unwrap();
+     let builtin = workspace_root().join("crates/rumoca-phase-codegen/src/templates/fmi3");
+     for entry in fs::read_dir(builtin).unwrap() {
+@@ -20,7 +24,7 @@ fn fixed_target(work: &Path, step: f64) -> PathBuf {
+             let manifest = fs::read_to_string(entry.path()).unwrap();
+             fs::write(
+                 target.join("target.toml"),
+-                format!("fmi_fixed_step = {step}\n{manifest}"),
++                format!("{fields}{manifest}\n{tables}"),
+             )
+             .unwrap();
+         }
+@@ -28,6 +32,45 @@ fn fixed_target(work: &Path, step: f64) -> PathBuf {
+     target
+ }
+
++#[test]
++fn adaptive_co_simulation_uses_the_issued_three_two_tableau() {
++    let work = tempdir().unwrap();
++    let target = custom_target(
++        work.path(),
++        "",
++        "[fmi_co_simulation_accuracy]\nadaptive_method = \"bogacki_shampine32\"\nintegration_tolerance = 0.001\n",
++    );
++    let compiled = rumoca::Compiler::new()
++        .model("Plain")
++        .compile_str(FIXED_MODELS, "StepProbes.mo")
++        .unwrap();
++    let output = work.path().join("out");
++    rumoca::compile_packaged_target(&compiled, "Plain", target.to_str().unwrap(), output.clone())
++        .expect("package adaptive FMI3");
++    let root = output.join("Plain");
++    let xml = fs::read_to_string(root.join("modelDescription.xml")).unwrap();
++    let driver = root.join("driver.c");
++    let step: f64 = 0.12;
++    let expected = 1.0 + step + step.powi(2) / 2.0 + step.powi(3) / 6.0;
++    fs::write(
++        &driver,
++        FIXED_DRIVER
++            .replace(
++                "@IDENTIFIER@",
++                lifecycle::attribute(&xml, "modelIdentifier"),
++            )
++            .replace("@TOKEN@", lifecycle::attribute(&xml, "instantiationToken"))
++            .replace(
++                "@REFERENCE@",
++                lifecycle::attribute(xml.split_once("name=\"x\"").unwrap().1, "valueReference"),
++            )
++            .replace("@STATUS@", "fmi3OK")
++            .replace("@EXPECTED@", &format!("{expected:.17e}")),
++    )
++    .unwrap();
++    run_fixed_driver(&root, &driver, "Plain");
++}
++
+ #[test]
+ fn fixed_co_simulation_bounds_substeps_and_stops_at_events() {
+     let work = tempdir().expect("fixed Co-Simulation work directory");
+diff --git a/spec/SPEC_0044_FMI_EXECUTION_CATALOG.md b/spec/SPEC_0044_FMI_EXECUTION_CATALOG.md
+index 1056d058..7f407180 100644
+--- a/spec/SPEC_0044_FMI_EXECUTION_CATALOG.md
++++ b/spec/SPEC_0044_FMI_EXECUTION_CATALOG.md
+@@ -123,7 +123,18 @@ obligation:
+ | ME-DEP-001 | Deployment admission consumes `FmiCodegenView` into one private `FmiDeploymentView` retaining its exact model, metadata, indicator inventory, root-location and CS-step owners plus checked declared capabilities. It checks independent Float64 time, unique accessor kinds and coverage of every published variable without applying C event/recursion/storage restrictions. The C backend consumes that product and retains its capabilities through its existing execution-profile checks; no raw constructor, owned-root escape or second capability checker exists. Deployment admission alone is not execution admission or an FMU. | `rumoca-ir-solve::fmi::deployment` | Exact retained-owner controls; missing/duplicate accessor refusals; a source component rejected by C still reaches neutral deployment admission; unchanged C rendering/capability refusals. fixed-canary qualification remains pending |
+ | ME-BATCH-001 | A generated typed numeric getter validates every reference, kind, buffer and flattened count before executing the first public observation. One successful complete public observation (ME-EVENT-002/006 and ME-PROJ-001/005) supplies consecutive ordinary time/Y/P copies within that synchronous request: these copies perform no setters, time advance, event commit, callbacks or model evaluation. This follows the linked kernel's single atomic observation coordinate, not a claim that arbitrary repeated numerical refreshes are bit-identical. Request-local readiness expires on return and is invalidated before a derivative/indicator reference executes its distinct settling/evaluation; any following ordinary reference requires a new complete public observation. No failed observation issues readiness. Empty requests retain their existing no-observation outcome, including after a latched fatal assertion; malformed requests refuse without mutation. Reuse MUST NOT add an instance cache, dirty bit, owner-only memo or weaken source-positioned assertion and full-input failure semantics (SPEC_0036). | `rumoca-phase-codegen` shared FMI 3 numeric getter over the checked component inventory | Independent generated-C batched/separate/duplicate/empty controls; legal input mutation; mixed derivative/indicator/ordinary ordering; scalar-event first-fault/rollback; fatal no-publication/replay; malformed sentinel buffers and unchanged instance storage |
+
+-The shared C Co-Simulation executor also accepts this target-level option.
++The shared C Co-Simulation executor also accepts target-level integration and
++root-search options. A manifest may set `[fmi_co_simulation_accuracy]` with
++finite, positive durations for the maximum root scan interval and minimum
++state-root refinement tolerance. The first also supplies the scan interval
++when the experiment duration is unknown. The state-root tolerance is bounded
++by the current scan interval. Scheduled-event coincidence uses the interval
++roundoff. The target can also set the default adaptive integration tolerance.
++The importer can supply its own integration tolerance at setup. A C target
++can select `adaptive_method = "bogacki_shampine32"` for the embedded 3(2)
++pair. The default is `dormand_prince54`. Solve IR issues the paired tableau,
++endpoint stages and error controller before template rendering. Both adaptive
++pairs use the same step acceptance, event handling and rollback executor.
+
+ The Heun lookahead at a scheduled event may resume from the last substep
+ whose time and coordinate the extended interval would reproduce. The
+diff --git a/crates/rumoca-ir-solve/src/fmi/co_simulation_accuracy.rs b/crates/rumoca-ir-solve/src/fmi/co_simulation_accuracy.rs
+new file mode 100644
+index 00000000..b1d16945
+--- /dev/null
++++ b/crates/rumoca-ir-solve/src/fmi/co_simulation_accuracy.rs
+@@ -0,0 +1,54 @@
++//! Checked numerical settings for a generated Co-Simulation component.
++
++use serde::Deserialize;
++
++#[derive(Clone, Copy, Debug, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub(super) enum AdaptiveMethod {
++    DormandPrince54,
++    BogackiShampine32,
++}
++
++#[derive(Clone, Copy, Debug, Deserialize)]
++#[serde(try_from = "f64")]
++struct PositiveFinite(f64);
++
++impl TryFrom<f64> for PositiveFinite {
++    type Error = &'static str;
++
++    fn try_from(value: f64) -> Result<Self, Self::Error> {
++        if value.is_finite() && value > 0.0 {
++            Ok(Self(value))
++        } else {
++            Err("Co-Simulation accuracy settings must be finite and positive")
++        }
++    }
++}
++
++/// Optional numerical settings for a generated C Co-Simulation profile.
++#[derive(Clone, Copy, Debug, Default, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct CoSimulationAccuracy {
++    adaptive_method: Option<AdaptiveMethod>,
++    integration_tolerance: Option<PositiveFinite>,
++    max_root_scan_seconds: Option<PositiveFinite>,
++    root_refinement_seconds: Option<PositiveFinite>,
++}
++
++impl CoSimulationAccuracy {
++    pub(super) fn adaptive_method(self) -> Option<AdaptiveMethod> {
++        self.adaptive_method
++    }
++
++    pub(super) fn integration_tolerance(self) -> Option<f64> {
++        self.integration_tolerance.map(|value| value.0)
++    }
++
++    pub(super) fn max_root_scan_seconds(self) -> Option<f64> {
++        self.max_root_scan_seconds.map(|value| value.0)
++    }
++
++    pub(super) fn root_refinement_seconds(self) -> Option<f64> {
++        self.root_refinement_seconds.map(|value| value.0)
++    }
++}
+diff --git a/crates/rumoca-ir-solve/src/fmi/reusable_pure_calls.rs b/crates/rumoca-ir-solve/src/fmi/reusable_pure_calls.rs
+new file mode 100644
+index 00000000..80df8888
+--- /dev/null
++++ b/crates/rumoca-ir-solve/src/fmi/reusable_pure_calls.rs
+@@ -0,0 +1,118 @@
++//! Exact argument/result reuse for repeated value-only FMI calls.
++
++use std::collections::BTreeMap;
++use std::convert::Infallible;
++
++use serde::Serialize;
++
++use crate::{
++    LinearOp, LinearOpSliceKind, SolveModel, SolveOperation, SolvePureCallOutputKind,
++    SolveScalarType, SolveSpannedOperation, SolveVisitor, TypedProgram,
++};
++
++/// One instance-local slot for a successful complete primal call. The key is
++/// the original ordered argument tuple, including every floating-point bit.
++#[derive(Debug, Serialize)]
++pub struct ReusablePureCall {
++    argument_widths: Vec<u32>,
++    arguments: u32,
++    results: u32,
++}
++
++struct UseCount(Vec<usize>);
++
++impl SolveVisitor for UseCount {
++    type Error = Infallible;
++
++    fn visit_linear_op(
++        &mut self,
++        _: LinearOpSliceKind,
++        _: usize,
++        op: &LinearOp,
++    ) -> Result<(), Self::Error> {
++        if let LinearOp::PureCall { site, .. } = op {
++            self.0[site.owner().index() as usize] += 1;
++        }
++        Ok(())
++    }
++}
++
++struct NoObservations<'a>(&'a [bool]);
++
++impl SolveVisitor for NoObservations<'_> {
++    type Error = ();
++
++    fn visit_typed_operation(
++        &mut self,
++        _: &TypedProgram,
++        _: usize,
++        op: &SolveSpannedOperation,
++    ) -> Result<(), Self::Error> {
++        match op.operation() {
++            SolveOperation::CheckAssertion { .. } | SolveOperation::Native { .. } => Err(()),
++            SolveOperation::Call { owner, .. }
++                if self.0.get(owner.index() as usize) != Some(&true) =>
++            {
++                Err(())
++            }
++            _ => Ok(()),
++        }
++    }
++}
++
++pub(super) fn derive(model: &SolveModel) -> BTreeMap<u32, ReusablePureCall> {
++    let owners = model.pure_calls.owners();
++    let mut uses = UseCount(vec![0; owners.len()]);
++    let Ok(()) = uses.visit_solve_problem(&model.problem);
++    let Ok(()) = uses.visit_solve_artifacts(&model.artifacts);
++    let mut trusted = Vec::with_capacity(owners.len());
++    let mut available_cells = 16384;
++    let mut result = BTreeMap::new();
++    for owner in owners {
++        let value_only = owner
++            .outputs()
++            .iter()
++            .all(|output| output.kind() == SolvePureCallOutputKind::Result)
++            && NoObservations(&trusted)
++                .visit_typed_program(owner.body())
++                .is_ok();
++        trusted.push(value_only);
++        let id = owner.id().index();
++        if !value_only || uses.0[id as usize] < 2 || owner.outputs().len() < 2 {
++            continue;
++        }
++        let inputs = owner.inputs();
++        let output_types = owner.outputs().iter().map(|output| output.value_type());
++        if inputs
++            .iter()
++            .chain(output_types.clone())
++            .any(|value| !matches!(value.element_type(), SolveScalarType::Real { .. }))
++        {
++            continue;
++        }
++        let argument_widths: Vec<_> = inputs.iter().map(|value| value.scalar_count()).collect();
++        let arguments = argument_widths
++            .iter()
++            .copied()
++            .try_fold(0u32, u32::checked_add);
++        let results = output_types
++            .map(|value| value.scalar_count())
++            .try_fold(0u32, u32::checked_add);
++        if let (Some(arguments), Some(results)) = (arguments, results) {
++            if let Some(cells) = arguments.checked_add(results) {
++                if arguments != 0 && (64..=512).contains(&cells) && cells <= available_cells {
++                    available_cells -= cells;
++                    result.insert(
++                        id,
++                        ReusablePureCall {
++                            argument_widths,
++                            arguments,
++                            results,
++                        },
++                    );
++                }
++            }
++        }
++    }
++    result
++}

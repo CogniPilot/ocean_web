@@ -26,12 +26,12 @@ else
   revision=$(cat compiler/rumoca-revision)
   compiler_dir="$root/.deps/rumoca-upstream"
   fetch rumoca-upstream https://github.com/CogniPilot/rumoca "$revision"
-  # Main's checked storage and call lowering uses a different plan from the
-  # earlier array and pure-call patches.
+  # Keep the checked storage fixes and the configurable co-simulation solver.
   python3 scripts/patch-rumoca.py "$compiler_dir" "$revision" \
     "$root/compiler/rumoca-nested-output-ranges.patch" \
     "$root/compiler/rumoca-mixed-history.patch" \
-    "$root/compiler/rumoca-transpose-settlement.patch"
+    "$root/compiler/rumoca-transpose-settlement.patch" \
+    "$root/compiler/rumoca-ocean-solver.patch"
   (cd "$compiler_dir" && cargo build --locked -p rumoca --bin rumoca --no-default-features \
     --features scheduled-sim,scenario-config,input-keyboard,transport-udp,transport-zenoh,viewer-web,process-control,fmu-packaging,component-build)
   compiler="$compiler_dir/target/debug/rumoca"

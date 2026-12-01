@@ -4,8 +4,8 @@ cd "$(dirname "$0")/.."
 out=${1:-build/pages}
 mkdir -p "$out"/{board,fmi3,vendor}
 cp viewer/{index.html,world-view.mjs,sailing-start.mjs,instrumentation.mjs,compass.mjs,sonar-map.mjs,imaging-sonar.mjs,vehicle.js,vehicle-assets.mjs,propulsion.js,sub-worker.mjs,sub-lamp.mjs,submarine.mjs,sailing-live.mjs,wave-worker.mjs,captains.mjs,fleet-numbers.mjs,fleet-name.mjs,fleet.mjs,deck-traffic.mjs,fleet-room.mjs,fleet-seat.mjs,fleet-directory.mjs,fleet-menu.mjs,npc-room.mjs,npc-vessels.mjs,npc-sailing-worker.mjs,npc-sailing-frame.mjs,npc-hobie-race.mjs,race-rules.mjs,wildlife-wake.mjs,marine-snow.mjs,water-spray.mjs,whale-effects.mjs,whale-camera.mjs,harbor-map.mjs,harbor-map-input.mjs,harbor-traffic.mjs,harbor-worker.mjs,feeding-harbor.mjs,gull.mjs,fish-finder.mjs,shark-inertia.mjs,shark-contact.mjs,shark-contact-data.mjs,cruiser-sonar.mjs,cruiser-sonar-view.mjs,cruiser-sonar-worker.mjs,cruiser-chart.mjs,motorboat.mjs,keyboard-sticks.mjs,fleet-timeline.mjs,fleet-sea-clock.mjs,drone.mjs,lap-board.mjs,regatta.mjs,inboard-audio.mjs,drone-audio.mjs,piccard-audio.mjs,render-layers.mjs,physics-view.mjs,collision-view.mjs,inertia-view.mjs,surface-collision-view.mjs,sub-collision-view.mjs,waterline.mjs,caustics.mjs,mast-camera.mjs,camera-cones.mjs,atmosphere.js,bow-grid.mjs,fauna.js,island-landscape.js,visuals.js} "$out/"
-cp viewer/microduck-{direct,model,patrol,physics,play,skates,training,worker}.mjs "$out/"
-cp viewer/{simulation-progress,responsiveness}.mjs "$out/"
+cp viewer/microduck-{direct,ground,model,patrol,physics,play,skates,training,worker}.mjs "$out/"
+cp viewer/{simulation-progress,responsiveness,performance-hud}.mjs "$out/"
 cp viewer/island-boardwalk-props.mjs "$out/"
 cp viewer/island-obstacles.mjs "$out/"
 cp viewer/sail-contact-data.mjs "$out/"
@@ -25,7 +25,7 @@ for obsolete in wrecks.html wrecks.mjs wreck.js; do
 done
 cp viewer/{live-training-tasks.mjs,live-training-worker.mjs,live-policy-actor.mjs,wildlife-training-tasks.mjs,vehicle-training-tasks.mjs,whaler-training-plant.mjs} "$out/"
 cp viewer/{abyss-cave.mjs,abyss-encounter.mjs,abyss-plaque.mjs,scuba-bind.mjs,scuba-triangles.mjs,diver-frame.mjs,diver-training-update.mjs,diver-training-rollout.mjs,diver-swim-policy.mjs,diver-training.mjs,diver-training-view.mjs,training-chart.mjs,training-replay.mjs,training-count.mjs,training-physics.mjs,training-physics-worker.mjs,training-rig-overlay.mjs,diver-mesh-contact.mjs,diver-contact.mjs,scuba-diver.mjs,coral-reef.mjs,wreck-fish.mjs,baitfish.mjs,fish-body.mjs,fish-schools.mjs,fish-obstacles.mjs,manta.mjs,manta-model.mjs,red-sea-sites.mjs,harbor-sites.mjs,harbor-current.mjs,spawn-sites.mjs,stern-lift.mjs,piccard-hoist.mjs,piccard-flood.mjs,convex-scan.mjs,wreck-contact.mjs} "$out/"
-cp viewer/board/{boat,hobie-batten-tips,trampoline,sail-battens,sail-telltale,mast-sheet-route}.mjs "$out/board/"
+cp viewer/board/{boat,trampoline,sail-battens,sail-telltale,mast-sheet-route,hobie-batten-tips}.mjs "$out/board/"
 cp viewer/{piccard-geometry.mjs,subsea-materials.js,bathymetry.js} "$out/"
 cp viewer/vendor/{sha256.mjs,three-browser.mjs,three.module.mjs,gltf-loader.mjs,THREE-LICENSE,trystero.mjs,qrcode-2.0.4.mjs,QRCODE-LICENSE,names.js,OBSCENITY-LICENSE} "$out/vendor/"
 cp -Rf viewer/{assets,licenses} "$out/"

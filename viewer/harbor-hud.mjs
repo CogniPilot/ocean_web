@@ -1,9 +1,9 @@
 const panelNames={
   subSensors:'Imaging sonar',subOptical:'Optical camera',cruiserSonarPanel:'Imaging sonar and chart',
   cruiserCameras:'Underwater cameras',fishFinder:'Fish finder',racePanel:'Race clock and results',
-  fleetRoster:'Players and NPCs',roomChat:'Room chat'
+  fleetRoster:'Players and NPCs',crewTrim:'Crew & trim',roomChat:'Room chat'
 };
-const collapsiblePanels=new Set(['racePanel','fleetRoster']);
+const collapsiblePanels=new Set(['racePanel','fleetRoster','crewTrim']);
 
 const shortcuts={play:"Pause or resume",sound:"Mute audio",hudMusic:"Radio",resetSimulation:"Respawn",fleetButton:"Fleet",openChat:"Chat",mainMenu:"Main menu"};
 
@@ -22,7 +22,7 @@ export function harborHud(signal,role){
     preferences[id]=value;
     try{localStorage.setItem(key,JSON.stringify(preferences));}catch{}
   }
-  const enabled=(id,initial=id==='racePanel')=>typeof preferences[id]==='boolean'?preferences[id]:initial;
+  const enabled=(id,initial=id==='racePanel'||id==='crewTrim')=>typeof preferences[id]==='boolean'?preferences[id]:initial;
   const hudMinimize=byId('hudMinimize'),hudReadouts=byId('hudReadouts');
   function header(){
     for(const name of ['telemetry','performance','fpv'])document.body.dataset['hud'+name[0].toUpperCase()+name.slice(1)]=String(enabled(name,name!=='telemetry'));

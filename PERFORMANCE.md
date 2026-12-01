@@ -1,5 +1,24 @@
 # Ocean simulator performance
 
+## Per-model CI benchmark
+
+The **Physics performance** workflow compares the PR and its base commit with
+the same runner, runtime tooling, environment, control inputs and output
+readbacks. Each scenario discards 200 warmup ticks and measures 400 ticks in
+three alternating pairs. The median paired step-cost increase must stay within
+25%. The workflow reports throughput and p95 step time and uploads the raw JSON.
+
+The Hobie retains its two Swell cases with wakes on and off. The remaining
+jobs cover the coupled world, the isolated sailing, motorboat, flight,
+submarine and habitat runtimes, the ONR vessel, the physical race worker
+plant and each playable wildlife model. MicroDuck has separate walking and
+roller-skate plant cases with identical prescribed joint targets on both
+releases. Those two cases use V8's Liftoff tier so the base roller artifact
+can enter the comparison. A separate check runs the PR's roller artifact with
+optimized V8 compilation. The benchmark measures headless physics and
+readback. Browser rendering, policy inference and phone performance have
+their own measurements.
+
 ## Desktop simulation headroom
 
 In an offline vehicle, open **Settings** and choose **Test simulation headroom (15 s)**. The test advances the vehicle as quickly as possible and includes wildlife throughput when the session has wildlife. With wildlife active, the result uses the slower clock. The regular frame-rate test keeps normal pacing. Changing quality, pausing or hiding the tab interrupts the measurement.
@@ -36,6 +55,22 @@ Solo launches now start with an empty wildlife roster. The cruiser opens without
 The incident sea skips modes whose directional energy is zero. Rumoca saves only the coordinates written by direct assignment plans that lack a projection fallback. In the Hobie derivative plan, that reduced each backup from 10,681 doubles to 644. The compiler also reuses small pure tuple results when their input bytes match. The packaged components were rebuilt with `CARGO_PROFILE_RELEASE_OPT_LEVEL=2`.
 
 The existing paired benchmark compared the new Hobie component against `152a0cf` on the Ryzen 9 5950X with Node 22. Three alternating pairs per wake setting each measured 400 fixed 10 ms steps after 200 warmup steps, including a pose read after every step. Median paired step cost fell 9.1% with wakes off and 6.1% with wakes on. Median throughput went from 1.24× to 1.35× real time with wakes off and from 1.03× to 1.10× with wakes on. A separate eight-second replay matched all 410,960 sampled values across changes in wind, sea state, trim, steering and wake settings.
+
+The updated rig and hull build uses adaptive Bogacki–Shampine 3(2) for its
+Hobie co-simulation component. Its 1,256 FMI variable declarations matched
+the previous component. Over a 12-second Swell replay with varying
+steering, sheet and trim inputs, the maximum position difference was
+0.033 mm, the maximum attitude difference was 0.00013°, and the maximum
+vertical buoyancy difference was 0.038 N. The same three-pair limit check
+against `abe10e1` measured median step-cost ratios of 0.86 with wakes off
+and 0.84 with wakes on. The rebuild from the pinned compiler and
+`compiler/sailing-solver.toml` measured 0.96 and 0.87 respectively. The
+rebuilt sloop measured 0.70 in its paired comparison. Over the sloop's
+400 measured steps, its position differed by at most 0.029 mm from the
+previous solver. The coupled OceanWorld benchmark measured a 0.85 median
+step-cost ratio. Its 400 measured steps differed by at most 0.077 mm in
+boat position, 0.003 mm in drone position and 0.0001 mm in submarine
+position from the previous solver.
 
 
 ## Published integrated Hobie scene
@@ -1642,11 +1677,17 @@ In Controls, choose Manual, VMG autopilot or RL policy. To enter all four automa
 | Controller | Decisions |
 | --- | --- |
 | VMG autopilot | Scores candidate headings by progress toward the mark, tack cost and traffic. A heading controller drives the rudder and the boat trims the sails. |
-| RL policy | The actor commands ten helm, sail and crew settings. A locally applied checkpoint takes precedence over the bundled policy. |
+| RL policy | The NPC uses the actor's rudder output as a bounded steering correction on established legs. The automated pilot manages the sheets, crew, mark turns and recovery. A locally applied checkpoint takes precedence over the bundled policy. |
 | Scenario NMPC | Searches three successive target headings using a nonlinear Modelica predictor of surge and yaw. Forecasts include four possible wind histories over 15 seconds. |
 | Path integral (MPPI) | Samples heading sequences around a rolling plan and updates that plan using importance weights. It uses the same Modelica predictor, wind scenarios, low-level helm and trim as scenario NMPC. |
 
-Both predictive helms use observed wind to estimate the mean direction and speed. Their forecasts include correlated shifts and speed changes. The forecast time constants and variance are engineering assumptions. The full boat physics determines the race outcome. The smaller prediction model makes replanning feasible inside a browser worker.
+Both predictive helms use observed wind to estimate the mean direction and speed. Their forecasts include correlated shifts and speed changes. The forecast time constants and variance are engineering assumptions. The full boat physics determines the race outcome. The smaller prediction model makes replanning feasible inside a browser worker. The tactical pilot selects the tack and handles starts, mark approaches, finishes and recovery. A clear, sailable mark departure uses the scoring gate's waypoint.
+
+The production NPC worker and scorer verified each controller separately in
+flat water with the committee boat present. The four controllers completed
+the default 10-knot course in 235–323 seconds and the 11 m/s course in
+115–120 seconds. CI repeats both wind cases and requires the official
+sequence of start, two mark roundings and finish with no outstanding penalty.
 
 ### Research informing the comparison
 

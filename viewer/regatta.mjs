@@ -654,11 +654,35 @@ export function raceAudio(T){
   }
   const loading=new Set(),gullCalls=['1','2','4','5','6'].map(take=>'gull-'+take+'.mp3');
   const gullRecordings=new Map();
+  const audioBytes=new Map(),waterBuffers=new Map();
+  let preloadHobie=false;
   let exhaleBuffer,loadingExhale;
-  async function decodeRecording(file){
+  async function recordingBytes(file){
     const response=await fetch(new URL('./assets/audio/'+file,import.meta.url));
     if(!response.ok)throw Error('Audio HTTP '+response.status);
-    return audio.decodeAudioData(await response.arrayBuffer());
+    return response.arrayBuffer();
+  }
+  function decodeRecording(file){
+    if(waterBuffers.has(file))return waterBuffers.get(file);
+    if(!audioBytes.has(file))return recordingBytes(file).then(bytes=>audio.decodeAudioData(bytes));
+    const recording=audioBytes.get(file).then(bytes=>audio.decodeAudioData(bytes)).catch(error=>{
+      waterBuffers.delete(file);throw error;
+    }).finally(()=>audioBytes.delete(file));
+    waterBuffers.set(file,recording);
+    return recording;
+  }
+  function preloadWater(catamaran=preloadHobie){
+    preloadHobie ||= catamaran;
+    const files=['underwater-rumble.flac','hull-lapping.mp3','hull-wash.mp3','hull-rush.mp3',
+      'diver-exhale.mp3?take=acid',...whaleClips,entryClip(1),entryClip(2),...(preloadHobie?[hobieImpact]:[])];
+    for(const file of files){
+      if(!audioBytes.has(file)&&!waterBuffers.has(file)){
+        const bytes=recordingBytes(file);
+        audioBytes.set(file,bytes);
+        void bytes.catch(()=>audioBytes.delete(file));
+      }
+      if(audio)void decodeRecording(file).catch(error=>console.warn('Water recording unavailable',file,error));
+    }
   }
   function startAmbience(file,destination,fadeIn=false,onSource){
     if(loading.has(file))return;
@@ -708,6 +732,7 @@ export function raceAudio(T){
     if(on){
       // Unlock media playback during the same gesture that enables sound.
       if(level){lastWet=audio.currentTime;startRain();}
+      preloadWater();
       await audio.resume();
       outputFailed=false;
       startAmbience('underwater-rumble.flac',submerged,true);
@@ -1112,7 +1137,7 @@ export function raceAudio(T){
     source.start(t,Math.random()*Math.max(0,noise.duration-duration),duration);
   }
   const mixer={get enabled(){return enabled;},get audible(){return enabled&&level>0;},
-    setEnabled,setVolume,connectCabinRadio,onOutputError:undefined,
+    setEnabled,setVolume,connectCabinRadio,preloadWater,onOutputError:undefined,
     dispose(){
       stopRain();
       if(rain){rain.removeAttribute('src');rain.load();}

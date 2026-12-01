@@ -1,4 +1,4 @@
-name: Hobie physics performance
+name: Physics performance
 on:
   pull_request:
   workflow_dispatch:
@@ -46,3 +46,79 @@ jobs:
           name: hobie-physics-timings
           path: build/hobie-performance.json
           if-no-files-found: ignore
+  models:
+    name: Compare ${{ matrix.suite }} physics
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: vessels
+            scenarios: sloop motorboat whaler submarine onrt hobie-npc
+          - suite: world
+            scenarios: world flight habitat
+          - suite: wildlife
+            scenarios: whale shark manta gull diver
+          - suite: MicroDuck
+            scenarios: microduck-island microduck-rollers
+    env:
+      SCENARIOS: ${{ matrix.scenarios }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.baseline }}
+          path: .reference
+          sparse-checkout: |
+            viewer/fmi3
+            viewer/microduck-direct.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: CogniPilot/microduck_web
+          ref: f567b8c452d5c759436a568ffad5632dc1046916
+          path: .deps/microduck_web
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
+      - name: Prepare both releases with the same runtime tooling
+        run: |
+          read -ra scenarios <<< "$SCENARIOS"
+          bash scripts/prepare-physics-benchmarks.sh .reference build/base-models "${scenarios[@]}"
+          bash scripts/prepare-physics-benchmarks.sh . build/pr-models "${scenarios[@]}"
+      - name: Verify optimized MicroDuck roller compilation
+        if: matrix.suite == 'MicroDuck'
+        run: |
+          node --no-liftoff --no-wasm-lazy-compilation --no-wasm-async-compilation \
+            scripts/profile-physics.mjs build/pr-models microduck-rollers 20 --warmup=20 --require-direct
+      - name: Compare warmed steps for each model
+        run: |
+          read -ra scenarios <<< "$SCENARIOS"
+          node scripts/compare-sailing-performance.mjs build/base-models build/pr-models build/model-performance.json "${scenarios[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: physics-timings-${{ matrix.suite }}
+          path: build/model-performance.json
+          if-no-files-found: ignore
+  npc-laps:
+    name: Score Hobie NPC laps (${{ matrix.wind }} wind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        wind: [default, '11']
+    env:
+      RACE_WIND: ${{ matrix.wind }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-npc-hobie-race.mjs
+      - run: node scripts/check-npc-hobie-controllers.mjs all "$RACE_WIND"

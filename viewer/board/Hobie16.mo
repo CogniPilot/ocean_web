@@ -1,5 +1,5 @@
 model Hobie16 "Automated full-size Hobie 16 with a 60 kg two-axis ballast carriage"
-  extends Sailboat(catamaran=true,mass=205,ballastMass=60,
+  extends Sailboat(catamaran=true,hobie16=true,mass=205,ballastMass=60,
     halfSpacing=1.02,stationX={-2.520,-1.9,-.9,.15,1.12,1.95,2.520},
     beamHalf={.09,.156,.185,.184,.155,.093,.009},deckZ=.23,centerMassX=-.28,
     forestaySlope=1.82/5.1,

@@ -34,7 +34,7 @@ const launchContactOutputs=group('race','committeeContactVertices committeeConta
 const submarineOutputs=[...group('sub','surveyTelemetry position orientation propellerRPM cavitation current'),
  'estimate','sensor','ping'];
 const boatInputs={manualHelm:'sailingManual',rudderInput:'rudder',trimInput:'trim',vangInput:'vang',downhaulInput:'downhaul',outhaulInput:'outhaul',deckManual:'deckManual',
- mainCarInput:'mainCar',jibCarInput:'jibCar',jibTrimInput:'jibSheet',manualJibAssist:'manualJibAssist',
+ mainCarInput:'mainCar',jibCarInput:'jibCar',jibTrimInput:'jibSheet',manualJibAssist:'manualJibAssist',mainsheetCommand:'mainsheetCommand',jibSheetCommand:'jibSheetCommand',
  jibHalyardInput:'jibHalyardInput',ballastManual:'ballastManual',ballastCmdX:'ballastX',ballastCmdY:'ballastY',traffic:'traffic',trafficTilt:'trafficTilt'};
 const rigInputs=['trafficRigCapsules','trafficRigVertices','trafficRigRates','sceneRigCapsules','sceneRigVertices','sceneRigRates'];
 const rigOutputs=group('boat','rigContactCapsules rigContactVertices rigContactRates');
@@ -79,7 +79,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const inputs=['seaState','raceStart'];
  if(hasBoat){
    Object.assign(initial,{sailingManual:1,vang:.5,downhaul:.5,outhaul:.65,manualJibAssist:1});
-   inputs.push(...Object.values(boatInputs).filter(name=>name!=='jibHalyardInput'),'finishAllowed','npcVessels','npcTilt');
+   inputs.push(...Object.values(boatInputs).filter(name=>name!=='jibHalyardInput'&&name!=='mainsheetCommand'&&name!=='jibSheetCommand'),'finishAllowed','npcVessels','npcTilt');
    initial.finishAllowed=1;
  }
  if(powered)inputs.push('throttleLever','helmLever');
@@ -119,10 +119,10 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
    ...(hasCabin?cruiserInertiaFields:[])].filter(name=>!outputs.includes(name));
  const controlsToBind=[...new Set([...Object.keys(initial),...inputs])];
  const frame=await send({type:'open',outputs,inputs:controlsToBind,initial,parameters,omitWake,stepTicks,surveyMap:hasSub,sampledFields:true,surveyView,
-   breakingBows:mode==='world'||Boolean(wake),singleBow:wake==='single'||wake==='planing',bowLength:hasCabin?cruiserBowLength:8,warmSolver:options.warmSolver,
+   breakingBows:mode==='world'||mode==='sailing'||Boolean(wake),singleBow:wake==='single'||wake==='planing',bowLength:hasCabin?cruiserBowLength:8,warmSolver:options.warmSolver,
    reportProgress:Boolean(options.onProgress),
-   optionalInputs:[...(hasSub?['peerCruisers','peerLiftStates','subFlood','subBallastTrim']:[]),...(hasCabin?['peerSubs']:[]),...(hasBoat&&mode!=='sloop'?['jibHalyardInput','vmgPenaltySide','collisionRank',...rigInputs]:[]),...(hasBoat?['sailVortexLattice']:[]),...(capabilities?.anchor?['lowerAnchor']:[]),...(capabilities?.bilge?['bilgePump']:[]),...(hasCabin?['startEncounter','encounterTargets','wiperSwitch','droneLandingLoad','sternLiftGoal','sternLiftOccupied']:[]),...(hasFlight?['rotorWakeTraffic','droneTraffic','vesselDecks','autoLand','landingCue','landingRange','stationUp','droneStationHold']:[]),'animalJoints','animalTraffic','swimmerWater','animals','seaClockOffset','windAnchor','peerWake','idleCamera','imagingSonar','omitWake','subMode','subAttitudePilot','subHoist','subHoistUp','subHoistQuaternion','subHoistAngularVelocity'],
-   optionalOutputs:[...(hasBoat?[...group('boat','origin rigMoment activeVortexWakeRows activeSailAerodynamics'),...rigOutputs]:[]),...(hasSub?group('sub','contactMoment wetTorque velocity yawRate'):[]),...(hasCabin?group('propulsion','propellerCenter rudderCenter propellerForce rudderForce shaftReaction'):[]),...(hasCabin?['sternLiftState','sternLiftPose','sternLiftBottomPose','sternLiftWrench','sternHoistCable','sternHoistSeated']:[]),'swellOmega','wind.gustEast','wind.gustNorth','waves.sourceStrips','bowSources','bowSpeed','bowFrame','sternFoamTrail',...inertiaOutputs,
+   optionalInputs:[...(hasSub?['peerCruisers','peerLiftStates','subFlood','subBallastTrim']:[]),...(hasCabin?['peerSubs']:[]),...(hasBoat&&mode!=='sloop'?['jibHalyardInput','vmgPenaltySide','collisionRank',...rigInputs]:[]),...(hasBoat?['sailVortexLattice','mainsheetCommand','jibSheetCommand']:[]),...(capabilities?.anchor?['lowerAnchor']:[]),...(capabilities?.bilge?['bilgePump']:[]),...(hasCabin?['startEncounter','encounterTargets','wiperSwitch','droneLandingLoad','sternLiftGoal','sternLiftOccupied']:[]),...(hasFlight?['rotorWakeTraffic','droneTraffic','vesselDecks','autoLand','landingCue','landingRange','stationUp','droneStationHold']:[]),'animalJoints','animalTraffic','swimmerWater','animals','seaClockOffset','windAnchor','peerWake','idleCamera','imagingSonar','omitWake','subMode','subAttitudePilot','subHoist','subHoistUp','subHoistQuaternion','subHoistAngularVelocity'],
+   optionalOutputs:[...(hasBoat?[...group('boat','origin rigMoment activeVortexWakeRows activeSailAerodynamics foilLift jibWorkingSide'),...rigOutputs]:[]),...(hasSub?group('sub','contactMoment wetTorque velocity yawRate'):[]),...(hasCabin?group('propulsion','propellerCenter rudderCenter propellerForce rudderForce shaftReaction'):[]),...(hasCabin?['sternLiftState','sternLiftPose','sternLiftBottomPose','sternLiftWrench','sternHoistCable','sternHoistSeated']:[]),'swellOmega','wind.gustEast','wind.gustNorth','waves.sourceStrips','bowSources','bowSpeed','bowFrame','sternFoamTrail',...inertiaOutputs,
      ...launchContactOutputs,...(mode==='whaler'?['boat.yawRate','boat.slip']:[]),...(powered?['contactHull','contactFaces','engineIdleTime','engineOffAfter','engineRunning',
        'propellerWetFraction','shaftRpmAhead','propulsorLoads','buoyancyLoads','inertiaState']:[]),
      ...(capabilities?.fuel?['fuelState']:[]),...(capabilities?.bilge?['bilgeState']:[]),
@@ -130,7 +130,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
      ...(hasSub?['subFloodState','sub.batteryTelemetry','sub.tankLitres','sub.pilotPitchLimit',...group('sub.ocean','tide wind bearing tidalEast')]:[]),
      'race.earlyStart','race.finishUtc','race.heatStart','race.startGateEnds','race.committeeMastTop','race.committeeMastX',
      ...(hasBoat&&mode!=='sloop'?['boat.ballastTrapezeReach','boat.travelerEase','boat.travelerTension','boat.travelerSag','boat.travelerMounts','boat.jibSheet','boat.jibSheetPins','boat.jibSheetLoads','boat.rightingSide','boat.mastStations','boat.mainGooseneck','boat.mainBlockPins','boat.mainBlockClearance','boat.blockStack','boat.mastBend','boat.forestayPath','boat.forestayTension','boat.jibHalyardTension','boat.mastRake','boat.mastRotation','boat.rigCollision',
-       ...[...battenInspectionFields,...sailPanelFields.flat()].map(name=>'boat.'+name)]:[]),
+       'boat.sheetPath',...[...battenInspectionFields,...sailPanelFields.flat()].map(name=>'boat.'+name)]:[]),
      ...(hasBoat?[...hullInspectionOutputs,'boat.sailWind','boat.stationX','boat.beamHalf','boat.halfSpacing','boat.deckZ','boat.pontoonContactVertices','boat.pontoonContactFaces','boat.platformContactCorners']:[]),
      ...(hasBoat&&mode!=='sloop'?['hydroSurfaceProbes','sectionStamp',...refinedHullInspectionFields.map(name=>'boat.'+name)]:[]),
      ...(hasCabin?[...cruiserInspectionFields,'driveGeometry','panelSea','cruiserContactVertices','cruiserContactFaces','cabinContactVertices','cabinContactFaces','encounterShark','structuralImpact','hullIntegrity','flooding','damagePanels','encounterHealth','boatDamage','wiperAngle','landingDeck','yawRate']:[]),...(hasFlight?[...flightNavigationOutputs,...flightWakeOutputs,...droneContactOutputs,'drone.rotorSpeed','drone.islandPad','drone.onCarrier','drone.landingState','drone.landingRange','drone.aircraft.bladeCount','drone.vesselDeckWrenches']:[])]});
@@ -138,6 +138,8 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const controls=new Float64Array(layout.inputs.reduce((n,i)=>n+i.count,0));
  function set(name,value){const i=offsets.get(name);if(i===undefined)throw Error('Unknown world control '+name);
    if(typeof value==='number')controls[i]=value;else controls.set(value,i);}
+ if(offsets.has('mainsheetCommand'))set('mainsheetCommand',-1);
+ if(offsets.has('jibSheetCommand'))set('jibSheetCommand',3);
  if(offsets.has('idleCamera'))set('idleCamera',1);
  if(offsets.has('stationUp'))set('stationUp',5);
  if(offsets.has('subBallastTrim'))set('subBallastTrim',-1);
@@ -164,7 +166,8 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  // serially on the same FMU. Step counts here are centiseconds, even when
  // the FMU takes two ticks per communication point.
  let batchSize=5,wallMsPerTick=10,workerMilliseconds=0;
- let outstanding=0,queued=0,afterAdvance,appliedHoistCommand=0;
+ let outstanding=0,queued=0,afterAdvance,appliedHoistCommand=0,profileRequested=false;
+ const batchStarts=new Set();
  const hoistOffset=offsets.get('subHoist');
  function advance(steps,headroom=false,rate=1){
    if(error)throw error;
@@ -186,8 +189,11 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
      outstanding+=steps;
      const revision=wakeRevision,started=performance.now();
      const hoistCommand=hoistOffset===undefined?0:controls[hoistOffset];
-     send({type:'advance',steps,values:controls,surveyView}).then(f=>{
-       const wallMs=performance.now()-started;
+     const batch=profileRequested?{started}:null;
+     if(batch)batchStarts.add(batch);
+     send({type:'advance',steps,values:controls,surveyView,profile:Boolean(batch)}).then(f=>{
+       const arrived=performance.now(),wallMs=arrived-started;
+       if(batch)batchStarts.delete(batch);
        appliedHoistCommand=hoistCommand;
        outstanding-=steps;
        // A second queued request also waits for the first one and browser
@@ -196,9 +202,16 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
        workerMilliseconds+=serviceMs;
        wallMsPerTick=.8*wallMsPerTick+.2*serviceMs/steps;
        receive(f,revision);
-       afterAdvance?.(time,wallMs,serviceMs,steps);
+       const endMs=batch?performance.now():arrived;
+       const profile=f.profile&&{
+         ...f.profile,
+         requestMs:Math.max(0,f.profile.startedAt-performance.timeOrigin-started),
+         responseMs:Math.max(0,arrived-(f.profile.finishedAt-performance.timeOrigin)),
+         unpackMs:endMs-arrived,
+       };
+       afterAdvance?.(time,wallMs,serviceMs,steps,profile,started,endMs);
        dispatch();
-     }).catch(e=>{queued=0;fail(e);});
+     }).catch(e=>{if(batch)batchStarts.delete(batch);queued=0;fail(e);});
    }
  }
  function view(prefix,write){
@@ -221,7 +234,10 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
    set('station',[east,north]);
    set('stationUp',altitude);
  }
- return {advance,seedFlight,get workerMilliseconds(){return workerMilliseconds;},get appliedHoistCommand(){return appliedHoistCommand;},get scheduledSteps(){return outstanding+queued;},setAfterAdvance(callback){afterAdvance=callback;},setLoadInspection(enabled){surveyView.loads=enabled;},setPhysicsRequested(enabled){surveyView.physics=enabled;},setRigContactRequested(enabled){surveyView.rigContacts=enabled;},setWakeSourceRequested(enabled){
+ return {advance,seedFlight,get workerMilliseconds(){return workerMilliseconds;},get appliedHoistCommand(){return appliedHoistCommand;},get scheduledSteps(){return outstanding+queued;},setAfterAdvance(callback){afterAdvance=callback;},
+ setPerformanceProfiling(enabled){profileRequested=enabled;},
+ get oldestProfiledBatch(){return batchStarts.values().next().value?.started;},
+ setLoadInspection(enabled){surveyView.loads=enabled;},setPhysicsRequested(enabled){surveyView.physics=enabled;},setRigContactRequested(enabled){surveyView.rigContacts=enabled;},setWakeSourceRequested(enabled){
    surveyView.wakeSource=enabled;
    if(!enabled)state.delete('waves.sourceStrips');
   },setWakeEnabled(enabled){

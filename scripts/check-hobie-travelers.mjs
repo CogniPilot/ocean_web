@@ -40,6 +40,14 @@ async function rig(windNorth,step=.01,extra={}){
   };
   return {boat,advance};
 }
+function peakJibLoads(boat,advance,seconds){
+  const peaks=[0,0];
+  for(let i=0;i<Math.round(seconds/.05);i++){
+    advance(.05);
+    boat.get('jibSheetLoads').forEach((load,side)=>{peaks[side]=Math.max(peaks[side],load);});
+  }
+  return peaks;
+}
 const {boat:calm,advance:advanceCalm}=await rig(0);
 advanceCalm(2);
 calm.set('mainCarInput',1);
@@ -49,17 +57,18 @@ assert(Math.abs(calm.get('mainCar'))<.025,'Easing an unloaded traveler cannot dr
 
 for(const [windNorth,step] of [[-6,.01],[6,.02]]){
   const {boat,advance}=await rig(windNorth,step);
-  advance(3);
-  const [initial,jib,working,loads,pins,spans,purchase]=boat.getMany([
-    'mainCar','jibCar','jibWorkingSide','jibSheetLoads','jibSheetPins','lineSpan','jibPurchase'
+  advance(2);
+  const loads=peakJibLoads(boat,advance,1);
+  const [initial,jib,working,pins,spans,purchase]=boat.getMany([
+    'mainCar','jibCar','jibWorkingSide','jibSheetPins','lineSpan','jibPurchase'
   ]);
-  assert.equal(purchase,2);
+  assert.equal(purchase,1);
   const selected=working>0?0:1;
-  assert(loads[selected]>1&&loads[1-selected]===0,'The working clew block carries the load and the lazy sheet is slack');
-  const clewLeg=i=>Math.hypot(...Array.from({length:3},(_,k)=>pins[3*i+k]-pins[k]));
+  assert(loads[selected]>1&&loads[1-selected]<2,'The working sheet carries the load while the lazy sheet retains its weight');
   for(let i=0;i<2;i++){
-    const expected=(clewLeg(2*i+1)+clewLeg(2*i+2))/2;
-    assert(Math.abs(spans[i+1]-expected)<1e-10,'Both legs through the clew block determine the physical span');
+    const expected=Math.hypot(...Array.from({length:3},(_,k)=>
+      (pins[6*i+3+k]+pins[6*i+6+k])/2-pins[k]));
+    assert(Math.abs(spans[i+1]-expected)<1e-10,'The direct sheet spans from the center of the lead to the clew');
   }
   boat.set('mainCarInput',1);
   advance(2.7);
@@ -76,13 +85,14 @@ for(const [windNorth,step] of [[-6,.01],[6,.02]]){
     'The traveler line and jib controls are independent');
   boat.set('jibTrimInput',1);
   advance(2.4);
-  assert(boat.get('jibSheetLoads').every(load=>load===0),'An eased jib has no sheet tension');
+  assert(boat.get('jibSheetLoads').every(load=>load<2),'Eased sheets only carry their own weight');
   boat.set('mainCarInput',0);
   boat.set('jibTrimInput',.07);
-  advance(3.5);
-  const [hauled,tension,newLoads]=boat.getMany(['mainCar','travelerTension','jibSheetLoads']);
+  advance(2.5);
+  const newLoads=peakJibLoads(boat,advance,1);
+  const [hauled,tension]=boat.getMany(['mainCar','travelerTension']);
   assert(Math.abs(hauled)<Math.abs(released)/3&&tension>0,'Hauling the line pulls the car inboard');
-  assert(newLoads[selected]>1&&newLoads[1-selected]===0,'Only the working jib sheet loads when hauled');
+  assert(newLoads[selected]>1&&newLoads[1-selected]<2,'The working sheet takes the hauled load');
   console.log({windNorth,step,initial,released,hauled,tension,jibTailLoad:newLoads[selected]});
 }
 
@@ -90,10 +100,11 @@ for(const windNorth of [-6,6]){
   const lateralDistance=[];
   for(const extra of [{jibExtraHaul:0},{}]){
     const {boat,advance}=await rig(windNorth,.01,{jibTrimInput:0,...extra});
-    advance(7);
-    const [working,loads,pins]=boat.getMany(['jibWorkingSide','jibSheetLoads','jibSheetPins']);
+    advance(6);
+    const loads=peakJibLoads(boat,advance,1);
+    const [working,pins]=boat.getMany(['jibWorkingSide','jibSheetPins']);
     const selected=working>0?0:1;
-    assert(loads[selected]>1&&loads[1-selected]===0,'Full trim loads only the working jib sheet');
+    assert(loads[selected]>1&&loads[1-selected]<2,'Full trim loads the working jib sheet');
     lateralDistance.push(Math.abs(pins[1]));
     boat.close();
   }
@@ -101,9 +112,9 @@ for(const windNorth of [-6,6]){
 }
 
 const {boat:tacking,advance:advanceTack}=await rig(-6);
-advanceTack(3);
-assert(tacking.get('jibSheetLoads')[1]>1);
+advanceTack(2);
+assert(peakJibLoads(tacking,advanceTack,1)[1]>1);
 tacking.set('windNorth',6);
-advanceTack(3);
-const [portLoad,starboardLoad]=tacking.get('jibSheetLoads');
-assert(portLoad>1&&starboardLoad===0,'The load transfers to the opposite jib sheet when the wind crosses the bow');
+advanceTack(2);
+const [portLoad,starboardLoad]=peakJibLoads(tacking,advanceTack,1);
+assert(portLoad>1&&starboardLoad<2,'The load transfers to the opposite jib sheet when the wind crosses the bow');

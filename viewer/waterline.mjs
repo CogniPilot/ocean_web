@@ -1,12 +1,12 @@
-// A dome port straddling the local free surface sees air and water simultaneously.
-export function splitCamera(T,mainRenderer){
+// An eye straddling the local free surface sees air and water simultaneously.
+export function waterCamera(T,renderer,water){
  const above=new T.WebGLRenderTarget(1,1),below=new T.WebGLRenderTarget(1,1);
- const gl=mainRenderer.getContext();
- const samples=mainRenderer.capabilities.isWebGL2&&gl.getContextAttributes()?.antialias?Math.min(4,mainRenderer.capabilities.maxSamples):0;
+ const gl=renderer.getContext();
+ const samples=renderer.capabilities.isWebGL2&&gl.getContextAttributes()?.antialias?Math.min(4,renderer.capabilities.maxSamples):0;
  above.samples=below.samples=samples;
  const thumbnailAbove=new T.WebGLRenderTarget(1,1),thumbnailBelow=new T.WebGLRenderTarget(1,1);
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
- const u={air:{value:above.texture},sea:{value:below.texture},tile:{value:null},blend:{value:0},tide:{value:0},
+ const u={...water.U,air:{value:above.texture},sea:{value:below.texture},
    portSphere:{value:new T.Vector4()},positionEye:{value:new T.Vector3()},forward:{value:new T.Vector3()},right:{value:new T.Vector3()},up:{value:new T.Vector3()},aspect:{value:1},slope:{value:.5}};
  const m=new T.ShaderMaterial({uniforms:u,depthTest:false,depthWrite:false,
  vertexShader:'varying vec2 p;void main(){p=uv;gl_Position=vec4(position.xy,0.,1.);}',
@@ -28,7 +28,11 @@ export function splitCamera(T,mainRenderer){
  }`});
  scene.add(new T.Mesh(new T.PlaneGeometry(2,2),m));
  const size=new T.Vector2();
- const draw=(renderer,world,eye,water,fog,renderBelow,pictureSize,physicalPort)=>{
+ function setMedium(world,submerged,fog){
+   world.fog=fog;world.background=submerged?fog.color:null;
+   water.dome.visible=!submerged;water.U.under.value=Number(submerged);
+ }
+ function drawWaterline(world,eye,fog,renderBelow,pictureSize,physicalPort,thumbnail){
    const destination=renderer.getRenderTarget();
    if(physicalPort)u.portSphere.value.copy(physicalPort);else u.portSphere.value.set(0,0,0,0);
    if(pictureSize)size.set(pictureSize.width,pictureSize.height);
@@ -38,13 +42,47 @@ export function splitCamera(T,mainRenderer){
    u.air.value=airTarget.texture;u.sea.value=seaTarget.texture;
    eye.updateMatrixWorld();eye.getWorldDirection(u.forward.value);u.right.value.setFromMatrixColumn(eye.matrixWorld,0);u.up.value.setFromMatrixColumn(eye.matrixWorld,1);
    u.positionEye.value.copy(eye.position);u.slope.value=Math.tan(T.MathUtils.degToRad(eye.fov/2));u.aspect.value=eye.aspect;
-   for(const key of ['tile','tide','blend','swell','swellCenter','boat','spectrumMap','incidentMap','spectrumDrift','spectrumPeriod','spectrumBlend','wakeAvailable','hullSpectrumOnly','bowMap','bowAvailable','bowLength','bowFineAvailable','bowFineSpacing','bowFineBounds','swimmerWater','whalePatch','sharkPatch','whalePatchPrevious','sharkPatchPrevious','swimmerBlend','swimmerFin','swimmerHalfFloat'])u[key]=water.U[key];
-   const oldBackground=world.background;
-   world.background=null;world.fog=null;water.dome.visible=true;water.U.under.value=0;
-   renderer.setRenderTarget(airTarget);renderer.render(world,eye);
-   world.background=fog.color;world.fog=fog;water.dome.visible=false;water.U.under.value=1;
-   renderer.setRenderTarget(seaTarget);renderBelow(world,eye);
-   renderer.setRenderTarget(destination);renderer.render(scene,camera);water.dome.visible=true;world.fog=null;world.background=oldBackground;
+   const background=world.background,airFog=world.fog,dome=water.dome.visible,under=water.U.under.value;
+   try{
+     setMedium(world,false,null);
+     renderer.setRenderTarget(airTarget);renderer.render(world,eye);
+     setMedium(world,true,fog);
+     renderer.setRenderTarget(seaTarget);renderBelow(world,eye,thumbnail);
+     renderer.setRenderTarget(destination);renderer.render(scene,camera);
+   }finally{
+     renderer.setRenderTarget(destination);
+     world.background=background;world.fog=airFog;water.dome.visible=dome;water.U.under.value=under;
+   }
+ }
+ function draw(world,eye,{waterFog,airFog=null,renderBelow,band=0,airOnly=false,
+   eyeHeight=airOnly?Infinity:eye.position.z-water.sampleSurface(eye.position.x,eye.position.y,true),
+   pictureSize,physicalPort,thumbnail=false}){
+   const submerged=eyeHeight<0;
+   const fog=world.fog,background=world.background,dome=water.dome.visible,under=water.U.under.value;
+   setMedium(world,submerged,submerged?waterFog:airFog);
+   try{
+     if(band>0&&Math.abs(eyeHeight)<=band)
+       drawWaterline(world,eye,waterFog,renderBelow,pictureSize,physicalPort,thumbnail);
+     else if(submerged)renderBelow(world,eye,thumbnail);
+     else renderer.render(world,eye);
+   }finally{
+     if(thumbnail){
+       world.fog=fog;world.background=background;
+       water.dome.visible=dome;water.U.under.value=under;
+     }
+   }
+ }
+ draw.preload=async()=>{
+   renderer.getDrawingBufferSize(size);
+   const previous=renderer.getRenderTarget();
+   try{
+     for(const target of [above,below]){
+       target.setSize(size.x,size.y);
+       renderer.setRenderTarget(target);
+       renderer.clear();
+     }
+   }finally{renderer.setRenderTarget(previous);}
+   await renderer.compileAsync(scene,camera);
  };
  draw.dispose=()=>{above.dispose();below.dispose();thumbnailAbove.dispose();thumbnailBelow.dispose();scene.children[0].geometry.dispose();m.dispose();};
  return draw;

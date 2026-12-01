@@ -637,6 +637,8 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   input Real tacticalCourse[3]=zeros(3) "Override the autopilot with an enabled heading and sail power setting";
   input Real raceGoal[3](each start=0) "Enable, east, north; the standalone pilot defaults to its local course";
   input Real manualHelm,rudderInput,trimInput;
+  input Real mainsheetCommand=-1 "Normalized payout target; negative uses the helm's winch control";
+  input Real jibSheetCommand=3 "Signed manual haul, -1 port to 1 starboard; 2 auto, 3 legacy";
   input Real vangInput "Tackle adjustment, 0 eased to 1 tight";
   input Real droneLoad[6] "Drone contact force and moment about hull origin, ENU";
   output Real landingDeck[12] "Hull ENU pose and twist, with bow-up pitch";
@@ -655,6 +657,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real payout(start=.12,fixed=true),drumAngle,lineSpeed,boomLimit;
   parameter Real drumRadius=.043, sheetArm=.44;
   parameter Boolean catamaran=false;
+  parameter Boolean hobie16=false "Select the Hobie 16's sheet and water-entry model";
   parameter Real launchSpeed=.45,launchHeight=.2,launchPitch=0,launchVertical=0,launchPitchRate=0;
   parameter Real launchSeaState=0 "Sea preset used to place the hull on the initial incident swell";
   final parameter Real launchSwellK=Wreck.SpectralSea.swellWaveNumber(launchSeaState);
@@ -683,7 +686,11 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   parameter Integer sailOf[3]={1,2,2};
   parameter Real attachRadius[2]={if catamaran then 1.96 else .44,feet[2]} "Distance from the sail axis to the sheet attachments [m]";
   Real fairlead[3,3],attachment[2,3],tipLocal[2,3],tipVel[2,3],leadVel[3,3];
-  Real sheetForce[3,3],lineDirection[3,3],ropeTorque[3,3],lineSpan[3],lineRate[3],lineTension[3],lineTarget[3];
+  Real sheetForce[3,3],lineForce[3,3],lineVector[3,3],lineDirection[3,3],ropeTorque[3,3];
+  Real sheetLead[3,3],sheetLength[3],sheetDrySpan[3],sheetRateStiffness[3];
+  Real sheetAxialLoad[3,3],sheetAxialTension[3];
+  Real sheetWeight[3,3],sheetContactLoad[3,3];
+  Real lineSpan[3],lineRate[3],lineTension[3],lineTarget[3];
   parameter Real travelerRiser(unit="m")=.05 "Traveler pin height above the rail datum";
   final parameter Real mainBailDrop=if catamaran then .085 else 0 "Mainsheet attachment below the boom track [m]";
   final parameter Real initialBailReach=attachRadius[1]*cos(.04)+mainBailDrop*sin(.04);
@@ -719,13 +726,17 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   discrete Real rigShoreWrench[6](each start=0,each fixed=true);
   output Real mainGooseneck[3] "Actual main boom hinge in hull axes";
   output Real mainBlockPins[2,3] "Lower and upper mainsheet tackle pins in hull axes";
+  final constant Integer sheetSamples=3;
+  output Real sheetPath[3,sheetSamples,3] "Material samples of the elastic sheets, relative to each lower lead in hull axes";
   output Real boomDeckClearance(unit="m") "Vertical clearance under the aft end of the boom relative to the aft crossbar";
   final parameter Real boomTailOverhang=.13,boomSectionBottom=.064;
-  parameter Real mainsheetEA(unit="N")=30000 "Assumed working axial rigidity of one sheet part";
-  parameter Real sheetTail(unit="m")=2 "Loaded line between tackle and cam cleat";
-  final parameter Integer purchase=6;
-  parameter Real sheetHaulForce(unit="N")=if catamaran then 560 else 330 "Peak sustained force at the working tail";
-  parameter Real sheetHoldingForce(unit="N")=if catamaran then 620 else 500 "Assumed slip load at the working tail";
+  parameter Real mainsheetEA(unit="N")=if hobie16 then 240000 else 30000 "Working axial rigidity";
+  parameter Real sheetTail(unit="m")=if hobie16 then .55 else 2 "Loaded line between the traveler and cleat";
+  parameter Real mainsheetMassPerLength(unit="kg/m",min=.001)=.076;
+  final parameter Integer purchase=if hobie16 then 1 else 6 "The rendered Hobie tackle shows six falls";
+  parameter Real sheetHaulForce(unit="N")=if hobie16 then 4200 elseif catamaran then 560 else 330 "Mainsheet haul force limit";
+  parameter Real sheetHoldingForce(unit="N")=if hobie16 then 4560 elseif catamaran then 620 else 500 "Mainsheet cleat slip limit";
+  final parameter Real hobieMainExtraHaul(unit="m")=.0254 "Additional full-trim haul measured at the direct sheet";
   Real haulFraction,brakeSlip;
   Real mainSheetStiffness(unit="N/m") "Effective stiffness across both blocks";
   parameter Real blockStack(unit="m")=if catamaran then .295 else .20 "Estimated closed pin-to-pin stack including both fittings";
@@ -739,22 +750,26 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real leechDelta[3],leechDirection[3],leechLength,leechLoad,leechLift;
   Real blockContact,mainTension,jibTension;
   Real jibTrimTarget,jibReach,jibDepower,apparentWindAngle;
-  final parameter Integer jibPurchase=2 "Two sheet legs through each clew block";
-  // Sailrite stock dimensions, measured between the sail corners.
-  parameter Real hobieJibLuff(unit="m")=4.877,hobieJibFoot(unit="m")=1.753,hobieJibLeech(unit="m")=4.801;
+  final parameter Integer jibPurchase=if hobie16 then 1 else 2 "The rendered jib sheets retain two falls each";
+  // Corner-to-corner pattern for the raked rig and inboard jib leads.
+  parameter Real hobieJibLuff(unit="m")=4.877,hobieJibFoot(unit="m")=1.805,hobieJibLeech(unit="m")=4.795;
   final parameter Real jibTackAngle=acos((hobieJibLuff^2+hobieJibFoot^2-hobieJibLeech^2)/(2*hobieJibLuff*hobieJibFoot));
   final parameter Real jibFootAngle=atan2(1,jibLuffSlope)-jibTackAngle;
   // The membrane takes the horizontal foot chord and its signed vertical rise separately.
   final parameter Real jibFootCut=if catamaran then asin(tan(jibFootAngle)) else 0;
   final parameter Real jibTravelerInboard(unit="m")=.40 "Inboard traveler stop aligned with the trampoline toe strap";
-  parameter Real jibSheetEA(unit="N")=900,jibSheetTail(unit="m")=.82;
+  parameter Real jibSheetEA(unit="N")=if hobie16 then 9500 else 900,jibSheetTail(unit="m")=.82;
+  parameter Real jibSheetMassPerLength(unit="kg/m",min=.001)=.045;
   parameter Real jibHaulForce(unit="N")=150,jibHoldingForce(unit="N")=250;
   final parameter Real jibLeadHalf=.019,jibCloseHauledSpan=.47,jibEasedSpan=2.57;
-  parameter Real jibExtraHaul(unit="m",min=0,max=.37)=.36 "Additional take-up at the tight end of the sheet control";
+  parameter Real jibExtraHaul(unit="m",min=0,max=.42)=.395 "Additional take-up at the tight end of the sheet control";
+  parameter Real jibBlockStack(unit="m")=.091 "Closed stack from clew shackle pin to traveler leads";
+  Real jibBlockContact[3];
   Real jibLeadCrown,jibLeadSlope,jibLineStiffness[3],jibStretch[3],jibTakeup[3];
-  Real jibLegVector[3,2,3],jibLegLength[3,2],jibLegUnit[3,2,3];
+  Real jibLeg[3,2,3],jibLegLength[3,2];
   output Real jibSheetPins[5,3] "Clew and both pairs of deck lead pins in hull axes";
   output Real jibSheetLoads[2] "Port and starboard tail tensions [N]";
+  output Real jibBlockClearance[2](each unit="m") "Free working space between the jib blocks";
   parameter Real mastRotationStop(unit="rad")=1.02 "Estimated travel to the stops at the mast step";
   output Real mastRotation(start=.17,fixed=true,unit="rad") "Rotation of the spar on its ball joint";
   Real mastRotationRate(start=0,fixed=true),mastTrackOffset[3],boomCompression,mastTwist;
@@ -765,8 +780,9 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real rigGravityMoment[3];
   output Real exposedSheetSag[3] "Free-span deflection with excess line retained on deck";
   parameter Real stayEA(unit="N")=520000,shroudPreload(unit="N")=220;
-  final parameter Real sideStayX=-.30;
-  final parameter Real stayAnchors[3,3]=[sideStayX,1.02,.34;sideStayX,-1.02,.34;footX[2],0,footZ[2]];
+  final parameter Real sideStayX=-.30,sideStayY=if catamaran then 1.15 else 1.02,
+    sideStayZ=if catamaran then .329 else .34;
+  final parameter Real stayAnchors[3,3]=[sideStayX,sideStayY,sideStayZ;sideStayX,-sideStayY,sideStayZ;footX[2],0,footZ[2]];
   final parameter Real forestayCordAnchor[3]={2.43,0,.65} "Bow-facing take-up eye on the bridle plate, hull FLU [m]";
   final parameter Real tang[3]={mastStep[1]-(5.85-mastStep[3])*mainMastSlope,0,5.85};
   Real jibStation[6];
@@ -780,7 +796,8 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   Real contactBody[2,3],mainMomentBody[3],jibWireLoad[3];
   output Real sailTail[2,6,3] "Paired face telltales on main and jib";
   output Real sailLuff[2] "Airflow-weighted luffing intensity on main and jib";
-  output Real shroudTail[2,3] "Direction of each sidestay streamer in hull coordinates, port first";
+  output Real shroudTail[2,3] "Direction of each bow bridle streamer in hull coordinates, port first";
+  final parameter Real bridleTailAnchors[2,3]=[2.405,.508,.43805;2.405,-.508,.43805];
   function streamerDirection
     input Real relativeVelocity[3],gravityDown[3],density;
     output Real direction[3];
@@ -788,7 +805,8 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
     Real resultant[3];
   algorithm
     // Drag and weight per unit projected area for a light polyester ribbon.
-    resultant:=.5*density*sqrt(relativeVelocity*relativeVelocity)*relativeVelocity+.05*9.80665*(1-density/1380)*gravityDown;
+    resultant:=.5*density*.29*sqrt(relativeVelocity*relativeVelocity)*relativeVelocity+
+      .034*9.80665*(1-density/1380)*gravityDown;
     direction:=resultant/max(1e-8,sqrt(resultant*resultant));
   end streamerDirection;
   Real tailArm[2,3],tailFluid[2,3];
@@ -821,7 +839,9 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   parameter Real foilBottom[4]=if catamaran then {-.34,-.57,-.34,-.57} else {-.75,-.405,-.1,-.1};
   Real foilEnd[4,2,3],foilDepth[4,2],foilArm[4,3],foilVelocity[4,3],foilBody[4,3];
   Real bodyLoad[4,3],foilLoad[4,3],foilTorque[4,3],foilCL[4],foilOrbital[4,3],foilPhase[4];
-  Real impact[2,3],foredeckDepth[2],impactTorque[2];
+  Real impact[2,3],foredeckDepth[2],impactTorque[2],impactRoll[2],rollDamping,rollEffectiveInertia;
+  parameter Real hobie16RadiationTime(unit="s",min=0)=.16 "Estimated ratio of local heave radiation damping to waterplane stiffness";
+  output Real hullRadiation[2,3] "Vertical radiation force, pitch moment and roll moment for each hull";
   output Real deckImmersion,contactLoad;
   output Real bowClearance(unit="m") "Minimum foredeck height above incident water";
   output Real bowClearanceReserve(unit="m") "Dry foredeck margin sought by automatic trim";
@@ -873,6 +893,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   discrete Boolean reverseHelm(start=false,fixed=true);
   discrete Real fleetCourse(start=launchHeading,fixed=true);
   Real tackBand,raceCourse,raceError,windOffBow,jibWorkingSide,helmTarget;
+  Boolean signedJib,automaticJib,releasedJibSheet[3];
   parameter Real forestaySlope=(1.16-.12)/(2.78-.09) "Aft rake per metre of rise";
   final parameter Real jibLuffSlope=if catamaran then (2.26-tang[1])/(tang[3]-.75) else forestaySlope;
   parameter Real footX[2]=if catamaran then {mastStep[1]-(footZ[1]-mastStep[3])*mainMastSlope,2.26-(footZ[2]-.75)*jibLuffSlope}
@@ -987,7 +1008,9 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
     input Real xs[:],stations[size(xs,1)-1,6],fractions[4],rot[3,3],surface[3],waterLevel,yOffset,depthScale;
     input Real sections[size(xs,1)-1],useSections;
     input Real amp,kDir[2],phase,waveNumber,frequency,translation[3],spinRate[3];
-    output Real lift,pitchTorque,rollTorque,dynamicForce[3],dynamicPitch,maxForedeckDepth,volume[size(xs,1)-1],skin,swellForce[2];
+    input Real radiationTime,shortWaveUp;
+    output Real lift,pitchTorque,rollTorque,dynamicForce[3],dynamicPitch,dynamicRoll,radiation[3];
+    output Real maxForedeckDepth,volume[size(xs,1)-1],skin,swellForce[2];
   protected
     Real stationDeck,stationLevel,stationDepth,stationPhase,stationVolume,center[3],x,y,w,bottom,localZ,area,wetDepth,lever[3];
     Real sectionZ[4],localLift,crestPhase,crestSin,deckWet,wetFraction,normalV,waterV[3],velocity[3],panelForce[3];
@@ -995,9 +1018,10 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
     Real verticalProjection,normalY,waveY,waveZ,depthScaleInv,rotY[3],rotZ[3],waveSpeed;
     Real stationWave,waveSpread,upperWater,lowerWater,sideY,outerFraction;
     Boolean hasSwell,dryColumn;
-    Real stillDepth;
+    Real stillDepth,immersion,surfaceWeight,radiationForce,relativeUp;
   algorithm
-    skin:=0;lift:=0; pitchTorque:=0;rollTorque:=0;dynamicForce:=zeros(3);dynamicPitch:=0;maxForedeckDepth:=-1e6;volume:=zeros(size(xs,1)-1);swellForce:=zeros(2);
+    skin:=0;lift:=0; pitchTorque:=0;rollTorque:=0;dynamicForce:=zeros(3);dynamicPitch:=0;dynamicRoll:=0;radiation:=zeros(3);
+    maxForedeckDepth:=-1e6;volume:=zeros(size(xs,1)-1);swellForce:=zeros(2);
     rotY:=rot[:,2];rotZ:=rot[:,3];
     normalY:=surface*rotY;verticalProjection:=surface*rotZ;
     depthScaleInv:=1/max(1e-9,abs(verticalProjection));
@@ -1058,10 +1082,21 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
           if hasSwell and (not dryColumn or (depthScale>1 and x>1 and verticalProjection>0)) then
             crestSin:=sin(crestPhase);
           end if;
-          wetDepth:=if dryColumn then 0 else min(stationDeck-bottom,max(0,(stillDepth+amp*crestSin)*depthScaleInv));
+          immersion:=(stillDepth+amp*crestSin)*depthScaleInv;
+          wetDepth:=if dryColumn then 0 else min(stationDeck-bottom,max(0,immersion));
           lever:=center+y*rotY+(localZ+(if verticalProjection<=0 then .5*wetDepth else -.5*wetDepth))*rotZ;
           stationVolume:=stationVolume+area*wetDepth;
           localLift:=1025*9.80665*area*wetDepth;
+          if radiationTime>0 and wetDepth>0 then
+            // ITTC 7.5-02-07-04.5 §4.2.3 estimates multihull wave roll damping
+            // from demi-hull heave damping. The local force supplies all three
+            // generalized loads. Smoothly taper as a strip leaves or buries.
+            surfaceWeight:=min(1,wetDepth/.035)*max(0,1-max(0,immersion-(stationDeck-bottom))/.12);
+            relativeUp:=translation[3]+spinRate[1]*lever[2]-spinRate[2]*lever[1]-shortWaveUp
+              +(if hasSwell then waveSpeed*cos(crestPhase) else 0);
+            radiationForce:=-radiationTime*1025*9.80665*area*surfaceWeight*relativeUp;
+            radiation:=radiation+radiationForce*{1,-lever[1],lever[2]};
+          end if;
           if depthScale>1 then
             deckWet:=stationDepth+normalY*y+verticalProjection*stationDeck;
             if x<=1 and deckWet+upperWater<=0 then
@@ -1090,6 +1125,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
               end if;
               dynamicForce:=dynamicForce+panelForce;
               dynamicPitch:=dynamicPitch+(lever[3]-.52)*panelForce[1]-lever[1]*panelForce[3];
+              dynamicRoll:=dynamicRoll+lever[2]*panelForce[3]-(lever[3]-.52)*panelForce[2];
             end if;
           end if;
           lift:=lift+localLift;rollTorque:=rollTorque+lever[2]*localLift; pitchTorque:=pitchTorque-lever[1]*localLift;
@@ -1108,20 +1144,23 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
     input Real xs[:],stations[size(xs,1)-1,6],fractions[4],rot[3,3],surface[3],waterLevel,halfSpacing,depthScale;
     input Real sections[2,size(xs,1)-1],useSections;
     input Real amp,kDir[2],phase,waveNumber,frequency,translation[3],spinRate[3];
+    input Real radiationTime,shortWaveUp;
     output Real lift[2];
     output Real pitchTorque[2];
     output Real rollTorque[2];
     output Real dynamicForce[2,3];
     output Real dynamicPitch[2];
+    output Real dynamicRoll[2];
+    output Real radiation[2,3];
     output Real maxForedeckDepth[2];
     output Real volume[2,size(xs,1)-1];
     output Real skin[2];
     output Real swellForce[2,2];
   algorithm
-    (lift[1],pitchTorque[1],rollTorque[1],dynamicForce[1,:],dynamicPitch[1],
+    (lift[1],pitchTorque[1],rollTorque[1],dynamicForce[1,:],dynamicPitch[1],dynamicRoll[1],radiation[1,:],
       maxForedeckDepth[1],volume[1,:],skin[1],swellForce[1,:]):=
       hullHydrostatics(xs,stations,fractions,rot,surface,waterLevel,halfSpacing,depthScale,sections[1,:],useSections,
-        amp,kDir,phase,waveNumber,frequency,translation,spinRate);
+        amp,kDir,phase,waveNumber,frequency,translation,spinRate,radiationTime,shortWaveUp);
     // Coincident hull lines sample the same water on a centered monohull.
     if halfSpacing==0 and (useSections<=.5 or max(abs(sections[1,:]-sections[2,:]))==0) then
       lift[2]:=lift[1];
@@ -1129,17 +1168,124 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
       rollTorque[2]:=rollTorque[1];
       dynamicForce[2,:]:=dynamicForce[1,:];
       dynamicPitch[2]:=dynamicPitch[1];
+      dynamicRoll[2]:=dynamicRoll[1];
+      radiation[2,:]:=radiation[1,:];
       maxForedeckDepth[2]:=maxForedeckDepth[1];
       volume[2,:]:=volume[1,:];
       skin[2]:=skin[1];
       swellForce[2,:]:=swellForce[1,:];
     else
-      (lift[2],pitchTorque[2],rollTorque[2],dynamicForce[2,:],dynamicPitch[2],
+      (lift[2],pitchTorque[2],rollTorque[2],dynamicForce[2,:],dynamicPitch[2],dynamicRoll[2],radiation[2,:],
       maxForedeckDepth[2],volume[2,:],skin[2],swellForce[2,:]):=
       hullHydrostatics(xs,stations,fractions,rot,surface,waterLevel,-halfSpacing,depthScale,sections[2,:],useSections,
-        amp,kDir,phase,waveNumber,frequency,translation,spinRate);
+        amp,kDir,phase,waveNumber,frequency,translation,spinRate,radiationTime,shortWaveUp);
     end if;
   end hullPairHydrostatics;
+
+  function sheetDown "Downward unit vector in the plane perpendicular to the sheet chord"
+    input Real offset[3],up[3];
+    output Real down[3];
+  protected
+    Real chord[3],transverse[3];
+  algorithm
+    chord:=offset/max(.001,sqrt(offset*offset));
+    transverse:=up-(up*chord)*chord;
+    down:=-transverse/max(.001,sqrt(transverse*transverse));
+  end sheetDown;
+
+  function drySheetSpan "Maximum two-link span with its hanging point clear of the water"
+    input Real lead[3],offset[3],up[3],surface[3],waterLevel;
+    output Real length;
+  protected
+    Real down[3],depth,immersionPerSag,sag;
+  algorithm
+    down:=sheetDown(offset,up);
+    depth:=waterLevel+surface*(lead+.5*offset);
+    immersionPerSag:=surface*down;
+    sag:=if immersionPerSag>.01 then min(3,max(0,(-.018-depth)/immersionPerSag)) else 3;
+    length:=sqrt(offset*offset+4*sag^2);
+  end drySheetSpan;
+
+  function sheetDeckContact "Unilateral support on the trampoline and its four rails"
+    input Real freePath[sheetSamples,3],lead[3],massPerLength,paidLength,chord;
+    output Real path[sheetSamples,3],clewSupport[3];
+  protected
+    // Bounds of the trampoline, aft/front crossbars, and port/starboard rails.
+    constant Real deck[5,5]=[-1.37,.39,-.99,.99,.425;
+      -1.475,-1.325,-1.075,1.075,.470;.38,.49,-1.075,1.075,.481;
+      -1.43,.44,.977,1.075,.446;-1.43,.44,-1.075,-.977,.446];
+    Real start[3],direction[3],low,high,x0,x1,t,delta,denominator,load,segment[3],unsupported;
+    Integer lastContact;
+  algorithm
+    path:=freePath;clewSupport:=zeros(3);lastContact:=0;
+    if paidLength>chord and min(freePath[:,3])+lead[3]<.481 then
+      for span in 1:sheetSamples-1 loop
+        for patch in 1:5 loop
+          start:=lead+path[span,:];direction:=path[span+1,:]-path[span,:];
+          low:=0;high:=1;
+          for axis in 1:2 loop
+            if abs(direction[axis])<1e-9 then
+              if start[axis]<deck[patch,2*axis-1] or start[axis]>deck[patch,2*axis] then high:=-1;end if;
+            else
+              x0:=(deck[patch,2*axis-1]-start[axis])/direction[axis];
+              x1:=(deck[patch,2*axis]-start[axis])/direction[axis];
+              low:=max(low,min(x0,x1));high:=min(high,max(x0,x1));
+            end if;
+          end for;
+          if low<=high then
+            for edge in 1:2 loop
+              t:=if edge==1 then low else high;
+              delta:=deck[patch,5]-lead[3]-(1-t)*path[span,3]-t*path[span+1,3];
+              denominator:=(if span>1 then (1-t)^2 else 0)+(if span<sheetSamples-1 then t^2 else 0);
+              if delta>0 and denominator>1e-7 then
+                if span>1 then path[span,3]:=path[span,3]+(1-t)*delta/denominator;end if;
+                if span<sheetSamples-1 then path[span+1,3]:=path[span+1,3]+t*delta/denominator;end if;
+                lastContact:=max(lastContact,min(sheetSamples-1,span+1));
+              end if;
+            end for;
+          end if;
+        end for;
+      end for;
+    end if;
+    if lastContact>0 then
+      unsupported:=0;
+      for span in lastContact:sheetSamples-1 loop
+        segment:=path[span+1,:]-path[span,:];unsupported:=unsupported+sqrt(segment*segment);
+      end for;
+      segment:=path[sheetSamples-1,:]-path[sheetSamples,:];
+      load:=massPerLength*9.80665*min(paidLength,unsupported);
+      clewSupport:=load*segment/max(.001,sqrt(segment*segment));
+    end if;
+  end sheetDeckContact;
+
+  function hobieSheetGeometry "Two weighted links with unilateral support on the Hobie platform"
+    input Real lead[3,3],offset[3,3],up[3],length[3],stiffness[3],density[3];
+    input Boolean enabled;
+    output Real correction[3,3],path[3,sheetSamples,3],contact[3,3];
+  protected
+    Real chord,down[3],weight,elasticLoad,sag,force,freePath[sheetSamples,3],mid[3],sagLimit;
+  algorithm
+    correction:=zeros(3,3);path:=zeros(3,sheetSamples,3);contact:=zeros(3,3);
+    if not enabled then return;end if;
+    for j in 1:3 loop
+      chord:=sqrt(offset[j,:]*offset[j,:]);
+      down:=sheetDown(offset[j,:],up);
+      weight:=density[j]*9.80665*length[j];
+      elasticLoad:=stiffness[j]*max(0,chord-length[j]);
+      sag:=.5*sqrt(max(0,length[j]^2-chord^2));
+      freePath[1,:]:=zeros(3);
+      freePath[2,:]:=.5*offset[j,:]+sag*down;
+      freePath[3,:]:=offset[j,:];
+      (path[j,:,:],contact[j,:]):=sheetDeckContact(freePath,lead[j,:],density[j],length[j],chord);
+      // The two links carry half the weight at the center and a quarter
+      // at each end. Cap geometric tension at the elastic transition.
+      sagLimit:=(.0625*weight*max(1e-6,chord^2)/stiffness[j])^(1/3);
+      force:=min(.125*weight*chord/max(.001,sagLimit),.125*weight*chord/max(.001,sag)-elasticLoad);
+      mid:=path[j,2,:]-offset[j,:];
+      correction[j,:]:=if contact[j,:]*contact[j,:]>0 then contact[j,:] elseif sag>0 then
+        -.5*weight*up+max(0,force)*mid/max(.001,sqrt(mid*mid)) else -.5*weight*up;
+    end for;
+  end hobieSheetGeometry;
 
 equation
   // Sample the local flow on the first physics tick, after the gust and shadow
@@ -1331,6 +1477,7 @@ equation
   sheetTarget=(if sin(vane)>=0 then 1 else -1)*min(1.40,max(0,apparentWindAngle-.32));
   boomLimit=2*asin(min(0.99,max(0,payout/(2*sheetArm))));
   lineSpeed=if rightingSide<>0 then max(0,min(.65,(.59-payout)/.22))
+    elseif mainsheetCommand>=0 then max(-.24,min(.24,(.012+.578*min(1,mainsheetCommand)-payout)/.18))
     elseif manualHelm>.5 then .24*trimInput else max(-.40,min(.40,(autoPayout+(if tacticalCourse[1]>.5 then .51*(1-tacticalCourse[3]) else 0)-payout)/.22));
   der(payout)=if (payout<=.012 and lineSpeed<0) or (payout>=.59 and lineSpeed>0) then 0 else lineSpeed;
   drumAngle=payout/drumRadius;
@@ -1381,10 +1528,14 @@ equation
   // working jib sheet engaged, with some extra release for a deliberate dump.
   jibReach=min(1,max(0,(apparentWindAngle-.75)/1.75));
   jibDepower=max(0,min(1,(payout-.16)/.43));
+  signedJib=catamaran and abs(jibSheetCommand)<=1;
+  automaticJib=jibSheetCommand<2.5 or deckManual<.5;
   jibTrimTarget=if rightingSide<>0 then 1
-    elseif jibAssistSide<>0 or ((tackRecovery==1 or tackRecovery==2) and deckManual<.5) then .07
-    elseif deckManual>.5 then jibTrimInput
-    else min(1,.050+.47*jibReach+.14*jibDepower^2);
+    elseif signedJib then 1-abs(jibSheetCommand)
+    elseif jibAssistSide<>0 or ((tackRecovery==1 or tackRecovery==2) and automaticJib) then .07
+    elseif not automaticJib then jibTrimInput
+    elseif hobie16 then min(1,.47*jibReach+.14*jibDepower^2*min(1,3*jibReach))
+    else min(1,.025+.47*jibReach+.14*jibDepower^2);
   der(jibSheet)=if catamaran then max(-.7,min(.7,(jibTrimTarget-jibSheet)/.5)) else 0;
   sheet=trim[1];
   fairlead[1,:]=if catamaran then {travelerPinX-footX[1],mainCar,travelerDeckZ+travelerRiser-footZ[1]}
@@ -1398,31 +1549,39 @@ equation
   leadVel[2,:]=der(jibCar)*{.035*jibLeadSlope,1,.033*jibLeadSlope};
   leadVel[3,:]={leadVel[2,1],-leadVel[2,2],leadVel[2,3]};
   jibSheetPins[1,:]={footX[2],0,footZ[2]}+attachment[2,:];
-  jibLegVector[1,:,:]=zeros(2,3);
+  jibLeg[1,:,:]=zeros(2,3);
   jibLegLength[1,:]=zeros(2);
-  jibLegUnit[1,:,:]=zeros(2,3);
   jibLineStiffness[1]=0;
   jibStretch[1]=0;
   jibTakeup[1]=0;
+  jibBlockContact[1]=0;
   for side in 1:2 loop
     for leg in 1:2 loop
       jibSheetPins[1+2*(side-1)+leg,:]={footX[2]+(2*leg-3)*jibLeadHalf,0,footZ[2]}+fairlead[side+1,:];
-      jibLegVector[side+1,leg,:]=jibSheetPins[1+2*(side-1)+leg,:]-jibSheetPins[1,:];
-      jibLegLength[side+1,leg]=sqrt(jibLegVector[side+1,leg,:]*jibLegVector[side+1,leg,:]);
-      jibLegUnit[side+1,leg,:]=jibLegVector[side+1,leg,:]/max(.001,jibLegLength[side+1,leg]);
+      jibLeg[side+1,leg,:]=jibSheetPins[1+2*(side-1)+leg,:]-jibSheetPins[1,:];
+      jibLegLength[side+1,leg]=sqrt(jibLeg[side+1,leg,:]*jibLeg[side+1,leg,:]);
     end for;
     jibSheetLoads[side]=if catamaran then lineTension[side+1]/jibPurchase else 0;
+    jibBlockClearance[side]=if catamaran then max(0,lineSpan[side+1]-jibBlockStack) else 0;
+    jibBlockContact[side+1]=if catamaran and lineSpan[side+1]<jibBlockStack then
+      min(lineTension[side+1],max(0,7500*(jibBlockStack-lineSpan[side+1])-55*lineRate[side+1])) else 0;
     jibLineStiffness[side+1]=jibPurchase^2*jibSheetEA/(jibSheetTail+jibPurchase*linePaid[side+1]);
     jibStretch[side+1]=max(0,lineSpan[side+1]-linePaid[side+1]);
     jibTakeup[side+1]=max(0,1-jibLineStiffness[side+1]*jibStretch[side+1]/(jibPurchase*jibHaulForce));
   end for;
   lineTarget[1]=if rightingSide<>0 then max(linePaid[1],lineSpan[1]+.15)
-    elseif catamaran then blockStack-.010+attachRadius[1]*max(0,payout-.012)/sheetArm else sqrt(fairlead[1,3]^2+(attachRadius[1]*payout/sheetArm)^2);
+    elseif catamaran then min(sheetDrySpan[1],blockStack-.010+attachRadius[1]*max(0,payout-.012)/sheetArm
+      -(if hobie16 then hobieMainExtraHaul*max(0,min(1,(.032-payout)/.020)) else 0))
+    else sqrt(fairlead[1,3]^2+(attachRadius[1]*payout/sheetArm)^2);
   // Hold the jib's working sheet through the eye to push the bow onto the new tack.
-  jibWorkingSide=if jibAssistSide<>0 then jibAssistSide
-    elseif (tackRecovery==1 or tackRecovery==2) and deckManual<.5 then -recoveryTurn else windSide;
+  jibWorkingSide=if signedJib then -sign(jibSheetCommand)
+    elseif jibAssistSide<>0 then jibAssistSide
+    elseif (tackRecovery==1 or tackRecovery==2) and automaticJib then -recoveryTurn else windSide;
+  releasedJibSheet[1]=false;
   for j in 2:3 loop
+    releasedJibSheet[j]=(hobie16 or signedJib) and (if j==2 then jibWorkingSide<=0 else jibWorkingSide>=0);
     lineTarget[j]=if rightingSide<>0 then max(linePaid[j],lineSpan[j]+.15)
+      elseif hobie16 and releasedJibSheet[j] then min(sheetDrySpan[j],sqrt(lineSpan[j]^2+.24^2))
       elseif catamaran then (if (j==2 and jibWorkingSide>0) or (j==3 and jibWorkingSide<0)
         then jibCloseHauledSpan+(jibEasedSpan-jibCloseHauledSpan)*jibSheet
           -jibExtraHaul*max(0,1-jibSheet/.05) else jibEasedSpan)
@@ -1436,27 +1595,48 @@ equation
   for j in 1:3 loop
     der(linePaid[j])=if catamaran and j==1 then max(brakeSlip,min(1.8,max(0,(lineTarget[j]-linePaid[j])/.22)))+
       haulFraction*max(-1.8,min(0,(lineTarget[j]-linePaid[j])/.22))
+      elseif releasedJibSheet[j] then min(5,max(if hobie16 then -1.2 else 0,(max(lineSpan[j],lineTarget[j])-linePaid[j])/.07))
       elseif catamaran and j>1 then
         max(max(0,jibStretch[j]-jibPurchase*jibHoldingForce/jibLineStiffness[j])/.04,
           min(5,max(0,(lineTarget[j]-linePaid[j])/.07)))+
         jibTakeup[j]*max(-2.6,min(0,(lineTarget[j]-linePaid[j])/.10))
       else max(-1.8,min(1.8,(lineTarget[j]-linePaid[j])/.22));
-    lineSpan[j]=if catamaran and j>1 then sum(jibLegLength[j,:])/jibPurchase else
-      sqrt((fairlead[j,:]-attachment[sailOf[j],:])*(fairlead[j,:]-attachment[sailOf[j],:]));
+    lineVector[j,:]=fairlead[j,:]-attachment[sailOf[j],:];
+    lineSpan[j]=if catamaran and not hobie16 and j>1 then sum(jibLegLength[j,:])/jibPurchase
+      else sqrt(lineVector[j,:]*lineVector[j,:]);
     // The sheets lead through deck blocks to the winch. A slack bight
     // rests on deck once its free span reaches the trampoline or sloop deck.
     exposedSheetSag[j]=min(max(0,footZ[sailOf[j]]+min(fairlead[j,3],attachment[sailOf[j],3])
       -(if catamaran then .414 else .083)),.5*sqrt(max(0,linePaid[j]^2-lineSpan[j]^2)));
-    lineDirection[j,:]=if catamaran and j>1 then (jibLegUnit[j,1,:]+jibLegUnit[j,2,:])/jibPurchase
-      else (fairlead[j,:]-attachment[sailOf[j],:])/max(.001,lineSpan[j]);
+    lineDirection[j,:]=if catamaran and not hobie16 and j>1 then
+      (jibLeg[j,1,:]/max(.001,jibLegLength[j,1])+jibLeg[j,2,:]/max(.001,jibLegLength[j,2]))/jibPurchase
+      else lineVector[j,:]/max(.001,lineSpan[j]);
     lineRate[j]=lineDirection[j,:]*(leadVel[j,:]-tipVel[sailOf[j],:]);
-    lineTension[j]=if (j==3 and not catamaran) or lineSpan[j]<=linePaid[j] then 0 else
-      max(0,(if catamaran and j==1 then mainSheetStiffness elseif catamaran then jibLineStiffness[j] else 720)*(lineSpan[j]-linePaid[j])+
-        (if catamaran and j==1 then 240 elseif catamaran then 40 else 12)*(lineRate[j]-der(linePaid[j])));
-    sheetForce[j,:]=(lineTension[j]-(if j==1 then blockContact else 0))*lineDirection[j,:];
+    sheetLead[j,:]={footX[sailOf[j]],0,footZ[sailOf[j]]}+fairlead[j,:];
+    sheetDrySpan[j]=if hobie16 then drySheetSpan(sheetLead[j,:],-lineVector[j,:],rotation[3,:],
+      transpose(rotation)*surfaceNormal,waveHeight-heave+abs(swellAmplitude)) else 100;
+    sheetLength[j]=min(sheetDrySpan[j],if releasedJibSheet[j] then
+      max(linePaid[j],lineSpan[j]+.015) else linePaid[j]);
+    sheetRateStiffness[j]=if j==1 then mainSheetStiffness else jibLineStiffness[j];
+    if hobie16 then
+      (sheetAxialLoad[j,:],sheetAxialTension[j])=MultiBodyLie.Forces.tensionOnlyLine(-lineVector[j,:],
+        tipVel[sailOf[j],:]-leadVel[j,:]+der(linePaid[j])*lineDirection[j,:],sheetLength[j],
+        sheetRateStiffness[j],if j==1 then 240 else 40);
+      lineForce[j,:]=sheetAxialLoad[j,:]+sheetWeight[j,:];
+      lineTension[j]=sqrt(lineForce[j,:]*lineForce[j,:]);
+    else
+      sheetAxialLoad[j,:]=zeros(3);sheetAxialTension[j]=0;
+      lineTension[j]=if releasedJibSheet[j] or (j==3 and not catamaran) or lineSpan[j]<=linePaid[j] then 0 else
+        max(0,(if catamaran and j==1 then mainSheetStiffness elseif catamaran then jibLineStiffness[j] else 720)*(lineSpan[j]-linePaid[j])+
+          (if catamaran and j==1 then 240 elseif catamaran then 40 else 12)*(lineRate[j]-der(linePaid[j])));
+      lineForce[j,:]=lineTension[j]*lineDirection[j,:];
+    end if;
+    sheetForce[j,:]=lineForce[j,:]-(if j==1 then blockContact else jibBlockContact[j])*lineDirection[j,:];
     ropeTorque[j,:]=cross(attachment[sailOf[j],:],sheetForce[j,:]);
     sheetYaw[j]=ropeTorque[j,:]*{axisX[sailOf[j]],0,axisZ[sailOf[j]]};
   end for;
+  (sheetWeight,sheetPath,sheetContactLoad)=hobieSheetGeometry(sheetLead,-lineVector,rotation[3,:],
+    sheetLength,sheetRateStiffness,{mainsheetMassPerLength,jibSheetMassPerLength,jibSheetMassPerLength},hobie16);
   mainBlockClearance=max(0,lineSpan[1]-blockStack);
   blockContact=if catamaran and lineSpan[1]<blockStack then max(0,240000*(blockStack-lineSpan[1])-240*lineRate[1]) else 0;
   // The gooseneck slides along the rear mast track, with a separate yaw
@@ -1606,7 +1786,7 @@ equation
        -orbitalEast*sin(heading)+orbitalNorth*cos(heading)-sway,orbitalUp-vertical};
   surfaceNormal={-tan(wavePitch),tan(waveRoll),-1};
   for side in 1:2 loop
-    tailArm[side,:]=rotation*(.44*stayPath[side,1,:]+.56*stayPath[side,2,:]);
+    tailArm[side,:]=rotation*bridleTailAnchors[side,:];
     tailImmersion[side]=noEvent(max(0,min(1,.5+(waveHeight-heave+surfaceNormal*tailArm[side,:]+
       swellAmplitude*sin(swellPhase+swellLocal*tailArm[side,1:2]))/.03)));
     tailFluid[side,:]=transpose(rotation)*((1-tailImmersion[side])*{awx,awy,-vertical}+tailImmersion[side]*waterRelative-cross(spin,tailArm[side,:]));
@@ -1668,10 +1848,8 @@ equation
     rig[m,:,:]=rotation*sheetRotation[m,:,:];
     origin[m,:]=rotation*{footX[m],0,footZ[m]};
     for side in 1:2 loop
-      cloth[m].shroudFoot[side,:]=transpose(sheetRotation[m,:,:])*{
-        (if catamaran then sideStayX else -.05)-footX[m],
-        (3-2*side)*(if catamaran then 1.02 else .31),
-        (if catamaran then .34 else .09)-footZ[m]};
+      cloth[m].shroudFoot[side,:]=transpose(sheetRotation[m,:,:])*
+        ((if catamaran then stayAnchors[side,:] else {-.05,(3-2*side)*.31,.09})-{footX[m],0,footZ[m]});
     end for;
     cloth[m].wireK=if catamaran then stayStiffness[1:2] else {1e8,1e8};
     for side in 1:2 loop
@@ -1772,10 +1950,12 @@ equation
   der(heel)=rollRate;
   // The roll axis pitches with the hull. Its moment is conjugate to the
   // roll-rate term in spin, including when the bows pass vertical.
-  der(rollRate)=(cos(pitch)*(surfaceContactWrench[4]*cos(heading)+surfaceContactWrench[5]*sin(heading)+shoreWrench[4]+sum(foilTorque[:,1])+podRoll+sailMoment[1]+(if catamaran then sum(hullRoll)+massRoll else -400*sin(heel-waveRoll)))-sin(pitch)*levelYawMoment-(if catamaran then 280 else 65)*rollRate)/(rollInertia+ballastRollInertia+rigWaterInertia+podMass*podZ^2);
+  rollEffectiveInertia=rollInertia+ballastRollInertia+rigWaterInertia+podMass*podZ^2;
+  rollDamping=if hobie16 then 0 elseif catamaran then 280 else 65;
+  der(rollRate)=(cos(pitch)*(surfaceContactWrench[4]*cos(heading)+surfaceContactWrench[5]*sin(heading)+shoreWrench[4]+sum(foilTorque[:,1])+podRoll+sailMoment[1]+(if catamaran then sum(hullRoll)+massRoll+(if hobie16 then sum(impactRoll)+sum(hullRadiation[:,3]) else 0) else -400*sin(heel-waveRoll)))-sin(pitch)*levelYawMoment-rollDamping*rollRate)/rollEffectiveInertia;
   der(pitch)=pitchRate;
   weightArm=rotation[1,1]*centerMassX;
-  der(pitchRate)=(-surfaceContactWrench[4]*sin(heading)+surfaceContactWrench[5]*cos(heading)+shoreWrench[5]+sum(foilTorque[:,2])+podPitch+sailMoment[2]+sum(impactTorque)+pitchBuoyancy+mass*9.80665*weightArm+massPitch-(if catamaran then 420 else 72)*pitchRate)/(pitchInertia+ballastPitchInertia+rigWaterInertia+podMass*(podZ^2+footX[1]^2));
+  der(pitchRate)=(-surfaceContactWrench[4]*sin(heading)+surfaceContactWrench[5]*cos(heading)+shoreWrench[5]+sum(foilTorque[:,2])+podPitch+sailMoment[2]+sum(impactTorque)+pitchBuoyancy+mass*9.80665*weightArm+massPitch+sum(hullRadiation[:,2])-(if hobie16 then 0 elseif catamaran then 420 else 72)*pitchRate)/(pitchInertia+ballastPitchInertia+rigWaterInertia+podMass*(podZ^2+footX[1]^2));
   der(heave)=vertical;
   for hull in 1:2 loop
     for panel in 1:hydroPanelCount loop
@@ -1793,17 +1973,18 @@ equation
           +(if catamaran then hydroSectionVolume[hull,band*hydroSubdivisions] else 0) else 0;
     end for;
   end for;
-  (hullLift,hullPitch,hullRoll,impact,impactTorque,foredeckDepth,
+  (hullLift,hullPitch,hullRoll,impact,impactTorque,impactRoll,hullRadiation,foredeckDepth,
      hydroSectionVolume,wettedSkin,hullSwellForce)=hullPairHydrostatics(
       hydroStationBounds,hydroStationGeometry,beamFraction,rotation,surfaceNormal,
       (if useSectionWater>.5 then 0 else waveHeight)-heave,halfSpacing,
       if catamaran then 2.65 else 1,hydroSectionWater,useSectionWater,
-      swellAmplitude,swellLocal,swellPhase,swellK,swellOmega,{surge,sway,vertical},spin);
+      swellAmplitude,swellLocal,swellPhase,swellK,swellOmega,{surge,sway,vertical},spin,
+      if hobie16 then hobie16RadiationTime else 0,orbitalUp);
   buoyancy=hullLift[1]+(if catamaran then hullLift[2] else 0);
   pitchBuoyancy=hullPitch[1]+(if catamaran then hullPitch[2] else 0);
-  waterDamping=if catamaran then 2*heaveDampingRatio*sqrt(1025*9.80665*waterplaneArea/totalMass)*min(1,buoyancy/(mass*9.80665)) else 5.8;
+  waterDamping=if hobie16 then 0 elseif catamaran then 2*heaveDampingRatio*sqrt(1025*9.80665*waterplaneArea/totalMass)*min(1,buoyancy/(mass*9.80665)) else 5.8;
   waterVertical=orbitalUp-swellAmplitude*swellOmega*cos(swellPhase)
      +(if useSectionWater>.5 then sum(sectionWater-previousWater)/1.2 else 0);
-  der(vertical)=(surfaceContactWrench[3]+shoreWrench[3]+podBuoyancy+buoyancy+sum(foilLoad[:,3])+sum(impact[:,3])+sum(rigForce[:,3]))/totalMass-9.80665-waterDamping*(vertical-waterVertical);
+  der(vertical)=(surfaceContactWrench[3]+shoreWrench[3]+podBuoyancy+buoyancy+sum(foilLoad[:,3])+sum(impact[:,3])+sum(rigForce[:,3])+sum(hullRadiation[:,1]))/totalMass-9.80665-waterDamping*(vertical-waterVertical);
   annotation(experiment(StopTime=300,Interval=0.05));
 end Sailboat;

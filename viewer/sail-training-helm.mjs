@@ -4,11 +4,12 @@ import {sailTrainingTasks,signedWindAngle} from './sail-training-tasks.mjs';
 
 // Keep the controls that the manual helm/autopilot would have written. This
 // lets the player take the helm again with the same rig and crew settings.
-export function sailTrainingHelm(raw,cat,field,select,report){
+export function sailTrainingHelm(raw,cat,field,select,report,hasControl){
   const task=sailTrainingTasks[cat?0:1],overrides={manualHelm:1,deckManual:1,manualJibAssist:0,ballastManual:1};
   const manual={manualHelm:1,deckManual:0,manualJibAssist:1,ballastManual:0,
     rudderInput:0,trimInput:0,vangInput:.5,mainCarInput:0,jibCarInput:.53,jibTrimInput:.35,
     downhaulInput:.5,outhaulInput:.65,jibHalyardInput:.55,ballastCmdX:0,ballastCmdY:0};
+  for(const [name,value] of [['mainsheetCommand',-1],['jibSheetCommand',3]])if(hasControl(name)){manual[name]=value;overrides[name]=value;}
   let policy,actor,loading,failed,shipped,fetching,next=0,captured=0;
   const model=Object.create(raw);
   model.set=(key,value)=>{

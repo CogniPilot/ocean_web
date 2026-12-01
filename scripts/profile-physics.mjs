@@ -10,6 +10,7 @@ import {sailingStart, startGate, windBearing, windSpeed} from '../viewer/sailing
 
 const [root='build/pages', role='sailing', count='400', ...options]=process.argv.slice(2);
 const ticks=Number(count), step=.01;
+const robot=role==='microduck-island'||role==='microduck-rollers';
 const warmupOption=options.find(option=>option.startsWith('--warmup='));
 const warmup=Number(warmupOption?.slice('--warmup='.length)??200);
 const wakes=options.includes('--no-wakes')?0:1;
@@ -21,6 +22,7 @@ assert(Number.isSafeInteger(ticks)&&ticks>=20,'Provide at least 20 timed steps')
 assert(Number.isSafeInteger(warmup)&&warmup>=0&&(!warmupOption||/^--warmup=\d+$/.test(warmupOption)),
   'Provide a nonnegative whole number of warmup steps');
 assert(options.every(option=>option===warmupOption||option==='--no-wakes'||(role==='shark'&&option==='--banked')||
+  (robot&&option==='--require-direct')||
   (role==='submarine'&&['--manual','--idle-sensors','--cave'].includes(option))),'Unknown profiling option');
 const base=pathToFileURL(resolve(root)+'/');
 const read=async url=>new Response(readFileSync(url));
@@ -31,6 +33,7 @@ const cases={
   sailing:{inputs:{sailingManual:1,downhaul:.5,ballastManual:1},fields:boatPose,launch:true},
   sloop:{inputs:{sailingManual:1,vang:.5},fields:boatPose,launch:false},
   motorboat:{inputs:{throttleLever:.65,helmLever:.08},fields:[...arrays('boatPose',6),...arrays('engine',4)]},
+  whaler:{inputs:{throttleLever:.65,helmLever:.08},fields:arrays('boatPose',6)},
   flight:{inputs:{station:[-5,0],flightManual:1,flightMode:0,flightPilot:[.2,-.1,0,.1]},fields:[...arrays('drone.position',3),...arrays('drone.quaternion',4),...arrays('drone.dragBody',3)]},
   'flight-idle':{runtime:'flight',inputs:{station:[-5,0],flightManual:1,flightMode:0,flightPilot:[0,0,0,0]},fields:arrays('focus',3)},
   submarine:{inputs:{subManual,idleCamera},fields:[...arrays('sub.position',3),...arrays('estimate',3),'sub.waypoint']},
@@ -40,17 +43,65 @@ const cases={
   shark:{model:'HarborTraffic',
     inputs:{sharkPilot:[1,banked?-.15:0,.65,-1],sharkTurn:.05,...(banked?{sharkBank:.7}:{})},
     fields:['state','fish','sharkTailForce','sharkTailPower',...(banked?['sharkBankState']:[])]},
-  gull:{model:'HerringGull',inputs:{wind:[0,11]},fields:['x','wings','memory','power']}
+  gull:{model:'HerringGull',inputs:{wind:[0,11]},fields:['x','wings','memory','power']},
+  manta:{model:'MantaRay',inputs:{pilot:[1,.1,0,.65,0]},fields:['state','wingJoints','musclePower']},
+  diver:{model:'ScubaDiver',inputs:{pilot:[1,.05,0,.65,0],neutralTrim:1},fields:['state','jointAngles','gauge']},
+  onrt:{model:'OnrTumblehome',inputs:{shaftDemand:.65,helm:.08},fields:['east','north','heave','heading','roll','pitch','rpm']},
+  'hobie-npc':{model:'HobieFleetPilot',inputs:{windEast:0,windNorth:windSpeed,raceStart:10,initialSpeed:2.1},
+    fields:['pose','raceStatus']},
 };
 const scenario=cases[role];
-assert(scenario,'Unknown vehicle '+role);
+assert(scenario||robot,'Unknown vehicle '+role);
+const dt=robot ? .02 : step;
+
+async function openRobot(){
+  const rollers=role==='microduck-rollers';
+  const runtime=new URL(`microduck/${rollers?'rollers':'island'}/`,base);
+  const {index:filename,browser}=JSON.parse(readFileSync(new URL('manifest.json',runtime)));
+  if(options.includes('--require-direct'))assert(browser,'The packaged direct MicroDuck runtime is required');
+  const [{prepareMicroduckDirect},{wholeModelOptions,PAGE_FIXED_VALUES},{modelOptions}]=await Promise.all([
+    import(new URL('microduck-direct.mjs',base)),
+    import(new URL('microduck/fmu-page-contract.js',base)),
+    import(new URL('microduck/simulation-options.js',base)),
+  ]);
+  const {parameters}=wholeModelOptions(modelOptions('MicroduckJawLocked'));
+  if(rollers){parameters['plant.leftSoleContact.k']=0;parameters['plant.rightSoleContact.k']=0;}
+  const sessionOptions={parameters,fixedValues:PAGE_FIXED_VALUES};
+  let session;
+  if(browser){
+    globalThis.fetch=fileFetch;
+    const create=await prepareMicroduckDirect(runtime,browser);
+    session=await create(sessionOptions);
+  }else{
+    const index=JSON.parse(readFileSync(new URL(filename,runtime)));
+    session=await openFmuSession({index,base:runtime,fetch:fileFetch,...sessionOptions});
+  }
+  try{
+    const names=arrays('jointPosition',15),home=session.read_bound(session.bind_outputs(JSON.stringify(names)));
+    const inputs=session.bind_inputs(JSON.stringify([...arrays('policyPosition',15),'usePolicyController','usePolicyPosition']));
+    const state=session.bind_outputs(JSON.stringify([...names,'bodyPosition[1,1]','bodyPosition[1,2]','bodyPosition[1,3]','fallen']));
+    const controls=new Float64Array(17);
+    controls[16]=1;
+    let tick=0;
+    return {advance(){
+      const time=++tick*dt;
+      for(let j=0;j<home.length;j++)controls[j]=home[j]+.035*Math.sin(2.8*time+j*.6);
+      session.write_bound(inputs,controls);
+      session.advance_to(time);
+    },observe(){return session.read_bound(state);},close(){session.free();},runtime:browser?'direct':'component'};
+  }catch(error){session.free();throw error;}
+}
 
 async function openVehicle(){
+  if(robot)return openRobot();
   if(scenario.model){
     const instanceURL=new URL('fmi3/instance.mjs',base);
     const {loadInstance}=await import(instanceURL);
     const instance=await loadInstance(scenario.model,scenario.inputs,read);
-    return {advance(){instance.advance(step);},observe(){return instance.getMany(scenario.fields).flat();},close(){}};
+    return {advance(){
+      if(role==='hobie-npc')instance.set('utc',instance.time);
+      instance.advance(step);
+    },observe(){return instance.getMany(scenario.fields).flat();},close(){instance.close();}};
   }
   const runtime=new URL((scenario.runtime??role)+'/',base);
   const load=async name=>(await read(new URL(name,runtime))).json();
@@ -125,7 +176,9 @@ try{
   const timing={step:summarize(stepTimes),read:summarize(readTimes)};
   if(cpu)timing.threadCpuMsPerTick=(cpu.user+cpu.system)/(1000*ticks);
   if(process.env.OCEAN_PHYSICS_TRACE)writeFileSync(process.env.OCEAN_PHYSICS_TRACE,JSON.stringify(trace));
-  console.log(JSON.stringify({role,ticks,warmup,wakes,banked,...(role==='submarine'?{subManual,idleCamera,...(cave?{spawn:'cave'}:{})}:{}),timing,realTimeFactor:1000*step/(timing.step.mean+timing.read.mean)}));
+  console.log(JSON.stringify({role,ticks,warmup,wakes,banked,runtime:vehicle.runtime,
+    ...(role==='submarine'?{subManual,idleCamera,...(cave?{spawn:'cave'}:{})}:{}),
+    timing,realTimeFactor:1000*dt/(timing.step.mean+timing.read.mean)}));
 }finally{
   vehicle.close();
   if(control!==undefined)closeSync(control);
