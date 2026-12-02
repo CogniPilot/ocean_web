@@ -39,7 +39,7 @@ import {drawRaceDial,raceClock,raceGroundTrack} from './compass.mjs';
 import {forceDisplay,firstPersonInstruments} from './instrumentation.mjs?hud=2';
 import {mastCamera} from "./mast-camera.mjs";
 import {cameraCones} from './camera-cones.mjs';
-import {courseScene,raceBuoyFrameSize,raceBuoyPositions,raceCourseFrame,raceCourseNotice,raceCoursePoints,raceGateEnds,raceAudio,underwaterMix,raceTarget,surfaceSlap} from "./regatta.mjs";
+import {classicBuoyFrameSize,courseScene,raceBuoyFrameSize,raceBuoyPositions,raceCourseFrame,raceCourseNotice,raceCoursePoints,raceGateEnds,raceAudio,underwaterMix,raceTarget,surfaceSlap} from "./regatta.mjs";
 import {courseExamples,courseInputs,parseRaceCourse} from './race-course.mjs';
 import {sha256Hex} from './vendor/sha256.mjs';
 import {raceRules} from './race-rules.mjs';
@@ -281,6 +281,7 @@ async function run(saved=readReset(),carried){
   const requestedRuntime=url.searchParams.get('runtime');
   const fullWorld=!vesselCapabilities.engine&&requestedRuntime==='world'&&requestedHull!=='Sailboat';
   const flightTakeover=carried?.flightTakeover;
+  const raceCourseRuntime=Boolean(carried?.remote.npc.habitat.raceCourse);
   const mode=flightTakeover?'flight':selectedRole==='microduck'?'habitat':vesselCapabilities.engine?vesselConfig.runtime:fullWorld?'world':packaged?vesselConfig.runtime:
     requestedRuntime==='sailing'?sailingMode:null;
   if(flightTakeover)cleanup(()=>flightTakeover.lifetime.abort());
@@ -318,6 +319,7 @@ async function run(saved=readReset(),carried){
     flightTakeover?.world??(mode==='motorboat'&&cruiserRuntime.world?cruiserRuntime.world:
       mode?import('./world-view.mjs').then(module=>module.openWorld(mode,Number($('seaState').value),omitWake,mode==='sailing'?2:1,{
         start,weatherBearing,wind:initialWind,motorStart:launchPosition,subStart,droneStart,
+        raceCourse:raceCourseRuntime,airborneState:saved?.courseFlightStart,
         warmSolver:true,onProgress:reportModelProgress,
         signal:mode==='motorboat'?cruiserRuntime.lifetime.signal:signal
       })):loadInstance(vessel,inputs)),
@@ -529,7 +531,7 @@ async function run(saved=readReset(),carried){
       }
     }
   }
-  const race=world?.race??await loadInstance('Regatta',{...startGate,windBearing,east:model.get('east'),north:model.get('north'),utc:Date.now()/1000,
+  const race=world?.race??await loadInstance(raceCourseRuntime?'race/Regatta':'Regatta',{...startGate,windBearing,east:model.get('east'),north:model.get('north'),utc:Date.now()/1000,
     hullStations:model.get('stationX'),hullWidths:model.get('beamHalf'),hullOffset:model.get('halfSpacing')});
   const windField=world?.wind??await loadInstance('MarineWind',{meanEast:inputs.windEast,meanNorth:inputs.windNorth,east:model.get('east'),north:model.get('north')});
   let mast,lastMastPreview=-Infinity;
@@ -701,11 +703,10 @@ async function run(saved=readReset(),carried){
   else void boardwalk.catch(error=>console.warn('Island boardwalk unavailable',error));
   cleanup(()=>{if(!preserveCruiser)audio.dispose();});
   let lastCountdown=null,raceTick=0,lastReportedFinish=0,appliedCourseFrame,raceDefinition,courseKey='';
-  const coursePlant=world??race,courseSupported=world?world.hasControl('courseBuoyCount'):race.has('courseBuoyCount');
+  const coursePlant=world??race;
   const courseSettings=$('raceCourseDialog'),courseJson=$('raceCourseJson'),courseError=$('raceCourseError');
   const courseEditor=$('openRaceCourse'),courseExample=$('raceCourseExample');
   const courseDraftKey='ocean-web-race-course-draft';
-  courseEditor.hidden=!courseSupported;
   courseEditor.onclick=()=>{
     let draft;
     try{draft=localStorage.getItem(courseDraftKey);}catch{}
@@ -735,7 +736,7 @@ async function run(saved=readReset(),carried){
   roomField.value=namedRoom?.name??roomName;
   roomField.disabled=Boolean(namedRoom&&!namedRoom.host);
   const laps=lapLeaderboard(mode==='flight'?'RDD2':hasBoat?vessel:'Hobie16',roomName,$('racePanel'),signal);
-  const roleRace=controlledRace((inputs,optional)=>loadInstance('Regatta',
+  const roleRace=controlledRace((inputs,optional)=>loadInstance(inputs.courseBuoyCount?'race/Regatta':'Regatta',
     {...startGate,windBearing,externalCourse:1,...inputs},undefined,optional));
   const feedingScore=rollingFeedingScore(),raceReadout=$('hudRaceStatus'),feedingReadout=$('feedingHeat');
   let feedingIdentity;
@@ -3544,7 +3545,8 @@ async function run(saved=readReset(),carried){
     signal.addEventListener('abort',cancel,{once:true});
     const standby={lifetime,detach:()=>signal.removeEventListener('abort',cancel)};
     standby.ready=import('./world-view.mjs').then(({openWorld})=>openWorld('flight',Number($('seaState').value),omitWake,1,{
-      weatherBearing:ocean.U.bearing.value,wind:$('wind').valueAsNumber,warmSolver:true,signal:lifetime.signal
+      weatherBearing:ocean.U.bearing.value,wind:$('wind').valueAsNumber,warmSolver:true,
+      raceCourse:raceCourseRuntime,signal:lifetime.signal
     }));
     void standby.ready.catch(()=>{standby.failed=true;standby.detach();lifetime.abort();});
     return flightStandby=standby;
@@ -3657,6 +3659,28 @@ async function run(saved=readReset(),carried){
     for(const node of [...document.body.childNodes])if(node!==theme)node.remove();
     document.body.append(...viewerLayout.map(node=>node.cloneNode(true)));
     run(state,carry).catch(showStartupError);
+  }
+  function switchRaceRuntime(){
+    const state=rememberSettings();
+    if(model){
+      const [launchEast,launchNorth,launchHeading,ve,vn,launchHeel,launchPitch,launchHeight]=
+        model.getMany(['east','north','heading','ve','vn','heel','pitch','heave']);
+      state.spawn={launchEast,launchNorth,launchHeading,launchSpeed:Math.hypot(ve,vn),launchHeel,launchPitch};
+      if(cat)state.spawn.launchHeight=launchHeight;
+    }else if(motor||tender){
+      const [launchEast,launchNorth,,,,launchHeading]=world.get('boatPose');
+      state.spawn={launchEast,launchNorth,launchHeading};
+    }
+    if(sub?.frame?.q){
+      const [w,x,y,z]=sub.frame.q;
+      state.subStart={position:sub.frame.position,velocity:sub.frame.velocity??[0,0,0],
+        heading:Math.atan2(2*(w*z+x*y),1-2*(y*y+z*z))};
+    }
+    if(world?.flight&&drone?.active&&drone.position[2]>1){
+      state.courseFlightStart={position:Array.from(drone.position),quaternion:Array.from(world.flight.get('quaternion')),
+        velocity:Array.from(world.flight.get('estimatedVelocity')),angularVelocity:[0,0,0]};
+    }
+    restartViewer(url,state,false,true);
   }
   function resetNpcs(roster){
     const boundary=roster.raceStart>race.get('utc')?roster.raceStart:Math.floor(race.get('nextStart'));
@@ -5039,8 +5063,12 @@ async function run(saved=readReset(),carried){
       }
       if(now>=raceTick){
         raceTick=now+50;
-        courseEditor.hidden=!courseSupported||(remote.connected&&!remote.npc.host);
-        const definition=courseSupported?remote.npc.habitat.raceCourse:undefined;
+        if(raceCourseRuntime!==Boolean(remote.npc.habitat.raceCourse)){
+          switchRaceRuntime();
+          return;
+        }
+        courseEditor.hidden=remote.connected&&!remote.npc.host;
+        const definition=remote.npc.habitat.raceCourse;
         if(definition!==raceDefinition){
           raceDefinition=definition;
           for(const [field,value] of Object.entries(courseInputs(definition)))coursePlant.set(field,value);
@@ -5059,7 +5087,8 @@ async function run(saved=readReset(),carried){
           appliedCourseFrame=sharedCourse;
           const courseModel=world??race;
           if(sharedCourse){
-            courseModel.set('fleetBuoys',sharedCourse.subarray(0,raceBuoyFrameSize));
+            const buoyCount=race.has('activeBuoys')?raceBuoyFrameSize:classicBuoyFrameSize;
+            courseModel.set('fleetBuoys',sharedCourse.subarray(0,buoyCount));
             courseModel.set('fleetCommittee',sharedCourse.subarray(raceBuoyFrameSize));
           }
           courseModel.set('useFleetCourse',Number(Boolean(sharedCourse)));

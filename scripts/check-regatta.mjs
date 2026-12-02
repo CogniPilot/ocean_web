@@ -104,7 +104,7 @@ for(const angle of [Math.atan2(4,10),Math.PI/2,-2.5]){
 }
 console.log('Three wind bearings passed start, port roundings at 4 m and 7 m, finish and lap time.');
 const [courseHost,courseGuest]=await Promise.all([0,8].map(mooringWind=>
-  loadInstance('Regatta',{...startGate,windBearing:Math.PI/2,utc:123,mooringWind:[mooringWind,0]},read)));
+  loadInstance('race/Regatta',{...startGate,windBearing:Math.PI/2,utc:123,mooringWind:[mooringWind,0]},read)));
 for(let i=0;i<60;i++){
   courseHost.advance(.1);
   courseGuest.advance(.1);
@@ -141,7 +141,7 @@ const definition=parseRaceCourse({
   legs:[{mark:'A',side:'port'},{mark:'B',side:'starboard'},{gate:['G1','G2']}],
   finishGate:['F1','F2']
 });
-const custom=await loadInstance('Regatta',{...courseInputs(definition),raceStart:300,utc:299},read);
+const custom=await loadInstance('race/Regatta',{...courseInputs(definition),raceStart:300,utc:299},read);
 const installed=raceCourseFrame(custom);
 custom.set('useFleetCourse',1);
 custom.set('fleetBuoys',installed.subarray(0,raceBuoyFrameSize));

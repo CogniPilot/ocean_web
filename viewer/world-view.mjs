@@ -44,7 +44,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const hasBoat=mode==='world'||vehicle?.category==='sailboat';
  const hasSub=mode==='world'||vehicle?.category==='submarine',hasFlight=mode==='world'||vehicle?.category==='aircraft';
  const powered=Boolean(capabilities?.engine),hasCabin=Boolean(capabilities?.sternLift),wake=capabilities?.wake;
- const workerUrl=new URL('./'+mode+'/ocean-world-worker.mjs',import.meta.url);
+ const workerUrl=new URL('./'+(options.raceCourse?'race-':'')+mode+'/ocean-world-worker.mjs',import.meta.url);
  workerUrl.search=new URL(import.meta.url).search;
  const worker=new Worker(workerUrl,{type:'module'});
  let id=0,error,time=0;
@@ -94,6 +94,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  if(hasFlight)initial.station=[-5,0];
  if(mode==='flight')inputs.push('peerDeck');
  const parameters={prevailingBearing:windBearing};
+ if(hasFlight&&options.airborneState)Object.assign(parameters,flightStartParameters(options.airborneState));
  if(hasFlight&&options.droneStart==='committee-pad')parameters['drone.carrierLaunch']=true;
  if(hasFlight&&options.droneStart==='island-pad')parameters['drone.islandLaunch']=true;
  for(const [key,value] of Object.entries(startGate))parameters['race.'+key]=value;

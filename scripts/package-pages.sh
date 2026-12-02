@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${1:-build/pages}
-mkdir -p "$out"/{board,fmi3,vendor}
+mkdir -p "$out"/{board,fmi3/race,vendor}
 cp viewer/{index.html,world-view.mjs,sailing-start.mjs,instrumentation.mjs,compass.mjs,sonar-map.mjs,imaging-sonar.mjs,vehicle.js,vehicle-assets.mjs,propulsion.js,sub-worker.mjs,sub-lamp.mjs,submarine.mjs,sailing-live.mjs,wave-worker.mjs,captains.mjs,fleet-numbers.mjs,fleet-name.mjs,fleet.mjs,deck-traffic.mjs,fleet-room.mjs,fleet-seat.mjs,fleet-directory.mjs,fleet-menu.mjs,npc-room.mjs,npc-vessels.mjs,npc-sailing-worker.mjs,npc-sailing-frame.mjs,npc-hobie-race.mjs,race-rules.mjs,wildlife-wake.mjs,marine-snow.mjs,water-spray.mjs,whale-effects.mjs,whale-camera.mjs,harbor-map.mjs,harbor-map-input.mjs,harbor-traffic.mjs,harbor-worker.mjs,feeding-harbor.mjs,gull.mjs,fish-finder.mjs,shark-inertia.mjs,shark-contact.mjs,shark-contact-data.mjs,cruiser-sonar.mjs,cruiser-sonar-view.mjs,cruiser-sonar-worker.mjs,cruiser-chart.mjs,motorboat.mjs,keyboard-sticks.mjs,fleet-timeline.mjs,fleet-sea-clock.mjs,drone.mjs,lap-board.mjs,regatta.mjs,inboard-audio.mjs,drone-audio.mjs,piccard-audio.mjs,render-layers.mjs,physics-view.mjs,collision-view.mjs,inertia-view.mjs,surface-collision-view.mjs,sub-collision-view.mjs,waterline.mjs,caustics.mjs,mast-camera.mjs,camera-cones.mjs,atmosphere.js,bow-grid.mjs,fauna.js,island-landscape.js,visuals.js} "$out/"
 cp viewer/microduck-{direct,ground,model,patrol,physics,play,skates,training,worker}.mjs "$out/"
 cp viewer/{simulation-progress,responsiveness,performance-hud}.mjs "$out/"
@@ -46,6 +46,7 @@ cp viewer/fmi3/HobieTelltales.{json,mjs,wasm} "$out/fmi3/"
 for model in BasinCamera OnrtWake OnrTumblehome CruiserImagingSonar Wreck_Plant Wreck_Navigation Rdd2Survey AirflowProbe CurrentProbe HerringGull FishSchool FeedingGround HullWildlife SwimmerWake SurfaceSpray WhaleSpray MantaRay ScubaDiver HarborTraffic MantaRayOpenWater ScubaDiverOpenWater HarborTrafficOpenWater Sailboat Hobie16 HobieFleetPilot Regatta MarineWind HullWake WakeSpectrum; do
   cp viewer/fmi3/"$model".{fmu,json,mjs,wasm} "$out/fmi3/"
 done
+cp viewer/fmi3/race/{Regatta,HobieFleetPilot}.{fmu,json,mjs,wasm} "$out/fmi3/race/"
 touch "$out/.nojekyll"
 
 if [[ ${2:-} == --world ]]; then
@@ -55,6 +56,10 @@ if [[ ${2:-} == --world ]]; then
   for pair in 'sloop OceanSloop' 'submarine OceanSubmarine' 'flight OceanFlight' 'motorboat OceanMotorboat' 'whaler BostonWhaler190' 'habitat OceanHabitat'; do
     read -r directory model <<< "$pair"
     node scripts/prepare-world-runtime.mjs "$out/$directory" "viewer/fmi3/$model.fmu" "$model"
+  done
+  for pair in 'world OceanWorld' 'sailing OceanSailing' 'sloop OceanSloop' 'submarine OceanSubmarine' 'flight OceanFlight' 'motorboat OceanMotorboat' 'whaler BostonWhaler190' 'habitat OceanHabitat'; do
+    read -r directory model <<< "$pair"
+    node scripts/prepare-world-runtime.mjs "$out/race-$directory" "viewer/fmi3/race/$model.fmu" "$model"
   done
   node scripts/export-cruiser-mesh.mjs "$out/motorboat" "$out/motorboat/collision-mesh.json"
   sed 's/<body>/<body data-default-runtime="world">/' viewer/index.html > "$out/index.html"

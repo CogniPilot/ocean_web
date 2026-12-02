@@ -77,6 +77,8 @@ The relay quotas cap active allocations and bandwidth, and the example denies ac
 
 Open **Set course** in the race panel as the host or in solo play. Pick an example or paste a JSON definition, then set the course to start a new countdown. The committee board and race panel show the course designation and mark order. The harbor chart shows the route and both lines.
 
+Custom courses load an expanded physics model when selected. The fleet connection stays active during the brief model reload. The default triangular course uses the compact model.
+
 ```json
 {
   "type": "L",

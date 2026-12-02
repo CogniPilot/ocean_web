@@ -9,6 +9,7 @@ export async function loadInstance(name,inputs,read=fetch,optionalInputs){
 // independent FMI instances for the whole experiment.
 export async function prepareInstance(name,read=fetch,shareBinary=false){
   const url=new URL(name+'.json',import.meta.url);
+  const filename=name.slice(name.lastIndexOf('/')+1);
   const metadata=await read(url,{cache:'no-cache'}).then(r=>r.json());
   requireDirectCoSimulation(metadata,name);
   const browser=url.protocol!=='file:';
@@ -17,10 +18,10 @@ export async function prepareInstance(name,read=fetch,shareBinary=false){
     if(browser)path.searchParams.set('version',metadata.token);
     return path.href;
   }
-  const {default:create}=await import(asset(name+'.mjs'));
+  const {default:create}=await import(asset(filename+'.mjs'));
   const options=browser?{locateFile:asset}:{};
   if(shareBinary){
-    const reply=await read(new URL(asset(name+'.wasm')));
+    const reply=await read(new URL(asset(filename+'.wasm')));
     if(!reply.ok)throw Error('Cannot load '+name+' WebAssembly');
     options.wasmBinary=new Uint8Array(await reply.arrayBuffer());
     const first=await create({...options});

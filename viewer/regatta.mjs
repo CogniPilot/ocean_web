@@ -184,7 +184,7 @@ export function raceCoursePoints(race){
   return [p,q,e[0],n[0],e[1],n[1],c,d];
 }
 
-export const raceBuoyFrameSize=courseBuoyCapacity*10,raceCourseFrameSize=raceBuoyFrameSize+12;
+export const classicBuoyFrameSize=30,raceBuoyFrameSize=courseBuoyCapacity*10,raceCourseFrameSize=raceBuoyFrameSize+12;
 export function raceCourseFrame(race,{following=false}={}){
   if(!race.has('useFleetCourse')||(!following&&race.get('useFleetCourse')>.5)||
     !race.has('markVelocity')||!race.has('buoySpeed'))return;

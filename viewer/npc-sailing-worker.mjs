@@ -16,13 +16,17 @@ self.onmessage=async({data})=>{
     for(const racer of racers){
       self.postMessage({started:racer.id});
       let entry=models.get(racer.id);
+      const expanded=Boolean(raceInputs?.courseBuoyCount);
+      if(entry&&entry.expanded!==expanded){
+        entry.model.close();entry.pilot.close();models.delete(racer.id);entry=undefined;
+      }
       if(!entry){
         const kind=racer.controller??'vmg';
         const pilot=await raceController(kind,racer.weights);
-        const model=await loadInstance('HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
+        const model=await loadInstance(expanded?'race/HobieFleetPilot':'HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
           undefined,courseGateEnds?{courseGateEnds}:{});
         if(model.has('collisionRank'))model.set('collisionRank',sailCollisionRank(racer.id));
-        entry={model,pilot,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
+        entry={model,pilot,expanded,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
       }
       const started=performance.now();
       const {model,pilot,rigSlots}=entry;
