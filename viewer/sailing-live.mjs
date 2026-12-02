@@ -39,7 +39,7 @@ import {drawRaceDial,raceClock,raceGroundTrack} from './compass.mjs';
 import {forceDisplay,firstPersonInstruments} from './instrumentation.mjs?hud=2';
 import {mastCamera} from "./mast-camera.mjs";
 import {cameraCones} from './camera-cones.mjs';
-import {courseScene,raceCoursePoints,raceGateEnds,raceAudio,underwaterMix,firstLeg,raceTarget,surfaceSlap} from "./regatta.mjs";
+import {courseScene,raceBuoyFrameSize,raceCourseNotice,raceCoursePoints,raceGateEnds,raceAudio,underwaterMix,raceTarget,surfaceSlap} from "./regatta.mjs";
 import {raceRules} from './race-rules.mjs';
 import {lapLeaderboard,lapClock,controlledRace,rollingFeedingScore} from "./lap-board.mjs";
 import {animalSticks,controlGain,keyboardAxisKey,keyboardSticks,pilotSticks,preferredKeyboardLayout,saveKeyboardLayout} from './keyboard-sticks.mjs';
@@ -698,7 +698,7 @@ async function run(saved=readReset(),carried){
   }else if(localDucks.size)await openMicroduckWalk();
   else void boardwalk.catch(error=>console.warn('Island boardwalk unavailable',error));
   cleanup(()=>{if(!preserveCruiser)audio.dispose();});
-  let lastCountdown=null,raceTick=0,lastReportedFinish=0;
+  let lastCountdown=null,raceTick=0,lastReportedFinish=0,appliedCourseFrame;
   const lastLaps=new Map();
   const normalizeRoom=value=>validFleetRoom(value.trim())?value.trim():publicRoom;
   let roomName=normalizeRoom(url.searchParams.get('room')??saved?.fields.roomName??'');
@@ -5014,6 +5014,16 @@ async function run(saved=readReset(),carried){
       }
       if(now>=raceTick){
         raceTick=now+50;
+        const sharedCourse=remote.syncCourse(now,race);
+        if(sharedCourse!==appliedCourseFrame&&(world?world.hasControl('useFleetCourse'):race.has('useFleetCourse'))){
+          appliedCourseFrame=sharedCourse;
+          const courseModel=world??race;
+          if(sharedCourse){
+            courseModel.set('fleetBuoys',sharedCourse.subarray(0,raceBuoyFrameSize));
+            courseModel.set('fleetCommittee',sharedCourse.subarray(raceBuoyFrameSize));
+          }
+          courseModel.set('useFleetCourse',Number(Boolean(sharedCourse)));
+        }
         if(cat&&(world?world.hasControl('collisionRank'):model?.has('collisionRank')))
           (world??model).set('collisionRank',remote.collisionRank());
         const start=remote.npc.habitat.raceStart??0;
@@ -5107,7 +5117,9 @@ async function run(saved=readReset(),carried){
         if(courseTarget && (drone?.active || stage===2 || stage===3)){
           cue+=' · '+courseTarget.bearing+' · '+Math.round(courseTarget.range)+' m';
         }
-        $('raceCourse').textContent='TRI 1 · First leg '+firstLeg(race)+' · 1 & 2 to port';
+        const {code,bearing,roundings}=raceCourseNotice(race);
+        $('raceCourse').textContent=code+' · First leg '+bearing+' · '+
+          roundings.map(({mark,side})=>mark+' to '+side).join(', ');
         $('raceStatus').textContent=cue+(stage>=2?' · Lap '+timer:lastLap?' · Last lap '+lastLap:'');
         const raceSummary=stage>=2?'Lap '+timer+' · '+cue:(label==='START'?'Start':'Start in '+label)+' · '+cue;
         if(raceReadout.textContent!==raceSummary)raceReadout.textContent=raceSummary;

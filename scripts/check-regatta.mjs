@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fleetFinishes,lapTable,lapClock,rollingFeedingScore,controlledRace} from '../viewer/lap-board.mjs';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {fleetNumbers} from '../viewer/fleet-numbers.mjs';
-import {raceTarget} from '../viewer/regatta.mjs';
+import {raceBuoyFrameSize,raceCourseFrame,raceCourseNotice,raceGateEnds,raceTarget} from '../viewer/regatta.mjs';
 import {sailingStart,startGate} from '../viewer/sailing-start.mjs';
 const read=async url=>new Response(await readFile(url));
 for(const angle of [Math.atan2(4,10),Math.PI/2,-2.5]){
@@ -102,6 +102,35 @@ for(const angle of [Math.atan2(4,10),Math.PI/2,-2.5]){
   near(race.get('nextStart'),1007);
 }
 console.log('Three wind bearings passed start, port roundings at 4 m and 7 m, finish and lap time.');
+const [courseHost,courseGuest]=await Promise.all([0,8].map(mooringWind=>
+  loadInstance('Regatta',{...startGate,windBearing:Math.PI/2,utc:123,mooringWind:[mooringWind,0]},read)));
+for(let i=0;i<60;i++){
+  courseHost.advance(.1);
+  courseGuest.advance(.1);
+}
+assert(Math.abs(courseGuest.get('pinEast')-courseHost.get('pinEast'))>.3,
+  'Independent moorings can give players different race positions');
+const courseFields=['pinEast','pinNorth','markEast','markNorth','markPose','deckState','fairlead','startGateEnds'];
+for(let i=0;i<20;i++){
+  courseHost.advance(.1);
+  const frame=raceCourseFrame(courseHost);
+  courseGuest.set('fleetBuoys',frame.subarray(0,raceBuoyFrameSize));
+  courseGuest.set('fleetCommittee',frame.subarray(raceBuoyFrameSize));
+  courseGuest.set('useFleetCourse',1);
+  courseGuest.advance(.1);
+  for(const field of courseFields){
+    const host=Array.from([courseHost.get(field)].flat()),guest=Array.from([courseGuest.get(field)].flat());
+    assert(host.every((value,j)=>Math.abs(value-guest[j])<2e-5),field+' should follow the host');
+  }
+  assert.equal(raceCourseFrame(courseGuest),undefined,'A follower must never echo the host course');
+}
+assert.equal(raceCourseNotice(courseGuest).code,'TL1');
+courseGuest.set('useFleetCourse',0);
+courseGuest.advance(.1);
+assert(Math.abs(raceGateEnds(courseGuest)[0]-raceGateEnds(courseHost)[0])>.3,
+  'Leaving the fleet returns to the local anchoring state');
+courseHost.close();courseGuest.close();
+console.log('Shared buoy poses, moorings, committee deck and live start/finish line matched.');
 const hullRace=await loadInstance('Regatta',{...startGate,windBearing:0,utc:299,raceStart:300,
   hullStations:[-2.52,-1.9,-.9,.15,1.12,1.95,2.52],hullWidths:[.09,.156,.185,.184,.155,.093,.009],hullOffset:1.02,
   racerState:[1,Math.PI,0,0,.2,0,0,0,0,0,0]},read);
