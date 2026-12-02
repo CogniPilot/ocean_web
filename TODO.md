@@ -179,7 +179,7 @@ A checked item records the specific result described. Open items include partial
 
 - [ ] Keep the eased mainsail, its full-length battens and boom inboard of both sidestays. Verify port and starboard contact, release on trimming in, and force transfer at the clew.
 
-- [x] Add selectable Pelagic sloop and full-size Hobie 16 with two shallow hulls, twin steering blades, mainsail and jib. Give the Hobie adjustable fore–aft and transverse trampoline ballast.
+- [x] Add selectable sloop and full-size Hobie 16 with two shallow hulls, twin steering blades, mainsail and jib. Give the Hobie adjustable fore–aft and transverse trampoline ballast.
 - [x] Model sail deformation in Rumoca and place full-length battens across the Hobie main and jib following the supplied sail plan.
 - [x] Add main/jib sheets, travellers and vehicle-specific downhaul or vang controls, a forestay-mounted jib, masthead wind vane, compass and camera float. Represent sheet tension and slack.
 - [ ] Validate sail lift, foil lift and drag, wet sail loading, ballast response, pitch stability and leeward helm against sailing data. Test luffing, tacking, flying a hull, jumping waves and pitchpoling.

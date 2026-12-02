@@ -58,6 +58,11 @@ host.join('b');guest.join('a');flush();
 assert.equal(host.host,true);
 assert.equal(guest.host,false);
 assert.equal(guest.hasWildlife,false);
+assert.equal(host.peerPingMs('b'),undefined);
+host.tick(performance.now());flush();
+assert(Number.isFinite(host.peerPingMs('b')));
+assert.equal(host.peerPingMs('a'),undefined);
+assert.equal(host.peerPingMs('b',performance.now()+10000),undefined);
 
 assert.deepEqual(host.habitat.vessels,[]);
 assert.equal(guest.spawn('motorboat',1),undefined);

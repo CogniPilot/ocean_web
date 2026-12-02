@@ -1,5 +1,5 @@
 {
-  "name": "pelagic-peer-bundle",
+  "name": "ocean-web-peer-bundle",
   "version": "1.0.0",
   "scripts": {
     "build": "bash ../../scripts/build-trystero.sh && npm run build:lobby",

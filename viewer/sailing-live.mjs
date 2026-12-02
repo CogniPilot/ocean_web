@@ -2751,6 +2751,7 @@ async function run(saved=readReset(),carried){
   const ownsAnimal=()=>Boolean(animalId&&remote.npc.seat(animalId)===remote.npc.self);
   const animalLabel=a=>fleetModels[a.kind]+(a.id===a.kind?'':' '+a.id.split('-')[1]);
   const fleetRoster=$('fleetRoster'),fleetEntries=$('fleetEntries'),fleetCount=$('fleetCount');
+  const fleetPings=new Map();
   const nameplates=fleetNameplates(T,$('fleetNameplates'));
   let showNameplates=false,nameplateEntries=[];
   const fleetModels={...vesselNpcNames,whaler:'Boston Whaler 190',gull:'Herring gull',whale:'Humpback whale',shark:'Great white shark',manta:'Manta ray',diver:'Scuba diver',microduck:'MicroDuck'};
@@ -2899,7 +2900,7 @@ async function run(saved=readReset(),carried){
       const kind=hosted?.kind??peer.controlPolicy?.[0]??peer.model;
       const peerPolicy=peer.controlPolicy?.[0]===kind?peer.controlPolicy?.[1]:undefined;
       const action=remote.npc.canKick(peer.id)?moderate('Kick','peer-'+peer.id,()=>remote.npc.kick(peer.id)):undefined;
-      const row=[peer.name,fleetModel(kind,peer.id),peer.penalty?'Flag · '+turnCount(peer.penalty):hpFor(peer.id),owner===peer.id,peerPolicy??'Policy unavailable',undefined,action];
+      const row=[peer.name,fleetModel(kind,peer.id),peer.penalty?'Flag · '+turnCount(peer.penalty):hpFor(peer.id),owner===peer.id,peerPolicy??'Policy unavailable',undefined,action,peer.id];
       players.push(row);
       addNameplate('peer:'+peer.id,kind,row,at=>hosted?visitors.cameraSubject(hosted.id):remote.nameplateSubject(peer.id,kind,at));
     }
@@ -2913,16 +2914,23 @@ async function run(saved=readReset(),carried){
     }
     nameplateEntries=entries;
     const rows=[...players,...npcs],signature=JSON.stringify(rows);
-    if(signature===fleetSignature)return;
+    if(signature===fleetSignature){updateFleetPings(now);return;}
     fleetSignature=signature;
     fleetCount.textContent=rows.length;
-    fleetEntries.replaceChildren(...rows.map(([name,model,progress,host,policy,id,action])=>{
+    fleetPings.clear();
+    fleetEntries.replaceChildren(...rows.map(([name,model,progress,host,policy,id,action,peerId])=>{
       const row=document.createElement('tr'),participant=row.insertCell();
       participant.textContent=name;
       if(host){
         const label=document.createElement('small');
         label.textContent='Host';
         participant.append(label);
+      }
+      if(peerId){
+        const label=document.createElement('small');
+        label.title='Round-trip time from this browser';
+        participant.append(label);
+        fleetPings.set(peerId,label);
       }
       const cell=row.insertCell();
       cell.textContent=model;
@@ -2957,6 +2965,14 @@ async function run(saved=readReset(),carried){
       }
       return row;
     }));
+    updateFleetPings(now);
+  }
+  function updateFleetPings(now){
+    for(const [id,label] of fleetPings){
+      const ping=remote.npc.peerPingMs(id,now);
+      const text=ping===undefined?'':`Ping ${ping<1?'<1':Math.round(ping)} ms`;
+      if(label.textContent!==text)label.textContent=text;
+    }
   }
   function removeLocalDuck(id,duck){
     if(!remote.npc.host||duck===microduck||localDucks.get(id)!==duck)return false;

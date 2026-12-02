@@ -19,6 +19,7 @@ export const npcVesselLimit=5;
 export const npcGullLimit=6;
 export const npcAnimalLimit=10;
 const legacyFishCount=36,fishCount=72;
+const pingInterval=2500;
 
 // The elected or appointed host runs the NPCs and owns room weather.
 // RTTs use local monotonic clocks. Comparing two links needs at least three players.
@@ -374,8 +375,10 @@ export function npcRoom(){
             m.rtt=Number.isFinite(data.rtt)&&data.rtt>=0?data.rtt:undefined;
             send({type:'pong',round:data.round},peerId);elect();
           }else if(data.type==='pong'&&data.round===pingRound&&m.round!==pingRound){
-            m.round=pingRound;m.samples.push(performance.now()-issued);
+            m.round=pingRound;m.lastPong=performance.now();
+            m.samples.push(m.lastPong-issued);
             if(m.samples.length>5)m.samples.shift();
+            m.ping=m.samples.slice().sort((a,b)=>a-b)[Math.floor(m.samples.length/2)];
           }
           return;
         }
@@ -386,13 +389,17 @@ export function npcRoom(){
       };
     },
     tick(now){
-      if(!members.size||now-lastPing<2500)return;
+      if(!members.size||now-lastPing<pingInterval)return;
       const samples=[...members.values()].filter(m=>m.samples.length>=3)
-        .map(m=>m.samples.slice().sort((a,b)=>a-b)[Math.floor(m.samples.length/2)]).sort((a,b)=>a-b);
+        .map(m=>m.ping).sort((a,b)=>a-b);
       // Use the lower median. One bad connection should not disqualify both endpoints.
       localRtt=samples.length>=2?samples[Math.floor((samples.length-1)/2)]:undefined;
       issued=performance.now();lastPing=now;pingRound++;
       send({type:'ping',round:pingRound,rtt:localRtt??null,host:appointed,hostRevision});elect();
+    },
+    peerPingMs(id,now=performance.now()){
+      const member=members.get(id);
+      if(member&&now-member.lastPong<4*pingInterval)return member.ping;
     },
     join:hello,leave(id){
       if(excluded.has(id))return;
