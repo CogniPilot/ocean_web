@@ -48,6 +48,8 @@ patch('core/dist/peer.mjs',[
    '...rtcConfig,\n\t\ticeServers: (rtcConfig?.iceServers ?? defaultIceServers).concat(turnConfig ?? [])']
 ]);
 patch('core/dist/utils.mjs',[
+  ['const selfId = genId(20);',
+   'import {fleetPeerId} from "../fleet-identity.mjs";\nconst selfId = fleetPeerId(() => genId(20));'],
   ['let didOpen = false;', 'let didOpen = false;\n\tlet disposed = false;\n\tlet retryTimer;'],
   ['const init = () => {\n\t\tisReconnectPending = false;',
    'const init = () => {\n\t\tif (disposed) return;\n\t\tisReconnectPending = false;'],
@@ -67,5 +69,5 @@ for(const strategy of ['nostr','torrent']){
 writeFileSync(work+'/entry.mjs',readFileSync('tools/peers/entry.mjs'));
 writeFileSync(work+'/torrent.mjs',"export {joinRoom,selfId,getRelaySockets,closeRelaySockets} from '@trystero-p2p/torrent';\n");
 JS
-"$work/node_modules/.bin/esbuild" "$work/entry.mjs" --bundle --minify --format=esm --outfile=viewer/vendor/trystero.mjs
-"$work/node_modules/.bin/esbuild" "$work/torrent.mjs" --bundle --minify --format=esm --outfile=viewer/vendor/trystero-torrent.mjs
+"$work/node_modules/.bin/esbuild" "$work/entry.mjs" --bundle --minify --format=esm --external:../fleet-identity.mjs --outfile=viewer/vendor/trystero.mjs
+"$work/node_modules/.bin/esbuild" "$work/torrent.mjs" --bundle --minify --format=esm --external:../fleet-identity.mjs --outfile=viewer/vendor/trystero-torrent.mjs

@@ -17,7 +17,7 @@ int read_batch(unsigned count,unsigned n) {
     return fmi3GetFloat64(instance,references,count,values,n);
 }
 int create_instance(const char *token) {
-    instance=fmi3InstantiateCoSimulation("pelagic",token,NULL,false,false,false,false,NULL,0,NULL,NULL,NULL);
+    instance=fmi3InstantiateCoSimulation("ocean_web",token,NULL,false,false,false,false,NULL,0,NULL,NULL,NULL);
     return instance ? fmi3EnterInitializationMode(instance,false,0,0,false,0) : fmi3Error;
 }
 int initialize(void) {return fmi3ExitInitializationMode(instance);}

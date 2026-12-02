@@ -27,6 +27,9 @@ async function verifyOfflineCopy(archiveUrl){
       document.querySelector('#startupScreen')?.hidden&&Number(document.body.dataset.simTime)>0&&
       document.querySelector('#online')?.textContent.includes('2 online')&&Number(document.body.dataset.visiblePeers)>0,
     null,{timeout:90000})));
+    await Promise.all(pages.map(page=>page.waitForFunction(()=>
+      Array.from(document.querySelectorAll('#fleetEntries td:first-child small'))
+        .some(label=>/^Ping (?:<1|\d+) ms$/.test(label.textContent)),null,{timeout:30000})));
     console.log('The extracted archive ran the Hobie physics and exchanged gameplay over BroadcastChannel with no external requests.');
   }finally{await browser.close();}
 }
@@ -35,7 +38,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
   const {fleetRelays}=await import('../viewer/fleet-directory.mjs');
   const replacementUrl='wss://community.example.invalid/ocean';
   const reachable=replacement?replacementUrl:new URL(fleetRelays.at(-1)).href;
-  const modules=new Set(['/fleet-room.mjs','/fleet-directory.mjs','/fleet-network.mjs',
+  const modules=new Set(['/fleet-room.mjs','/fleet-directory.mjs','/fleet-network.mjs','/fleet-identity.mjs',
     '/vendor/trystero.mjs','/vendor/trystero-torrent.mjs','/vendor/names.js']);
   const turn=turnUrl?{urls:[turnUrl],username:'fleet-test',credential:'fleet-test-password'}:null;
   const server=createServer(async(req,res)=>{
@@ -165,6 +168,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       const {fleetNetwork,fleetTurnLoader,fleetSignaling}=await import('/fleet-network.mjs');
       const config=fleetNetwork();
       const transport=await fleetSignaling(config);
+      window.fleetId=transport.selfId;
       const directory=new AbortController();
       if(config.signaling!=='torrent'&&fleetHost){
         observeDirectory({signal:directory.signal,getFleet:()=>({id,name,count:1})});
@@ -194,6 +198,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
         loadTurnServers
       },channel,
         {onJoinError({error}){window.joinErrors.push(String(error));}});
+      window.addEventListener('pagehide',()=>{void fleet.leave();},{once:true});
       window.peers=new Set();
       fleet.onPeerJoin=id=>{peers.add(id);window.handshakeMs=performance.now()-handshakeStarted;};
       fleet.onPeerLeave=id=>peers.delete(id);
@@ -215,13 +220,33 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     assert.deepEqual(await first.evaluate(()=>received),[[4,5,6]]);
     assert.deepEqual(await second.evaluate(()=>received),[[1,2,3]]);
     const connectedMs=Math.round(await second.evaluate(()=>handshakeMs));
+    if(replacement&&!hasTurn){
+      const originalId=await second.evaluate(()=>fleetId);
+      const alternateId=await second.evaluate(async()=>(await import('/vendor/trystero-torrent.mjs')).selfId);
+      assert.equal(alternateId,originalId,'Both discovery providers use the same identity');
+      const popupPromise=second.waitForEvent('popup');
+      await second.evaluate(()=>{window.open(location.href);});
+      const popup=await popupPromise;
+      try{
+        assert.notEqual(await popup.evaluate(async()=>(await import('/vendor/trystero.mjs')).selfId),
+          originalId,'A new tab opened by a player gets its own identity');
+      }finally{await popup.close();}
+      await second.reload();
+      await joinRoom(second,false);
+      assert.equal(await second.evaluate(()=>fleetId),originalId,'Reload keeps the player identity');
+      await second.waitForFunction(()=>peers.size===1,null,{timeout:30000});
+      await second.evaluate(()=>pose.send(Uint8Array.of(6,5,4)));
+      await first.waitForFunction(()=>received.at(-1)?.[0]===6);
+      assert.deepEqual(await first.evaluate(()=>[...peers]),[originalId]);
+      console.log('Reloaded a WebRTC peer and exchanged snapshots under its original ID.');
+    }
     if(!tracker){
       for(const socket of relay.clients)socket.terminate();
       relay.close();
       await first.waitForFunction(async()=>!(await fleet.diagnostics()).relays.some(relay=>relay.open));
       await first.evaluate(()=>pose.send(Uint8Array.of(7,8,9)));
-      await second.waitForFunction(()=>received.length===2);
-      assert.deepEqual(await second.evaluate(()=>received[1]),[7,8,9]);
+      await second.waitForFunction(()=>received.at(-1)?.[0]===7);
+      assert.deepEqual(await second.evaluate(()=>received.at(-1)),[7,8,9]);
     }
     if(hasTurn)await Promise.all([first,second].map(page=>page.waitForFunction(async useRelay=>{
       for(const pc of testConnections.filter(pc=>pc.connectionState==='connected')){

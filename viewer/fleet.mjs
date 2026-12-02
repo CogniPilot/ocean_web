@@ -24,6 +24,8 @@ const packetFloats=sailFloats+16; // two presence flags and two xyz/xyzw poses
 const dronePoseFloats=13,poseFormat=2;
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000;
+// Deployed copies use this wire identifier to discover the same rooms.
+const fleetAppId='pelagic-sailing-v1';
 
 // Sailboats keep the full rig snapshot format. A rigid vehicle needs only
 // its kind, sender time, position and orientation.
@@ -387,7 +389,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const relays=network.signaling==='torrent'?network.torrentTrackers:network.discoveryRelays;
     const settings=options.endpoint?{...network,turnProviders:[...network.turnProviders,options.endpoint]}:network;
     const turn=fleetTurnLoader(settings,options.servers,signal);
-    const config={appId:'pelagic-sailing-v1',relayConfig:{urls:relays},
+    const config={appId:fleetAppId,relayConfig:{urls:relays},
       rtcConfig:{iceServers:network.stunServers.map(urls=>({urls}))}};
     const start=()=>{
       if(!room&&!signal?.aborted&&isCurrent?.()!==false)startRoom(transport,name,network,channel,config,turn,locked);
