@@ -200,13 +200,20 @@ export function physicsView(T,canvas,status,viewport,select,signal){
         drawCable(path,offset,3,frame,names[i],colors.stay,rigLead.set(0,0,0));
       }
       if(rig.bridle){
-        const {hub,eyes}=rig.bridle;
+        const {hub,eyes,streamers,streamerLength}=rig.bridle;
         ink.strokeStyle=colors.stay;ink.lineWidth=1.5;ink.beginPath();
         for(const eye of eyes)segment(a.fromArray(eye),hub,frame);
         segment(hub,a.fromArray(rig.stayPaths,18),frame);
         if(rig.forestayPath)segment(a.fromArray(rig.stayPaths,18),b.fromArray(rig.forestayPath),frame);
         ink.stroke();
         label(hub,frame,'Bow bridle',colors.stay);
+        for(const [i,streamer] of streamers.entries())if(streamer.visible){
+          const color=i===0?'#ff828c':'#85f0a0';
+          a.set(0,0,0);b.set(streamerLength,0,0);
+          ink.beginPath();segment(a,b,streamer);ink.strokeStyle=color;ink.lineWidth=1.5;ink.stroke();
+          dot(a,streamer,color,2.2);
+          if(namesVisible)label(a,streamer,streamer.name,color);
+        }
       }
       if(rig.forestayPath&&rig.forestayCordAnchor){
         drawSpring(rig.forestayCordAnchor,a.fromArray(rig.forestayPath),frame,'Forestay take-up spring',colors.batten);

@@ -1,6 +1,6 @@
 import {loadInstance} from '../fmi3/instance.mjs';
 
-const links=5,hinges=links+1,faceCount=12,frameStride=12,stateStride=2*hinges*3;
+const links=2,hinges=links+1,faceCount=12,frameStride=12,stateStride=2*hinges*3;
 let physics,loading;
 
 export function sailTelltales(T){

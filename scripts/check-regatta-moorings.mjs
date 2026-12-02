@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
-import {raceCoursePoints,raceGateEnds,raceTarget} from '../viewer/regatta.mjs';
+import {raceCoursePoints,raceGateEnds,raceTargetPoint} from '../viewer/regatta.mjs';
+import {compassWaypoint} from '../viewer/compass.mjs';
 const read=async url=>new Response(await readFile(url));
+const compass=await loadInstance('CompassTelemetry',{},read);
 const race=await loadInstance('Regatta',{windBearing:0},read);
 const anchors=race.get('anchorPosition'),lengths=race.get('rode'),layout=raceCoursePoints(race);
 const advance=steps=>{for(let i=0;i<steps;i++)race.advance(.05);};
@@ -33,7 +35,7 @@ const mast=race.get('committeeMastTop');
 const mastX=race.has('committeeMastX')?race.get('committeeMastX'):0;
 assert(Math.abs(mastSightEast-east-mastX*Math.cos(yaw)*Math.cos(pitch)-mast*(-Math.cos(yaw)*Math.sin(pitch)*Math.cos(roll)+Math.sin(yaw)*Math.sin(roll)))<1e-6);
 assert(Math.abs(mastSightNorth-north-mastX*Math.sin(yaw)*Math.cos(pitch)-mast*(-Math.sin(yaw)*Math.sin(pitch)*Math.cos(roll)-Math.cos(yaw)*Math.sin(roll)))<1e-6);
-assert.equal(raceTarget(race,1,(mastSightEast+pinSightEast)/2,(mastSightNorth+pinSightNorth)/2),null);
+assert.equal(compassWaypoint(compass,[(mastSightEast+pinSightEast)/2,(mastSightNorth+pinSightNorth)/2],raceTargetPoint(race,1)),null);
 race.set('landingReaction',[1000,0,0,0,0,900]);
 advance(5);
 assert(race.get('deckState')[6]>ve+.07&&race.get('deckState')[11]>.02,

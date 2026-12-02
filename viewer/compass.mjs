@@ -10,7 +10,7 @@ export function raceClock(stage,next,elapsed,heatAge,early=false,roomHeat=false)
   return {phase:early?'Return behind line':'',next:'Starts in '+countdown};
 }
 
-export function raceGroundTrack(){
+export function raceGroundTrack(model){
   let key,last,speed;
   return (id,position,time,current)=>{
     if(key!==id||!position||!Number.isFinite(time)||!last||time<last.time){
@@ -18,10 +18,10 @@ export function raceGroundTrack(){
     }
     if(position&&Number.isFinite(time)&&(!last||time>last.time)){
       if(last){
-        const dt=time-last.time,dx=position[0]-last.x,dy=position[1]-last.y;
-        const dz=current?(position[2]??0)-last.z:0;
-        speed=Math.hypot(dx,dy,dz)<=12+80*Math.min(dt,.5)?Math.hypot(
-          dx/dt-(current?.[0]??0),dy/dt-(current?.[1]??0),dz/dt-(current?.[2]??0)):undefined;
+        model.set('track',[last.x,last.y,current?last.z:0,position[0],position[1],current?position[2]??0:0,
+          time-last.time,current?.[0]??0,current?.[1]??0,current?.[2]??0]);
+        const value=model.get('trackedSpeed');
+        speed=value>=0?value:undefined;
       }
       last={x:position[0],y:position[1],z:position[2]??0,time};
     }
@@ -29,19 +29,35 @@ export function raceGroundTrack(){
   };
 }
 
-export function drawRaceDial(canvas,{heading,boatSpeed,trueWind,cupSpeed,vane,pointer,noGo,target,detailed=false,
-  timing,speedLabel='Boat speed',flow,drone=false}){
+export function compassReading(model,{heading,trueWind,cupSpeed,vane,flow,noGo}){
+  model.set('heading',heading);
+  model.set('wind',trueWind?[1,trueWind[0],trueWind[1]]:[0,0,0]);
+  model.set('vane',[Number.isFinite(cupSpeed)?cupSpeed:-1,vane??0]);
+  model.set('current',flow?[1,flow[0],flow[1]]:[0,0,0]);
+  model.set('noGo',Number.isFinite(noGo)?noGo:-1);
+  const [bearing,trueSpeed,trueFrom,apparentSpeed,apparentFrom,inside,currentSpeed,currentBearing,hasWind]=model.get('readout');
+  return {bearing,trueSpeed,sector:trueSpeed>.01?trueFrom:null,apparentSpeed,
+    apparentFrom:apparentSpeed>.01?apparentFrom:null,inside:Boolean(inside),currentSpeed,currentBearing,hasWind:Boolean(hasWind)};
+}
+
+const bearingText=degrees=>String(degrees).padStart(3,'0')+'°';
+export function compassWaypoint(model,racer,target){
+  if(!target||!racer||![racer[0],racer[1],target.x,target.y].every(Number.isFinite))return null;
+  model.set('waypoint',[racer[0],racer[1],target.x,target.y]);
+  const [range,angle,degrees]=model.get('navigation');
+  return range<.01?null:{label:target.label,range,angle,bearing:bearingText(degrees)+'T'};
+}
+
+const marks=Array.from({length:36},(_,i)=>{
+  const major=i%3===0,a=i*Math.PI/18;
+  return {major,sine:Math.sin(a),cosine:Math.cos(a),cardinal:{0:'N',9:'E',18:'S',27:'W'}[i],label:String(i*10)};
+});
+export function drawRaceDial(canvas,{heading,boatSpeed,reading,pointer,noGo,target,detailed=false,
+  timing,speedLabel='Boat speed',drone=false}){
   const ctx=canvas.getContext('2d');
   const centerX=51,centerY=48,r=39;
-  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-  const trueSpeed=trueWind?Math.hypot(trueWind[0],trueWind[1]):0;
-  // The environmental vector points downwind in east/north. The vane points
-  // upwind in hull axes, counterclockwise from the bow (positive to port).
-  const sector=trueSpeed>.01?wrap(heading-Math.atan2(-trueWind[1],-trueWind[0])):null;
-  const apparentFrom=cupSpeed>.01?wrap(-vane):null;
+  const {bearing,trueSpeed,sector,apparentSpeed,apparentFrom,inside,currentSpeed,currentBearing,hasWind}=reading;
   const selectedFrom=pointer==='apparent'?apparentFrom:sector;
-  const inside=sector!==null&&Math.abs(sector)<=noGo;
-  const compass=a=>String(((Math.round(90-a*180/Math.PI)%360)+360)%360).padStart(3,'0')+'°';
   if(canvas.height!==192)canvas.height=192;
   ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,274,132);
   ctx.save();ctx.translate(centerX,centerY);
@@ -64,18 +80,21 @@ export function drawRaceDial(canvas,{heading,boatSpeed,trueWind,cupSpeed,vane,po
   }
   // True compass card rotates beneath a fixed bow index.
   const bowBearing=Math.PI/2-heading;
-  ctx.textAlign='center';ctx.textBaseline='middle';
-  for(let i=0;i<72;i+=2){
-    const a=i*Math.PI/36-bowBearing,major=i%6===0;
+  const c=Math.cos(bowBearing),s=Math.sin(bowBearing);
+  for(const major of [false,true]){
     ctx.strokeStyle=major?'#d2e4e8':'#77949c';ctx.lineWidth=major?1.5:1;
-    ctx.beginPath();ctx.moveTo((r-1)*Math.sin(a),-(r-1)*Math.cos(a));
-    ctx.lineTo((r-(major?7:3))*Math.sin(a),-(r-(major?7:3))*Math.cos(a));ctx.stroke();
-    if(major){
-      ctx.fillStyle=i===0?'#ffc46e':'#e2eff0';
-      ctx.font='bold 10px monospace';
-      const cardinal={0:'N',18:'E',36:'S',54:'W'}[i];
-      if(cardinal||detailed)ctx.fillText(cardinal||String(i*5),(r-15)*Math.sin(a),-(r-15)*Math.cos(a));
+    ctx.beginPath();
+    for(const m of marks)if(m.major===major){
+      const x=m.sine*c-m.cosine*s,y=-(m.cosine*c+m.sine*s);
+      ctx.moveTo((r-1)*x,(r-1)*y);ctx.lineTo((r-(major?7:3))*x,(r-(major?7:3))*y);
     }
+    ctx.stroke();
+  }
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font='bold 10px monospace';
+  for(const {major,sine,cosine,cardinal,label} of marks)if(major&&(cardinal||detailed)){
+    ctx.fillStyle=cardinal==='N'?'#ffc46e':'#e2eff0';
+    ctx.fillText(cardinal||label,(r-15)*(sine*c-cosine*s),-(r-15)*(cosine*c+sine*s));
   }
   ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-r+2);
   ctx.lineTo(-4,-r-7);ctx.lineTo(4,-r-7);ctx.closePath();ctx.fill();
@@ -94,7 +113,7 @@ export function drawRaceDial(canvas,{heading,boatSpeed,trueWind,cupSpeed,vane,po
   }
   const knots=speed=>(speed*1.94384449).toFixed(1)+' kn';
   text(speedLabel+'  '+(Number.isFinite(boatSpeed)?knots(boatSpeed):'—'),98,14,'#fff','bold 13px system-ui');
-  if(detailed)text(compass(heading)+'T',271,14,'#e2eff0','bold 12px system-ui','right');
+  if(detailed)text(bearingText(bearing)+'T',271,14,'#e2eff0','bold 12px system-ui','right');
   function windRow(label,speed,angle,y,selected){
     const degrees=angle===null?null:Math.round(Math.abs(angle)*180/Math.PI);
     const side=angle<0?'port':'starboard';
@@ -110,12 +129,12 @@ export function drawRaceDial(canvas,{heading,boatSpeed,trueWind,cupSpeed,vane,po
     return label+' wind '+knots(speed)+from+'.';
   }
   let windText='';
-  if(trueWind)windText=windRow(drone?'Est. true':'True',trueSpeed,sector,28,pointer!=='apparent');
+  if(hasWind)windText=windRow(drone?'Est. true':'True',trueSpeed,sector,28,pointer!=='apparent');
   else if(drone)text('Wind estimate pending',98,32,'#c9dfe1','11px system-ui');
-  if(Number.isFinite(cupSpeed))windText+=' '+windRow('Apparent',cupSpeed,apparentFrom,42,pointer==='apparent');
-  if(flow){
-    const speed=Math.hypot(flow[0],flow[1]),direction=speed>.005?compass(Math.atan2(flow[1],flow[0]))+'T':'—';
-    const current='Current to '+direction+'  '+speed.toFixed(1)+' m/s';
+  if(apparentSpeed>=0)windText+=' '+windRow('Apparent',apparentSpeed,apparentFrom,42,pointer==='apparent');
+  if(currentSpeed>=0){
+    const direction=currentBearing>=0?bearingText(currentBearing)+'T':'—';
+    const current='Current to '+direction+'  '+currentSpeed.toFixed(1)+' m/s';
     text(current,98,45,'#71dce4','11px system-ui');windText+=' '+current+'.';
   }
   if(target)text(target.label+'  '+target.bearing+'  '+Math.round(target.range)+' m',98,61,targetColor,'bold 12px system-ui');
@@ -124,7 +143,8 @@ export function drawRaceDial(canvas,{heading,boatSpeed,trueWind,cupSpeed,vane,po
     text(timing.next,98,timing.phase?92:80,'#a5e5e0','bold 12px system-ui');
   }
   const noGoText=sector===null||!Number.isFinite(noGo)?'':inside?' Heading inside the no-go sector.':' Heading clear of the no-go sector.';
-  canvas.setAttribute('aria-label','Heading '+compass(heading)+' true. '+(Number.isFinite(boatSpeed)?'Speed over ground '+knots(boatSpeed)+'. ':'')+windText+noGoText+
+  const aria='Heading '+bearingText(bearing)+' true. '+(Number.isFinite(boatSpeed)?'Speed over ground '+knots(boatSpeed)+'. ':'')+windText+noGoText+
     (target?' '+target.label+' bearing '+target.bearing+', '+Math.round(target.range)+' metres.':'')+
-    (timing?' '+[timing.phase,timing.next].filter(Boolean).join('. ')+'.':''));
+    (timing?' '+[timing.phase,timing.next].filter(Boolean).join('. ')+'.':'');
+  if(canvas.getAttribute('aria-label')!==aria)canvas.setAttribute('aria-label',aria);
 }

@@ -293,13 +293,13 @@ function reefFish(T,group,terrain,mobile,webgl2,signal,fishSchools,isCollisionVi
   const pose=new T.Object3D(),lastEye=new T.Vector3(Infinity,Infinity,Infinity);
   let load,overlay,disposed=false,stamp=-Infinity;
   const loadRadius=mobile?23:32,viewRadius=mobile?13:19;
-  function addShoal(cx,cy,species,count,rise){
+  function addShoal(cx,cy,species,count,rise,orbit=[2.45,1.28]){
     const members=[];
     for(let k=0;k<count;k++)members.push({
       along:random()*2.8-1.4,cross:random()*.9-.45,up:.45+random()*.55,
       scale:.86+.35*random(),offset:random()*Math.PI*2
     });
-    shoals.push({cx,cy,members,species,rise,offset:random()*Math.PI*2,speed:.16+random()*.14});
+    shoals.push({cx,cy,members,species,rise,orbit,offset:random()*Math.PI*2,speed:.16+random()*.14});
   }
   for(const [index,[cx,cy]] of patches.entries()){
     if(index%3!==2)addShoal(cx,cy,index%2,7);
@@ -387,23 +387,15 @@ function reefFish(T,group,terrain,mobile,webgl2,signal,fishSchools,isCollisionVi
       if(wreck&&(eye.z>=0||wreckCount>=(mobile?32:72)))continue;
       const ex=eye.x-terrain.center[0]-s.cx,ey=eye.y-terrain.center[1]-s.cy;
       if(ex*ex+ey*ey>(viewRadius+5)**2)continue;
-      const angle=time*s.speed+s.offset,dx=2.45*Math.cos(angle),dy=1.28*Math.sin(angle);
-      const yaw=Math.atan2(1.28*Math.cos(angle),-2.45*Math.sin(angle));
-      const forwardX=Math.cos(yaw),forwardY=Math.sin(yaw);
       const batch=batches[s.species];
       if(!batch)continue;
       const packet=fishSchools?.reef(id,time);
+      if(!packet)continue;
       const visibleCount=mobile?(wreck?8:4):s.members.length;
       for(let j=0;j<visibleCount;j++){
         const fish=s.members[j];
-        const lane=fish.cross+.11*Math.sin(1.2*time+fish.offset);
-        const observed=packet?fishSchools.position(packet,j):null;
-        const x=observed?observed[0]-terrain.center[0]:s.cx+dx+fish.along*forwardX-lane*forwardY;
-        const y=observed?observed[1]-terrain.center[1]:s.cy+dy+fish.along*forwardY+lane*forwardX;
-        const bed=terrain.height(x,y),heading=observed?observed[3]:yaw;
-        const worldX=terrain.center[0]+x,worldY=terrain.center[1]+y;
-        const z=observed?observed[2]:Math.max(obstacles.top(worldX,worldY,.29)+.13,
-          Math.min(-.9,bed+(s.rise??0)+fish.up+.22*Math.sin(.6*time+fish.offset)+.32));
+        const [worldX,worldY,z,heading]=fishSchools.position(packet,j);
+        const x=worldX-terrain.center[0],y=worldY-terrain.center[1],bed=terrain.height(x,y);
         if(z<bed+.15||Math.hypot(eye.x-worldX,eye.y-worldY,eye.z-z)>viewRadius)continue;
         if(!webgl2&&batch.count===batch.root.children.length)continue;
         const f=webgl2?pose:batch.root.children[batch.count];
@@ -411,7 +403,7 @@ function reefFish(T,group,terrain,mobile,webgl2,signal,fishSchools,isCollisionVi
         const ahead=terrain.height(x+.16*Math.cos(heading),y+.16*Math.sin(heading));
         f.rotation.set(0,-Math.atan((ahead-bed)/.16)*.58,heading,'ZYX');f.scale.setScalar(fish.scale);
         if(overlay)overlay.add(worldX,worldY,z,heading,fish.contactShape??=fishBodyShape(s.species,fish.scale));
-        const stroke=packet&&fishSchools.stroke?.(packet,j);
+        const stroke=fishSchools.stroke(packet,j);
         const frame=stroke?stroke[0]:(time*8/batch.cycle+fish.offset*4/Math.PI)%8;
         const gain=stroke?stroke[1]/(fish.scale*batch.geometry.userData.tailExcursion):1;
         const rate=stroke?stroke[2]:8/batch.cycle;

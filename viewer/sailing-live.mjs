@@ -36,11 +36,11 @@ import {sailPanelFields,readSailPanels} from './board/sail-battens.mjs';
 import {bowFoamGrid,cruiserBowLength} from './bow-grid.mjs';
 import {viewport as piccardPort,piccardScale} from './piccard-geometry.mjs';
 import {waterCamera} from "./waterline.mjs";
-import {drawRaceDial,raceClock,raceGroundTrack} from './compass.mjs';
+import {compassReading,compassWaypoint,drawRaceDial,raceClock,raceGroundTrack} from './compass.mjs';
 import {forceDisplay,firstPersonInstruments} from './instrumentation.mjs?hud=2';
 import {mastCamera} from "./mast-camera.mjs";
 import {cameraCones} from './camera-cones.mjs';
-import {classicBuoyFrameSize,courseScene,raceBuoyFrameSize,raceBuoyPositions,raceCourseFrame,raceCourseNotice,raceCoursePoints,raceGateEnds,raceAudio,underwaterMix,raceTarget,surfaceSlap} from "./regatta.mjs";
+import {classicBuoyFrameSize,courseScene,raceBuoyFrameSize,raceBuoyPositions,raceCourseFrame,raceCourseNotice,raceCoursePoints,raceGateEnds,raceAudio,underwaterMix,raceTargetPoint,surfaceSlap} from "./regatta.mjs";
 import {courseExamples,courseInputs,courseMarkName,describeRaceCourse,formatRaceCourse,parseRaceCourse} from './race-course.mjs';
 import {sha256Hex} from './vendor/sha256.mjs';
 import {raceRules} from './race-rules.mjs';
@@ -329,7 +329,7 @@ async function run(saved=readReset(),carried){
       })):loadInstance(vessel,inputs)),
     hasBoat?loadVehicleShell(cat?'hobie-hulls':'sloop-hull'):null,
     hasSub?Promise.all([import('./submarine.mjs?hud=2'),loadVehicleShell('survey-pressure-housing')]):null,
-    loadVehicleShell('boston-whaler-190'),
+    loadInstance('CompassTelemetry',{}),loadVehicleShell('boston-whaler-190'),
     preloadCruiserWindshield().catch(error=>console.warn('Cruiser windshield asset',error))
   ]);
   const renderer=new T.WebGLRenderer({canvas:$('view'),antialias:true});
@@ -341,7 +341,7 @@ async function run(saved=readReset(),carried){
   const island=coast(T,scene,vehicleShell('island/harbor-island'),renderer.capabilities.isWebGL2 || renderer.extensions.has('ANGLE_instanced_arrays'));
   cleanup(()=>{island.userData.terrainTextures.dispose();island.userData.bed.texture.dispose();island.userData.sand.geometry.dispose();});
   island.traverse(showInLowWaterCapture);
-  const [simulation,,subAssets]=await simulationReady;
+  const [simulation,,subAssets,compass]=await simulationReady;
   reportStartup('Preparing graphics',.72);
   const world=mode?simulation:null;
   if(mode==='motorboat')cruiserRuntime.world=world;
@@ -5171,7 +5171,7 @@ async function run(saved=readReset(),carried){
       }
     }
   }
-  const groundSpeed=raceGroundTrack();
+  const groundSpeed=raceGroundTrack(compass);
   let physicsTimer,courseTarget,courseDial,drawDeadline,appliedRaceStart=0;
   let firstWarmFrame,lastWarmFrame;
   const warmIntervals=[];
@@ -5320,7 +5320,7 @@ async function run(saved=readReset(),carried){
         const policyName=sharkRacer?sharkController.selectedOptions[0]?.text:undefined;
         const identity=[roomScope,scoreEpoch,animalId??raceClass,controlled,start,sharkRacer?sharkController.value:'',courseKey].join('/');
         const separate=Boolean(animalId||sub?.active||drone?.active&&mode!=='flight');
-        let racer,trajectoryTime,heading,speed,droneNav,swimmerPosition;
+        let racer,trajectoryTime,heading,speed,velocity,droneNav,swimmerPosition;
         if(animalId){
           const frame=visitors.frame(animalId),offset=flyingGull()?0:raceClass==='whale'?17:['manta','diver'].includes(raceClass)?1:9;
           if(frame){
@@ -5331,16 +5331,17 @@ async function run(saved=readReset(),carried){
           }
         }else if(sub?.active){
           const frame=sub.frame;racer=frame?.position;trajectoryTime=frame?.time;
-          if(frame?.q){const [w,x,y,z]=frame.q;heading=Math.atan2(2*(w*z+x*y),1-2*(y*y+z*z));}
+          if(frame?.q){compass.set('quaternion',frame.q);heading=compass.get('attitudeHeading');}
         }
         else if(drone?.active){
-          racer=drone.position;droneNav=drone.instruments(true);heading=droneNav.yaw;speed=droneNav.speed;
+          racer=drone.position;droneNav=drone.instruments(true);heading=droneNav.yaw;velocity=droneNav.velocity.slice(0,2);
         }else if(motor||tender){
           racer=world.get('boatPose');heading=racer[5];speed=world.get('engine')[1];
         }else if(model){
           const [east,north,yaw,ve,vn]=model.getMany(['east','north','heading','ve','vn']);
-          racer=[east,north];heading=yaw;speed=Math.hypot(ve,vn);
+          racer=[east,north];heading=yaw;velocity=[ve,vn];
         }
+        if(velocity){compass.set('velocity',velocity);speed=compass.get('speed');}
         const scorer=separate?roleRace.sample(identity,controlled?racer:null,sceneryTime,utc,start,
           ()=>raceCoursePoints(race),trajectoryTime,()=>raceGateEnds(race),raceDefinition?()=>{
             const frame=raceCourseFrame(race,{following:true});
@@ -5389,7 +5390,8 @@ async function run(saved=readReset(),carried){
         const lastLap=lastLaps.get(raceClass);
         let cue=!scorer?'Waiting for controlled position':scorer.has('earlyStart')&&scorer.get('earlyStart')?'Over early · Return behind the start line':
           ['Wait for start','Cross upwind','Mark 1','Mark 2','Cross finish downwind','Finished'][stage];
-        courseTarget=racer?raceTarget(race,stage,racer[0],racer[1],raceDefinition,scorer?.has('courseLeg')?scorer.get('courseLeg'):undefined):null;
+        courseTarget=racer?compassWaypoint(compass,racer,raceTargetPoint(race,stage,raceDefinition,
+          scorer?.has('courseLeg')?scorer.get('courseLeg'):undefined)):null;
         const waterFlow=swimmerPosition?sampleActorCurrents([swimmerPosition])?.[0]??[.2,.04,0]:undefined;
         const measured=groundSpeed(identity,swimmerPosition??racer,trajectoryTime??sceneryTime,waterFlow);
         courseDial=Number.isFinite(heading)?{heading,boatSpeed:speed??measured,droneNav,
@@ -5613,11 +5615,13 @@ async function run(saved=readReset(),carried){
               const frame=visitors.frame(animalId);
               if(frame)flow=sampleActorCurrents([frame.slice(1,4)])?.[0];
             }
-            drawRaceDial($('dial'),{...courseDial,target:courseTarget,
+            const reading=compassReading(compass,{heading:courseDial.heading,
               trueWind:sailing?(model.has('sailWind')?model.get('sailWind'):wind):courseDial.droneNav?.wind??(diver||sub?.active?wind:undefined),
               cupSpeed:sailing?model.get('cupSpeed'):undefined,vane:sailing?s[30]:undefined,
+              noGo:sailing?noGo:undefined,flow});
+            drawRaceDial($('dial'),{...courseDial,target:courseTarget,reading,
               pointer:sailing?compassWind.value:'true',noGo:sailing?noGo:undefined,
-              detailed:sailing&&compassDetails.checked,drone:Boolean(courseDial.droneNav),flow});
+              detailed:sailing&&compassDetails.checked,drone:Boolean(courseDial.droneNav)});
           }else{
             const dial=$('dial');dial.getContext('2d').clearRect(0,0,dial.width,dial.height);
             dial.setAttribute('aria-label','Waiting for racer position');

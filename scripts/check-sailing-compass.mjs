@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import {drawRaceDial,raceClock,raceGroundTrack} from '../viewer/compass.mjs';
+import {readFile} from 'node:fs/promises';
+import {loadInstance} from '../viewer/fmi3/instance.mjs';
+import {compassReading,drawRaceDial,raceClock,raceGroundTrack} from '../viewer/compass.mjs';
+
+const model=await loadInstance('CompassTelemetry',{},async url=>new Response(await readFile(url)));
 
 function render(data){
   const canvas={height:192},text=[],rotations=[];
@@ -9,7 +13,9 @@ function render(data){
   },{get:(obj,key)=>obj[key]??(()=>{})});
   canvas.getContext=()=>ctx;
   canvas.setAttribute=(_key,value)=>{canvas.label=value;};
-  drawRaceDial(canvas,{noGo:Math.PI/4,...data});
+  canvas.getAttribute=()=>canvas.label;
+  const input={noGo:Math.PI/4,...data};
+  drawRaceDial(canvas,{...input,reading:compassReading(model,input)});
   return {text,rotations,label:canvas.label};
 }
 const near=(a,b)=>assert(Math.abs(a-b)<1e-10);
@@ -59,7 +65,7 @@ assert.deepEqual(raceClock(1,264,0,36),{phase:'Start open · Race 0:36',next:'Ne
 assert.deepEqual(raceClock(0,264,0,36,false,true),{phase:'Current heat 0:36',next:'Next start 4:24'});
 assert.deepEqual(raceClock(3,256,344,44),{phase:'Leg 2/3 · Race 5:44',next:'Next start 4:16'});
 assert.deepEqual(raceClock(5,10,305,290),{phase:'Finished · 5:05',next:'Next start 0:10'});
-const ground=raceGroundTrack();
+const ground=raceGroundTrack(model);
 assert.equal(ground('a',[0,0],3),undefined);
 assert.equal(ground('a',[3,4],4),5);
 assert.equal(ground('a',[3,4],4),5);
