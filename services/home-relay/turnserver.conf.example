@@ -12,12 +12,9 @@ static-auth-secret=REPLACE_WITH_OCEAN_TURN_SECRET
 cert=/path/to/fullchain.pem
 pkey=/path/to/privkey.pem
 fingerprint
-no-tlsv1
-no-tlsv1_1
 no-dtls
-no-loopback-peers
 no-multicast-peers
-no-cli
+cli-ip=127.0.0.1
 user-quota=32
 total-quota=48
 # Bytes per second. Limit each allocation and the total server bandwidth.
