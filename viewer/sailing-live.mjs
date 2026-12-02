@@ -743,7 +743,7 @@ async function run(saved=readReset(),carried){
         row.append(label);
         position.forEach((value,axis)=>{
           const input=document.createElement('input');
-          input.type='number';input.step='any';input.value=value;input.style.width='6em';
+          input.type='number';input.step='any';input.value=value;input.style.width='min(6em, 21vw)';
           input.setAttribute('aria-label',name+(axis===0?' east':' north'));
           row.insertCell().append(input);
         });
