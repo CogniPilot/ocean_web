@@ -80,3 +80,42 @@ test('excluded peers cannot rejoin over either transport',t=>{
   assert.equal(closed,2);
   assert.deepEqual(events,[['join','b'],['receive','b'],['leave','b'],['join','c'],['receive','c']]);
 });
+
+test('bandwidth counts UTF-8 and binary payloads by action and actual route',async t=>{
+  let bus,now=100,receive;
+  t.mock.method(performance,'now',()=>now);
+  t.mock.method(globalThis,'BroadcastChannel',function(){
+    bus={postMessage(){},close(){}};
+    return bus;
+  });
+  const network={getPeers:()=>({}),reannounce(){},leave(){},makeAction(){
+    const action={async send(){}};
+    receive=(data,peerId)=>action.onMessage(data,{peerId});
+    return action;
+  }};
+  const room=joinFleetRoom({selfId:'a',joinRoom:()=>network},{appId:'test'},'metering');
+  t.after(()=>room.leave());
+  for(const id of ['b','c','d'])network.onPeerJoin(id);
+  bus.onmessage({data:{type:'hello',from:'b'}});
+  assert.equal((await room.diagnostics()).bandwidth,undefined);
+  room.measureBandwidth(true);
+  const action=room.makeAction('harbor-npcs',{latest:true});
+  action.onMessage=()=>{};
+  const snapshot={type:'harbor',name:'Café'};
+  const length=Buffer.byteLength(JSON.stringify(snapshot));
+  await action.send(snapshot);
+  receive(Uint8Array.of(1,2,3),'c');
+  bus.onmessage({data:{type:'data',from:'b',action:'harbor-npcs',data:snapshot}});
+  now+=2000;
+  const {bandwidth}=await room.diagnostics();
+  assert.deepEqual(bandwidth,{
+    seconds:2,webRTC:{sent:2*length,received:3},local:{sent:length,received:length},
+    actions:[
+      {name:'harbor-npcs:harbor',sent:3*length,received:length,sentMessages:3,receivedMessages:1},
+      {name:'harbor-npcs:school',sent:0,received:3,sentMessages:0,receivedMessages:1}
+    ]
+  });
+  room.measureBandwidth(false);
+  now+=2000;
+  assert.equal((await room.diagnostics()).bandwidth,undefined);
+});

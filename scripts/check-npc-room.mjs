@@ -359,3 +359,35 @@ peers.delete('a');raceGuest.leave('a');flush();
 assert.equal(raceGuest.host,true);
 assert.deepEqual(raceGuest.habitat.raceCourse,course);
 console.log('The fleet retained the host-defined course and countdown after host migration.');
+
+const schoolHost=npcRoom(),schoolGuest=npcRoom(),legacyGuest=npcRoom();
+const schoolA=channel('a'),schoolB=channel('b'),schoolC=channel('c');
+const sendLegacy=schoolC.send;
+schoolC.send=(data,options)=>{
+  if(data.type==='hello'){
+    data={...data};
+    delete data.schoolBinary;
+  }
+  return sendLegacy(data,options);
+};
+peers.clear();peers.set('a',schoolA);peers.set('b',schoolB);peers.set('c',schoolC);
+for(const [id,room,wire] of [['a',schoolHost,schoolA],['b',schoolGuest,schoolB],['c',legacyGuest,schoolC]])
+  room.connect(wire,id);
+for(const [id,room] of [['a',schoolHost],['b',schoolGuest],['c',legacyGuest]])
+  for(const other of peers.keys())if(other!==id)room.join(other);
+flush();
+const groupCount=6,packedBytes=size=>Buffer.alloc(size*groupCount,123).toString('base64');
+const checkpoint={time:1.5,count:groupCount,data:packedBytes(144),motion:packedBytes(72),gait:packedBytes(24)};
+schoolHost.habitat.schoolSnapshot=checkpoint;
+schoolHost.publish();
+const packed=pending.find(message=>message.target==='b'&&message.data instanceof Uint8Array).data;
+const legacy=pending.find(message=>message.target==='c'&&message.data.type==='harbor').data;
+assert(packed.byteLength<Buffer.byteLength(JSON.stringify(legacy)));
+schoolB.onMessage(packed.subarray(0,-1),{peerId:'a'});
+schoolB.onMessage(packed,{peerId:'c'});
+assert.equal(schoolGuest.habitat.schoolSnapshot,undefined);
+flush();
+for(const room of [schoolGuest,legacyGuest])assert.deepEqual(room.habitat.schoolSnapshot,checkpoint);
+schoolHost.publish();flush();
+assert.deepEqual(schoolGuest.habitat.schoolSnapshot,checkpoint);
+console.log('Packed fish-school checkpoints round-trip and older peers receive the JSON form.');

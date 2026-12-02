@@ -1342,7 +1342,18 @@ async function run(saved=readReset(),carried){
   }
   const connectionDetails=$('fleetDiagnostics'),connectionOutput=$('fleetConnectionDetails');
   let diagnosticsPending=false;
+  function bandwidthLines(sample){
+    if(!sample)return [];
+    const {seconds,webRTC,local,actions}=sample;
+    const rate=bytes=>(bytes/(1000*seconds)).toFixed(2)+' kB/s';
+    const totals=({sent,received})=>'↑ '+rate(sent)+' · ↓ '+rate(received);
+    return ['Gameplay payload · last '+seconds.toFixed(1)+' s','WebRTC '+totals(webRTC),
+      ...(local.sent||local.received?['Local tabs '+totals(local)]:[]),
+      ...actions.slice(0,6).map(row=>row.name+' · '+totals(row)+' · '+
+        ((row.sentMessages+row.receivedMessages)/seconds).toFixed(1)+' msg/s')];
+  }
   async function showConnectionDetails(){
+    remote.measureBandwidth(connectionDetails.open);
     if(!connectionDetails.open||diagnosticsPending)return;
     diagnosticsPending=true;
     try{
@@ -1353,7 +1364,7 @@ async function run(saved=readReset(),carried){
         'TURN '+summary.turn,
         ...summary.paths.map(path=>path.name+' · '+path.transport+
           (path.latencyMs===undefined?'':' · '+path.latencyMs+' ms')),
-        summary.failure
+        summary.failure,...bandwidthLines(summary.bandwidth)
       ].filter(Boolean).join('\n'):'Offline';
     }finally{diagnosticsPending=false;}
   }

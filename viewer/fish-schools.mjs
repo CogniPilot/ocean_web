@@ -82,6 +82,54 @@ export function validSchoolSnapshot(frame){
     (frame.gait===undefined||(typeof frame.gait==='string'&&frame.gait.length===frame.count*fishCount*8/3&&/^[A-Za-z0-9+/]+$/.test(frame.gait)));
 }
 
+const harborHeaderBytes=5,harborWireVersion=1,maxHarborBytes=256*1024;
+const harborEncoder=new TextEncoder(),harborDecoder=new TextDecoder();
+
+// The habitat still uses the same checkpoint after decoding. On capable
+// links, carry the existing packed school data without its base64 expansion.
+export function packHarborSchool(message){
+  const {habitat}=message,{data,motion,gait,time,count}=habitat.schoolSnapshot;
+  try{
+    const fields=[data,motion,gait].filter(value=>value!==undefined).map(value=>atob(value));
+    const metadata=harborEncoder.encode(JSON.stringify({...message,habitat:{...habitat,
+      schoolSnapshot:{time,count,motion:motion!==undefined,gait:gait!==undefined}}}));
+    const bytes=harborHeaderBytes+metadata.length+fields.reduce((sum,field)=>sum+field.length,0);
+    if(bytes>maxHarborBytes)return message;
+    const packet=new Uint8Array(bytes);
+    packet[0]=harborWireVersion;
+    new DataView(packet.buffer).setUint32(1,metadata.length,true);
+    packet.set(metadata,harborHeaderBytes);
+    let offset=harborHeaderBytes+metadata.length;
+    for(const field of fields){
+      for(let i=0;i<field.length;i++)packet[offset+i]=field.charCodeAt(i);
+      offset+=field.length;
+    }
+    return packet;
+  }catch{return message;}
+}
+
+export function unpackHarborSchool(packet){
+  if(packet.length<harborHeaderBytes||packet.length>maxHarborBytes||packet[0]!==harborWireVersion)return;
+  const size=new DataView(packet.buffer,packet.byteOffset,packet.byteLength).getUint32(1,true);
+  let offset=harborHeaderBytes+size;
+  if(offset>packet.length)return;
+  try{
+    const message=JSON.parse(harborDecoder.decode(packet.subarray(harborHeaderBytes,offset)));
+    const school=message?.habitat?.schoolSnapshot;
+    if(message?.type!=='harbor'||!school||!Number.isInteger(school.count)||school.count<6||school.count>32||
+      !Number.isFinite(school.time)||school.time<0||typeof school.motion!=='boolean'||typeof school.gait!=='boolean')return;
+    const count=school.count*fishCount;
+    const sizes={data:count*stride*2,motion:school.motion?count*3*2:0,gait:school.gait?count*2:0};
+    if(offset+sizes.data+sizes.motion+sizes.gait!==packet.length)return;
+    for(const [key,bytes] of Object.entries(sizes)){
+      if(bytes)school[key]=btoa(String.fromCharCode(...packet.subarray(offset,offset+bytes)));
+      else delete school[key];
+      offset+=bytes;
+    }
+    return message;
+  }catch{return;}
+}
+
 function fromFrame(frame){
   const bytes=Uint8Array.from(atob(frame.data),c=>c.charCodeAt(0)),packed=new Int16Array(bytes.buffer);
   return Array.from({length:frame.count},(_,g)=>Float64Array.from(
