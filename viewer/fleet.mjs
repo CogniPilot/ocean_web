@@ -6,7 +6,7 @@ import {cabinCruiser} from './motorboat.mjs';
 import {npcRoom} from './npc-room.mjs';
 import {joinFleetRoom} from './fleet-room.mjs';
 // Snapshot transport only. Each boat owns its local Rumoca FMU.
-import {PeerTimeline} from './fleet-timeline.mjs';
+import {PeerTimeline,ReceiveDeadline} from './fleet-timeline.mjs';
 import {fleetFinishes} from './lap-board.mjs';
 import {playerDisplayName,storedPlayerName} from './fleet-name.mjs';
 import {fleetNumbers} from './fleet-numbers.mjs';
@@ -16,14 +16,14 @@ import {sailboatMesh} from './board/boat.mjs';
 import {classicBuoyFrameSize,createWhaler,raceBuoyFrameSize,raceCourseFrame,raceCourseFrameSize} from './regatta.mjs';
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
-import {rigContactValues,sailContactSlots,validSailContact,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
+import {packSailContact,unpackSailContact,sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
 const channels=4;
 const visiblePeerLimit=9;
 const sailFloats=216;
 const packetFloats=sailFloats+16; // two presence flags and two xyz/xyzw poses
-const dronePoseFloats=13,poseFormat=2;
+const dronePoseFloats=13,poseFormat=2,rigFormat=1;
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
-const reconnectGrace=5000;
+const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
 // Deployed copies use this wire identifier to discover the same rooms.
 const fleetAppId='pelagic-sailing-v1';
 
@@ -103,7 +103,10 @@ function drawGhost(T,scene,peer,kind,template,offset,p,d,f){
 export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked){
   let remoteAirframe,loadingAirframe,remoteSub,loadingSub,retrySubAt=0,retryAirframeAt=0;
   let whalerReady=false,loadingWhaler,retryWhalerAt=0;
-  let selfId,room,action,lastSend=-Infinity,participants=new Set();
+  let selfId,room,action,participants=new Set();
+  let nextPoseAt=-Infinity,lastPoseSent,poseCount=0,missedPoseSlots=0;
+  const poseLateness=[];
+  let localAnchor,localPosePosition;
   let kickPending=false,roomClosing;
   let sharedCourse,nextCourseSend=-Infinity;
   function reportKick(){
@@ -112,6 +115,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     onKicked();
   }
   let lastPoseTime,lastPoseKind;
+  let lastEngineStatus,lastStarterActive,nextEngineStatusAt=-Infinity;
   let connectionIssue='';
   let waitingForPrivateHost=false;
   const failedPeers=new Map();
@@ -186,7 +190,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     });
   }
   const lifts=fleetLifts();
-  const peers=new Map(),currentPosePeers=new Set(),whalerPosePeers=new Set(),lamps=[],cruisers=[],whalers=[],drones=[],submarines=[],lampStates=new Map();
+  const peers=new Map(),currentPosePeers=new Set(),whalerPosePeers=new Set(),packedRigPeers=new Set(),
+    lamps=[],cruisers=[],whalers=[],drones=[],submarines=[],lampStates=new Map();
   let starterChannel,engineChannel,encounterChannel,encounter,lastEncounterSend=-Infinity;
   function sendEncounter(now,snapshot){
     if(!room||!npc.host||!participants.size||now-lastEncounterSend<85)return;
@@ -208,7 +213,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
 
   let trafficChanged=false,boatCount=0;
   let roster=new Map();
-  let seaClock,clockChannel,clockPauseChannel,lastClockSend=-Infinity,retainedOffset=0,clockPaused=false;
+  let seaClock,clockChannel,clockPauseChannel,lastClockSend=-Infinity,retainedOffset=0,clockPaused=false,publishedClockPause;
   let shownHost,chatChannel,lapChannel,penaltyChannel,ourPenalty=0,lastPenaltySend=-Infinity;
   const penalties=new Map();
   const controlPolicies=new Map();
@@ -346,8 +351,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const fresh=peer.leftAt===undefined&&!peer.awaitingPose&&peer.timeline.age(now)<=650;
     const dt=fresh?Math.max(0,Math.min(.12,(now-(peer.whalerFrameAt??now))/1000)):0;
     peer.whalerFrameAt=now;
-    const value=index=>p[index]+f*(d[index]-p[index]);
-    const sample=f===1?d:p;
+    const blend=Math.min(1,f),value=index=>p[index]+blend*(d[index]-p[index]);
+    const sample=blend===1?d:p;
     const flags=sample[213];
     boat.throttle=value(212);
     boat.engineRunning=Boolean(flags&4);
@@ -376,7 +381,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       roomClosing=closing;
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
     }
-    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();failedPeers.clear();report();}
+    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();failedPeers.clear();
+    nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
+    poseCount=missedPoseSlots=poseLateness.length=0;report();}
   function setControlPolicy(kind,label){
     if(typeof kind!=='string'||typeof label!=='string')return;
     if(ourPolicy?.[0]===kind&&ourPolicy[1]===label)return;
@@ -545,8 +552,12 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(![stamp,x,y,z].every(Number.isFinite)||stamp<=0||Math.max(Math.abs(x),Math.abs(y),Math.abs(z))>1e6)return;
       let anchor=playerPositions.get(peerId);
       if(anchor&&stamp<=anchor.stamp)return;
-      if(!anchor){anchor={position:new T.Vector3()};playerPositions.set(peerId,anchor);}
+      if(!anchor){
+        anchor={position:new T.Vector3(),deadline:new ReceiveDeadline(anchorPeriod)};
+        playerPositions.set(peerId,anchor);
+      }
       anchor.stamp=stamp;anchor.arrival=performance.now();anchor.position.set(x,y,z);
+      anchor.deadline.receive(anchor.arrival);
     };
     nameChannel=room.makeAction('player-name');
     nameChannel.onMessage=(value,{peerId})=>{
@@ -574,6 +585,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       }
     };
     seaClock=new FleetSeaClock(selfId);
+    publishedClockPause=undefined;
     seaClock.offset=retainedOffset;
     clockChannel=room.makeAction('sea-clock');
     clockChannel.onMessage=(sample,{peerId})=>{
@@ -678,14 +690,17 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     whalerProtocol.onMessage=(format,{peerId})=>{
       if(room===active&&participants.has(peerId)&&format===whalerPoseFormat)whalerPosePeers.add(peerId);
     };
+    const rigProtocol=room.makeAction('rig-format');
+    rigProtocol.onMessage=(format,{peerId})=>{
+      if(room===active&&participants.has(peerId)&&format===rigFormat)packedRigPeers.add(peerId);
+    };
     rigContactChannel=room.makeAction('sail-contact',{latest:true});
     rigContactChannel.onMessage=(packet,{peerId})=>{
       const peer=peers.get(peerId);
-      if(room!==active||!peer?.cat||peer.leftAt!==undefined||peer.awaitingPose||
-        !(packet instanceof Uint8Array)||packet.byteLength!==4*(1+rigContactValues))return;
-      const frame=new Float32Array(packet.slice().buffer),stamp=frame[0]*1000,values=frame.subarray(1);
-      if(!Number.isFinite(stamp)||stamp<=(peer.rigContacts?.stamp??0)||!validSailContact(values))return;
-      peer.rigContacts={stamp,values};
+      if(room!==active||!peer?.cat||peer.leftAt!==undefined||peer.awaitingPose)return;
+      const rig=unpackSailContact(packet);
+      if(!rig||rig.stamp<=(peer.rigContacts?.stamp??0))return;
+      peer.rigContacts=rig;
       trafficChanged=true;
     };
     action=room.makeAction('sail-pose',{latest:true});
@@ -693,16 +708,18 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(room!==active)return;
       failedPeers.delete(id);
       if(!failedPeers.size)connectionIssue='';
-      lastSend=-Infinity;
+      nextPoseAt=-Infinity;
+      nextEngineStatusAt=-Infinity;
       lastPolicySend=-Infinity;
       participants.add(id);npc.join(id);lifts.publish(id);
       membershipChanged=performance.now();
       if(network.discoveryRelays.length)knownRelays.send(network.discoveryRelays,{target:id}).catch(()=>{});
-      if(clockPaused)clockPauseChannel.send(true,{target:id}).catch(()=>{});
+      if(npc.host&&clockPaused)clockPauseChannel.send(true,{target:id}).catch(()=>{});
       const peer=peers.get(id);
       if(peer){peer.leftAt=undefined;peer.lastRotorDraw=undefined;peer.awaitingPose=true;peer.driveTime=peer.driveRPM=undefined;}
       poseProtocol.send(poseFormat,{target:id}).catch(()=>{});
       whalerProtocol.send(whalerPoseFormat,{target:id}).catch(()=>{});
+      rigProtocol.send(rigFormat,{target:id}).catch(()=>{});
       if(localName)nameChannel.send(localName,{target:id}).catch(()=>{});
       laps?.send(id);
       if(npc.host)for(const {heat,at,name} of finishes.history())
@@ -714,7 +731,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     room.onPeerLeave=id=>{
       if(room!==active)return;
-      lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);npc.leave(id);lampStates.delete(id);
+      lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);packedRigPeers.delete(id);npc.leave(id);lampStates.delete(id);
       membershipChanged=performance.now();
       wakeOptOut.delete(id);seaClock.remove(id);gustReports.delete(id);
       controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);
@@ -748,7 +765,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         }
       }else if(data[207]!==0&&data[207]!==1)return;
       let peer=peers.get(peerId);
-      if(peer&&!peer.awaitingPose&&data[215]>0&&data[215]*1000<=peer.timeline.latest.sent)return;
+      if(peer&&!peer.awaitingPose&&data[215]>0&&data[215]*1000<=peer.timeline.latest.sent){
+        peer.timeline.reordered++;return;
+      }
       if(peer&&(peer.kind!==kind||peer.cat!==!!data[207])){remove(peerId);peer=null;}
       if(!peer){
         if(peers.size>=visiblePeerLimit){
@@ -757,14 +776,14 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         }
         if(peers.size>=visiblePeerLimit)return;
         const vehicle=vehicleForRole(kind,Boolean(data[207]));
-        peer={id:peerId,vehicle,state:kind==='boat'?new Float32Array(207):null,kind,timeline:new PeerTimeline(),cat:!!data[207],
+        peer={id:peerId,vehicle,state:kind==='boat'?new Float32Array(207):null,kind,timeline:new PeerTimeline(215,posePeriod),cat:!!data[207],
           retryHullAt:0,target:new T.Vector3(),rotation:new T.Quaternion()};
         if(vehicle.capabilities.peerHullClass)boatCount++;
         if(kind==='drone')peer.rotorTimeline=new PeerTimeline(0);
         peers.set(peerId,peer);
       }else if(peer.awaitingPose){
         peer.awaitingPose=false;
-        peer.timeline=new PeerTimeline();
+        peer.timeline=new PeerTimeline(215,posePeriod);
         peer.droneContactArmed=false;
         peer.rotorSpeedSample=peer.rotorAudio=peer.rigContacts=null;
         if(kind==='drone')peer.rotorTimeline=new PeerTimeline(0);
@@ -780,15 +799,111 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       }
     };report();
   }
-  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,cameraPosition,playerPosition}={}){
+  function poseDue(now,kind,time){
+    return room&&participants.size&&now>=nextPoseAt&&Number.isFinite(time)&&
+      (time!==lastPoseTime||kind!==lastPoseKind);
+  }
+  function publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig}){
+    // Packet stamps are still the sender's monotonic wall time. A stalled
+    // physics sample may remain visible locally, but it cannot renew a peer's contacts.
+    if(!poseDue(now,kind,poseTime))return;
+    let packet;
+    if(kind==='boat'&&s){
+      packet=new Float32Array(packetFloats);packet.set(s.subarray?s.subarray(0,207):s.slice(0,207));
+      packet[207]=Number(cat);packet.set(extra,208);packet[215]=now/1000;
+      // Standalone sailboats have no sub pose. Use two of its inactive
+      // slots so earlier clients can continue reading the same packet.
+      if(Number.isFinite(mastRotation)){packet[217]=mastRotation;packet[218]=1;}
+    }else{
+      if(kind==='motorboat'&&motor){
+        packet=new Float32Array(15);packet.set(posePacket(kind,now,motor));packet[0]=3;packet.set(motorState.slice(0,6),9);
+        const starter=motorState[6],engine=motorState[7],starting=starter>0;
+        if(now>=nextEngineStatusAt||starting!==lastStarterActive||engine!==lastEngineStatus){
+          nextEngineStatusAt=now+2000;lastStarterActive=starting;lastEngineStatus=engine;
+          starterChannel.send(starter).catch(()=>{});
+          if(typeof engine==='boolean')engineChannel.send(engine).catch(()=>{});
+        }
+      }
+      if(kind==='whaler'&&whaler&&whalerState&&whalerPosePeers.size)packet=whalerPacket(now,whaler,whalerState);
+      const vehicle=kind==='drone'?drone:kind==='sub'?sub:null;
+      if(vehicle)packet=posePacket(kind,now,vehicle);
+    }
+    if(packet){
+      const late=Number.isFinite(nextPoseAt)?now-nextPoseAt:0,missed=Math.floor(late/posePeriod);
+      nextPoseAt=Math.max(now+posePeriod/2,now+posePeriod-late%posePeriod);
+      poseCount++;missedPoseSlots+=missed;
+      poseLateness.push(late);
+      if(poseLateness.length>32)poseLateness.shift();
+      lastPoseSent=now;lastPoseTime=poseTime;lastPoseKind=kind;
+      (localPosePosition??=new T.Vector3()).set(...(kind==='boat'?[packet[0],packet[1],packet[3]]:packet.subarray(2,5)));
+    }
+    if(packet&&kind==='sub'&&subRPM?.length===6&&subRPM.every(Number.isFinite)){
+      // Optional telemetry keeps rigid pose packets compatible with older rooms.
+      const data=new Uint8Array(16),view=new DataView(data.buffer);
+      view.setFloat32(0,now/1000,true);
+      subRPM.forEach((rpm,i)=>view.setInt16(4+2*i,Math.max(-32767,Math.min(32767,Math.round(rpm))),true));
+      subDriveChannel.send(data).catch(()=>{});
+    }
+    if(kind==='drone'&&packet&&aircraft){
+      const speeds=aircraft.rotorSpeeds;
+      const combined=speeds&&validRotorSpeeds(speeds)?posePacket(kind,now,drone,speeds):null;
+      if(combined&&[...participants].every(id=>currentPosePeers.has(id))){
+        action.send(new Uint8Array(combined.buffer)).catch(()=>{});
+      }else{
+        const rigid=new Uint8Array(packet.buffer);
+        const updated=combined&&new Uint8Array(combined.buffer);
+        for(const id of participants){
+          const target={target:id};
+          if(updated&&currentPosePeers.has(id)){action.send(updated,target).catch(()=>{});continue;}
+          action.send(rigid,target).catch(()=>{});
+          rotorChannel.send([now/1000,...aircraft.rotorAngles],target).catch(()=>{});
+          if(combined)rotorSpeedChannel.send([now/1000,...speeds],target).catch(()=>{});
+        }
+      }
+    }else if(kind==='whaler'&&packet){
+      const bytes=new Uint8Array(packet.buffer);
+      for(const target of whalerPosePeers)action.send(bytes,{target}).catch(()=>{});
+    }else if(packet){
+      action.send(new Uint8Array(packet.buffer)).catch(()=>{});
+    }
+    if(packet&&kind==='boat'&&cat){
+      const hostNeedsRig=npc.habitat.vessels.some(row=>row.kind==='hobie');
+      const targets=[...participants].filter(id=>{
+        if(hostNeedsRig&&id===npc.owner)return true;
+        const peer=peers.get(id);
+        if(!peer?.timeline.latest||peer.awaitingPose||peer.timeline.age(now)>650)return true;
+        const {data}=peer.timeline.latest;
+        // Leave room for relative motion and packet delay beyond the solver's
+        // 18.5 m radius. Remote sail visuals use the independent pose packet.
+        return peer.cat&&Math.hypot(s[0]-data[0],s[1]-data[1])<=80;
+      });
+      const rig=targets.length&&localRig?.();
+      if(rig){
+        if(targets.length===participants.size&&(!packedRigPeers.size||packedRigPeers.size===targets.length)){
+          rigContactChannel.send(packSailContact(packet[215],rig,packedRigPeers.size>0)).catch(()=>{});
+        }else{
+          let packed,legacy;
+          for(const target of targets){
+            const payload=packedRigPeers.has(target)?(packed??=packSailContact(packet[215],rig,true)):
+              (legacy??=packSailContact(packet[215],rig,false));
+            rigContactChannel.send(payload,{target}).catch(()=>{});
+          }
+        }
+      }
+    }
+  }
+  function publishAnchor(now,position,zOffset=0){
+    if(!room||!participants.size||now-lastPositionSend<anchorPeriod)return;
+    lastPositionSend=now;
+    const {x,y,z}=position;
+    (localAnchor??=new T.Vector3()).set(x,y,z+zOffset);
+    positionChannel.send(new Uint8Array(Float32Array.of(now/1000,x,y,z+zOffset).buffer)).catch(()=>{});
+  }
+  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,cameraPosition,playerPosition,workerPose}={}){
     lamps.length=cruisers.length=whalers.length=drones.length=submarines.length=0;
     tickFinishes(now);
     if(!room)return;
-    if(playerPosition&&participants.size&&now-lastPositionSend>=200){
-      lastPositionSend=now;
-      const {x,y,z}=playerPosition;
-      positionChannel.send(new Uint8Array(Float32Array.of(now/1000,x,y,z).buffer)).catch(()=>{});
-    }
+    if(playerPosition)publishAnchor(now,playerPosition);
     let failuresChanged=false;
     for(const [id,until] of failedPeers)if(now>=until){
       failedPeers.delete(id);failuresChanged=true;
@@ -834,72 +949,12 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       sentLamp=lampOn;
       lampChannel.send(lampOn).catch(()=>{if(room && sentLamp===lampOn)sentLamp=undefined;});
     }
-    // Packet stamps are still the sender's monotonic wall time. A stalled
-    // physics sample may remain visible locally, but it cannot renew a peer's contacts.
-    if(now-lastSend>=100 && participants.size && Number.isFinite(poseTime) &&
-      (poseTime!==lastPoseTime || kind!==lastPoseKind)){
-      let packet;
-      if(kind==='boat'&&s){
-        packet=new Float32Array(packetFloats);packet.set(s.subarray?s.subarray(0,207):s.slice(0,207));
-        packet[207]=Number(cat);packet.set(extra,208);packet[215]=now/1000;
-        // Standalone sailboats have no sub pose. Use two of its inactive
-        // slots so earlier clients can continue reading the same packet.
-        if(Number.isFinite(mastRotation)){packet[217]=mastRotation;packet[218]=1;}
-      }else{
-        if(kind==='motorboat'&&motor){
-          packet=new Float32Array(15);packet.set(posePacket(kind,now,motor));packet[0]=3;packet.set(motorState.slice(0,6),9);
-          starterChannel.send(motorState[6]).catch(()=>{});
-          if(typeof motorState[7]==='boolean')engineChannel.send(motorState[7]).catch(()=>{});
-        }
-        if(kind==='whaler'&&whaler&&whalerState&&whalerPosePeers.size)packet=whalerPacket(now,whaler,whalerState);
-        const vehicle=kind==='drone'?drone:kind==='sub'?sub:null;
-        if(vehicle)packet=posePacket(kind,now,vehicle);
-      }
-      if(packet){
-        lastSend=now;lastPoseTime=poseTime;lastPoseKind=kind;
-      }
-      if(packet&&kind==='sub'&&subRPM?.length===6&&subRPM.every(Number.isFinite)){
-        // Optional telemetry keeps rigid pose packets compatible with older rooms.
-        const data=new Uint8Array(16),view=new DataView(data.buffer);
-        view.setFloat32(0,now/1000,true);
-        subRPM.forEach((rpm,i)=>view.setInt16(4+2*i,Math.max(-32767,Math.min(32767,Math.round(rpm))),true));
-        subDriveChannel.send(data).catch(()=>{});
-      }
-      if(kind==='drone'&&packet&&aircraft){
-        const speeds=aircraft.rotorSpeeds;
-        const combined=speeds&&validRotorSpeeds(speeds)?posePacket(kind,now,drone,speeds):null;
-        if(combined&&[...participants].every(id=>currentPosePeers.has(id))){
-          action.send(new Uint8Array(combined.buffer)).catch(()=>{});
-        }else{
-          const rigid=new Uint8Array(packet.buffer);
-          const updated=combined&&new Uint8Array(combined.buffer);
-          for(const id of participants){
-            const target={target:id};
-            if(updated&&currentPosePeers.has(id)){action.send(updated,target).catch(()=>{});continue;}
-            action.send(rigid,target).catch(()=>{});
-            rotorChannel.send([now/1000,...aircraft.rotorAngles],target).catch(()=>{});
-            if(combined)rotorSpeedChannel.send([now/1000,...speeds],target).catch(()=>{});
-          }
-        }
-      }else if(kind==='whaler'&&packet){
-        const bytes=new Uint8Array(packet.buffer);
-        for(const target of whalerPosePeers)action.send(bytes,{target}).catch(()=>{});
-      }else if(packet){
-        action.send(new Uint8Array(packet.buffer)).catch(()=>{});
-      }
-      if(packet&&kind==='boat'&&cat){
-        const rig=localRig?.();
-        if(rig){
-          const data=new Float32Array(1+rigContactValues);
-          data[0]=packet[215];data.set(rig,1);
-          rigContactChannel.send(new Uint8Array(data.buffer)).catch(()=>{});
-        }
-      }
-    }
+    if(!workerPose&&poseDue(now,kind,poseTime))
+      publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig});
     for(const [id,peer] of peers){
       if(peer.leftAt!==undefined&&now-peer.leftAt>=reconnectGrace){remove(id);continue;}
       if(peer.mesh)peer.mesh.group.visible=true;
-      const {left:p,right:d,fraction:f}=peer.timeline.at(now);
+      const {left:p,right:d,fraction:f}=peer.timeline.presentationAt(now);
       if(peer.kind==='motorboat'){
         if(!peer.cruiser){peer.cruiser=cabinCruiser(T);peer.motorboat=peer.cruiser.group;scene.add(peer.motorboat);}
         drawGhost(T,scene,peer,'motorboat',peer.motorboat,216,p,d,f);
@@ -1131,13 +1186,18 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     return vesselDecks;
   }
   function seaTime(local,now,paused){
-    if(typeof paused==='boolean'&&paused!==clockPaused){
-      clockPaused=paused;
-      if(participants.size)clockPauseChannel.send(paused).catch(()=>{});
-    }
+    if(typeof paused==='boolean')clockPaused=paused;
     if(!room)return local+retainedOffset;
     const phase=seaClock.sample(local,now,npc.owner);
-    if(participants.size && now-lastClockSend>=250){
+    if(!npc.host){
+      publishedClockPause=undefined;lastClockSend=-Infinity;
+      return phase;
+    }
+    if(participants.size&&publishedClockPause!==clockPaused){
+      publishedClockPause=clockPaused;
+      clockPauseChannel.send(clockPaused).catch(()=>{});
+    }
+    if(participants.size&&now-lastClockSend>=250){
       lastClockSend=now;
       clockChannel.send([seaClock.joined,phase]).catch(()=>{});
     }
@@ -1300,12 +1360,46 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     if(peer.kind==='whaler')return peer.whaler?.group;
     return peer[peer.kind];
   }
+  function playerAnchor(id,latest){
+    const anchor=playerPositions.get(id),kind=controlPolicies.get(id)?.[0];
+    if(kind)return ['microduck','whale','shark','manta','diver','gull'].includes(kind)?anchor:undefined;
+    return anchor&&(!latest||anchor.stamp*1000>=latest.sent-650)?anchor:undefined;
+  }
+  function peerDistance(id,now){
+    const local=now-lastPositionSend<=650?localAnchor:localPosePosition;
+    if(!local)return;
+    const peer=peers.get(id),latest=peer?.timeline.latest,anchor=playerAnchor(id,latest);
+    if(anchor)return local.distanceTo(anchor.position);
+    if(!latest)return;
+    const {data}=latest;
+    if(peer.kind==='boat')return Math.hypot(local.x-data[0],local.y-data[1],local.z-data[3]);
+    const offset=peer.kind==='drone'?225:217;
+    return Math.hypot(local.x-data[offset],local.y-data[offset+1],local.z-data[offset+2]);
+  }
+  function overdueNearbyPoseSlots(id,now){
+    if(!(peerDistance(id,now)<=80))return 0;
+    const peer=peers.get(id),latest=peer?.timeline.latest;
+    const anchor=playerAnchor(id,latest);
+    if(anchor)return anchor.deadline.overdue(now);
+    return latest&&!peer.awaitingPose?peer.timeline.receiveDeadline.overdue(now):0;
+  }
   async function diagnostics(){
     const active=room;
     if(!active)return null;
     const summary=await active.diagnostics();
     if(room!==active)return null;
-    return {...summary,paths:summary.paths.map(path=>({...path,name:playerName(path.id)})),
+    const now=performance.now(),late=poseLateness.slice().sort((a,b)=>a-b);
+    const pendingSlots=Number.isFinite(nextPoseAt)?Math.max(0,Math.floor((now-nextPoseAt)/posePeriod)):0;
+    const poses={periodMs:posePeriod,sent:poseCount,missed:missedPoseSlots+pendingSlots,pendingSlots,p95LateMs:late[Math.ceil(.95*late.length)-1],
+      lastSendMs:lastPoseSent===undefined?undefined:now-lastPoseSent};
+    return {...summary,poses,paths:summary.paths.map(path=>{
+      const peer=peers.get(path.id),distanceM=peerDistance(path.id,now);
+      const nearby=distanceM!==undefined&&distanceM<=80;
+      const timeline=peer?.awaitingPose?undefined:peer?.timeline;
+      const latest=timeline?.latest,anchor=playerAnchor(path.id,latest);
+      const pose=anchor?anchor.deadline.diagnostics(now):latest?timeline.diagnostics(now):undefined;
+      return {...path,name:playerName(path.id),distanceM,nearby,pose};
+    }),
       turn:active.turnStatus(),failure:failedPeers.size?connectionIssue:undefined};
   }
   function syncCourse(now,race){
@@ -1322,7 +1416,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       room.publishCourse(frame);
     }
   }
-  return {diagnostics,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
+  return {diagnostics,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
     if(ourPenalty!==turns){ourPenalty=turns;lastPenaltySend=-Infinity;}
   },setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
 }

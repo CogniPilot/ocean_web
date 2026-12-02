@@ -265,7 +265,7 @@ async function run(saved=readReset(),carried){
   try{preferred=localStorage.getItem('ocean-render-quality');}catch{}
   const requestedQuality=url.searchParams.get('quality');
   selector.value=saved?.fields.quality??(Object.hasOwn(profiles,requestedQuality)?requestedQuality:
-    Object.hasOwn(profiles,preferred)?preferred:mobile?'low':'high');
+    Object.hasOwn(profiles,preferred)?preferred:mobile?'fast':'high');
   let profile=profiles[selector.value],omitWake=Number(Boolean(profile.omitWake)),pixelScale,renderRatio;
   const adaptiveWater=()=>mobile&&(selector.value==='balanced'||selector.value==='high');
   const speedSelect=$('simulationSpeed'),multiplayerButton=$('multiplayer');
@@ -618,7 +618,7 @@ async function run(saved=readReset(),carried){
   const performanceTimeline=performanceHud($('performanceTimeline'),{
     signal,buttons:[$('performanceSettings'),$('performanceInstrument')],targetMs:renderInterval,
     mode:mode?'World worker':'Split runtime',
-    state:()=>({running,pending:world?.oldestProfiledBatch??waveProfileStartedAt}),
+    state:()=>({running,online:speedSelect.disabled,pending:world?.oldestProfiledBatch??waveProfileStartedAt}),
     onToggle:open=>{
       if(open)getRenderProbe();
       diagnostics.observe(open);
@@ -681,8 +681,11 @@ async function run(saved=readReset(),carried){
       mayStep:time=>speedSelect.disabled||time<=offlineProgress.limit(duck)+1e-9,
       reportStep:sample=>{
         offlineProgress.update(duck,sample.time,worldClock.time);
-        if(!document.hidden&&running&&sample.dt>0&&sample.wallMs>=50){
-          logResponsiveness({type:'microduck-step',...sample,controlled:duck===microduck});
+        if(!document.hidden&&running&&sample.dt>0){
+          const endMs=performance.now();
+          if(!starting&&duck===microduck)remote.publishAnchor(endMs,duck.subject.position,.15);
+          recordPhysics({kind:'MicroDuck physics batch',time:sample.time,steps:Math.round(sample.dt*100),
+            startMs:endMs-sample.wallMs,endMs,wallMs:sample.wallMs,serviceMs:sample.serviceMs});
         }
       }});
   };
@@ -1352,6 +1355,17 @@ async function run(saved=readReset(),carried){
       ...actions.slice(0,6).map(row=>row.name+' · '+totals(row)+' · '+
         ((row.sentMessages+row.receivedMessages)/seconds).toFixed(1)+' msg/s')];
   }
+  const showMs=value=>Number.isFinite(value)?Math.round(value)+' ms':'—';
+  function peerConnectionLines({name,transport,latencyMs,distanceM,nearby,pose}){
+    const overview=name+' · '+transport+(latencyMs===undefined?'':' · '+showMs(latencyMs))+
+      (distanceM===undefined?'':' · '+Math.round(distanceM)+' m');
+    if(!pose)return [overview];
+    const deadlines=pose.pendingSlots?` · ${pose.pendingSlots} overdue now`:'';
+    return [overview,
+      '  '+(nearby?'Nearby pose':'Pose')+' · latest '+showMs(pose.lastPacketMs)+' ago · p95 gap '+showMs(pose.p95IntervalMs),
+      '  '+pose.missedSlots+' missed receive slots'+deadlines+
+        (pose.heldFrames===undefined?'':' · '+pose.heldFrames+' held frames')];
+  }
   async function showConnectionDetails(){
     remote.measureBandwidth(connectionDetails.open);
     if(!connectionDetails.open||diagnosticsPending)return;
@@ -1362,8 +1376,10 @@ async function run(saved=readReset(),carried){
         summary.discovered+' discovered · '+summary.paths.length+' connected',
         'Signaling '+summary.relays.filter(relay=>relay.open).length+'/'+summary.relays.length+' reachable',
         'TURN '+summary.turn,
-        ...summary.paths.map(path=>path.name+' · '+path.transport+
-          (path.latencyMs===undefined?'':' · '+path.latencyMs+' ms')),
+        'Pose send · '+summary.poses.periodMs+' ms cadence · '+summary.poses.missed+
+          ' missed slots · p95 dispatch delay '+showMs(summary.poses.p95LateMs),
+        summary.poseBackpressureDrops?'Busy WebRTC links skipped '+summary.poseBackpressureDrops+' pose sends':'',
+        ...summary.paths.flatMap(peerConnectionLines),
         summary.failure,...bandwidthLines(summary.bandwidth)
       ].filter(Boolean).join('\n'):'Offline';
     }finally{diagnosticsPending=false;}
@@ -1647,6 +1663,7 @@ async function run(saved=readReset(),carried){
   }
   const peerCruisers=new Float64Array(9*14),peerLiftStates=new Float64Array(9*2),peerSubs=new Float64Array(9*14),collisionFrame=new T.Object3D();
   const networkSubPose=new T.Object3D();
+  const networkVehiclePose=new T.Object3D();
   const networkPlayerAnchor=new T.Vector3();
   function setCommitteeWire(plant){
     const [vertices,faces,fittings,fittingFaces]=plant.getMany(committeeFields);
@@ -2904,8 +2921,9 @@ async function run(saved=readReset(),carried){
     refreshCabinControls();
     const {animals,habitat,self,owner,host}=remote.npc,occupied=new Map(),npcs=[],health=new Map(),moderation=new Map();
     const entries=[];
-    function addNameplate(id,kind,[name,model,,,controller],subject){
-      if(showNameplates)entries.push({id,kind,name,model,controller,subject});
+    function addNameplate(id,kind,[name,model,,,controller,,,peerId],subject){
+      const policy=peerId?controller+' · '+playerPing(peerId,now):controller;
+      if(showNameplates)entries.push({id,kind,name,model,controller:policy,subject});
     }
     function addNpc(id,kind,row,subject){
       npcs.push(row);
@@ -3057,10 +3075,14 @@ async function run(saved=readReset(),carried){
     }));
     updateFleetPings(now);
   }
+  function playerPing(id,now){
+    const ping=remote.npc.peerPingMs(id,now);
+    return ping===undefined?'Ping —':`Ping ${ping<1?'<1':Math.round(ping)} ms`;
+  }
   function updateFleetPings(now){
     for(const [id,label] of fleetPings){
-      const ping=remote.npc.peerPingMs(id,now);
-      const text=ping===undefined?'':`Ping ${ping<1?'<1':Math.round(ping)} ms`;
+      const overdue=remote.overdueNearbyPoseSlots(id,now);
+      const text=playerPing(id,now)+(overdue?` · Pose overdue (${overdue})`:'');
       if(label.textContent!==text)label.textContent=text;
     }
   }
@@ -4567,9 +4589,10 @@ async function run(saved=readReset(),carried){
   const deckLocalDronePosition=new T.Vector3(),deckLocalDroneRotation=new T.Quaternion(),inverseDeck=new T.Quaternion();
   prev=performance.now();
   function updatePlayback(){
+    const wasOnline=speedSelect.disabled;
     speedSelect.disabled=multiplayerButton.getAttribute('aria-pressed')==='true';
     const rate=speedSelect.disabled?1:Number(speedSelect.value);
-    if(playbackRate===rate)return;
+    if(playbackRate===rate&&wasOnline===speedSelect.disabled)return;
     playbackRate=rate;
     if(rate!==1){timedLap=false;feedingScore.reset();}
     physicsWall=performance.now();acc=0;world?.clearQueued();
@@ -4578,6 +4601,12 @@ async function run(saved=readReset(),carried){
     for(const duck of localDucks.values())duck.setClockRate(rate);
   }
   let pacedWildlife;
+  function onlineBudget(seconds,limit,step,clock){
+    const expired=Math.floor((seconds-limit+1e-9)/step);
+    if(expired<=0)return seconds;
+    performanceTimeline.expireSteps(clock,expired*step*1000,expired);
+    return Math.max(0,seconds-expired*step);
+  }
   function stepLimit(){
     for(const duck of registeredDucks){
       if(duck.failed){
@@ -4611,11 +4640,11 @@ async function run(saved=readReset(),carried){
   }
   function advanceSplit(now,budget){
     // Keep complete 10 ms solver steps but yield between them for input and rendering.
-    const elapsed=Math.min(.25,Math.max(0,(now-physicsWall)/1000));
+    const elapsed=Math.max(0,(now-physicsWall)/1000);
     physicsWall=Math.max(physicsWall,now);
     if(starting||!running||document.hidden){acc=0;return;}
     const splitProfile=profilePhysics();
-    const started=splitProfile?performance.now():0;
+    const started=performance.now();
     let checkpoint=started,windMs=0,waterMs=0,boatMs=0,regattaMs=0,flightMs=0,contactMs=0,steps=0;
     let maxStepMs=0,maxStepTime;
     const elapsedPhase=()=>{
@@ -4624,7 +4653,8 @@ async function run(saved=readReset(),carried){
       checkpoint=at;
       return duration;
     };
-    acc=Math.min(.1*playbackRate,acc+elapsed*playbackRate);
+    acc=speedSelect.disabled?onlineBudget(acc+elapsed,.05,.01,'Split world'):
+      Math.min(.1*playbackRate,acc+Math.min(.25,elapsed)*playbackRate);
     const deadline=performance.now()+budget;
     if(drone?.hasRotorWake)drone.wakeSources(remote.rotorWakes(drone.position,now,npcTraffic?.droneWakes));
     if(drone?.hasDroneContact)drone.contactTraffic(remote.droneContacts(drone.position,now,npcTraffic?.droneContactRows));
@@ -4711,19 +4741,17 @@ async function run(saved=readReset(),carried){
       acc-=.01;
       steps++;
     }
-    if(splitProfile){
-      const endMs=performance.now(),serviceMs=endMs-started;
-      if(steps||serviceMs>=50){
-        recordPhysics({kind:'Main-thread physics batch',time:model.time,steps,startMs:started,endMs,
-          serviceMs,wallMs:serviceMs,contacts:contactLoads(drone?.active?drone.contactTelemetry():undefined),
+    const endMs=performance.now(),serviceMs=endMs-started;
+    if(steps||serviceMs>=50){
+      recordPhysics({kind:'Main-thread physics batch',time:model.time,steps,startMs:started,endMs,
+        serviceMs,wallMs:serviceMs,...(splitProfile?{contacts:contactLoads(drone?.active?drone.contactTelemetry():undefined),
           profile:{maxStepMs,maxStepTime,maxStepSimMs:10,maxStepModel:'Boat',
             phases:[['Boat FMI solve¹',boatMs],['Regatta and mark contacts¹',regattaMs],
               ['Drone input and FMI solve¹',flightMs],['Wildlife and contact loads',contactMs],
               ['Wind field',windMs],['Water outputs and scene upload',waterMs],
-              ['Controls and batch overhead',Math.max(0,serviceMs-boatMs-regattaMs-flightMs-contactMs-windMs-waterMs)]]}});
-      }
-      return serviceMs;
+              ['Controls and batch overhead',Math.max(0,serviceMs-boatMs-regattaMs-flightMs-contactMs-windMs-waterMs)]]}}:null)});
     }
+    if(splitProfile)return serviceMs;
   }
   function advanceWorld(now){
     const elapsed=Math.max(0,(now-physicsWall)/1000);
@@ -4741,9 +4769,11 @@ async function run(saved=readReset(),carried){
       world.advance(Math.min(available,Math.max(0,Math.floor((.3-lead)*100)-world.scheduledSteps)),true);
       return;
     }
-    // Retain short foreground stalls and repay them through the fixed-step FMU.
-    acc=Math.min(.25*playbackRate,acc+elapsed*playbackRate);
+    const online=speedSelect.disabled,step=mode==='sailing'?.02:.01;
+    acc=online?onlineBudget(acc+elapsed,.05,step,'World worker'):
+      Math.min(.25*playbackRate,acc+elapsed*playbackRate);
     acc=Math.max(0,acc-world.advance(Math.min(available,Math.floor(acc/.01)),false,playbackRate)*.01);
+    if(online)acc=onlineBudget(acc,0,step,'World worker');
   }
   let frameCost=1000/30,lastQualityCheck=0;
   let lastEnvironment,lastThunder,padNightIntensity=0;
@@ -4773,14 +4803,74 @@ async function run(saved=readReset(),carried){
   }
   const noGo=model?.get('noGo');
   const waterStamp=()=>model?model.get('waterStamp'):world.get('waterStamp');
-  let meshTime,observedBoat,lastCruiserHull,ribbonsInView;
+  let meshTime,observedBoat,observedBoatTime,lastCruiserHull,ribbonsInView;
+  function currentBoatPose(time){
+    if(observedBoatTime!==time){
+      const pose=observeBoat(model);
+      if(!pose.every(Number.isFinite))throw Error('Non-finite FMI state at '+time);
+      observedBoat=pose;observedBoatTime=time;
+    }
+    return observedBoat;
+  }
+  const networkPoseKind=()=>animalId?selectedRole:targetSelect.value;
+  function workerPublishesPose(kind){
+    if(!world)return false;
+    if(kind==='boat')return Boolean(model);
+    if(kind==='drone')return Boolean(drone&&world.flight);
+    if(kind==='sub')return Boolean(sub&&world.get('sub.position')&&!sub.seatedOnLift&&!sub.releasePending);
+    return (kind==='motorboat'||kind==='whaler')&&Boolean(world.get('boatPose'));
+  }
+  function readPoweredState(){
+    const engine=world.get('engine'),[rpm,speed,thrust,steering]=engine;
+    const starterRemaining=Math.max(0,world.get('starterRemaining')??0);
+    const idle=world.get('engineIdleTime'),idleLimit=world.get('engineOffAfter'),runningOutput=world.get('engineRunning');
+    const engineRunning=runningOutput!==undefined?runningOutput>.5:idle!==undefined&&idleLimit!==undefined?
+      idle<idleLimit-1e-7&&starterRemaining<1e-6:tender?rpm>45:undefined;
+    const propellerWetFraction=world.get('propellerWetFraction')??world.get('propulsion.propellerWetFraction');
+    return {engine,rpm,speed,thrust,steering,starterRemaining,engineRunning,propellerWetFraction,
+      throttle:shaftCommand,anchorLowered,bilgeOn};
+  }
+  function cruiserNetworkState({rpm,steering,starterRemaining,engineRunning}){
+    const rad=Math.PI/180;
+    return [rpm,steering,Number(!cruiserPowerLost&&$('searchLamp').checked),Number(!cruiserPowerLost&&$('keelLamp').checked),
+      rad*$('lampYaw').value,-rad*$('lampTilt').value,starterRemaining,engineRunning];
+  }
+  function publishMeasuredPose(now,time){
+    const kind=networkPoseKind();
+    if(!workerPublishesPose(kind)||!remote.poseDue(now,kind,time))return;
+    const poseTime=time;
+    if(kind==='boat'){
+      const [ballastX,ballastY,mainCar,jibCar,ve,vn,yawRate]=model.getMany(
+        ['ballastX','ballastY','mainCar','jibCar','ve','vn','yawRate']);
+      remote.publishPose(now,{kind,cat,poseTime,s:currentBoatPose(time),
+        extra:[cat?ballastX:0,cat?ballastY:0,mainCar,jibCar,ve,vn,yawRate,0],localRig:readLocalSailRig,
+        mastRotation:hasMastRotation?model.get('mastRotation'):undefined});
+      return;
+    }
+    const transform=networkVehiclePose;
+    if(kind==='drone'||kind==='sub'){
+      const [w,x,y,z]=world.get(kind==='drone'?'drone.quaternion':'sub.orientation');
+      transform.position.fromArray(world.get(kind+'.position'));
+      transform.quaternion.set(x,y,z,w);
+      if(kind==='drone')remote.publishPose(now,{kind,poseTime,drone:transform,aircraft:drone});
+      else remote.publishPose(now,{kind,poseTime,sub:transform,subRPM:world.get('sub.propellerRPM')});
+      return;
+    }
+    const hull=world.get('boatPose'),engine=readPoweredState();
+    transform.position.fromArray(hull);
+    transform.rotation.set(hull[3],hull[4],hull[5],'ZYX');
+    if(kind==='motorboat')remote.publishPose(now,{kind,poseTime,motor:transform,motorState:cruiserNetworkState(engine)});
+    else remote.publishPose(now,{kind,poseTime,whaler:transform,whalerState:engine});
+  }
   const wavePresentation=waterPresentation(100), seaPresentation=waterPresentation(200);
   const windPresentation=waterPresentation(250);
   let opticalTime,observedWall,simulationRate=1,previousSwellPhase,swellRate=0;
   let lastHullHeight,lastFieldTick=-1,lastSurfaceTick=-1,previousSurface;
   const measureButton=$('measureFrames'),frameResult=$('frameResult'),runStats=$('runStats');
-  $('saveResponsiveness').onclick=()=>{
-    const data=new Blob([JSON.stringify({...diagnostics.snapshot(),performance:performanceTimeline.snapshot()},null,2)],{type:'application/json'});
+  $('saveResponsiveness').onclick=async()=>{
+    const fleet=await remote.diagnostics();
+    if(signal.aborted)return;
+    const data=new Blob([JSON.stringify({...diagnostics.snapshot(),performance:performanceTimeline.snapshot(),fleet},null,2)],{type:'application/json'});
     const download=document.createElement('a');
     download.href=URL.createObjectURL(data);download.download='ocean-responsiveness.json';download.click();
     setTimeout(()=>URL.revokeObjectURL(download.href),1000);
@@ -4804,7 +4894,11 @@ async function run(saved=readReset(),carried){
     if(seconds<1)return;
     const fps=(statsFrames/seconds).toFixed(1)+' FPS';
     const requested=playbackRate===1?'':` / ${playbackRate}× requested`;
-    runStats.textContent=fps+(running?' · '+((time-statsTime)/seconds).toFixed(2)+'× real time'+requested:' · Paused');
+    const observedRate=(time-statsTime)/seconds;
+    const pacedRate=speedSelect.disabled?Math.min(1,observedRate):observedRate;
+    if(speedSelect.disabled&&running&&observedRate>1.05)
+      logResponsiveness({type:'published-sample-rate',observedRate,seconds,time,controlledClock:clock});
+    runStats.textContent=fps+(running?' · '+pacedRate.toFixed(2)+'× real time'+requested:' · Paused');
     statsStart=now;statsTime=time;statsFrames=0;
   }
   const headroomButton=$('headroom');
@@ -4836,7 +4930,7 @@ async function run(saved=readReset(),carried){
   let hiddenAt;
   on(document,'visibilitychange',()=>{
     prev=physicsWall=performance.now();acc=0;world?.clearQueued();
-    statsStart=lastPresentedAt=undefined;
+    statsStart=lastPresentedAt=drawDeadline=undefined;
     if(document.hidden){
       hiddenAt=Date.now();
       releaseControls();
@@ -5114,6 +5208,8 @@ async function run(saved=readReset(),carried){
     // whole period, reset phase instead of rendering catch-up frames.
     drawDeadline??=now;
     if(now+.2<drawDeadline){requestAnimationFrame(draw);return;}
+    const scheduledAt=drawDeadline;
+    const missedSlots=Math.max(0,Math.floor((now-scheduledAt)/renderInterval));
     drawDeadline+=renderInterval;
     if(drawDeadline<=now)drawDeadline=now+renderInterval;
     const drawStartedAt=performance.now();
@@ -5121,7 +5217,8 @@ async function run(saved=readReset(),carried){
     let inlinePhysicsMs;
     if(!starting&&!document.hidden){
       const gapMs=drawStartedAt-(lastPresentedAt??drawStartedAt);
-      const frame={type:'render-gap',gapMs,budgetMs:renderInterval,startMs:lastPresentedAt,
+      const frame={type:'render-gap',gapMs,budgetMs:renderInterval,startMs:lastPresentedAt,scheduledAt,
+        missedSlots,deadlineLateMs:Math.max(0,drawStartedAt-scheduledAt-missedSlots*renderInterval),
         endMs:drawStartedAt,previousDrawMs:lastDrawMs,callbackDelayMs:drawStartedAt-now,time:worldClock.time,running};
       if(gapMs>=2*renderInterval)logResponsiveness(frame);
       performanceTimeline.frame(frame);
@@ -5405,11 +5502,7 @@ async function run(saved=readReset(),carried){
       probe?.mark('simulation and inputs');
       stepStationAircraft(t);
       if(drone?.active)drone.updateTelemetry(t);
-      if(model&&t!==meshTime){
-        observedBoat=observeBoat(model);
-        if(!observedBoat.every(Number.isFinite))throw Error('Non-finite FMI state at '+model.time);
-      }
-      const s=observedBoat,subFrame=sub?.frame;
+      const s=model?currentBoatPose(t):undefined,subFrame=sub?.frame;
       const wind=model?[model.get('windEast'),model.get('windNorth')]:[windField.get('localEast'),windField.get('localNorth')];
       const focus=s??world.get('focus');
       let extra,mastRotation;
@@ -5535,24 +5628,17 @@ async function run(saved=readReset(),carried){
       let whalerState,motorState;
       if(poweredHull){
         if(motor)checkCruiserPower(world,motor);
-        const pose=world.get('boatPose'),engine=world.get('engine'),[rpm,speed,thrust,steering]=engine;
-        const starterRemaining=Math.max(0,world.get('starterRemaining')??0);
-        const idle=world.get('engineIdleTime'),idleLimit=world.get('engineOffAfter'),runningOutput=world.get('engineRunning');
-        const engineRunning=runningOutput!==undefined?runningOutput>.5:idle!==undefined&&idleLimit!==undefined?
-          idle<idleLimit-1e-7&&starterRemaining<1e-6:tender?rpm>45:undefined;
-        const propellerWetFraction=world.get('propellerWetFraction')??world.get('propulsion.propellerWetFraction');
+        const pose=world.get('boatPose'),engineState=readPoweredState();
+        const {engine,rpm,speed,steering,starterRemaining,engineRunning,propellerWetFraction}=engineState;
         poweredHull.group.position.fromArray(pose);
         poweredHull.group.rotation.set(pose[3],pose[4],pose[5],'ZYX');
         Object.assign(poweredHull,{starterRemaining,engineRunning,propellerWetFraction,maxRPM:world.get('shaftRpmAhead')??poweredHull.maxRPM??1750});
         if(tender){
           tender.draw(engine,frameSeconds,shaftCommand,anchorLowered,bilgeOn);
-          whalerState={rpm,speed,thrust,steering,throttle:shaftCommand,anchorLowered,bilgeOn,
-            starterRemaining,engineRunning,propellerWetFraction};
+          whalerState=engineState;
         }else{
-          const rad=Math.PI/180;
           $('yawDegrees').value=$('lampYaw').value+'°';$('tiltDegrees').value=$('lampTilt').value+'°';
-          motorState=[rpm,steering,Number(!cruiserPowerLost&&$('searchLamp').checked),Number(!cruiserPowerLost&&$('keelLamp').checked),
-            rad*$('lampYaw').value,-rad*$('lampTilt').value,starterRemaining,engineRunning];
+          motorState=cruiserNetworkState(engineState);
           motor.update(t,rpm,steering,motorState.slice(2,6),roomTime);
           motor.setWiper(world.get('wiperAngle')??0);
           motor.setHelmSwitch('search',Boolean(motorState[2]));
@@ -5591,8 +5677,10 @@ async function run(saved=readReset(),carried){
       if(microduck&&remote.hasPeers){
         playerPosition=networkPlayerAnchor.copy(microduck.subject.position);playerPosition.z+=.15;
       }
-      remote.frame(now,s,cat,extra,subPose,drone?.group,animalId?selectedRole:targetSelect.value,lamp?.visible,drone,motor?.group,motorState,roomTime,mastRotation,sub?.frame?.rpm,
-        sub?.active&&!sub.seatedOnLift?sub.frame?.time??NaN:t,tender?.group,whalerState,{localRig:readLocalSailRig,cameraPosition:camera.position,playerPosition});
+      const poseKind=networkPoseKind();
+      remote.frame(now,s,cat,extra,subPose,drone?.group,poseKind,lamp?.visible,drone,motor?.group,motorState,roomTime,mastRotation,sub?.frame?.rpm,
+        sub?.active&&!sub.seatedOnLift?sub.frame?.time??NaN:t,tender?.group,whalerState,
+        {localRig:readLocalSailRig,cameraPosition:camera.position,playerPosition,workerPose:workerPublishesPose(poseKind)});
       if(!starting)updateEncounter(now,t,roomTime,running);
       reportFleet(now);
       updateSailAeroStatus();
@@ -5837,7 +5925,7 @@ async function run(saved=readReset(),carried){
         if(!spawnForm.hidden)listSpawns(points);
         localChart.draw(controlled?.x??localPos[0],controlled?.y??localPos[1],points.filter(p=>Number.isFinite(p.x)),spawnForm.hidden?null:spawnSelect.value);
       }
-      const opticalRateLimit=playbackRate+.5;
+      const opticalRateLimit=speedSelect.disabled?1:playbackRate+.5;
       if(t!==meshTime){
         if(meshTime!==undefined && t>meshTime && now>observedWall){
           const elapsed=(now-observedWall)/1000;
@@ -6388,10 +6476,16 @@ async function run(saved=readReset(),carried){
   if(world){
     world.setAfterAdvance((t,wallMs,serviceMs,steps,profile,startMs,endMs)=>{
       if(starting||!running||document.hidden)return;
-      if(profile)recordPhysics({kind:'World worker batch',time:t,steps,startMs,endMs,wallMs,serviceMs,
-        profile,contacts:contactLoads(profile.droneContacts)});
-      else if(wallMs>=67)logResponsiveness({type:'world-batch',time:t,wallMs,serviceMs,steps});
+      recordPhysics({kind:'World worker batch',time:t,steps,startMs,endMs,wallMs,serviceMs,
+        profile,contacts:profile?contactLoads(profile.droneContacts):undefined});
       const now=performance.now();
+      // Use committed physics whenever Chrome is drawing the tab irregularly.
+      // The send rate is bounded and unchanged samples never renew contacts.
+      publishMeasuredPose(now,t);
+      if(remote.hasPeers&&remote.npc.host){
+        remote.seaTime(t,now,false);
+        remote.syncCourse(now,race);
+      }
       if(!frameTest?.headroom&&playbackRate<=1){
         // Refill a lagging mobile solver as soon as its previous result arrives.
         // At normal pace the render and timer callbacks still drive the clock.

@@ -42,7 +42,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
   let bus;
   try{bus=new BroadcastChannel('ocean-web/'+config.appId+'/'+name);}catch{}
   const self=transport.selfId,local=new Map(),online=new Map(),actions=new Map(),excluded=new Set();
-  let closed=false,recovery,recoverAt=Infinity,discovery,bandwidth;
+  let closed=false,recovery,recoverAt=Infinity,discovery,bandwidth,poseBackpressureDrops=0;
   // Normal pose traffic is 10 Hz. Leave room for habitat snapshots and
   // reliable updates while bounding gameplay handler work for each peer.
   function receive(name,action,data,meta,route){
@@ -90,7 +90,11 @@ export function joinFleetRoom(transport,config,name,callbacks){
           const targets=target?[target]:online.keys();
           await Promise.all([...targets].map(async id=>{
             const link=online.get(id);
-            if(local.has(id)||!link||pending.get(id)===link)return;
+            if(local.has(id)||!link)return;
+            if(pending.get(id)===link){
+              if(name==='sail-pose')poseBackpressureDrops++;
+              return;
+            }
             pending.set(id,link);
             try{
               bandwidth?.record(name,data,'webRTC','sent');
@@ -150,7 +154,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
       }));
       const sockets=transport.getRelaySockets?.()??{};
       const relays=(config.relayConfig?.urls??[]).map(url=>({url,open:sockets[url]?.readyState===1}));
-      return {discovered:[...seen].filter(id=>!excluded.has(id)).length,paths,relays,
+      return {discovered:[...seen].filter(id=>!excluded.has(id)).length,paths,relays,poseBackpressureDrops,
         bandwidth:bandwidth?.sample(performance.now())};
     },
     leave(){

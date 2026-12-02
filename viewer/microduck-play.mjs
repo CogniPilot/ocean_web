@@ -73,7 +73,6 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       }
       speed=dt>0 ? .84*speed+.16*Math.hypot(data.rig[0]-state.rig[0],data.rig[1]-state.rig[1])/dt : 0;
       state=data;
-      reportStep?.({time:data.time,dt,wallMs,serviceMs:data.serviceMs,rollers:!!data.rollers,motion:data.motion});
       if(!start){
         start=data.rig.slice(0,2);
         robot.group.position.set(site.x-start[0],site.y-start[1],top);
@@ -96,6 +95,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
         }
       }
       subject.position.set(site.x+x-start[0],site.y+y-start[1],top+z+.05);
+      reportStep?.({time:data.time,dt,wallMs,serviceMs:data.serviceMs,rollers:!!data.rollers,motion:data.motion});
       if(data.groundShapes||data.selfShapes)subject.userData.microduckCollision={
         time:data.time,origin:robot.group.position,groundShapes:data.groundShapes,
         headGroundWire:data.headGroundWire,selfShapes:data.selfShapes,status:data.selfContactStatus,

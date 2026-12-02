@@ -7,6 +7,30 @@ const tracks=[
 ];
 const ms=value=>Number.isFinite(value)?value.toFixed(1)+' ms':'—';
 
+function deadlineStats(samples,measure,budget){
+  let measured=0,late=0,worstMsOver=0;
+  for(const sample of samples){
+    const elapsed=measure(sample),allowance=budget(sample);
+    if(!Number.isFinite(elapsed)||!Number.isFinite(allowance)||allowance<=0)continue;
+    measured++;
+    const over=elapsed-allowance;
+    if(over>0){late++;worstMsOver=Math.max(worstMsOver,over);}
+  }
+  return {samples:measured,late,worstMsOver};
+}
+
+function deadlines(cadence,physics,targetMs){
+  const batchBudget=sample=>sample.steps*10;
+  // Leave 4 ms for refresh phase and timer jitter in the late-callback count.
+  // Full missed render slots are counted separately by the scheduler.
+  const render=deadlineStats(cadence,sample=>sample.deadlineLateMs,()=>4);
+  render.targetMs=targetMs;
+  render.graceMs=4;
+  render.missedSlots=cadence.reduce((sum,sample)=>sum+(sample.missedSlots??0),0);
+  return {render,physicsService:deadlineStats(physics,sample=>sample.serviceMs,batchBudget),
+    physicsRoundTrip:deadlineStats(physics,sample=>sample.wallMs,batchBudget)};
+}
+
 export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggle}){
   const charts=new Map(tracks.map(track=>[track.id,panel.querySelector('[data-track="'+track.id+'"]')]));
   const detail=panel.querySelector('pre');
@@ -15,6 +39,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
   const freeze=panel.querySelector('[data-freeze]');
   const history={physics:[],graphics:[],cadence:[],browser:[]};
   const peaks={};
+  const expiredSteps=new Map();
   let frozen,selected,lastUpdated,nextPaint=0,gpuSupported;
   const context=Object.fromEntries(tracks.map(({id})=>[id,charts.get(id).getContext('2d')]));
   const anchor=()=>frozen?.time??performance.now();
@@ -91,6 +116,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
     const frame=nearest(samples.cadence,chosen.endMs);
     if(frame&&Math.abs(frame.endMs-chosen.endMs)<250){
       lines.push('Frame interval '+ms(frame.gapMs)+' · target '+ms(targetMs),
+        'Render deadline '+ms(frame.deadlineLateMs)+' late · '+frame.missedSlots+' skipped slots',
         'Previous draw '+ms(frame.previousDrawMs)+' · after draw '+ms(Math.max(0,frame.gapMs-frame.previousDrawMs)),
         'rAF timestamp to callback '+ms(frame.callbackDelayMs));
     }
@@ -137,8 +163,14 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
   function freezeAt(time){
     frozen={time,series:Object.fromEntries(tracks.map(({id})=>[id,visibleSamples(id,time)])),
       details:Object.fromEntries(Object.entries(history).map(([id,samples])=>[id,samples.slice()])),
-      peaks:{...peaks},state:state()};
+      peaks:{...peaks},state:state(),expired:totalExpiredSteps()};
     freeze.textContent='Resume';
+  }
+
+  function totalExpiredSteps(){
+    let total=0;
+    for(const row of expiredSteps.values())total+=row.steps;
+    return total;
   }
 
   function update(){
@@ -149,13 +181,18 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
     for(const track of tracks)plot(track,recent[track.id],now,chosen);
     const steady=recent.cadence.filter(sample=>sample.endMs>=now-2000);
     const total=steady.reduce((sum,sample)=>sum+sample.gapMs,0);
-    const {pending,running}=frozen?.state??state();
+    const {pending,running,online}=frozen?.state??state();
     const first=steady[0],last=steady.at(-1);
     const rate=last?.endMs>first?.endMs&&last.time>=first.time?
       (last.time-first.time)*1000/(last.endMs-first.endMs):undefined;
+    const displayedRate=online&&Number.isFinite(rate)?Math.min(1,rate):rate;
     const fps=total?(1000*steady.length/total).toFixed(1)+' fps':'— fps';
+    const timing=deadlines(steady,recent.physics.filter(sample=>sample.endMs>=now-2000),targetMs);
+    const expired=frozen?.expired??totalExpiredSteps();
     const summary=fps+' / '+Math.round(1000/targetMs)+' target · '+mode+' · '+
-      (running?Number.isFinite(rate)?rate.toFixed(2)+'× real time':'measuring':'paused')+
+      (running?Number.isFinite(displayedRate)?displayedRate.toFixed(2)+'× real time':'measuring':'paused')+
+      ' · last 2 s '+timing.render.missedSlots+' missed frames · '+timing.physicsRoundTrip.late+' late physics replies'+
+      (online&&expired?' · '+expired+' expired solver steps':'')+
       (!frozen&&pending!==undefined?' · batch pending '+ms(performance.now()-pending):'');
     if(status.value!==summary)status.value=summary;
     const description=describe(chosen);
@@ -202,6 +239,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
 
   function reset(){
     for(const samples of Object.values(history))samples.length=0;
+    expiredSteps.clear();
     for(const key of Object.keys(peaks))delete peaks[key];
     selected=frozen=lastUpdated=undefined;
     freeze.textContent='Freeze';
@@ -226,6 +264,13 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
       rememberPeak('round-trip',sample,'wallMs');
       rememberPeak('solve',sample,'slowestCallMs');
     },
+    expireSteps(clock,durationMs,steps){
+      let row=expiredSteps.get(clock);
+      if(!row){row={steps:0,durationMs:0,recent:[]};expiredSteps.set(clock,row);}
+      row.steps+=steps;row.durationMs+=durationMs;
+      row.recent.push({atMs:performance.now(),durationMs,steps});
+      if(row.recent.length>32)row.recent.shift();
+    },
     browser(event){
       remember('browser',{...event,endMs:event.startMs+event.durationMs});
     },
@@ -235,6 +280,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
       update();
       return true;
     },
-    snapshot(){return {series:history,peaks,gpuSupported,targetMs,mode};},
+    snapshot(){return {series:history,peaks,gpuSupported,targetMs,mode,expiredSteps:Object.fromEntries(expiredSteps),
+      deadlines:deadlines(history.cadence,history.physics,targetMs)};},
   };
 }
