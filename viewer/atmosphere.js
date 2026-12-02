@@ -1283,7 +1283,8 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  const mirrorLook=new THREE.Vector3(),mirrorClip=new THREE.Plane(new THREE.Vector3(0,0,1));
  const viewPlane=new THREE.Plane(),clip=new THREE.Vector4(),corner=new THREE.Vector4();
  const clearThrough=new THREE.Color(0x144958);
- let simpleCapture=false,captureScale=1,baseThroughWidth=320,baseThroughHeight=200;
+ let simpleCapture=false,compactCapture=false,captureScale=1,captureRatio=1;
+ let baseThroughWidth=320,baseThroughHeight=200;
  function clipReflectionAtSurface(){
    // Replace the reflected camera's near plane. Geometry is clipped in the
    // rasterizer, so the reflection uses the regular material programs.
@@ -1303,6 +1304,10 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    // The simplified layer retains hulls and sails without drawing their
    // small fittings in both optical targets in a crowded fleet.
    const captureSilhouettes=simpleCapture||compact;
+   if(compact!==compactCapture){
+     compactCapture=compact;
+     resizeCaptures(captureRatio);
+   }
    camera.updateMatrixWorld();
    const oldBackground=scene.background,oldFog=scene.fog;
    const sprayVisible=spray?.points.visible;
@@ -1446,12 +1451,14 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  }
  function resizeCaptures(ratio){
    U.planarCapture.value=0;
-   const scale=captureScale*ratio;
+   captureRatio=ratio;
+   const detail=compactCapture?.75:1;
+   const scale=captureScale*ratio*detail;
    const width=Math.round(512*scale),height=Math.round(320*scale);
-   const reflectionWidth=Math.max(448,width),reflectionHeight=Math.max(280,height);
+   const reflectionWidth=Math.max(448*detail,width),reflectionHeight=Math.max(280*detail,height);
    reflectRT.setSize(reflectionWidth,reflectionHeight);
    U.reflectionSize.value.set(reflectRT.width,reflectRT.height);
-   baseThroughWidth=Math.max(320,width);baseThroughHeight=Math.max(200,height);
+   baseThroughWidth=Math.max(320*detail,width);baseThroughHeight=Math.max(200*detail,height);
    throughRT.setSize(baseThroughWidth,baseThroughHeight);U.transmissionSize.value.set(baseThroughWidth,baseThroughHeight);
  }
  return {U,dome,water,renderThroughAir,updateWhitecaps:whitecaps.update,dispose(){airTargets.forEach(rt=>rt.dispose());whitecaps.dispose();U.foamTexture.value.dispose();swimmerFoam.dispose();sternField.dispose();},drawSpray:t=>spray?.draw(t),swimmerWater,sampleSurface,sampleWind,readBowGrid,update,updateSpectrum,updateHullSpectrum,updateHullFoam,clearWake,updateWind,capture,setQuality,resizeCaptures,updateSky};

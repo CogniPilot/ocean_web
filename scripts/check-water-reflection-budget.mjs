@@ -20,15 +20,15 @@ frames(31,33,18);
 assert.equal(budget.level,0,'An isolated stall keeps full quality');
 
 frames(64,50,40);
-assert.deepEqual(changes,[[1,'frame deadlines'],[2,'frame deadlines'],[3,'frame deadlines']]);
-assert.equal(waterReflectionTiers[budget.level].intervalMs,Infinity);
+assert.deepEqual(changes,[[1,'frame deadlines'],[2,'frame deadlines']]);
+assert.deepEqual(waterReflectionTiers.map(tier=>tier.captures),[true,true,false]);
 
 frames(185,33,17,.75);
-assert.equal(budget.level,3,'A slow physics clock prevents an upgrade');
+assert.equal(budget.level,2,'A slow physics clock prevents an upgrade');
 frames(100,33,17);
-assert.equal(budget.level,3,'A short recovery prevents an upgrade');
+assert.equal(budget.level,2,'A short recovery prevents an upgrade');
 frames(290,33,17);
-assert.deepEqual(changes.slice(3),[[2,'steady headroom'],[1,'steady headroom'],[0,'steady headroom']]);
+assert.deepEqual(changes.slice(2),[[1,'steady headroom'],[0,'steady headroom']]);
 
 frames(240,33,17,.75);
 assert.equal(budget.level,0,'Physics behind realtime alone keeps water quality');

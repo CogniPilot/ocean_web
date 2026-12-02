@@ -269,7 +269,7 @@ async function run(saved=readReset(),carried){
     Object.hasOwn(profiles,preferred)?preferred:mobile?'fast':'high');
   let profile=profiles[selector.value],omitWake=Number(Boolean(profile.omitWake)),pixelScale,renderRatio;
   const reflectionBudget=new WaterReflectionBudget(renderInterval);
-  let lastWaterCapture=-Infinity,reflectionView,reflectionCrowded=false;
+  let reflectionView,reflectionCrowded=false;
   const reflectionLabel=()=>profile.skipCaptures?'Sky only':waterReflectionTiers[reflectionBudget.level].label;
   const adaptiveWater=()=>mobile&&(selector.value==='balanced'||selector.value==='high');
   const speedSelect=$('simulationSpeed'),multiplayerButton=$('multiplayer');
@@ -662,7 +662,6 @@ async function run(saved=readReset(),carried){
   on(document,'visibilitychange',()=>{
     lastPresentedAt=undefined;
     reflectionBudget.pause();
-    lastWaterCapture=-Infinity;
   });
   const canStepMicroduck=()=>!starting&&running&&!document.hidden&&!document.querySelector('dialog[open]:not(.ground-station-side)');
   const microduckGround=(x,y)=>harborBed.surfaceHeight(x,y);
@@ -1555,7 +1554,6 @@ async function run(saved=readReset(),carried){
   function applyQuality(){
     profile=profiles[selector.value];
     reflectionBudget.reset(reflectionCrowded?1:0);
-    lastWaterCapture=-Infinity;
     omitWake=Number(Boolean(profile.omitWake));
     world?.setWakeEnabled(!omitWake);
     if(omitWake)ocean.clearWake();
@@ -4591,7 +4589,6 @@ async function run(saved=readReset(),carried){
     $('windOut').value=knots;$('wind').setAttribute('aria-valuetext',knots);}
   $('wind').oninput=()=>{applyWind();remote.changeWeather('wind',Number($('wind').value));};
   function resize(){
-    lastWaterCapture=-Infinity;
     if(renderer.getPixelRatio()!==pixelScale)renderer.setPixelRatio(pixelScale);
     renderer.setSize(innerWidth,innerHeight,false);
     if(adaptiveWater())ocean.resizeCaptures(pixelScale/profile.ratio);
@@ -6224,13 +6221,11 @@ async function run(saved=readReset(),carried){
       // The waterline refraction pass shares the eye camera and can see inside the mask.
       const face=diverEye&&subject.userData.exteriorOnly;
       if(face)face.visible=false;
-      // Underwater draws capture their own view through the surface. Keep the
-      // last above-water capture for the air portion of a straddling view.
+      // The main view can only sample a capture produced for this draw.
+      ocean.U.planarCapture.value=0;
       if(reflectionView!==viewMode){
         reflectionView=viewMode;
         reflectionBudget.pause();
-        lastWaterCapture=-Infinity;
-        ocean.U.planarCapture.value=0;
       }
       if(drawOcean&&!profile.skipCaptures&&eyeHeight>=0){
         let reason;
@@ -6240,21 +6235,9 @@ async function run(saved=readReset(),carried){
         }
         reason??=frame?.gapMs>0?reflectionBudget.sample(frame,running&&playbackRate===1):undefined;
         const tier=waterReflectionTiers[reflectionBudget.level];
-        if(reason){
-          logResponsiveness({type:'water-reflections',tier:tier.label,reason});
-          lastWaterCapture=-Infinity;
-        }
-        // Reuse both targets with their original projection between captures.
-        if(tier.intervalMs===Infinity)ocean.U.planarCapture.value=0;
-        else if(now-lastWaterCapture>=tier.intervalMs){
-          ocean.capture(renderer,camera,submergedScenery,bottom.geometry,tier.compact);
-          lastWaterCapture=now;
-        }
-      }else{
-        reflectionBudget.pause();
-        lastWaterCapture=-Infinity;
-        if(!drawOcean||profile.skipCaptures)ocean.U.planarCapture.value=0;
-      }
+        if(reason)logResponsiveness({type:'water-reflections',tier:tier.label,reason});
+        if(tier.captures)ocean.capture(renderer,camera,submergedScenery,bottom.geometry,tier.compact);
+      }else reflectionBudget.pause();
       probe?.mark('water captures');
       rain.visible=storm && eyeHeight>=-surfaceBand;
       if(rain.visible)rain.material.uniforms.rainWind.value.set(...wind);
