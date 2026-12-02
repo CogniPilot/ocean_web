@@ -9,7 +9,6 @@ export class PeerTimeline {
     this.timestampIndex = timestampIndex;
     this.samples = [];
     this.clockOffset = Infinity;
-    this.armed = false;
   }
 
   receive(data, arrival) {
@@ -29,18 +28,13 @@ export class PeerTimeline {
     return true;
   }
 
-  writeTraffic(now, east, north, rows, offset, heading=0, cruiser=false) {
+  writeTraffic(now, rows, offset, cruiser=false) {
     if (!this.latest || this.age(now) > 650) return false;
     const {data,sent}=this.latest;
     const x=cruiser?data[217]:data[0],y=cruiser?data[218]:data[1];
     const yaw=cruiser?cruiserHeading(data):data[2];
-    if(!this.armed) {
-      const angle=Math.atan2(Math.sin(yaw-heading),Math.cos(yaw-heading));
-      // Identical launch poses can briefly coincide while the second
-      // participant loads. Any distinct approach is eligible at once.
-      this.armed=Math.hypot(east-x,north-y)>.75||Math.abs(angle)>.09;
-    }
-    if(!this.armed)return false;
+    // Fresh coincident boats still reach the contact solver, which uses
+    // fleet ranks to separate exactly overlapping Hobie hulls.
     let ve=data[212],vn=data[213],yawRate=data[214];
     if(cruiser){
       ve=vn=yawRate=0;

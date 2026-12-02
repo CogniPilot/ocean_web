@@ -549,9 +549,10 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <button id="multiplayer" type="button" aria-pressed="false">Multiplayer</button>
 <button id="invite" type="button" hidden>Copy room link</button>
 <button id="showRoomQr" type="button" aria-haspopup="dialog" aria-controls="roomQrDialog">Show room QR</button>
+<button type="button" data-fleet-network aria-haspopup="dialog" aria-controls="fleetNetworkDialog">Network settings</button>
 </div>
 <output id="online" aria-label="Multiplayer connection">Offline</output>
-<a id="secureRoomLink" hidden>Open this room over HTTPS</a>
+<details id="fleetDiagnostics"><summary>Connection details</summary><output id="fleetConnectionDetails" style="white-space:pre-line">Offline</output></details>
 <div id="roomHostControls" class="control-row" hidden>
 <label class="control-select"><span>New host</span><select id="hostTarget"><option value="">Select a player</option></select></label>
 <button id="transferHost" type="button" disabled>Transfer host</button>
@@ -690,6 +691,20 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <dialog id="roomQrDialog" aria-labelledby="roomQrTitle" aria-describedby="roomQrName">
 <h2 id="roomQrTitle">Scan to join</h2><img id="roomQrImage" alt="QR code for the multiplayer room">
 <p id="roomQrName"></p><form method="dialog"><button autofocus>Close</button></form></dialog>
+<dialog id="fleetNetworkDialog" aria-labelledby="fleetNetworkTitle">
+<h2 id="fleetNetworkTitle">Multiplayer network</h2>
+<p>Paste a shared network configuration or edit the relay addresses. Saving reconnects an active room.</p>
+<label for="fleetNetworkJson">Network configuration (JSON)</label>
+<textarea id="fleetNetworkJson" rows="14" spellcheck="false" style="display:block;width:100%;box-sizing:border-box"></textarea>
+<p id="fleetNetworkSuggestions" style="overflow-wrap:anywhere"></p>
+<div class="control-row">
+<button type="button" id="fleetNetworkSave">Save</button>
+<button type="button" id="fleetNetworkExport">Export JSON</button>
+<button type="button" id="fleetNetworkDefaults">Restore defaults</button>
+<form method="dialog"><button>Cancel</button></form>
+</div>
+<output id="fleetNetworkStatus" role="status"></output>
+</dialog>
 <dialog id="vehiclePicker" aria-labelledby="vehiclePickerTitle"><h2 id="vehiclePickerTitle">Choose a world and vehicle</h2>
 <div class="mode-switch" role="group" aria-label="Play mode"><button id="pickSolo" type="button" aria-pressed="true">Solo</button><button id="pickFleet" type="button" aria-pressed="false">Multiplayer</button></div>
 <label for="worldType">World</label>
@@ -707,6 +722,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </div>
 <label for="fleetPassword" id="fleetPasswordLabel" hidden>Password <input id="fleetPassword" type="password" maxlength="128" autocomplete="off"></label>
 <output id="fleetDirectoryStatus" aria-live="polite"></output></fieldset>
+<button type="button" data-fleet-network aria-haspopup="dialog" aria-controls="fleetNetworkDialog">Network settings</button>
 <form method="dialog">
 <label id="entryPlayerNameLabel" for="entryPlayerName" hidden>Player name <input id="entryPlayerName" type="text" maxlength="24" autocomplete="nickname" placeholder="Automatic"></label>
 <label for="vehicleType">Vehicle type</label>

@@ -8,6 +8,7 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@trystero-p2p/nostr": "0.25.3",
+    "@trystero-p2p/torrent": "0.25.3",
     "esbuild": "0.28.2",
     "obscenity": "0.4.6"
   },

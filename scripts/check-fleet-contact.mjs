@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
+import {PeerTimeline} from '../viewer/fleet-timeline.mjs';
+import {sailCollisionRank} from '../viewer/sail-contact-data.mjs';
 
 const read=async url=>new Response(await readFile(url));
 const fields=['east','north','heading','ve','vn','yawRate','heave'];
@@ -51,6 +53,30 @@ for(const [left,right,separation,offset] of [
   assert.deepEqual(a.model.get('peerForce'),[0,0,0]);
   console.log(left,right,{forceEast:fx,yawMoment:m});
 }
+
+// Two VMG skippers can join at the same launch point and heading. Their
+// snapshots still need to activate the solver's ranked overlap recovery.
+const launchEast=-42,launchNorth=7.5;
+const ranks=['overlap-a','overlap-b'].map(sailCollisionRank);
+const vmg=await Promise.all(ranks.map((collisionRank,index)=>{
+  const sample=new Float32Array(232);
+  sample.set([launchEast,launchNorth,0,.2]);
+  sample[207]=1;
+  sample[212]=2.4;
+  sample[215]=1;
+  const timeline=new PeerTimeline(),traffic=new Float64Array(36);
+  assert(timeline.receive(sample,1000));
+  assert(timeline.writeTraffic(1000,traffic,0),'A fresh coincident player reaches physics');
+  traffic[0]+=ranks[1-index];
+  return loadInstance('Hobie16',{
+    launchEast,launchNorth,launchHeading:0,launchHeight:.2,launchSpeed:2.4,
+    manualHelm:0,windEast:0,windNorth:11,collisionRank,traffic
+  },read);
+}));
+const lateral=vmg.map(model=>model.get('peerForce')[1]);
+assert(lateral[0]*lateral[1]<0,'Coincident players receive opposing separating loads');
+assert(vmg.every(model=>model.get('peerContact')[0]>100));
+console.log('Coincident VMG Hobies received separating peer loads.',lateral);
 
 // The two origins are 75 cm apart vertically, but the rolled boat's low
 // pontoon overlaps the upright NPC's bow.

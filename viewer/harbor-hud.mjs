@@ -24,7 +24,7 @@ export function harborHud(signal,role){
     preferences[id]=value;
     try{localStorage.setItem(key,JSON.stringify(preferences));}catch{}
   }
-  const enabled=(id,initial=id==='crewTrim'||id==='racePanel'&&(!compact||sailing))=>
+  const enabled=(id,initial=id==='crewTrim'||id==='fleetRoster'||id==='racePanel'&&(!compact||sailing))=>
     typeof preferences[id]==='boolean'?preferences[id]:initial;
   const hudMinimize=byId('hudMinimize'),hudReadouts=byId('hudReadouts');
   function header(){

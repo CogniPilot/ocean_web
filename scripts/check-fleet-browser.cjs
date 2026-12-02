@@ -6,12 +6,49 @@ const {join}=require('node:path');
 const playwright=require('playwright');
 const {WebSocketServer}=require('ws');
 
-async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
+async function verifyOfflineCopy(archiveUrl){
+  const executablePath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+  const browser=await playwright.chromium.launch({executablePath,args:[
+    '--mute-audio','--use-angle=swiftshader','--enable-unsafe-swiftshader'
+  ]});
+  try{
+    const base=new URL(archiveUrl),context=await browser.newContext();
+    await context.route('**/*',route=>new URL(route.request().url()).origin===base.origin?route.continue():route.abort());
+    await context.addInitScript(()=>{
+      localStorage.setItem('ocean-web-network-v1',JSON.stringify({discoveryRelays:[],stunServers:[]}));
+      globalThis.RTCPeerConnection=class extends RTCPeerConnection{
+        constructor(config){super({...config,iceTransportPolicy:'relay'});}
+      };
+    });
+    const pages=await Promise.all([context.newPage(),context.newPage()]);
+    const url=new URL('?boat=Hobie16&room=offline-test-'+randomUUID().slice(0,8)+'&join=1&quality=fast',base);
+    await Promise.all(pages.map(page=>page.goto(url.href)));
+    await Promise.all(pages.map(page=>page.waitForFunction(()=>
+      document.querySelector('#startupScreen')?.hidden&&Number(document.body.dataset.simTime)>0&&
+      document.querySelector('#online')?.textContent.includes('2 online')&&Number(document.body.dataset.visiblePeers)>0,
+    null,{timeout:90000})));
+    console.log('The extracted archive ran the Hobie physics and exchanged gameplay over BroadcastChannel with no external requests.');
+  }finally{await browser.close();}
+}
+
+async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOnly=false,replacement=false,tracker}){
   const {fleetRelays}=await import('../viewer/fleet-directory.mjs');
-  const reachable=new URL(fleetRelays.at(-1)).href;
-  const modules=new Set(['/fleet-room.mjs','/fleet-directory.mjs','/vendor/trystero.mjs','/vendor/names.js']);
+  const replacementUrl='wss://community.example.invalid/ocean';
+  const reachable=replacement?replacementUrl:new URL(fleetRelays.at(-1)).href;
+  const modules=new Set(['/fleet-room.mjs','/fleet-directory.mjs','/fleet-network.mjs',
+    '/vendor/trystero.mjs','/vendor/trystero-torrent.mjs','/vendor/names.js']);
+  const turn=turnUrl?{urls:[turnUrl],username:'fleet-test',credential:'fleet-test-password'}:null;
   const server=createServer(async(req,res)=>{
     if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Fleet WebRTC test</title>');return;}
+    if(req.url==='/ice'&&(turnProvider||turn)){
+      try{
+        const reply=turnProvider?await fetch(turnProvider,{signal:AbortSignal.timeout(2000),
+          headers:{Origin:'http://localhost:43810'}}):Response.json({iceServers:[turn]});
+        res.writeHead(reply.status,{'Content-Type':'application/json','Cache-Control':'no-store'});
+        res.end(await reply.text());
+      }catch{res.writeHead(502).end();}
+      return;
+    }
     if(!modules.has(req.url)){res.writeHead(404).end();return;}
     res.setHeader('Content-Type','text/javascript');
     res.end(await readFile(join(__dirname,'../viewer',req.url)));
@@ -40,26 +77,29 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
       }
     });
   });
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  await new Promise(resolve=>server.listen(tracker?43809:0,'127.0.0.1',resolve));
   const host='127.0.0.1:'+server.address().port,browsers=[];
   const id='fleet-p-'+randomUUID().replaceAll('-',''),password=randomUUID(),name='Sailing class';
-  const turn=turnUrl?{urls:[turnUrl],username:'fleet-test',credential:'fleet-test-password'}:null;
-  async function open(browserType){
+  const hasTurn=Boolean(turn||turnProvider);
+  async function open(browserType,secondOrigin=false,configured=replacement){
     const isChromium=browserType==='chromium',executablePath=isChromium?process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE:undefined;
     const browser=await playwright[browserType].launch({executablePath,
-      ...(isChromium?{args:['--disable-features=WebRtcHideLocalIpsWithMdns',
+      ...(isChromium?{args:['--mute-audio','--disable-features=WebRtcHideLocalIpsWithMdns',
         ...(pageUrl?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:[])]}:{}),
-      ...(browserType==='firefox'?{firefoxUserPrefs:{'media.peerconnection.ice.obfuscate_host_addresses':false}}:{})});
+      ...(browserType==='firefox'?{firefoxUserPrefs:{'media.peerconnection.ice.obfuscate_host_addresses':false,'media.volume_scale':'0.0'}}:{})});
     browsers.push(browser);
-    const page=await browser.newPage(pageUrl?{permissions:['clipboard-read','clipboard-write']}:undefined);
-    await page.addInitScript(({host,reachable,relayOnly})=>{
+    const page=await browser.newPage(pageUrl&&isChromium?{permissions:['clipboard-read','clipboard-write']}:undefined);
+    await page.addInitScript(({host,reachable,relayOnly,replacement,tracker})=>{
       globalThis.BroadcastChannel=undefined;
+      if(replacement||tracker)localStorage.setItem('ocean-web-network-v1',JSON.stringify(tracker?{
+        signaling:'torrent',discoveryRelays:[],torrentTrackers:[tracker],stunServers:[]
+      }:{discoveryRelays:[reachable],stunServers:[]}));
       const NativeSocket=globalThis.WebSocket;
       globalThis.WebSocket=class extends NativeSocket{
         constructor(url,protocols){
           // Only the final production relay is reachable in this test.
           const path=new URL(url).href===reachable?'/signal':'/blocked';
-          super('ws://'+host+path,protocols);
+          super(new URL(url).href===tracker?url:'ws://'+host+path,protocols);
         }
       };
       const connections=globalThis.testConnections=[];
@@ -76,8 +116,8 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
           this.didSetRemoteDescription=true;
         }
       };
-    },{host,reachable,relayOnly});
-    if(!pageUrl)await page.goto('http://'+host+'/');
+    },{host,reachable,relayOnly,replacement:configured,tracker});
+    if(!pageUrl)await page.goto('http://'+(secondOrigin?host.replace('127.0.0.1','localhost'):host)+'/');
     return page;
   }
   async function verifyPage(){
@@ -91,14 +131,19 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
     await hostPage.locator('#fleetName').fill(roomName);
     await hostPage.locator('#launchFleet').click();
     await waitOnline(hostPage,1);
-    const listed=await open('chromium');
-    await listed.goto(menu.href);
+    const listed=await open(engine,false,false);
+    await listed.goto(secondPageUrl?new URL(menu.search,secondPageUrl).href:menu.href);
+    await listed.locator('#vehiclePicker [data-fleet-network]').click();
+    await listed.locator('#fleetNetworkJson').fill(JSON.stringify({discoveryRelays:[reachable],stunServers:[]}));
+    await listed.locator('#fleetNetworkSave').click();
+    assert.deepEqual(await listed.evaluate(()=>JSON.parse(localStorage.getItem('ocean-web-network-v1')).discoveryRelays),[reachable]);
     await listed.getByRole('radio',{name:roomName,exact:true}).check({timeout:30000});
     await listed.locator('#launchFleet').click();
     await Promise.all([hostPage,listed].map(page=>waitOnline(page,2)));
     await hostPage.locator('#invite').evaluate(button=>button.click());
     await hostPage.waitForFunction(()=>document.querySelector('#invite').textContent==='Copied');
     const invite=new URL(await hostPage.evaluate(()=>navigator.clipboard.readText()));
+    assert.equal(invite.origin,base.origin,'invites must point to the current copy');
     assert.equal(invite.searchParams.get('fleetName'),roomName);
     assert.equal(invite.searchParams.get('join'),'1');
     const invited=await open('chromium');
@@ -107,19 +152,23 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
     await invited.goto(local.href);
     await invited.locator('#launchFleet').click();
     await Promise.all([hostPage,listed,invited].map(page=>waitOnline(page,3)));
-    await invited.close();
-    await Promise.all([hostPage,listed].map(page=>waitOnline(page,2)));
-    console.log('The Ocean Web menu hosted a room, joined from the list and joined from a copied invite in separate browser profiles.');
+    await hostPage.close();
+    await Promise.all([listed,invited].map(page=>waitOnline(page,2)));
+    await Promise.any([listed,invited].map(page=>page.waitForFunction(()=>
+      document.querySelector('#online')?.textContent.includes(' · Host'),null,{timeout:15000})));
+    console.log('Hosted, discovered and joined a room from separate game copies, then recovered after the host closed.');
   }
   async function joinRoom(page,fleetHost){
-    await page.evaluate(async({id,name,password,fleetHost,turn})=>{
-      const transport=await import('/vendor/trystero.mjs');
+    await page.evaluate(async({id,name,password,fleetHost,hasTurn})=>{
       const {joinFleetRoom}=await import('/fleet-room.mjs');
-      const {fleetRelays,namedRoomChannel,observeDirectory}=await import('/fleet-directory.mjs');
+      const {namedRoomChannel,observeDirectory}=await import('/fleet-directory.mjs');
+      const {fleetNetwork,fleetTurnLoader,fleetSignaling}=await import('/fleet-network.mjs');
+      const config=fleetNetwork();
+      const transport=await fleetSignaling(config);
       const directory=new AbortController();
-      if(fleetHost){
+      if(config.signaling!=='torrent'&&fleetHost){
         observeDirectory({signal:directory.signal,getFleet:()=>({id,name,count:1})});
-      }else{
+      }else if(config.signaling!=='torrent'){
         await new Promise((resolve,reject)=>{
           const timeout=setTimeout(()=>reject(Error('Named room never appeared in the directory')),18000);
           observeDirectory({signal:directory.signal,onList:list=>{
@@ -134,23 +183,29 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
       window.received=[];
       window.joinErrors=[];
       window.turnRequests=0;
+      const loader=fleetTurnLoader({...config,turnProviders:[hasTurn?
+        new URL('/ice',location.href).href:'http://127.0.0.1:1/unavailable']});
+      const loadTurnServers=()=>{turnRequests++;return loader.load();};
+      const signalingRelays=config.signaling==='torrent'?config.torrentTrackers:config.discoveryRelays;
+      window.handshakeStarted=performance.now();
       window.fleet=joinFleetRoom(transport,{
-        appId:'ocean-fleet-ci',relayConfig:{urls:fleetRelays,warnOnRelayFailure:false},
-        ...(turn?{loadTurnServers:async()=>{turnRequests++;return [turn];}}:{})
+        appId:'ocean-fleet-ci',relayConfig:{urls:signalingRelays,warnOnRelayFailure:false},
+        rtcConfig:{iceServers:config.stunServers.map(urls=>({urls}))},
+        loadTurnServers
       },channel,
         {onJoinError({error}){window.joinErrors.push(String(error));}});
       window.peers=new Set();
-      fleet.onPeerJoin=id=>peers.add(id);
+      fleet.onPeerJoin=id=>{peers.add(id);window.handshakeMs=performance.now()-handshakeStarted;};
       fleet.onPeerLeave=id=>peers.delete(id);
       window.pose=fleet.makeAction('sail-pose',{latest:true});
       pose.onMessage=data=>received.push(Array.from(data));
-    },{id,name,password,fleetHost,turn});
+    },{id,name,password,fleetHost,hasTurn});
   }
   try{
     if(pageUrl){await verifyPage();return;}
     const first=await open('chromium');
     await joinRoom(first,true);
-    const second=await open(engine);
+    const second=await open(engine,true);
     await joinRoom(second,false);
     await Promise.all([first,second].map(page=>page.waitForFunction(()=>peers.size===1,null,{timeout:30000})
       .catch(async error=>{throw Error(error.message+' '+JSON.stringify(await page.evaluate(()=>joinErrors)));})));
@@ -159,7 +214,16 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
     await Promise.all([first,second].map(page=>page.waitForFunction(()=>received.length===1)));
     assert.deepEqual(await first.evaluate(()=>received),[[4,5,6]]);
     assert.deepEqual(await second.evaluate(()=>received),[[1,2,3]]);
-    if(turn)await Promise.all([first,second].map(page=>page.waitForFunction(async useRelay=>{
+    const connectedMs=Math.round(await second.evaluate(()=>handshakeMs));
+    if(!tracker){
+      for(const socket of relay.clients)socket.terminate();
+      relay.close();
+      await first.waitForFunction(async()=>!(await fleet.diagnostics()).relays.some(relay=>relay.open));
+      await first.evaluate(()=>pose.send(Uint8Array.of(7,8,9)));
+      await second.waitForFunction(()=>received.length===2);
+      assert.deepEqual(await second.evaluate(()=>received[1]),[7,8,9]);
+    }
+    if(hasTurn)await Promise.all([first,second].map(page=>page.waitForFunction(async useRelay=>{
       for(const pc of testConnections.filter(pc=>pc.connectionState==='connected')){
         const stats=await pc.getStats();
         for(const transport of stats.values()){
@@ -172,7 +236,7 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
       }
       return false;
     },relayOnly)));
-    if(turn)for(const page of [first,second]){
+    for(const page of [first,second]){
       assert.equal(await page.evaluate(()=>turnRequests),relayOnly?1:0,'TURN credentials should be requested only for the fallback');
       const attempts=await page.evaluate(()=>testConnections.filter(pc=>pc.usesTurn)
         .map(pc=>pc.directExchangedBeforeTurn));
@@ -185,8 +249,11 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
     // defers the data-channel close notification during teardown.
     await first.waitForFunction(()=>peers.size===0,null,{timeout:30000});
     const path=relayOnly?'through TURN with direct candidates disabled':
-      turn?'directly with TURN available':'through native WebRTC';
-    console.log('Chromium and '+engine+' discovered a password-protected room through the surviving relay, exchanged binary data '+path+' and handled departure.');
+      hasTurn?'directly with TURN available':'through native WebRTC';
+    const discovery=tracker?'the community WebTorrent tracker':replacement?
+      'a configured replacement signaling relay':'the surviving default signaling relay';
+    console.log('Chromium and '+engine+' connected '+path+' in '+connectedMs+' ms using '+discovery+
+      '. Binary traffic and departure passed.'+(tracker?'':' Traffic survived signaling shutdown.'));
   }finally{
     await Promise.all(browsers.map(browser=>browser.close()));
     for(const socket of relay.clients)socket.terminate();
@@ -195,8 +262,12 @@ async function verify(engine,{turnUrl,pageUrl,relayOnly=false}){
 }
 async function main(){
   const engine=process.argv[2]??'chromium';
-  const turnUrl=process.env.OCEAN_TEST_TURN_URL,pageUrl=process.env.OCEAN_TEST_PAGE_URL;
-  await verify(engine,{turnUrl,pageUrl});
-  if(turnUrl&&!pageUrl)await verify(engine,{turnUrl,relayOnly:true});
+  if(process.env.OCEAN_TEST_ARCHIVE_URL){await verifyOfflineCopy(process.env.OCEAN_TEST_ARCHIVE_URL);return;}
+  const turnUrl=process.env.OCEAN_TEST_TURN_URL,turnProvider=process.env.OCEAN_TEST_TURN_PROVIDER,pageUrl=process.env.OCEAN_TEST_PAGE_URL;
+  const tracker=process.env.OCEAN_TEST_TORRENT_TRACKER;
+  if(tracker){await verify(engine,{tracker});return;}
+  await verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl:process.env.OCEAN_TEST_SECOND_PAGE_URL,replacement:Boolean(pageUrl)});
+  if(!turnUrl&&!turnProvider&&!pageUrl&&engine==='chromium')await verify(engine,{replacement:true});
+  if((turnUrl||turnProvider)&&!pageUrl)await verify(engine,{turnUrl,turnProvider,relayOnly:true});
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

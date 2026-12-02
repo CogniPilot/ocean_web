@@ -12,7 +12,7 @@ Spectral synthesis reference: Jerry Tessendorf, Simulating Ocean Water.
 https://people.computing.clemson.edu/~jtessen/reports/papers_files/simdoc.pdf
 
 Three.js r160, including the browser GLTFLoader, MIT. See ../vendor/THREE-LICENSE.
-Trystero core/Nostr and the bundled noble-secp256k1 are MIT.
+Trystero core, Nostr and WebTorrent signaling, and the bundled noble-secp256k1 are MIT.
 See Trystero.txt and Noble-secp256k1.txt.
 
 CogniPilot modelica_models, Apache-2.0. See CogniPilot-NOTICE.txt.

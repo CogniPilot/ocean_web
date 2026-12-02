@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
   pull_request:
     types: [opened, reopened, synchronize, closed]
-    paths: ['viewer/fleet*.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero.mjs', 'scripts/check-fleet*', 'scripts/check-npc-room.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/turn_credentials.py', 'scripts/check-fleet*', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.py', '.github/workflows/multiplayer.yml']
   push:
     branches: [main]
-    paths: ['viewer/fleet*.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero.mjs', 'scripts/check-fleet*', 'scripts/check-npc-room.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/turn_credentials.py', 'scripts/check-fleet*', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.py', '.github/workflows/multiplayer.yml']
 permissions:
   contents: read
 concurrency:
@@ -33,21 +33,40 @@ jobs:
       - run: npm install --no-save playwright@1.56.1 ws@8.18.3
       - run: npx playwright install --with-deps chromium ${{ matrix.engine }}
       - run: node scripts/check-fleet-room.mjs
+      - run: node scripts/check-fleet-network.mjs
       - run: node scripts/check-npc-room.mjs
       - run: node scripts/check-fleet-sea-clock.mjs
       - run: node scripts/check-vehicle-catalog.mjs
       - run: node scripts/check-fleet-drone.mjs
+      - run: node scripts/check-fleet-contact.mjs
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
       - run: node scripts/check-fleet-browser.cjs ${{ matrix.engine }}
+      - name: Verify independent home signaling and TURN credentials
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
+        shell: bash
+        run: |
+          python3 scripts/check-turn-credentials.py
+          npm install --prefix services/home-relay --no-save --ignore-scripts bittorrent-tracker@11.2.3
+          OCEAN_ORIGINS='http://127.0.0.1:43809,http://localhost:43809' node services/home-relay/tracker.mjs &
+          tracker_pid=$!
+          trap 'kill "$tracker_pid" 2>/dev/null || true' EXIT
+          OCEAN_TEST_TORRENT_TRACKER='ws://127.0.0.1:8789/tracker' node scripts/check-fleet-browser.cjs chromium
       - name: Verify direct play and TURN fallback
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends coturn
+          export OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
+          export OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
+          export OCEAN_ORIGINS='http://localhost:43810'
+          export OCEAN_TURN_URLS='turn:127.0.0.1:43478?transport=tcp'
+          python3 services/turn_credentials.py &
+          issuer_pid=$!
           turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=43478 \
-            --realm=fleet-test --lt-cred-mech --user=fleet-test:fleet-test-password \
+            --realm=fleet-test --use-auth-secret --static-auth-secret="$OCEAN_TURN_SECRET" \
             --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 \
             --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$RUNNER_TEMP/ocean-test-turn.log" 2>&1 &
           turn_pid=$!
-          trap 'kill "$turn_pid" 2>/dev/null || true' EXIT
-          OCEAN_TEST_TURN_URL='turn:127.0.0.1:43478?transport=tcp' node scripts/check-fleet-browser.cjs chromium
+          trap 'kill "$turn_pid" "$issuer_pid" 2>/dev/null || true' EXIT
+          OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE" node scripts/check-fleet-browser.cjs chromium

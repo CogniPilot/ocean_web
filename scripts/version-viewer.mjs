@@ -33,7 +33,7 @@ if(electrode){
 }
 const hash=createHash('sha256');
 for(const source of sources)hash.update(source).update('\0');
-for(const name of ['three-browser.mjs','three.module.mjs','gltf-loader.mjs','trystero.mjs','names.js','apriltag-wasm.mjs','apriltag-wasm.wasm'])
+for(const name of ['three-browser.mjs','three.module.mjs','gltf-loader.mjs','trystero.mjs','trystero-torrent.mjs','names.js','apriltag-wasm.mjs','apriltag-wasm.wasm'])
   hash.update(await readFile(join(root,'vendor',name))).update('\0');
 for(const asset of ['hobie-hulls','whale','shark'])hash.update(await readFile(join(root,'assets',asset+'.glb')));
 for(const surface of ['island','subsea','chart','landing-tags'])for(const asset of (await readdir(join(root,'assets',surface))).sort())
