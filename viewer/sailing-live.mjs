@@ -71,7 +71,7 @@ const renderInterval=1000/30,knotsPerMetrePerSecond=3600/1852;
 const objectDrawRange=5500,longSwell='1.5';
 const directControls=oceanVehicles.filter(vehicle=>vehicle.role!=='boat').map(vehicle=>vehicle.id);
 const profiles={
-  fast:{target:20,ratio:.6,min:.4,mesh:48,sky:.375,omitWake:true,skipCaptures:true},
+  fast:{target:20,ratio:1,min:.6,mesh:48,sky:.375,omitWake:true,skipCaptures:true},
   low:{target:20,ratio:.75,min:.5,capture:.375,mesh:88,sky:.5,omitWake:true},
   balanced:{target:10,ratio:1,min:.75,capture:.75,mesh:120,sky:.75,compactOnMobile:true},
   high:{target:5,ratio:1,min:1,capture:1.25,mesh:144,sky:1}
@@ -328,7 +328,7 @@ async function run(saved=readReset(),carried){
     loadVehicleShell('boston-whaler-190'),
     preloadCruiserWindshield().catch(error=>console.warn('Cruiser windshield asset',error))
   ]);
-  const renderer=new T.WebGLRenderer({canvas:$('view'),antialias:!mobile});
+  const renderer=new T.WebGLRenderer({canvas:$('view'),antialias:true});
   renderer.setPixelRatio(Math.min(mobile ? .8 : 1,devicePixelRatio));renderer.toneMapping=T.ACESFilmicToneMapping;
   cleanup(()=>{renderer.dispose();renderer.forceContextLoss();});
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(52,1,.045,objectDrawRange);camera.up.set(0,0,1);
@@ -1521,7 +1521,7 @@ async function run(saved=readReset(),carried){
     remote.setWakeReception(Boolean(world?.hasPeerWake && !omitWake));
     if(omitWake && world?.hasPeerWake)world.set('peerWake',new Float64Array(4*38));
     // Keep desktop silhouette detail when reducing the cost of the water simulation.
-    const desktopRatio=selector.value==='high'?1.5:selector.value==='fast'?profile.ratio:1;
+    const desktopRatio=selector.value==='high'?1.5:1;
     renderRatio=mobile?profile.ratio:desktopRatio;
     pixelScale=Math.min(devicePixelRatio,renderRatio);
     const mobileWater=adaptiveWater()||(mobile&&cat&&selectedRole==='boat'&&selector.value==='low');
@@ -5259,9 +5259,11 @@ async function run(saved=readReset(),carried){
       }
       frameCost=.94*frameCost+.06*Math.min(120,now-prev);
       const adaptive=adaptiveWater();
-      const minRatio=adaptive?.6:mobile||selector.value==='fast'?profile.min:1;
+      const fast=selector.value==='fast';
+      const minRatio=adaptive?.6:mobile||fast?profile.min:1;
       if(!starting&&minRatio<renderRatio&&now-lastQualityCheck>(adaptive?1000:1500)){
-        const change=adaptive?(frameCost>42?-.15:frameCost<35?.05:0):(frameCost>39?-.1:frameCost<23?.05:0);
+        const recoverBelow=adaptive||fast?35:23;
+        const change=frameCost>(adaptive?42:39)?(adaptive?-.15:-.1):frameCost<recoverBelow?.05:0;
         const next=Math.max(Math.min(devicePixelRatio,minRatio),Math.min(devicePixelRatio,renderRatio,pixelScale+change));
         if(Math.abs(next-pixelScale)>.01){pixelScale=next;resize();}
         lastQualityCheck=now;
