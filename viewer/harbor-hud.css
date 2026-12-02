@@ -81,6 +81,7 @@ body > footer:has(#vehiclePanel:not([hidden])) .control-toolbar {border-top:1px 
 #hudCustomize label {display:flex;align-items:center;gap:.65em;min-height:32px;cursor:pointer}
 #hudCustomize input {accent-color:#83d4c2;width:16px;height:16px;margin:0}
 #hudActions button,#hudReset {min-height:36px}
+#hudActions a {display:grid;place-items:center;min-height:36px;border:1px solid #659995;border-radius:5px;background:#103540;color:#effdf9;text-decoration:none;padding:7px}
 @media(prefers-reduced-motion:no-preference){
   #vehiclePanel > :is(#vehicleControls,#setup,#hudCustomize,#hudActions):not([hidden]) {animation:hud-drawer-enter 140ms ease-out}
   @keyframes hud-drawer-enter {from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
@@ -98,7 +99,7 @@ body #subPanel:has(details[open],:is(#racePanel,#fleetRoster):not([hidden],[data
   body > footer {bottom:max(6px,env(safe-area-inset-bottom))}
   .control-toolbar .control-row button {min-height:44px;padding:6px 10px}
   body :is(#subPanel,#motorSensors,#animalSensors,aside):has(details[open],:is(#racePanel,#fleetRoster):not([hidden],[data-hud-dismissed=true])) {top:max(calc(var(--hud-header-bottom,54px) + 6px),env(safe-area-inset-top));max-height:min(42dvh,calc(100dvh - var(--panel-height,54px) - var(--hud-header-bottom,54px) - 20px));max-width:calc(100vw - 2 * var(--hud-gutter));width:min(300px,calc(100vw - 2 * var(--hud-gutter)));overflow:auto}
-  #hudCustomize label,#hudActions button,#hudDone,#hudReset {min-height:44px}
+  #hudCustomize label,#hudActions :is(button,a),#hudDone,#hudReset {min-height:44px}
 }
 #hudShortcutSettings {margin:4px 0 14px}
 #hudShortcutSettings summary {cursor:pointer;padding:.35em 0;color:#9fd3c9;font-size:13px;font-weight:650}
