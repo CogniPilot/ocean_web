@@ -6,7 +6,7 @@ import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {fleetNumbers} from '../viewer/fleet-numbers.mjs';
 import {raceBuoyFrameSize,raceCourseFrame,raceCourseNotice,raceGateEnds,raceTarget} from '../viewer/regatta.mjs';
 import {sailingStart,startGate} from '../viewer/sailing-start.mjs';
-import {courseExamples,courseInputs,parseRaceCourse} from '../viewer/race-course.mjs';
+import {courseExamples,courseInputs,describeRaceCourse,formatRaceCourse,parseRaceCourse} from '../viewer/race-course.mjs';
 const read=async url=>new Response(await readFile(url));
 for(const angle of [Math.atan2(4,10),Math.PI/2,-2.5]){
   const race=await loadInstance('Regatta',{...startGate,windBearing:angle,utc:299},read);
@@ -133,16 +133,32 @@ assert(Math.abs(raceGateEnds(courseGuest)[0]-raceGateEnds(courseHost)[0])>.3,
   'Leaving the fleet returns to the local anchoring state');
 courseHost.close();courseGuest.close();
 console.log('Shared buoy poses, moorings, committee deck and live start/finish line matched.');
-for(const example of Object.values(courseExamples))assert.doesNotThrow(()=>parseRaceCourse(example));
-const definition=parseRaceCourse({
-  type:'X',beats:1,committee:[-10,0],
-  buoys:[{id:'PIN',at:[10,0]},{id:'A',at:[0,-80]},{id:'B',at:[70,-80]},
-    {id:'G1',at:[15,-35]},{id:'G2',at:[35,-35]},{id:'F1',at:[-10,10]},{id:'F2',at:[10,10]}],
-  legs:[{mark:'A',side:'port'},{mark:'B',side:'starboard'},{gate:['G1','G2']}],
-  finishGate:['F1','F2']
-});
+for(const example of Object.values(courseExamples)){
+  const course=parseRaceCourse(example);
+  const formatted=formatRaceCourse(course);
+  const roundTrip=parseRaceCourse(JSON.parse(formatted));
+  assert.deepEqual(roundTrip,course);
+}
+const compact={
+  coordinates:[[10,0],[-10,0],[0,-80],[70,-80],[15,-35],[35,-35],[-10,10],[10,10]],
+  sequence:[[2,'ccw'],[3,'cw'],[4,5],[6,7]]
+};
+const definition=parseRaceCourse(compact);
+assert.deepEqual(definition.sequence,[[2,'port'],[3,'starboard'],[4,5],[6,7]]);
+assert.deepEqual(describeRaceCourse(definition),[
+  'Start between the pin and committee boat.',
+  'Round mark 2, leaving it to port.',
+  'Round mark 3, leaving it to starboard.',
+  'Pass through the gate with mark 4 to port and mark 5 to starboard.',
+  'Cross the finish line with mark 6 to port and mark 7 to starboard.'
+]);
+assert.throws(()=>parseRaceCourse({...compact,sequence:[[8,'port'],[6,7]]}),/coordinate index/);
+assert.throws(()=>parseRaceCourse({...compact,sequence:[[2,'port'],[7,'cw']]}),/finish-line/);
+assert.throws(()=>parseRaceCourse({...compact,sequence:[[4,4],[6,7]]}),/gate needs two different/);
+assert.throws(()=>parseRaceCourse({...compact,sequence:[[2,'north'],[6,7]]}),/rounding needs/);
 const custom=await loadInstance('race/Regatta',{...courseInputs(definition),raceStart:300,utc:299},read);
 const installed=raceCourseFrame(custom);
+assert.deepEqual(raceCourseNotice(custom,definition).labels,['2p','3s','4/5']);
 custom.set('useFleetCourse',1);
 custom.set('fleetBuoys',installed.subarray(0,raceBuoyFrameSize));
 custom.set('fleetCommittee',installed.subarray(raceBuoyFrameSize));

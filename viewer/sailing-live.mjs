@@ -40,7 +40,7 @@ import {forceDisplay,firstPersonInstruments} from './instrumentation.mjs?hud=2';
 import {mastCamera} from "./mast-camera.mjs";
 import {cameraCones} from './camera-cones.mjs';
 import {classicBuoyFrameSize,courseScene,raceBuoyFrameSize,raceBuoyPositions,raceCourseFrame,raceCourseNotice,raceCoursePoints,raceGateEnds,raceAudio,underwaterMix,raceTarget,surfaceSlap} from "./regatta.mjs";
-import {courseExamples,courseInputs,parseRaceCourse} from './race-course.mjs';
+import {courseExamples,courseInputs,courseMarkName,describeRaceCourse,formatRaceCourse,parseRaceCourse} from './race-course.mjs';
 import {sha256Hex} from './vendor/sha256.mjs';
 import {raceRules} from './race-rules.mjs';
 import {lapLeaderboard,lapClock,controlledRace,rollingFeedingScore} from "./lap-board.mjs";
@@ -706,19 +706,72 @@ async function run(saved=readReset(),carried){
   const coursePlant=world??race;
   const courseSettings=$('raceCourseDialog'),courseJson=$('raceCourseJson'),courseError=$('raceCourseError');
   const courseEditor=$('openRaceCourse'),courseExample=$('raceCourseExample');
+  const coursePositions=$('raceCoursePositions'),courseRows=$('raceCoursePositionRows');
+  const courseInstructions=$('raceCourseInstructions'),courseInstructionPanel=$('raceCourseSailingInstructions');
   const courseDraftKey='ocean-web-race-course-draft';
+  let coursePreset='triangle';
+  function readCourseEditor(){
+    if(coursePreset==='triangle')return null;
+    if(!coursePreset)return parseRaceCourse(JSON.parse(courseJson.value));
+    const coordinates=Array.from(courseRows.rows,row=>
+      Array.from(row.querySelectorAll('input'),input=>input.valueAsNumber));
+    return parseRaceCourse({...courseExamples[coursePreset],coordinates});
+  }
+  function previewCourse(){
+    courseError.textContent='';
+    let steps=[];
+    try{
+      const course=readCourseEditor();
+      steps=course?describeRaceCourse(course):['Start between the pin and committee boat.',
+        'Round mark 1 and then mark 2, leaving both to port.','Finish between the committee boat and pin.'];
+    }catch{}
+    courseInstructionPanel.hidden=!steps.length;
+    courseInstructions.replaceChildren(...steps.map(step=>{
+      const item=document.createElement('li');item.textContent=step;return item;
+    }));
+  }
+  function showCourseEditor(preset,course){
+    courseExample.value=coursePreset=preset;
+    coursePositions.hidden=!Object.hasOwn(courseExamples,preset);
+    $('raceCourseCustom').hidden=Boolean(preset);
+    courseRows.replaceChildren();
+    if(!preset)courseJson.value=formatRaceCourse(course??courseExamples.windwardLeeward);
+    if(!coursePositions.hidden){
+      course.coordinates.forEach((position,index)=>{
+        const row=courseRows.insertRow(),name=courseMarkName(index);
+        const label=document.createElement('th');label.scope='row';label.textContent=name;
+        row.append(label);
+        position.forEach((value,axis)=>{
+          const input=document.createElement('input');
+          input.type='number';input.step='any';input.value=value;input.style.width='6em';
+          input.setAttribute('aria-label',name+(axis===0?' east':' north'));
+          row.insertCell().append(input);
+        });
+      });
+    }
+    previewCourse();
+  }
   courseEditor.onclick=()=>{
-    let draft;
-    try{draft=localStorage.getItem(courseDraftKey);}catch{}
-    courseJson.value=raceDefinition?JSON.stringify(raceDefinition,null,2):draft??'null';
-    courseError.textContent='';courseExample.value='';courseSettings.showModal();
+    let course=raceDefinition;
+    if(!course)try{
+      const draft=JSON.parse(localStorage.getItem(courseDraftKey));
+      if(draft)course=parseRaceCourse(draft);
+    }catch{}
+    const matching=course&&Object.entries(courseExamples).find(([,example])=>
+      example.designation===course.designation&&example.coordinates.length===course.coordinates.length&&
+      JSON.stringify(example.sequence)===JSON.stringify(course.sequence));
+    showCourseEditor(course?matching?.[0]??'':'triangle',course);
+    courseSettings.showModal();
   };
   courseExample.onchange=()=>{
-    if(courseExample.value)courseJson.value=JSON.stringify(courseExamples[courseExample.value]??null,null,2);
+    const preset=courseExample.value;
+    try{showCourseEditor(preset,preset?courseExamples[preset]:readCourseEditor());}
+    catch(error){courseExample.value=coursePreset;courseError.textContent=error.message;}
   };
+  courseRows.oninput=courseJson.oninput=previewCourse;
   $('applyRaceCourse').onclick=()=>{
     try{
-      const definition=JSON.parse(courseJson.value),course=definition===null?null:parseRaceCourse(definition);
+      const course=readCourseEditor();
       if(!remote.npc.setRaceCourse(course,Math.floor(Date.now()/1000)+300))throw Error('The host sets the course.');
       try{localStorage.setItem(courseDraftKey,JSON.stringify(course,null,2));}catch{}
       courseSettings.close();
