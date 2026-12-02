@@ -4,11 +4,11 @@ const refreshMs=500;
 const networkSampleMs=250;
 const tracks=[
   {id:'cadence',series:[['gapMs','#88e0cc'],['deadlineLateMs','#f4bd75'],['callbackDelayMs','#b8a8fe'],['afterDrawMs','#89baff']]},
-  {id:'physics',budgetMs:10,series:[['totalStepMs','#f4bd75'],['workerStepMs','#88e0cc'],['replyStepMs','#b8a8fe']]},
-  {id:'npc',series:[['workerMs','#88e0cc'],['vesselRoundTripMs','#f4bd75'],['sceneMs','#89baff'],
-    ['wildlifeWorkerMs','#b8a8fe'],['wildlifeDrawMs','#8aadb4']]},
+  {id:'physics',series:[['roundTripFrameMs','#f4bd75'],['workerFrameMs','#88e0cc'],['replyFrameMs','#b8a8fe'],['solveFrameMs','#89baff']]},
+  {id:'npc',series:[['workerFrameMs','#88e0cc'],['vesselRoundTripFrameMs','#f4bd75'],['sceneMs','#89baff'],
+    ['wildlifeWorkerFrameMs','#b8a8fe'],['wildlifeDrawMs','#8aadb4']]},
   {id:'graphics',series:[['durationMs','#88e0cc'],['gpuMs','#b8a8fe'],['audioMs','#f4bd75']]},
-  {id:'waves',series:[['fieldMs','#88e0cc'],['foamMs','#8aadb4'],['workerMs','#b8a8fe'],['captureMs','#89baff']]},
+  {id:'waves',series:[['fieldMs','#88e0cc'],['foamMs','#8aadb4'],['workerFrameMs','#b8a8fe'],['captureMs','#89baff']]},
   {id:'network',series:[['pingMs','#f4bd75'],['poseAgeMs','#88e0cc']]},
 ];
 const ms=value=>Number.isFinite(value)?value.toFixed(1)+' ms':'—';
@@ -63,12 +63,18 @@ function deadlines(cadence,physics,targetMs){
     physicsRoundTrip:deadlineStats(physics,sample=>sample.wallMs,batchBudget)};
 }
 
-export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network,onToggle}){
+export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,state,network,onToggle}){
   const charts=new Map(tracks.map(track=>[track.id,panel.querySelector('[data-track="'+track.id+'"]')]));
   const legends=new Map(tracks.map(({id})=>[id,new Map(Array.from(
     charts.get(id).parentElement.querySelectorAll('[data-metric]'),label=>[label.dataset.metric,label]))]));
   const detail=panel.querySelector('pre');
   const details=detail.closest('details');
+  const detailsHome=details.previousElementSibling;
+  const physicsFigure=charts.get('physics').parentElement;
+  const inspectPhysics=physicsFigure.querySelector('[data-inspect-physics]');
+  panel.querySelector('[data-frame-budget]').textContent=ms(targetMs);
+  panel.querySelector('[data-primary-fmu]').textContent=primaryFmu?primaryFmu+' FMI':'FMI solve';
+  const waveFmuLabel=panel.querySelector('[data-wave-fmu]');
   const status=panel.querySelector('output');
   const select=panel.querySelector('select');
   const freeze=panel.querySelector('[data-freeze]');
@@ -84,12 +90,12 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
   let frozen,selected,lastUpdated,nextPaint=0,nextNetworkSample=0,gpuSupported,queuedPaint,queuedCharts,chartBatch,pendingCharts;
   const context=Object.fromEntries(tracks.map(({id})=>[id,charts.get(id).getContext('2d')]));
   const chartSize=new Map();
+  const displayedCharts=new Map();
   const resizeObserver=new ResizeObserver(entries=>{
     for(const {target,contentRect:{width,height}} of entries)chartSize.set(target.dataset.track,{width,height});
     queueUpdate();
   });
   for(const canvas of charts.values())resizeObserver.observe(canvas);
-  const anchor=()=>frozen?.time??performance.now();
 
   function positionPanel(x,y,width,height){
     panel.style.left=Math.max(0,Math.min(x,innerWidth-width))+'px';
@@ -169,8 +175,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
       return maximum;
     }).sort((a,b)=>a-b);
     const typicalMax=maxima[Math.ceil(maxima.length*.95)-1]??0;
-    const budget=track.id==='cadence'?targetMs:track.budgetMs;
-    const ceiling=10*Math.ceil(Math.max((budget??targetMs)*1.5,typicalMax)/10);
+    const ceiling=10*Math.ceil(Math.max(targetMs*1.5,typicalMax)/10);
     const y=value=>height-4-Math.min(value,ceiling)/ceiling*(height-10);
     ctx.font='10px ui-monospace, monospace';
     ctx.fillStyle='#a4c9ca';
@@ -184,13 +189,12 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
       ctx.moveTo(at,5);ctx.lineTo(at,y(0));
     }
     ctx.stroke();
-    if(budget){
-      ctx.strokeStyle='#ff8e82';ctx.fillStyle='#ff8e82';
-      ctx.setLineDash([4,3]);
-      ctx.beginPath();ctx.moveTo(0,y(budget));ctx.lineTo(plotWidth,y(budget));ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillText((Number.isInteger(budget)?budget:budget.toFixed(1))+' ms',plotWidth+3,y(budget)+3);
-    }
+    const referenceColor=track.id==='network'?'#819ea6':'#ff8e82';
+    ctx.strokeStyle=referenceColor;ctx.fillStyle=referenceColor;
+    ctx.setLineDash([4,3]);
+    ctx.beginPath();ctx.moveTo(0,y(targetMs));ctx.lineTo(plotWidth,y(targetMs));ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillText(ms(targetMs),plotWidth+3,y(targetMs)+3);
     for(const [key,color] of track.series){
       ctx.strokeStyle=color;ctx.fillStyle=color;
       ctx.beginPath();
@@ -239,6 +243,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
       ctx.strokeStyle='#fff';
       ctx.beginPath();ctx.moveTo(x(chosen.endMs),0);ctx.lineTo(x(chosen.endMs),height);ctx.stroke();
     }
+    displayedCharts.set(track.id,{samples,now});
+    if(track.id==='physics')inspectPhysics.disabled=!samples.length;
   }
 
   function nearest(samples,time,key){
@@ -305,9 +311,11 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
 
     const physics=chosen.type==='physics-batch'?chosen:nearest(samples.physics,chosen.endMs);
     if(physics&&Math.abs(physics.endMs-chosen.endMs)<500){
-      const {profile,time,steps,kind,contacts}=physics;
-      const physicsLines=[kind+' '+ms(physics.serviceMs)+' · '+steps*10+' ms simulated · t='+time.toFixed(3)+' s',
-        '  Round trip '+ms(physics.wallMs)+' · realtime budget '+ms(steps*10)];
+      const {profile,time,simulatedMs,kind,contacts}=physics;
+      const physicsLines=[kind+' '+ms(physics.serviceMs)+' · '+simulatedMs+' ms simulated · t='+time.toFixed(3)+' s',
+        '  Round trip '+ms(physics.wallMs)+' · realtime budget '+ms(simulatedMs),
+        '  Per '+ms(targetMs)+' simulated · worker '+ms(physics.workerFrameMs)+
+          ' · round trip '+ms(physics.roundTripFrameMs)];
       if(profile){
         if(Number.isFinite(profile.requestMs)){
           physicsLines.push('  Request / worker queue  '+ms(profile.requestMs),
@@ -317,10 +325,10 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
         if(profile.fmiCalls?.length){
           for(const [i,call] of profile.fmiCalls.entries())physicsLines.push('  FMI call '+(i+1)+' · '+ms(call.wallMs)+
             ' for '+call.simulatedMs+' ms at t='+call.time.toFixed(3)+' s'+(call.sailingClockBoundary?' · 100 ms sailing clock boundary':''));
-          physicsLines.push('  The compiled FMI call groups the model equations.');
+          if(primaryFmu)physicsLines.push('  '+primaryFmu+' runs its coupled model equations in each call.');
         }else if(Number.isFinite(profile.maxStepTime))physicsLines.push('  Slowest '+(profile.maxStepModel?profile.maxStepModel+' ':'')+
           'FMI call '+ms(profile.maxStepMs)+' for '+profile.maxStepSimMs+' ms at t='+profile.maxStepTime.toFixed(3)+' s');
-      }
+      }else physicsLines.push('  Individual FMI call timings are collected while the timeline is open.');
       if(contacts?.length)physicsLines.push(...contacts.filter(([,value])=>Number.isFinite(value))
         .map(([name,value,unit='N'])=>'  '+name+'  '+value.toFixed(1)+' '+unit));
       if(chosen.type==='physics-batch')lines.splice(1,0,...physicsLines);
@@ -361,7 +369,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
     if(maneuver&&Math.abs(maneuver.endMs-chosen.endMs)<1000)lines.push('Mainsail crossed center at '+maneuver.time.toFixed(2)+' s simulated');
     const waves=chosen.type?.startsWith('waves-')?chosen:nearest(samples.waves,chosen.endMs);
     if(waves&&Math.abs(waves.endMs-chosen.endMs)<250){
-      if(waves.type==='waves-worker')lines.push((waves.bowPatch?'Bow wave patch':'Separate wave worker')+' '+ms(waves.workerMs));
+      if(waves.type==='waves-worker')lines.push(waves.modelName+' FMI '+ms(waves.wallMs)+
+        ' over '+ms(waves.simulatedMs)+' simulated · '+ms(waves.workerFrameMs)+' per frame');
       else lines.push('Water · field updates '+ms(waves.fieldMs)+' · foam and caustics '+ms(waves.foamMs)+' · captures '+ms(waves.captureMs));
     }
     return lines.join('\n');
@@ -410,7 +419,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
       npc:npcCount?npcCount+' NPCs · '+vesselCount+' vessels'+(npcBatch?' · '+npcBatch.workers+' Hobie workers':'')+
         (wildlifeBatch?' · shared wildlife worker':'')+(npcStartup>0?' · startup peak '+ms(npcStartup):''):'Waiting for NPCs',
       graphics:slowestStage?'Slowest draw '+ms(graphicsPeak.durationMs)+' · '+slowestStage.name+' '+ms(slowestStage.wallMs):'Waiting for draw timing',
-      waves:mode==='World worker'?'Coupled wave equations count toward the FMI solve':'Worker line measures split wave simulation',
+      waves:mode==='World worker'&&primaryFmu?'Coupled sea physics is timed inside '+primaryFmu:
+        'The wave FMU line measures the standalone wave model',
       network:!networkLatest?.peerCount?'Waiting for multiplayer peers':networkLatest.peerCount+(networkLatest.peerCount===1?' peer':' peers')+
         ' · '+networkLatest.missedSlots+' nearby pose deadlines missed in 2 s',
     };
@@ -475,6 +485,9 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
     for(const button of buttons)button.setAttribute('aria-expanded',String(open));
     if(open){
       frozen=selected=undefined;
+      restoreDetailsHome();
+      displayedCharts.clear();
+      inspectPhysics.disabled=true;
       freeze.textContent='Freeze';
       queueUpdate();
       panel.querySelector('[data-close]').focus({preventScroll:true});
@@ -495,24 +508,53 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
   },{once:true});
   panel.querySelector('[data-close]').addEventListener('click',()=>setOpen(false,
     opener?.getClientRects().length?opener:document.querySelector(opener===buttons[0]?'#settings':'#hudInstruments')),{signal});
-  select.addEventListener('change',()=>{selected=undefined;update();},{signal});
+  select.addEventListener('change',()=>{
+    const wasOpen=details.open;
+    selected=undefined;
+    restoreDetailsHome();
+    details.open=wasOpen;
+    update();
+  },{signal});
   details.addEventListener('toggle',queueUpdate,{signal});
   freeze.addEventListener('click',()=>{
     if(frozen){
       frozen=selected=undefined;
+      restoreDetailsHome();
       freeze.textContent='Freeze';
     }else freezeAt(performance.now());
     update();
   },{signal});
-  for(const [id,canvas] of charts)canvas.addEventListener('click',event=>{
-    const rect=canvas.getBoundingClientRect(),now=anchor();
-    const position=Math.max(0,Math.min(1,(event.clientX-rect.left)/(rect.width-axisWidth)));
-    selected=nearest(visibleSamples(id,now),now-(1-position)*windowMs);
-    if(selected&&!frozen)freezeAt(now);
-    if(selected&&id==='physics')details.open=true;
+  function restoreDetailsHome(){
+    if(details.parentElement===panel)return;
+    details.open=false;
+    detailsHome.after(details);
+  }
+  function inspectSample(id,position){
+    const displayed=displayedCharts.get(id);
+    if(!displayed?.samples.length)return;
+    const {samples,now}=displayed;
+    selected=nearest(samples,now-(1-position)*windowMs);
+    if(!frozen){
+      freezeAt(now);
+      frozen.series[id]=samples;
+    }
+    const inline=id==='physics'||id==='waves';
+    if(inline){
+      charts.get(id).parentElement.append(details);
+      details.open=true;
+    }else restoreDetailsHome();
     cancelUpdate();
     update();
-    if(selected&&id==='physics')details.scrollIntoView({block:'nearest'});
+    if(inline){
+      detail.scrollTop=0;
+      detail.scrollIntoView({block:'nearest'});
+    }
+  }
+  inspectPhysics.addEventListener('click',()=>inspectSample('physics',1),{signal});
+  for(const [id,canvas] of charts)canvas.addEventListener('click',event=>{
+    const rect=canvas.getBoundingClientRect();
+    const position=Math.max(0,Math.min(1,(event.clientX-rect.left)/(rect.width-axisWidth)));
+    inspectSample(id,position);
   },{signal});
   panel.querySelector('[data-clear]').addEventListener('click',reset,{signal});
 
@@ -520,6 +562,9 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
     for(const samples of Object.values(history))samples.length=0;
     panelPaint.length=0;
     expiredSteps.clear();
+    displayedCharts.clear();
+    inspectPhysics.disabled=true;
+    restoreDetailsHome();
     for(const key of Object.keys(peaks))delete peaks[key];
     selected=frozen=lastUpdated=undefined;
     freeze.textContent='Freeze';
@@ -548,20 +593,32 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
         captureMs:sample.waterCaptureMs});
     },
     physics(sample){
+      const simulatedMs=sample.steps*10;
+      const scale=targetMs/simulatedMs;
+      const waveFmu=sample.profile?.waveFmu;
+      if(waveFmu){
+        const span=waveFmu.simulatedMs??simulatedMs;
+        if(waveFmuLabel.textContent!==waveFmu.modelName+' FMI')waveFmuLabel.textContent=waveFmu.modelName+' FMI';
+        remember('waves',{...waveFmu,simulatedMs:span,type:'waves-worker',endMs:sample.endMs,
+          workerFrameMs:waveFmu.wallMs*targetMs/span});
+      }
       if(sample.kind==='Wave worker batch'){
-        remember('waves',{...sample,type:'waves-worker',workerMs:sample.serviceMs});
         return;
       }
-      const steps=sample.steps||1;
-      remember('physics',{...sample,simulatedMs:sample.steps*10,totalStepMs:sample.wallMs/steps,
-        workerStepMs:sample.serviceMs/steps,replyStepMs:sample.profile?.responseMs/steps},'serviceMs');
-      const patch=sample.profile?.phases?.find(([name])=>name==='Bow wave patch');
-      if(patch)remember('waves',{type:'waves-worker',endMs:sample.endMs,workerMs:patch[1],bowPatch:true});
-      rememberPeak('round-trip',sample,'wallMs');
-      rememberPeak('solve',sample,'slowestCallMs');
+      const batch={...sample,simulatedMs,roundTripFrameMs:sample.wallMs*scale,
+        workerFrameMs:sample.serviceMs*scale,replyFrameMs:sample.profile?.responseMs*scale,
+        solveFrameMs:sample.profile?.solveMs*scale};
+      remember('physics',batch,'serviceMs');
+      rememberPeak('round-trip',batch,'wallMs');
+      rememberPeak('solve',batch,'slowestCallMs');
     },
     npc(sample){
-      remember('npc',sample.type==='npc-batch'?{...sample,vesselRoundTripMs:sample.wallMs}:sample);
+      if(sample.type==='npc-batch'){
+        const scale=targetMs/sample.simulatedMs;
+        remember('npc',{...sample,workerFrameMs:sample.workerMs*scale,vesselRoundTripFrameMs:sample.wallMs*scale});
+      }else if(sample.type==='wildlife-batch'){
+        remember('npc',{...sample,wildlifeWorkerFrameMs:sample.wildlifeWorkerMs*targetMs/sample.simulatedMs});
+      }else remember('npc',sample);
       const costMs=Math.max(sample.wallMs??0,sample.buildMs??0,sample.sceneMs??0,sample.wildlifeDrawMs??0);
       rememberPeak('npc',{...sample,costMs},'costMs');
     },
@@ -586,7 +643,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network
       nextPaint=now+refreshMs;
       queueUpdate();
     },
-    snapshot(){return {series:history,peaks,panelPaint,gpuSupported,targetMs,mode,expiredSteps:Object.fromEntries(expiredSteps),
+    snapshot(){return {series:history,peaks,panelPaint,gpuSupported,targetMs,mode,primaryFmu,expiredSteps:Object.fromEntries(expiredSteps),
       deadlines:deadlines(history.cadence,history.physics,targetMs)};},
   };
 }

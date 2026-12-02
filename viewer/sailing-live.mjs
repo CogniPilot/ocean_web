@@ -394,9 +394,9 @@ async function run(saved=readReset(),carried){
       waterFrame=data;
       if(startMs!==undefined&&data.profile){
         const endMs=performance.now();
-        const {startedAt,finishedAt,phases}=data.profile;
+        const {startedAt,finishedAt,phases,waveFmu}=data.profile;
         recordPhysics({kind:'Wave worker batch',time:model.time,steps:10,startMs,endMs,
-          wallMs:endMs-startMs,serviceMs:finishedAt-startedAt,profile:{phases,
+          wallMs:endMs-startMs,serviceMs:finishedAt-startedAt,profile:{phases,waveFmu,
             requestMs:Math.max(0,startedAt-performance.timeOrigin-startMs),
             responseMs:Math.max(0,endMs-(finishedAt-performance.timeOrigin)),unpackMs:0}});
       }
@@ -435,7 +435,8 @@ async function run(saved=readReset(),carried){
   const verticesFields=sailPanelFields.map(fields=>fields[3]);
   const boat=model?sailboatMesh(T,cat,model.get('foilX')[0],sailPanels,
     model.has('blockStack')?model.get('blockStack'):undefined,
-    model.has('travelerMounts')?model.get('travelerMounts'):undefined):null;
+    model.has('travelerMounts')?model.get('travelerMounts'):undefined,
+    model.has('forestayCordAnchor')?model.get('forestayCordAnchor'):undefined):null;
   if(boat)scene.add(boat.group);
   const compassWind=$('compassWind'),compassDetails=$('compassDetails');
   try{compassDetails.checked=saved?.fields.compassDetails??(localStorage.getItem('ocean-compass-details')==='on');}catch{}
@@ -621,7 +622,7 @@ async function run(saved=readReset(),carried){
   }
   const performanceTimeline=performanceHud($('performanceTimeline'),{
     signal,buttons:[$('performanceSettings'),$('performanceInstrument')],targetMs:renderInterval,
-    mode:mode?'World worker':'Split runtime',
+    mode:mode?'World worker':'Split runtime',primaryFmu:world?.modelName??(model?vessel:undefined),
     network:now=>remote.networkPerformance(now),
     state:()=>({running,online:speedSelect.disabled,pending:world?.oldestProfiledBatch??waveProfileStartedAt,
       npcCount:npcRosterCount,vesselCount:remote.npc.habitat.vessels.length,
@@ -4763,7 +4764,7 @@ async function run(saved=readReset(),carried){
     if(steps||serviceMs>=50){
       recordPhysics({kind:'Main-thread physics batch',time:model.time,steps,startMs:started,endMs,
         serviceMs,wallMs:serviceMs,...(splitProfile?{contacts:contactLoads(drone?.active?drone.contactTelemetry():undefined),
-          profile:{maxStepMs,maxStepTime,maxStepSimMs:10,maxStepModel:'Boat',
+          profile:{solveMs:boatMs,maxStepMs,maxStepTime,maxStepSimMs:10,maxStepModel:vessel,
             phases:[['Boat FMI solve¹',boatMs],['Regatta and mark contacts¹',regattaMs],
               ['Drone input and FMI solve¹',flightMs],['Wildlife and contact loads',contactMs],
               ['Wind field',windMs],['Water outputs and scene upload',waterMs],

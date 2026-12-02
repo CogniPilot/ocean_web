@@ -171,6 +171,10 @@ export function physicsView(T,canvas,status,viewport,select,signal){
         (index===0?'Main':'Jib')+' · '+rigPoints.length+' nodes',color);
       const battens=rig.battens?.[index];
       if(sail.battenRows||battens?.[0]>0)drawBattens(sail,rigPoints,battens);
+      for(const {mesh,positions,port} of sail.tufts??[]){
+        if(mesh.visible)drawCable(positions,0,positions.length/3,mesh,namesVisible?mesh.name:'',
+          port?'#ff828c':'#85f0a0',rigLead.set(0,0,0));
+      }
       if(index===0){
         const stations=rig.mastStations;
         const frame=stations?sail.pivot.parent:sail.pivot;
@@ -203,6 +207,9 @@ export function physicsView(T,canvas,status,viewport,select,signal){
         if(rig.forestayPath)segment(a.fromArray(rig.stayPaths,18),b.fromArray(rig.forestayPath),frame);
         ink.stroke();
         label(hub,frame,'Bow bridle',colors.stay);
+      }
+      if(rig.forestayPath&&rig.forestayCordAnchor){
+        drawSpring(rig.forestayCordAnchor,a.fromArray(rig.forestayPath),frame,'Forestay take-up spring',colors.batten);
       }
     }
     if(rig.sheetPath&&rig.mainBlockPins&&rig.jibSheetPins){
@@ -258,8 +265,25 @@ export function physicsView(T,canvas,status,viewport,select,signal){
     }
     ink.stroke();
     for(let j=0;j<count;j++)dot(a.fromArray(path,offset+3*j).add(lead),frame,color,2.2);
-    a.fromArray(path,offset+3*Math.floor(count/2)).add(lead);
-    label(a,frame,name,color);
+    if(name)label(a.fromArray(path,offset+3*Math.floor(count/2)).add(lead),frame,name,color);
+  }
+  function drawSpring(from,to,frame,name,color){
+    const start=project(from,frame);
+    if(!start)return;
+    const {x,y}=start;
+    const end=project(to,frame);
+    if(!end)return;
+    const dx=end.x-x,dy=end.y-y,length=Math.hypot(dx,dy);
+    const turns=Math.min(8,Math.floor(length/3));
+    ink.beginPath();ink.moveTo(x,y);
+    for(let i=1;i<turns;i++){
+      const offset=(i%2?2.5:-2.5)/length;
+      ink.lineTo(x+dx*i/turns-dy*offset,y+dy*i/turns+dx*offset);
+    }
+    ink.lineTo(end.x,end.y);
+    ink.strokeStyle=color;ink.lineWidth=1.5;ink.stroke();
+    dot(from,frame,color,2.2);dot(to,frame,color,2.2);
+    label(rigLead.copy(from).lerp(to,.5),frame,name,color);
   }
   function drawBattens(sail,rigPoints,battens){
     const count=sail.battenRows||battens[0];

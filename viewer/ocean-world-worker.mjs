@@ -153,7 +153,7 @@ async function handle(request){
     };
     hoistOffset=writes.layout.find(field=>field.name==='subHoist')?.offset;
     hoistQOffset=writes.layout.find(field=>field.name==='subHoistQuaternion')?.offset;
-    layout={outputs:reads.layout,inputs:writes.layout,sampled:sampledGroups.map(group=>group.layout)};
+    layout={modelName:index.modelName,outputs:reads.layout,inputs:writes.layout,sampled:sampledGroups.map(group=>group.layout)};
   }else if(request.type==='seedFlight'){
     if(!flightStart||stepCount!==0)throw Error('Flight can only be seeded before it starts');
     Object.assign(flightStart.parameters,request.parameters);
@@ -211,12 +211,15 @@ async function handle(request){
       }
       i+=ticks;
     }
-    if(profile)profile.phases=[
-      ['Control input',stepsStarted-started],
-      ['Modelica FMI solve¹',stepMs],
-      ...(updateScanContact?[['Wreck mesh contacts',contactMs]]:[]),
-      ...(updateMappedCurrent?[['Mapped water current',currentMs]]:[]),
-    ];
+    if(profile){
+      profile.solveMs=stepMs;
+      profile.phases=[
+        ['Control input',stepsStarted-started],
+        ['Modelica FMI solve¹',stepMs],
+        ...(updateScanContact?[['Wreck mesh contacts',contactMs]]:[]),
+        ...(updateMappedCurrent?[['Mapped water current',currentMs]]:[]),
+      ];
+    }
     stepCount+=request.steps;
   }else if(request.type==='close'){
     session?.free();self.close();return;
@@ -245,10 +248,13 @@ async function handle(request){
     const velocity=bowSnapshot.subarray(speed.offset,speed.offset+speed.count);
     if(bowField||values.some(v=>v!==0)){
       bowField??=await loadInstance('BowWavePatch',breakingBows?{breakingBows:1,length:bowLength,...(singleBow?{singleBow:1}:{})}:{});
+      const fmiStarted=profile?performance.now():0;
       bowField.set('sources',values);bowField.set('relativeSpeed',velocity);
       bowField.advance(.01);
       const [coarse,foam,jets]=breakingBows?
         bowField.getMany(['height','foamCoverage','sprayRelease']):[bowField.get('height')];
+      if(profile)profile.waveFmu={modelName:'BowWavePatch',wallMs:performance.now()-fmiStarted,
+        simulatedMs:sampledGroups[bowFields.index].interval*10};
       bowHeight=Float32Array.from(coarse);
       transfer.push(bowHeight.buffer);
       if(foam){

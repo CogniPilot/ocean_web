@@ -489,7 +489,7 @@ function mergeFittings(T,parent,parts,material){
  return merged;
 }
 
-export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,travelerMounts=defaultTravelerMounts){
+export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,travelerMounts=defaultTravelerMounts,forestayCordAnchor){
  const group=new T.Group();
  let numberCanvas,numberMap,sailNumber;
  if(cat){
@@ -529,7 +529,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  const jibPin=new T.Vector3();
  const stayCables=[],chainplates=[];
  const jibTackZ=.93,jibTackX=2.26-(jibTackZ-.75)*1.82/5.1;
- const cordEye=new T.Vector3(2.43,0,.65);
+ const cordEye=new T.Vector3().fromArray(forestayCordAnchor??[2.43,0,.65]);
  const bridlePin=new T.Vector3(2.29,0,.65),jibTackPin=new T.Vector3(jibTackX,0,jibTackZ);
  const bowEyes=[1,-1].map(side=>[2.520,side*(1.02-.004),.2261]);
  let mastGeometry,mastRest,mastRestNormal,mastWeights,mastHeel,gooseneckSlider;
@@ -1186,7 +1186,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  }
  const ribbonGravity=new T.Vector3(),inverse=new T.Quaternion(),anchor=new T.Vector3(),ribbonNormal=new T.Vector3();
  const rightingLead=new T.Vector3(),rightingGrip=new T.Vector3();
- const inspection={sails,bridle:cat?{hub:bridlePin,eyes:bowEyes}:null,travelers:deckCars,
+ const inspection={sails,bridle:cat?{hub:bridlePin,eyes:bowEyes}:null,forestayCordAnchor:forestayCordAnchor?cordEye:null,travelers:deckCars,
    rudders:cat?{blades:[rudder,otherRudder],sections:rudderSections}:null,joints:[
    [sails[0].pivot,[0,0,1],'Main rotation'],[sails[0].boomHinge,[0,1,0],'Boom hinge'],
    [sails[1].pivot,[cat?-1.82/5.1:-1.04/2.69,0,1],'Jib rotation'],[rudder,[0,0,1],'Rudder hinge'],

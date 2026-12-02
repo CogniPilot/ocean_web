@@ -21,6 +21,7 @@ self.onmessage=async ({data})=>{
     if(data.profile&&!data.init){
       const finished=performance.now();
       result.profile={startedAt:performance.timeOrigin+started,finishedAt:performance.timeOrigin+finished,
+        waveFmu:{modelName:'WakeSpectrum',wallMs:solveEnd-inputEnd},
         phases:[['Control input',inputEnd-started],['Wave FMI solve¹',solveEnd-inputEnd],
           ['FMI output readback',finished-solveEnd]]};
     }
