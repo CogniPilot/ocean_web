@@ -50,13 +50,15 @@ export function trainingReplay(overviewLanes){
     while(next+1<playing.length&&playing[next+1].time<=time)next++;
     if(next===index)return;
     index=next;
-    const {count,poseWidth,rigWidth,data,captured,time:batchSeconds}=playing[index];
+    const {count,poseWidth,rigWidth,data,captured,extra,time:batchSeconds}=playing[index];
     const width=poseWidth+rigWidth,frames=new Array(count),rig=rigWidth?new Array(count):undefined;
+    const hideExtra=extra>=0&&extra!==focus;
     for(const [i,lane] of captured.entries()){
+      if(hideExtra&&lane===extra)continue;
       frames[lane]=data.subarray(i*width,i*width+poseWidth);
       if(rig)rig[lane]=data.subarray(i*width+poseWidth,(i+1)*width);
     }
-    return {frames,rig,batchSeconds,recorded:true};
+    return {frames,rig,batchSeconds,recorded:true,recordedCount:captured.length-Number(hideExtra)};
   }
   return {clear,record,sample,available,stop};
 }

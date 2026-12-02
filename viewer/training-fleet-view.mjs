@@ -243,16 +243,20 @@ export async function trainingFleetView(canvas,id){
       origins=rows.map(r=>r.slice(0,2));
       if(selected>=rows.length)selected=-1;
     }
-    const cols=Math.ceil(Math.sqrt(rows.length));
+    // Replay keeps the original lane indices so focus still refers to the same vehicle.
+    const visibleCount=replaying?data.recordedCount:rows.length;
+    const cols=Math.ceil(Math.sqrt(visibleCount));
+    let nextSlot=0;
     sample(now);
     to=rows.map(([x,y,z,h,p,r],i)=>{
       const rig=data.rig?.[i]??(sailing?[pivots[0].rest,pivots[1].rest,-pivots[2].rest]:[]);
       const [originX,originY]=origins[i]??(origins[i]=[x,y]);
-      return [x-originX+(i%cols)*2*size.length,
-        y-originY+Math.floor(i/cols)*2*size.length,z,h,p,r,...rig];
+      const slot=replaying?nextSlot++:i;
+      return [x-originX+(slot%cols)*2*size.length,
+        y-originY+Math.floor(slot/cols)*2*size.length,z,h,p,r,...rig];
     });
     from=to.map((row,i)=>(reset?row:shown[i]??row).slice());shown=from.map(row=>row.slice());
-    reserve(rows.length);time=stamp;duration=reset?0:Math.min(1000,Math.max(16,now-lastArrival));lastArrival=start=now;schedule();
+    reserve(visibleCount);time=stamp;duration=reset?0:Math.min(1000,Math.max(16,now-lastArrival));lastArrival=start=now;schedule();
   },focus(i){selected=i;zoom=1;pan.set(0,0,0);schedule();},magnify,
   overlay(visible){showJoints=sailing&&visible;schedule();},
   waveView(visible){
