@@ -4989,10 +4989,8 @@ async function run(saved=readReset(),carried){
       if(keyboard.active){keyboard.advance(now);helm();}
       if((model||motor)&&remote.needsTraffic(now>=raceTick)){
         probe?.mark('Helm input');
-        let east,north,heading;
-        if(motor)[east,north,,,,heading]=world.get('boatPose');
-        else [east,north,heading]=model.getMany(['east','north','heading']);
-        peerCollisionSamples=remote.contacts(east,north,heading);
+        const [east,north]=motor?world.get('boatPose'):model.getMany(['east','north']);
+        peerCollisionSamples=remote.contacts(east,north);
         (motor?world:model).set('traffic',peerCollisionSamples);
         (motor?world:model).set('trafficTilt',remote.contactTilts);
         if(hasSailRigInput('traffic'))remote.contactRigs.write(model,'traffic');

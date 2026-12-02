@@ -948,7 +948,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   function drawRigContacts(painter,now){
     for(const peer of peers.values())drawSailContact(painter,peer.mesh?.group,peerRig(peer,now));
   }
-  function contacts(e,n,heading){
+  function contacts(e,n){
     trafficChanged=false;traffic.fill(0);contactTilts.fill(0);contactPeers.fill(null);
     contactRigs.clear();
     const now=performance.now();
@@ -962,7 +962,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     let slot=0;
     for(const {peer} of nearby){
       if(slot===channels)break;
-      if(!peer.timeline.writeTraffic(now,e,n,traffic,9*slot,heading,peer.kind==='motorboat'))continue;
+      if(!peer.timeline.writeTraffic(now,traffic,9*slot,peer.kind==='motorboat'))continue;
       const data=peer.timeline.latest.data;
       contactPeers[slot]={id:peer.id,sheet:data[6]};
       if(peer.kind==='motorboat'){

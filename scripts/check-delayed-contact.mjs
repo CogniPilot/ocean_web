@@ -44,7 +44,7 @@ for(const {name,delays,dropEvery,periodicOnly} of trials){
     for(let i=0;i<2;i++){
       if(tick%5===0 || (!periodicOnly && changed[i])){
         const timeline=timelines[i],traffic=new Float64Array(36);
-        timeline.writeTraffic(now,states[i][0],states[i][1],traffic,0);
+        timeline.writeTraffic(now,traffic,0);
         boats[i].set('traffic',traffic);
       }
       const opposing=(i===0?-1:1)*boats[i].get('peerForce')[0];

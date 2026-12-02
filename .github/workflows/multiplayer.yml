@@ -38,6 +38,8 @@ jobs:
       - run: node scripts/check-fleet-sea-clock.mjs
       - run: node scripts/check-vehicle-catalog.mjs
       - run: node scripts/check-fleet-drone.mjs
+      - run: node scripts/check-fleet-contact.mjs
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
       - run: node scripts/check-fleet-browser.cjs ${{ matrix.engine }}
       - name: Verify independent home signaling and TURN credentials
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
