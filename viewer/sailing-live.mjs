@@ -3188,14 +3188,15 @@ async function run(saved=readReset(),carried){
       const rgb=blue.map((value,index)=>Math.round(value+(target[index]-value)*Math.abs(pressure)));
       rudderSlider.style.setProperty('--helm-pressure','rgb('+rgb.join(' ')+')');
     }
-    if(!$('crewTrim').open)return;
-    for(const sync of trimSync)sync();
+    const trimOpen=$('crewTrim').open;
+    if(!trimOpen&&!hud.compact)return;
+    if(trimOpen)for(const sync of trimSync)sync();
     mainsheetSlider.value=Math.round(100*(mainsheetTarget<0?mainsheetPosition():mainsheetTarget));
-    const payoutLabel=mainsheetSlider.value+'% eased';
+    const payout=mainsheetSlider.value+'%',payoutLabel=hud.compact?payout:payout+' eased';
     if($('mainsheetValue').value!==payoutLabel){
-      $('mainsheetValue').value=payoutLabel;mainsheetSlider.setAttribute('aria-valuetext',payoutLabel);
+      $('mainsheetValue').value=payoutLabel;mainsheetSlider.setAttribute('aria-valuetext',payout+' eased');
     }
-    for(const sync of trimStepSync)sync();
+    if(trimOpen)for(const sync of trimStepSync)sync();
   }
   function touchControls(){
     syncSharkController();
@@ -3244,6 +3245,7 @@ async function run(saved=readReset(),carried){
     if(mastButton.hidden){mastPanel.hidden=true;mastButton.setAttribute('aria-expanded','false');}
     $('trampoline').hidden=$('hobieTrim').hidden=$('outhaulControl').hidden=!cat||!boatActive;
     $('easeTraveler').hidden=!cat||!boatActive||!manual;
+    hud.setSailing(boatActive);
     racePanel.hidden=false;
     const sensorPanel=[animalSensors,motorSensors,subSensors].find(panel=>!panel.hidden);
     const rosterPanel=sensorPanel??raceSidebar;
@@ -6157,6 +6159,15 @@ async function run(saved=readReset(),carried){
       }
       const briefOutput=$('hudBrief');
       if(briefOutput.value!==brief)briefOutput.value=brief;
+      if(hud.compact){
+        const compactReadout=$('hudCompactReadout');
+        const sailing=hasBoat&&!animalId&&!microduck&&!drone?.active&&!sub?.active;
+        const sailSpeed=sailing?(courseDial?.boatSpeed??s?.[10]):undefined;
+        const compactBrief=Number.isFinite(sailSpeed)?(knotsPerMetrePerSecond*sailSpeed).toFixed(1)+' kn · Wind '+
+          (knotsPerMetrePerSecond*Math.hypot(...wind)).toFixed(0)+' kn':
+          (brief||$('readout').textContent).split(' · ',3).join(' · ');
+        if(compactReadout.value!==compactBrief)compactReadout.value=compactBrief;
+      }
       document.body.dataset.runtime=mode??'fleet';document.body.dataset.simTime=t;document.body.dataset.east=focus[0];
       if(starting)finishStartup();
       drawCockpit();
