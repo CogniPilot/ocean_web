@@ -1,3 +1,5 @@
+const openRooms=new WeakMap();
+
 // Keep existing peer links while the WebRTC room rediscovers other sailors.
 export function joinFleetRoom(transport,config,name,callbacks){
   let bus;
@@ -19,6 +21,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
   const network=transport.joinRoom(config,name,{
     onJoinError(error){if(!closed)callbacks?.onJoinError?.(error);}
   });
+  openRooms.set(transport,(openRooms.get(transport)??0)+1);
   const room={
     makeAction(name,{latest=false}={}){
       const pending=new Map();
@@ -71,7 +74,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
       if(link||hadLocal)room.onPeerLeave?.(id);
     },
     async diagnostics(){
-      const seen=new Set([...local.keys(),...online.keys(),...network.getDiscoveredPeers?.()??[]]);
+      const seen=new Set([...local.keys(),...online.keys(),...(network.getDiscoveredPeers?.()??[])]);
       const paths=await Promise.all([...seen].filter(id=>!excluded.has(id)&&(local.has(id)||online.has(id))).map(async id=>{
         if(local.has(id))return {id,transport:'BroadcastChannel'};
         const connection=online.get(id)?.connection;
@@ -100,7 +103,14 @@ export function joinFleetRoom(transport,config,name,callbacks){
       clearTimeout(discovery);
       clearInterval(heartbeat);
       if(bus){post('bye');bus.close();}
-      return Promise.resolve(network.leave()).finally(()=>transport.closeRelaySockets?.());
+      return Promise.resolve().then(()=>network.leave()).finally(()=>{
+        const count=openRooms.get(transport)-1;
+        if(count)openRooms.set(transport,count);
+        else{
+          openRooms.delete(transport);
+          transport.closeRelaySockets?.();
+        }
+      });
     }
   };
   // A healthy link to one sailor says nothing about discovery of the next.

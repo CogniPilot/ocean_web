@@ -27,8 +27,9 @@ export function publicChannel(number){
 
 // Public relay messages and same-browser announcements carry occupancy hints only.
 // A configured seat service supplies authoritative occupancy and admission instead.
-export function observeDirectory({signal,onList,getFleet,relays=fleetNetwork().discoveryRelays}){
-  const topic='ocean-web-public-fleets-v1',active=new Map(),sockets=new Set();
+export function observeDirectory({signal,onList,getFleet,network=fleetNetwork()}){
+  const topic=network.signaling==='torrent'?'ocean-web-tracker-fleets-v1':'ocean-web-public-fleets-v1';
+  const active=new Map(),sockets=new Set(),relays=network.discoveryRelays;
   let bus,events,lastAnswer=-Infinity;
   function render(){
     const now=Date.now();
@@ -94,7 +95,7 @@ export function observeDirectory({signal,onList,getFleet,relays=fleetNetwork().d
     };
   }
   refresh();
-  if(globalThis.crypto?.subtle)void import('./vendor/trystero.mjs').then(module=>{
+  if(relays.length&&globalThis.crypto?.subtle)void import('./vendor/trystero.mjs').then(module=>{
     events=module;if(!signal.aborted)for(const address of relays)connect(address);
   }).catch(()=>{});
 }

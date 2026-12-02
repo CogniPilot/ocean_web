@@ -8,6 +8,13 @@ const defaults={
   turnProviders:[],allowRelayFallback:true,useLegacyServices:false
 };
 export const fleetNetworkChanges=new EventTarget();
+const iceHost='(?:[a-z0-9.-]+|\\[[a-f0-9:]+\\])(?::[0-9]{1,5})?';
+const stunAddress=new RegExp('^stun:('+iceHost+')$','i');
+const turnAddress=new RegExp('^turn(s?):('+iceHost+')(?:\\?transport=(udp|tcp))?$','i');
+
+function validIceHost(host){
+  try{return new URL('https://'+host).port!=='0';}catch{return false;}
+}
 
 function endpoint(value,secure,insecure){
   if(typeof value!=='string'||value.length>512)throw Error('Enter a valid network endpoint.');
@@ -30,7 +37,8 @@ export function normalizeFleetNetwork(input={}){
   const discoveryRelays=addresses(config.discoveryRelays,value=>endpoint(value,'wss:','ws:'),12);
   const torrentTrackers=addresses(config.torrentTrackers,value=>endpoint(value,'wss:','ws:'),8);
   const stunServers=addresses(config.stunServers,value=>{
-    if(typeof value!=='string'||!/^stun:(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d{1,5})?$/i.test(value)||value.length>256)
+    const match=typeof value==='string'&&value.length<=256&&stunAddress.exec(value);
+    if(!match||!validIceHost(match[1]))
       throw Error('Use stun: addresses for STUN servers.');
     return value;
   },8);
@@ -56,7 +64,10 @@ export function loadHostFleetNetwork(){
     try{
       const address=new URL('./network-config.json',import.meta.url);
       const response=await fetch(address,{signal:AbortSignal.timeout(1200),cache:'no-cache'});
-      if(response.ok&&!hasLocalConfig)current=normalizeFleetNetwork(await response.json());
+      if(response.ok){
+        const config=normalizeFleetNetwork(await response.json());
+        if(!hasLocalConfig)current=config;
+      }
     }catch{}
   })();
 }
@@ -89,13 +100,16 @@ export function fleetSignaling(config){
 const turnList=iceServers=>Array.isArray(iceServers)?iceServers.slice(0,12).flatMap(server=>{
   if(typeof server?.username!=='string'||!server.username||server.username.length>512||
     typeof server.credential!=='string'||!server.credential||server.credential.length>512)return [];
-  const urls=[].concat(server.urls).slice(0,8).filter(url=>typeof url==='string'&&url.length<=512&&/^turns?:[^\s]+$/i.test(url));
+  const urls=[].concat(server.urls).slice(0,8).filter(url=>{
+    const match=typeof url==='string'&&url.length<=512&&turnAddress.exec(url);
+    return match&&validIceHost(match[2])&&!(match[1]&&match[3]?.toLowerCase()==='udp');
+  });
   return urls.length?[{urls,username:server.username,credential:server.credential}]:[];
 }):[];
 
 export function fleetTurnLoader(config,legacyServers,signal){
   const legacy=legacyFleetService('turn',config);
-  const providers=[...new Set([...config.turnProviders,...legacy?[legacy]:[]])];
+  const providers=[...new Set([...config.turnProviders,...(legacy?[legacy]:[])])];
   let pending,state=providers.length||legacyServers?.length?'Ready if needed':'Off';
   async function load(){
     const rows=await Promise.all(providers.map(async address=>{

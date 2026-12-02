@@ -15,7 +15,7 @@ import {loadVehicleShell,vehicleShell} from './vehicle-assets.mjs';
 import {sailboatMesh} from './board/boat.mjs';
 import {createWhaler} from './regatta.mjs';
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
-import {fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
+import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
 import {rigContactValues,sailContactSlots,validSailContact,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
 const channels=4;
 const visiblePeerLimit=9;
@@ -368,27 +368,40 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(peer.vehicle.capabilities.peerHullClass){boatCount--;trafficChanged=true;}
       peers.delete(id);}
   }
-  function leave(){lifts.bind(null);resetChannel=null;lastReset=pendingReset=undefined;finishes.clear();finishChannel=null;if(seaClock)retainedOffset=seaClock.offset;const old=room;npc.connect(null);laps?.connect(null);chatChannel=null;lapChannel=null;starterChannel=null;engineChannel=null;starters.clear();engineStates.clear();encounterChannel=null;encounter=undefined;lastEncounterSend=-Infinity;penaltyChannel=null;lastPenaltySend=-Infinity;ourPenalty=0;penalties.clear();lampStates.clear();lamps.length=0;sentLamp=undefined;room=null;action=null;lastPoseTime=lastPoseKind=undefined;seaClock=null;clockChannel=clockPauseChannel=null;lastClockSend=-Infinity;lastWakeStamp=-Infinity;wakeChannel=null;wakeOptOut.clear();weatherChannel=null;weatherRows=null;gustChannel=null;gustReports.clear();lastGustSend=-Infinity;if(old)roomClosing=old.leave().catch(error=>console.warn('Room cleanup failed',error));for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();failedPeers.clear();report();}
+  function leave(){lifts.bind(null);resetChannel=null;lastReset=pendingReset=undefined;finishes.clear();finishChannel=null;if(seaClock)retainedOffset=seaClock.offset;const old=room;npc.connect(null);laps?.connect(null);chatChannel=null;lapChannel=null;starterChannel=null;engineChannel=null;starters.clear();engineStates.clear();encounterChannel=null;encounter=undefined;lastEncounterSend=-Infinity;penaltyChannel=null;lastPenaltySend=-Infinity;ourPenalty=0;penalties.clear();lampStates.clear();lamps.length=0;sentLamp=undefined;room=null;action=null;lastPoseTime=lastPoseKind=undefined;seaClock=null;clockChannel=clockPauseChannel=null;lastClockSend=-Infinity;lastWakeStamp=-Infinity;wakeChannel=null;wakeOptOut.clear();weatherChannel=null;weatherRows=null;gustChannel=null;gustReports.clear();lastGustSend=-Infinity;if(old){
+      const closing=old.leave().catch(error=>console.warn('Room cleanup failed',error));
+      roomClosing=closing;
+      void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
+    }
+    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();failedPeers.clear();report();}
   function setControlPolicy(kind,label){
     if(typeof kind!=='string'||typeof label!=='string')return;
     if(ourPolicy?.[0]===kind&&ourPolicy[1]===label)return;
     ourPolicy=[kind,label.slice(0,80)];
     lastPolicySend=-Infinity;
   }
-  async function join(transport,name,network,legacyServers,channel,{locked,signal,isCurrent}){
+  function join(transport,name=roomName,options={},channel=name){
     if(room)return;
+    const {signal,isCurrent,locked}=options;
+    const network=options.network??fleetNetwork();
     const relays=network.signaling==='torrent'?network.torrentTrackers:network.discoveryRelays;
-    const turn=fleetTurnLoader(network,legacyServers,signal);
+    const settings=options.endpoint?{...network,turnProviders:[...network.turnProviders,options.endpoint]}:network;
+    const turn=fleetTurnLoader(settings,options.servers,signal);
     const config={appId:'pelagic-sailing-v1',relayConfig:{urls:relays},
       rtcConfig:{iceServers:network.stunServers.map(urls=>({urls}))}};
-    if(turn.load){
-      // Tracker SDP is forwarded by a fixed announce protocol. Include any
-      // explicitly configured relay candidates in its original ICE exchange.
-      if(network.signaling==='torrent')config.turnConfig=await turn.load();
-      else config.loadTurnServers=turn.load;
+    const start=()=>{
+      if(!room&&!signal?.aborted&&isCurrent?.()!==false)startRoom(transport,name,network,channel,config,turn,locked);
+    };
+    const afterPreviousRoom=()=>roomClosing?roomClosing.then(start):start();
+    // Tracker SDP is forwarded by a fixed announce protocol. Include any
+    // explicitly configured relay candidates in its original ICE exchange.
+    if(network.signaling==='torrent'&&turn.load){
+      return turn.load().then(servers=>{config.turnConfig=servers;return afterPreviousRoom();});
     }
-    if(roomClosing)await roomClosing;
-    if(room||signal.aborted||!isCurrent())return;
+    if(turn.load)config.loadTurnServers=turn.load;
+    return afterPreviousRoom();
+  }
+  function startRoom(transport,name,network,channel,config,turn,locked){
     finishes.clear();
     if(name!==roomName)retainedOffset=0;
     roomName=name;
@@ -422,7 +435,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const histories=room.makeAction('room-history');
     let historyId,lastHistory=-Infinity,membershipChanged=performance.now();
     histories.onMessage=(id,{peerId})=>{
-      if(room!==active||!participants.has(peerId)||typeof id!=='string'||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return;
+      if(room!==active||!participants.has(peerId)||typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return;
       if(!historyId&&peerId===npc.owner)historyId=id;
       else if(historyId&&id!==historyId&&!active.historyConflict){
         active.historyConflict=true;

@@ -57,7 +57,7 @@ patch('core/dist/utils.mjs',[
   ['\t\tkeyOf,\n\t\tscoped,','\t\tdispose: () => {\n\t\t\tfor (const [key, relay] of entries(relays)) {\n\t\t\t\trelay.dispose();\n\t\t\t\tdelete relays[key];\n\t\t\t}\n\t\t},\n\t\tkeyOf,\n\t\tscoped,']
 ]);
 patch('core/dist/room.mjs',[
-  ['await leaveAction.send("");','let timer;\n\t\ttry {\n\t\t\tawait Promise.race([leaveAction.send(""), new Promise((resolve) => { timer = setTimeout(resolve, 350); })]);\n\t\t} finally { clearTimeout(timer); }']
+  ['await leaveAction.send("");','let timer;\n\t\ttry {\n\t\t\tawait Promise.race([leaveAction.send(""), new Promise((resolve) => { timer = setTimeout(resolve, 350); })]);\n\t\t} catch {} finally { clearTimeout(timer); }']
 ]);
 for(const strategy of ['nostr','torrent']){
   patch(strategy+'/dist/index.mjs',[

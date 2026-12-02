@@ -55,10 +55,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends coturn
+          export OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
+          export OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
+          export OCEAN_ORIGINS='http://localhost:43810'
+          export OCEAN_TURN_URLS='turn:127.0.0.1:43478?transport=tcp'
+          python3 services/turn_credentials.py &
+          issuer_pid=$!
           turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=43478 \
-            --realm=fleet-test --lt-cred-mech --user=fleet-test:fleet-test-password \
+            --realm=fleet-test --use-auth-secret --static-auth-secret="$OCEAN_TURN_SECRET" \
             --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 \
             --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$RUNNER_TEMP/ocean-test-turn.log" 2>&1 &
           turn_pid=$!
-          trap 'kill "$turn_pid" 2>/dev/null || true' EXIT
-          OCEAN_TEST_TURN_URL='turn:127.0.0.1:43478?transport=tcp' node scripts/check-fleet-browser.cjs chromium
+          trap 'kill "$turn_pid" "$issuer_pid" 2>/dev/null || true' EXIT
+          OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE" node scripts/check-fleet-browser.cjs chromium

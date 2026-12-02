@@ -8,7 +8,7 @@ tar -xzf ocean-web-portable.tar.gz -C ocean-web
 python3 -m http.server 8080 --bind 127.0.0.1 --directory ocean-web
 ```
 
-Open [Ocean Web on localhost](http://127.0.0.1:8080/). The archive contains the viewer, bundled libraries and assets, and the compiled Rumoca vehicle and world runtimes. It can launch with the internet disconnected. Browsers require localhost or HTTPS for the cryptography used by multiplayer.
+Open [Ocean Web on localhost](http://127.0.0.1:8080/). The archive contains the viewer, bundled libraries and assets, and the compiled Rumoca vehicle and world runtimes. It can launch with the internet disconnected. Browsers require localhost or HTTPS for the cryptography used by multiplayer. The optional Electrode ground station is distributed separately. The drone can be flown from the simulator.
 
 To share a copy over the internet, serve the extracted directory over HTTPS on any static host and preserve its folder structure. Configure the host to serve `.wasm` as `application/wasm`. Your copy can live at any origin and path. Localhost links and QR codes refer to the machine that opens them, so send other players a link to a copy they can reach.
 

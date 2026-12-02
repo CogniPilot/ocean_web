@@ -1244,9 +1244,10 @@ async function run(saved=readReset(),carried){
       const label=namedRoom?.name??(seat||preferredFleet>1?roomName+' · Fleet '+preferredFleet:roomName);
       const channel=namedRoom?.channel??seat?.channel??(roomName===publicRoom?publicChannel(preferredFleet):roomName);
       if(privateRoom(roomName)&&!namedRoom?.channel)throw Error('Enter the server password from the main menu.');
-      await remote.join(transport,label,network,reservation?.servers,channel,{
-        locked:privateRoom(roomName)&&!namedRoom?.host,signal,isCurrent:()=>attempt===joinAttempt
-      });
+      await remote.join(transport,label,{
+        network,servers:reservation?.servers,locked:privateRoom(roomName)&&!namedRoom?.host,
+        signal,isCurrent:()=>attempt===joinAttempt
+      },channel);
       if(signal.aborted||attempt!==joinAttempt)return;
       advertiseFleet();
       restoreNpcRoster();

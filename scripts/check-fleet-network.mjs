@@ -18,6 +18,8 @@ test('explicit empty relays stay empty and the default uses no legacy endpoints'
   assert.deepEqual(custom.torrentTrackers,[]);
   assert.throws(()=>normalizeFleetNetwork({turnProviders:['https://user:pw@home.example/ice']}));
   assert.throws(()=>normalizeFleetNetwork({discoveryRelays:['ws://untrusted.example']}));
+  assert.throws(()=>normalizeFleetNetwork({stunServers:['stun:stun.example:99999']}));
+  assert.deepEqual(normalizeFleetNetwork({stunServers:['stun:[2001:db8::1]:3478']}).stunServers,['stun:[2001:db8::1]:3478']);
 });
 
 test('optional admission falls back after legacy service failure',async t=>{
@@ -38,6 +40,7 @@ test('a failed TURN endpoint does not block another configured provider',async t
     if(url.includes('dead'))throw Error('Service unavailable');
     return Response.json({iceServers:[
       {urls:'stun:unrelated.example:3478'},
+      {urls:'turn:invalid.example:99999',username:'temporary',credential:'fixture'},
       {urls:['turns:home.example:443?transport=tcp'],username:'temporary',credential:'fixture'}
     ]});
   });
