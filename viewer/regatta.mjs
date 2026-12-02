@@ -26,6 +26,16 @@ export function firstLeg(race){
   const n=race.get('markNorth')[0]-y;
   return trueBearing(e,n);
 }
+const triangleCourse={type:'T',finish:'L',beats:1,roundings:[
+  {mark:'1',side:'port'},{mark:'2',side:'port'}
+]};
+export function raceCourseNotice(race,course=triangleCourse){
+  return {
+    code:[course.type,course.finish,course.modifier,course.beats].join(''),
+    bearing:firstLeg(race),
+    roundings:course.roundings
+  };
+}
 // The line midpoint gives a single course-to-steer reference for an open gate.
 export function raceTarget(race,stage,east,north){
   let x,y,label;
@@ -136,6 +146,23 @@ function inflatableMark(T){
 export function raceCoursePoints(race){
   const [p,q,e,n,c,d]=race.getMany(['pinEast','pinNorth','markEast','markNorth','committeeEast','committeeNorth']);
   return [p,q,e[0],n[0],e[1],n[1],c,d];
+}
+
+export const raceBuoyFrameSize=30,raceCourseFrameSize=raceBuoyFrameSize+12;
+export function raceCourseFrame(race){
+  if(!race.has('useFleetCourse')||race.get('useFleetCourse')>.5||!race.has('markVelocity')||!race.has('buoySpeed'))return;
+  const [pinE,pinN,markE,markN,pose,velocity,rates,deck]=race.getMany([
+    'pinEast','pinNorth','markEast','markNorth','markPose','markVelocity','buoySpeed','deckState'
+  ]);
+  const frame=new Float32Array(raceCourseFrameSize);
+  for(let i=0;i<3;i++){
+    frame.set(i?[markE[i-1],markN[i-1]]:[pinE,pinN],10*i);
+    frame.set(pose.slice(3*i,3*i+3),10*i+2);
+    frame.set(velocity.slice(2*i,2*i+2),10*i+5);
+    frame.set(rates.slice(3*i,3*i+3),10*i+7);
+  }
+  frame.set(deck,raceBuoyFrameSize);
+  return frame;
 }
 
 export function createWhaler(T,scene){
@@ -291,11 +318,12 @@ export function courseScene(T,scene,race){
       mark.position.set(i?east[i-1]:race.get('pinEast'),i?north[i-1]:race.get('pinNorth'),poses[3*i]);
       mark.rotation.set(poses[3*i+1],-poses[3*i+2],0,'ZYX');
     });
-    const bearing=firstLeg(race),key=label+bearing;
+    const {code,bearing,roundings}=raceCourseNotice(race),key=label+code+bearing;
     if(previous===key)return;previous=key;ctx.fillStyle='#101d23';ctx.fillRect(0,0,512,168);
     ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 48px monospace';
-    ctx.fillText('TRI 1   '+bearing,256,49);
-    ctx.font='bold 35px monospace';ctx.fillText('S – 1p – 2p – F',256,99);
+    ctx.fillText(code+'   '+bearing,256,49);
+    ctx.font='bold 35px monospace';
+    ctx.fillText(['S',...roundings.map(({mark,side})=>mark+side[0]),'F'].join(' – '),256,99);
     ctx.fillStyle='#ffbe52';ctx.font='bold 43px monospace';ctx.fillText(label,256,151);texture.needsUpdate=true;
   }
   return {update,setDeckPose,committee:boat,committeeHelipad,marks,addHelipad,createWhaler:()=>createWhaler(T,scene),flag,padSize:[padWidth,padLength],landingTags,

@@ -13,7 +13,7 @@ import {fleetNumbers} from './fleet-numbers.mjs';
 import {FleetSeaClock} from './fleet-sea-clock.mjs';
 import {loadVehicleShell,vehicleShell} from './vehicle-assets.mjs';
 import {sailboatMesh} from './board/boat.mjs';
-import {createWhaler} from './regatta.mjs';
+import {createWhaler,raceCourseFrame,raceCourseFrameSize} from './regatta.mjs';
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
 import {rigContactValues,sailContactSlots,validSailContact,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
@@ -105,6 +105,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   let whalerReady=false,loadingWhaler,retryWhalerAt=0;
   let selfId,room,action,lastSend=-Infinity,participants=new Set();
   let kickPending=false,roomClosing;
+  let sharedCourse,nextCourseSend=-Infinity;
   function reportKick(){
     if(!kickPending||!onKicked)return;
     kickPending=false;
@@ -405,6 +406,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   function startRoom(transport,name,network,channel,config,turn,locked){
     finishes.clear();
+    sharedCourse=undefined;nextCourseSend=-Infinity;
     if(name!==roomName)retainedOffset=0;
     roomName=name;
     selfId=transport.selfId;
@@ -427,6 +429,14 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       report();
     };
     room.turnStatus=turn.status;
+    const courseFrames=room.makeAction('race-course-v1',{latest:true});
+    room.publishCourse=data=>courseFrames.send(new Uint8Array(data.buffer)).catch(()=>{});
+    courseFrames.onMessage=(packet,{peerId})=>{
+      if(room!==active||npc.host||peerId!==npc.owner||!participants.has(peerId)||
+        !(packet instanceof Uint8Array)||packet.byteLength!==4*raceCourseFrameSize)return;
+      const frame=new Float32Array(packet.slice().buffer);
+      if(frame.every(value=>Number.isFinite(value)&&Math.abs(value)<5000))sharedCourse=frame;
+    };
     const knownRelays=room.makeAction('discovery-list');
     knownRelays.onMessage=(addresses,{peerId})=>{
       if(room===active&&participants.has(peerId))suggestFleetRelays(addresses);
@@ -1283,7 +1293,21 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     return {...summary,paths:summary.paths.map(path=>({...path,name:playerName(path.id)})),
       turn:active.turnStatus(),failure:failedPeers.size?connectionIssue:undefined};
   }
-  return {diagnostics,lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
+  function syncCourse(now,race){
+    if(!room)return;
+    if(!npc.host){
+      nextCourseSend=-Infinity;
+      return sharedCourse;
+    }
+    sharedCourse=undefined;
+    if(!participants.size||now<nextCourseSend)return;
+    const frame=raceCourseFrame(race);
+    if(frame){
+      nextCourseSend=now+100;
+      room.publishCourse(frame);
+    }
+  }
+  return {diagnostics,lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
     if(ourPenalty!==turns){ourPenalty=turns;lastPenaltySend=-Infinity;}
   },setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
 }
