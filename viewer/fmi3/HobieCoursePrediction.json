@@ -1,1 +1,1 @@
-{"profile":"fmi3-co-simulation","token":"bb785e45-fd44-40a2-8682-69896e9b213e","variables":{"time":[0,"Float64",1],"state":[1,"Float64",5],"bearings":[2,"Float64",3],"forecast":[3,"Float64",30],"current":[4,"Float64",2],"cost":[5,"Float64",1]}}
+{"profile": "fmi3-co-simulation", "token": "501aea2b-1f1d-4a9d-9531-8068fd208915", "variables": {"time": [0, "Float64", 1], "state": [1, "Float64", 5], "bearings": [2, "Float64", 3], "forecast": [3, "Float64", 30], "current": [4, "Float64", 2], "cost": [5, "Float64", 1]}}
