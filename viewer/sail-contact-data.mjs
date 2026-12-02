@@ -75,7 +75,12 @@ export function sailContactSlots(count){
   return {
     clear(){capsules.fill(0);vertices.fill(0);rates.fill(0);},
     set(slot,values){
-      if(!values)return;
+      if(!values){
+        capsules.fill(0,slot*rigCapsuleValues,(slot+1)*rigCapsuleValues);
+        vertices.fill(0,slot*rigVertexValues,(slot+1)*rigVertexValues);
+        rates.fill(0,slot*rigRateValues,(slot+1)*rigRateValues);
+        return;
+      }
       for(let i=0;i<rigCapsuleValues;i++)capsules[slot*rigCapsuleValues+i]=values[i];
       for(let i=0;i<rigVertexValues;i++)vertices[slot*rigVertexValues+i]=values[rigCapsuleValues+i];
       for(let i=0;i<rigRateValues;i++)rates[slot*rigRateValues+i]=values[rigCapsuleValues+rigVertexValues+i];

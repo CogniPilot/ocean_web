@@ -21,6 +21,7 @@ const routes={
   sub:{center:[17,-25],radius:[20,7],speed:1.1,height:-5.5,orbit:5}
 };
 const darkLamps=[0,0,0,0],contactClass=[undefined,1,0,2];
+const distantRigPeriod=100,detailedRigDistance=18;
 
 function dispose(group){
   group.removeFromParent();
@@ -254,12 +255,34 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
   const matches=(entry,row)=>Boolean(entry&&row&&row.started===entry.started&&row.kind===entry.kind&&row.raceId===entry.raceId);
   const droneWakes=[],droneContactRows=[],deckRows=[],observations=[];
   const contactRigs=sailContactSlots(6);
-  return {contacts,tilts,contactRigs,cruisers,observations,droneWakes,droneContactRows,deckRows,attachView,
+  const hobieContactIds=new Array(5),hobieContactFrames=new Array(5);
+  function refreshHobieContacts(rows){
+    let changed=false;
+    for(let i=0;i<hobieContactIds.length;i++){
+      const row=rows[i],entry=craft.get('npc-'+(i+1));
+      const id=row?.kind==='hobie'&&matches(entry,row)?entry.pilotId:undefined;
+      const state=room.vesselFrames.get(id);
+      if(id===hobieContactIds[i]&&state===hobieContactFrames[i])continue;
+      hobieContactIds[i]=id;hobieContactFrames[i]=state;changed=true;
+      if(state){
+        contacts.set([1+sailCollisionRank(id),state[0],state[1],state[3],state[5],state[6],state[7],state[2],1],i*9);
+        tilts.set([state[18],state[19]],i*2);
+      }else{
+        contacts.fill(0,i*9,(i+1)*9);
+        tilts.fill(0,i*2,(i+1)*2);
+      }
+      contactRigs.set(i,state?room.vesselRigContacts.get(id):undefined);
+    }
+    return changed;
+  }
+  return {contacts,tilts,contactRigs,refreshHobieContacts,cruisers,observations,droneWakes,droneContactRows,deckRows,attachView,
     drawRigContacts(painter){
       for(const entry of craft.values())drawSailContact(painter,entry.visual?.group,room.vesselRigContacts.get(entry.pilotId));
     },
-    draw(rows,time,utc,displayUtc,nearby,trackDecks=false,showTelltales=true){
+    draw(rows,time,utc,displayUtc,nearby,trackDecks=false,showTelltales=true,cameraPosition){
     observations.length=0;contacts.fill(0);tilts.fill(0);contactRigs.clear();cruisers.length=0;droneWakes.length=0;droneContactRows.length=0;deckRows.length=0;
+    hobieContactIds.fill(undefined);hobieContactFrames.fill(undefined);
+    const localHull=nearby.find(actor=>actor.id==='local');
     for(const [id,entry] of craft){
       const row=rows[Number(id.slice(4))-1];
       if(!matches(entry,row))remove(id,entry);
@@ -296,9 +319,12 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         }
         if(visual)visual.group.visible=true;
         const age=Math.max(0,displayUtc-entry.received);
-        const blend=Math.min(1,age/entry.interval);
-        // Carry the visible hull forward briefly if the next committed snapshot is late.
-        const lead=Math.min(.18,Math.max(0,age-entry.interval));
+        const range=localHull?Math.hypot(localHull.x-snapshot[0],localHull.y-snapshot[1]):Infinity;
+        // At contact range the player must see the same measured hull pose
+        // the solver uses. Blend back to buffered presentation at a distance.
+        const contactBlend=1-T.MathUtils.smoothstep(range,5.8,9);
+        const blend=Math.max(contactBlend,Math.min(1,age/entry.interval));
+        const lead=(1-contactBlend)*Math.min(.18,Math.max(0,age-entry.interval));
         const [stage,elapsed,lapTime,heatStart,penalty,turnDegrees]=snapshot.slice(8,14);
         const status={stage,elapsed,lapTime,heatStart,penalty,turnDegrees};
         entry.raceStatus=status;
@@ -307,13 +333,22 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
           onFinish(i+1,row,status);
         }
         if(visual){
-          if(entry.nextForestay)for(let i=0;i<9;i++){
+          const detailed=!cameraPosition||Math.hypot(cameraPosition.x-snapshot[0],cameraPosition.y-snapshot[1],
+            cameraPosition.z-snapshot[2])<=detailedRigDistance;
+          const frameMs=displayUtc*1000;
+          // Offset distant boats so their cloth, lines and fittings are not
+          // all rebuilt on the same display frame after each network batch.
+          const slot=Math.floor((frameMs+i*25)/distantRigPeriod);
+          const updateRig=detailed||entry.rigSlot!==slot;
+          entry.rigSlot=slot;
+          if(updateRig&&entry.nextForestay)for(let i=0;i<9;i++){
             const from=entry.previousForestay[i];
             entry.forestay[i]=from+blend*(entry.nextForestay[i]-from);
           }
-          if(entry.nextMastRotation!==undefined)
+          if(updateRig&&entry.nextMastRotation!==undefined)
             entry.mastRotation=entry.previousMastRotation+blend*(entry.nextMastRotation-entry.previousMastRotation);
-          const state=drawRacerFrame(visual.boat,entry.prior,snapshot,blend,time,entry.shown,entry.forestay,lead,entry.mastRotation,showTelltales);
+          const state=drawRacerFrame(visual.boat,entry.prior,snapshot,blend,time,entry.shown,entry.forestay,lead,
+            entry.mastRotation,showTelltales&&detailed,updateRig);
           if(trackDecks&&age<.65){
             const pose=[state[0],state[1],state[3],state[2],state[4],-state[5]];
             const frame=values=>[values[0],values[1],values[2],values[3],values[18],-values[19]];
@@ -324,9 +359,6 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         }
         observations.push({id,kind:row.kind,hull:1,x:snapshot[0],y:snapshot[1],z:snapshot[2],yaw:snapshot[3],
           ve:snapshot[5],vn:snapshot[6],yawRate:snapshot[7],heel:snapshot[18],pitch:snapshot[19]});
-        contacts.set([1+sailCollisionRank(entry.pilotId),snapshot[0],snapshot[1],snapshot[3],snapshot[5],snapshot[6],snapshot[7],snapshot[2],1],i*9);
-        tilts.set([snapshot[18],snapshot[19]],i*2);
-        contactRigs.set(i,room.vesselRigContacts.get(entry.pilotId));
         continue;
       }else{
         const {center,radius,speed:patrolSpeed,orbit:patrolOrbit,height:patrolHeight}=routes[row.kind];
@@ -387,6 +419,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       visual.animate?.(time,speed,heading);
       visual.group.userData.orbitDistance=orbit;
     }
+    refreshHobieContacts(rows);
     stepPilots(rows,utc,time,nearby);
   },subject:id=>craft.get(id)?.visual?.group,raceStatus:id=>craft.get(id)?.raceStatus,
   ready(id,vessel){

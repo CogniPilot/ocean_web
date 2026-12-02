@@ -43,7 +43,11 @@ export function collisionOverlay(T,name='Collision shapes',segmentCapacity=32768
       },
       update(){
         geometry.setDrawRange(0,size);
-        if(size){position.needsUpdate=true;rgb.needsUpdate=true;}
+        if(size)for(const attribute of [position,rgb]){
+          attribute.clearUpdateRanges();
+          attribute.addUpdateRange(0,3*size);
+          attribute.needsUpdate=true;
+        }
       }
     };
   }
@@ -64,11 +68,11 @@ export function collisionOverlay(T,name='Collision shapes',segmentCapacity=32768
     const color=tint(value);
     for(let i=0;i<coords.length;i+=3)buffer.add(frame,coords[i],coords[i+1],coords[i+2],color);
   }
-  function ellipse(frame,center,radii,axis,color,buffer=segments){
+  function ellipse(frame,center,radii,axis,color,buffer=segments,stride=1){
     const coord=[0,0,0],a=(axis+1)%3,b=(axis+2)%3;
     coord[axis]=center[axis];
-    for(let step=0;step<ringSteps;step++){
-      for(const k of [step,(step+1)%ringSteps]){
+    for(let step=0;step<ringSteps;step+=stride){
+      for(const k of [step,(step+stride)%ringSteps]){
         coord[a]=center[a]+radii[a]*ring[k][0];coord[b]=center[b]+radii[b]*ring[k][1];
         buffer.add(frame,coord[0],coord[1],coord[2],color);
       }
@@ -79,20 +83,21 @@ export function collisionOverlay(T,name='Collision shapes',segmentCapacity=32768
     for(let axis=0;axis<3;axis++)ellipse(frame,center,radii,axis,color);
   }
   function capsule(frame,center,radius,half,value,buffer=segments){
-    const color=tint(value),coords=[];
+    const color=tint(value),stride=radius<.01?3:1;
     for(const side of [-1,1]){
       const end=center[0]+side*half;
-      ellipse(frame,[end,center[1],center[2]],[radius,radius,radius],0,color,buffer);
+      ellipse(frame,[end,center[1],center[2]],[radius,radius,radius],0,color,buffer,stride);
       for(const [y,z] of [[radius,0],[0,radius],[-radius,0],[0,-radius]]){
-        coords.push(center[0]-half,center[1]+y,center[2]+z,center[0]+half,center[1]+y,center[2]+z);
-        for(let i=0;i<ringSteps/2;i++){
-          const a=Math.PI*i/(ringSteps/2),b=Math.PI*(i+1)/(ringSteps/2);
-          coords.push(end+side*radius*Math.sin(a),center[1]+y*Math.cos(a),center[2]+z*Math.cos(a),
-                      end+side*radius*Math.sin(b),center[1]+y*Math.cos(b),center[2]+z*Math.cos(b));
+        if(side<0){
+          buffer.add(frame,center[0]-half,center[1]+y,center[2]+z,color);
+          buffer.add(frame,center[0]+half,center[1]+y,center[2]+z,color);
+        }
+        for(let i=0;i<ringSteps/2;i+=stride)for(const j of [i,i+stride]){
+          const [cos,sin]=ring[j];
+          buffer.add(frame,end+side*radius*sin,center[1]+y*cos,center[2]+z*cos,color);
         }
       }
     }
-    vertices(buffer,frame,coords,value);
   }
   function swimmerSkin(frame,parts){
     const shapeFrame=new T.Object3D();

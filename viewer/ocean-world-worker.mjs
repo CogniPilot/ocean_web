@@ -116,8 +116,7 @@ async function handle(request){
         [waveDt*100,['boat.stationGeometry','boat.beamFraction','boat.halfSpacing','boat.sectionVolume','boat.sectionWater','boat.stationX','boat.beamHalf',
           'boat.hydroStationGeometry','boat.hydroSectionVolume','hydroSurfaceProbes','sectionStamp',
           'stripEast','stripNorth','stripZ','stripForce','stripVolume','panelSea',...battenFields],'physics'],
-        [1,['boat.rigCollision'],'physics'],
-        [5,['boat.rigContactCapsules','boat.rigContactVertices','boat.rigContactRates'],'rigContacts'],
+        [5,['boat.rigCollision','boat.rigContactCapsules','boat.rigContactVertices','boat.rigContactRates'],'rigContacts'],
         [1,['boat.rigForce','boat.rigMoment','boat.origin','boat.foilLoad','boat.foilArm'],'loads'],
         [5,['sub.contactMoment','sub.wetTorque','propulsion.propellerCenter','propulsion.rudderCenter','propulsion.propellerForce','propulsion.rudderForce','propulsion.shaftReaction','propulsorLoads','buoyancyLoads'],'loads'],
         [20,['boatWater.tile']],[20,['sensor'],'dvl'],[20,['ping'],'camera'],[windDt*100,['wind.field']]

@@ -1006,16 +1006,27 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(!peer.mesh)continue;
       // A remote hull's pose still interpolates every frame. Reduce sail
       // deformation work when its screen footprint is small.
-      const distant=cameraPosition&&Math.hypot(d[0]-cameraPosition.x,d[1]-cameraPosition.y)>160;
-      if(peer.rigFrame!==d&&(!distant||now-(peer.rigDrawAt??-Infinity)>=400)){
+      const measured=peer.timeline.latest.data;
+      const range=kind==='boat'&&s&&peer.leftAt===undefined&&peer.timeline.age(now)<650?
+        Math.hypot(measured[0]-s[0],measured[1]-s[1]):Infinity;
+      // Ease toward the current solver pose as the two hulls approach.
+      const contactBlend=1-T.MathUtils.smoothstep(range,5.8,9);
+      const rig=contactBlend>.5?measured:d;
+      const distant=cameraPosition&&Math.hypot(rig[0]-cameraPosition.x,rig[1]-cameraPosition.y)>160;
+      if(peer.rigFrame!==rig&&(!distant||now-(peer.rigDrawAt??-Infinity)>=400)){
         peer.rigDrawAt=now;
-        peer.mesh.update(d,d.subarray(208,210),peer.cat?d.subarray(210,212):null,null,
-          null,null,null,undefined,{mastRotation:d[216]===0&&d[218]===1&&Math.abs(d[217])<2?d[217]:undefined});
-        peer.rigFrame=d;
+        peer.mesh.update(rig,rig.subarray(208,210),peer.cat?rig.subarray(210,212):null,null,
+          null,null,null,undefined,{mastRotation:rig[216]===0&&rig[218]===1&&Math.abs(rig[217])<2?rig[217]:undefined});
+        peer.rigFrame=rig;
       }
       const state=peer.state;
-      for(const i of [0,1,3,4,5])state[i]=p[i]+(d[i]-p[i])*f;
-      state[2]=p[2]+Math.atan2(Math.sin(d[2]-p[2]),Math.cos(d[2]-p[2]))*f;
+      for(const i of [0,1,3,4,5]){
+        const presented=p[i]+(d[i]-p[i])*f;
+        state[i]=presented+(measured[i]-presented)*contactBlend;
+      }
+      const heading=p[2]+Math.atan2(Math.sin(d[2]-p[2]),Math.cos(d[2]-p[2]))*f;
+      const correction=measured[2]-heading;
+      state[2]=heading+Math.atan2(Math.sin(correction),Math.cos(correction))*contactBlend;
       peer.mesh.setPose(state);
     }
   }

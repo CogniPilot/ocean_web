@@ -4,6 +4,15 @@ import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {raceCoursePoints,raceGateEnds} from '../viewer/regatta.mjs';
 import {hobieControllers} from '../viewer/hobie-race-policies.mjs';
 import {startGate,windBearing,windSpeed} from '../viewer/sailing-start.mjs';
+import {drawRacerFrame,racerFrameSize} from '../viewer/npc-sailing-frame.mjs';
+
+const before=new Float64Array(racerFrameSize),after=before.slice(),shown=before.slice();
+after[0]=after[14]=4;
+after[446]=.6;
+const visual={setPose(state){assert.equal(state[0],2);},update(){assert.fail('Pose-only draw rebuilt the rig');}};
+drawRacerFrame(visual,before,after,.5,0,shown,undefined,0,undefined,false,false);
+assert.equal(shown[0],2,'Deck tracking receives the interpolated hull frame');
+assert.equal(shown[446],0,'Distant rig data stays at its last rendered values');
 
 const modes=Object.keys(hobieControllers);
 const [mode='all',wind='default']=process.argv.slice(2);

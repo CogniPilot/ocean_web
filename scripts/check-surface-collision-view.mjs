@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
 import {surfaceCollisionShapes} from '../viewer/surface-collision-view.mjs';
-import {drawVesselContacts,hullWires,compoundHullWires} from '../viewer/collision-view.mjs';
+import {collisionOverlay,drawVesselContacts,hullWires,compoundHullWires} from '../viewer/collision-view.mjs';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 
 const require=createRequire(import.meta.url);
@@ -17,7 +17,7 @@ function table(source,name){
   const match=source.match(new RegExp('constant Real '+name+'\\[\\d+,\\d+\\]=\\[([^\\]]+)\\]'));
   return match[1].split(';').map(row=>row.split(',').map(Number));
 }
-const rocks=table(shore,'rocks'),pontoon=table(shore,'pontoon');
+const rocks=table(shore,'rocks');
 const scene=new T.Scene(),scope={T,scene,shoreAsset:await readIslandAsset(),harborBed:require('../viewer/bathymetry.js'),islandTextures:()=>({}),islandPalms:()=>()=>{},islandScrub:()=>{}};
 runInNewContext(visuals+'\nbatchScenery=()=>{}; land=coast(T,scene,shoreAsset,true);',scope);
 const island=scope.land,committee=new T.Group(),marks=Array.from({length:3},()=>new T.Group());
@@ -49,28 +49,25 @@ assert.equal(boxes.length,1);
 assert.equal(spheres.length,0);
 assert.deepEqual(wires.at(-2).slice(0,2),[committee,committeeMesh]);
 assert.deepEqual(wires.at(-1).slice(0,2),[drone,droneMesh]);
-assert.equal(committeeMesh.length,(120+54)*6);
+assert.equal(committeeMesh.length,(120+306)*6);
 assert.equal(droneMesh.length,9*18*6);
-assert.equal(points[0][1].length,78*3);
-near(points[0][1].slice(0,9),[
-  pontoon[0][0],1.02-.69*pontoon[0][1],pontoon[0][2]+.77*(pontoon[0][3]-pontoon[0][2]),
-  pontoon[0][0],1.02,pontoon[0][3],
-  pontoon[0][0],1.02+.69*pontoon[0][1],pontoon[0][2]+.77*(pontoon[0][3]-pontoon[0][2])
-]);
-assert.equal(points.length,1,'A cruiser with a contact mesh should not show the legacy probes');
+assert.equal(points.length,0,'The fitted hulls use mesh wires instead of legacy probes');
 
 const [sandFrame,sand]=wires.shift();
 assert.equal(sandFrame,island);
-assert.equal(sand.length,6*(74*63+75*62+74*62));
-// Verify the u+v=1 diagonal shared by the first pair of Shore contact triangles.
+assert.equal(sand.length,6*(74*63+75*62));
+// Verify both grid directions in the first terrain cell.
 const dx=58/74,dy=46/62,terrain=island.userData.chartTerrain.height;
-near(sand.slice(12,18),[-29+dx,-23,terrain(-29+dx,-23),-29,-23+dy,terrain(-29,-23+dy)],3e-6);
+near(sand.slice(0,12),[-29,-23,terrain(-29,-23),-29+dx,-23,terrain(-29+dx,-23),
+  -29,-23,terrain(-29,-23),-29,-23+dy,terrain(-29,-23+dy)],3e-6);
 assert.equal(wires.length,51);
 for(let i=0;i<rocks.length;i++){
   const [frame]=wires[i],matrix=frame.matrixWorld;
-  const inverse=new T.Matrix3().setFromMatrix4(matrix).invert().transpose();
+  const columns=new T.Matrix3().setFromMatrix4(matrix).invert().transpose().elements;
+  // The rock asset uses local Y-up axes and Shore stores the Z-up frame.
+  const shoreNormals=[...columns.slice(0,3),...columns.slice(6,9).map(value=>-value),...columns.slice(3,6)];
   near(new T.Vector3().setFromMatrixPosition(matrix).toArray(),rocks[i].slice(0,3),3e-6);
-  near(inverse.elements,rocks[i].slice(4),3e-6);
+  near(shoreNormals,rocks[i].slice(4),3e-6);
 }
 for(const [i,[frame,local]] of wires.slice(46,49).entries()){
   assert.equal(frame,marks[i]);
@@ -88,4 +85,17 @@ assert.equal(points.at(-1)[1].length,39*3);
 drawVesselContacts(T,painter,motor,2,null,null,null,null,null,cruiserMesh);
 assert.deepEqual(wires.at(-1).slice(0,2),[motor,cruiserMesh]);
 assert.equal(cruiserMesh.length,6*6);
-console.log('Verified buoy proxies, landing shapes, rock frames, sand diagonals and the cruiser mesh overlay.');
+const overlay=collisionOverlay(T);
+function capsuleVertices(radius){
+  overlay.begin();
+  overlay.rigCapsules(null,[0,0,0,0,0,2,radius]);
+  let count;
+  overlay.render({autoClear:true,render(scene){
+    const {geometry}=scene.children[1];
+    count=geometry.drawRange.count;
+    assert.deepEqual(geometry.attributes.position.updateRanges,[{start:0,count:3*count}]);
+  }},null);
+  return count;
+}
+assert(capsuleVertices(.006)<capsuleVertices(.065),'Thin wire outlines need fewer vertices');
+console.log('Verified buoy proxies, landing shapes, rock frames, terrain grid and collision overlay uploads.');

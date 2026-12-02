@@ -1298,7 +1298,10 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    mirrorCamera.projectionMatrixInverse.copy(matrix).invert();
    return true;
  }
- function capture(renderer,camera,submergedScenery,terrain){
+ function capture(renderer,camera,submergedScenery,terrain,compact=false){
+   // The simplified layer retains hulls and sails without drawing their
+   // small fittings in both optical targets in a crowded fleet.
+   const captureSilhouettes=simpleCapture||compact;
    camera.updateMatrixWorld();
    const oldBackground=scene.background,oldFog=scene.fog;
    const sprayVisible=spray?.points.visible;
@@ -1307,7 +1310,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    {
      camera.getWorldDirection(mirrorLook).add(camera.position);
      mirrorCamera.copy(camera);
-     if(simpleCapture)mirrorCamera.layers.set(waterCaptureLayer);
+     if(captureSilhouettes)mirrorCamera.layers.set(waterCaptureLayer);
      const surfaceZ=sampleSurface(water.position.x,water.position.y,true);
      const twiceHeight=2*surfaceZ;
      mirrorCamera.position.z=twiceHeight-camera.position.z;mirrorLook.z=twiceHeight-mirrorLook.z;
@@ -1358,7 +1361,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      }
      renderer.setRenderTarget(throughRT);scene.background=clearThrough;
      const viewLayers=camera.layers.mask;
-     if(simpleCapture)camera.layers.set(waterCaptureLayer);
+     if(captureSilhouettes)camera.layers.set(waterCaptureLayer);
      // The mirror pass already updated the scene transforms. Only the view,
      // visibility and draw range changed between these two captures.
      const updateSceneMatrices=scene.matrixWorldAutoUpdate;

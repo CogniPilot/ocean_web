@@ -266,7 +266,7 @@ async function run(saved=readReset(),carried){
   const requestedQuality=url.searchParams.get('quality');
   selector.value=saved?.fields.quality??(Object.hasOwn(profiles,requestedQuality)?requestedQuality:
     Object.hasOwn(profiles,preferred)?preferred:mobile?'fast':'high');
-  let profile=profiles[selector.value],omitWake=Number(Boolean(profile.omitWake)),pixelScale,renderRatio;
+  let profile=profiles[selector.value],omitWake=Number(Boolean(profile.omitWake)),pixelScale,renderRatio,lastFleetCapture=-Infinity;
   const adaptiveWater=()=>mobile&&(selector.value==='balanced'||selector.value==='high');
   const speedSelect=$('simulationSpeed'),multiplayerButton=$('multiplayer');
   const requestedSpeed=saved?.fields.simulationSpeed??url.searchParams.get('speed');
@@ -496,7 +496,7 @@ async function run(saved=readReset(),carried){
   function physicsVisibility(){
     physicsEnabled=physicsToggle.checked;
     physicsCanvas.hidden=physicsLayers.hidden=!physicsEnabled;
-    world?.setPhysicsRequested(selectedRole!=='microduck'&&(physicsEnabled||collisionToggle.checked));
+    world?.setPhysicsRequested(selectedRole!=='microduck'&&physicsEnabled);
     if(physicsEnabled)inspector??=physicsView(T,physicsCanvas,$('physicsStatus'),$('view'),$('inspectPart'),signal);
     else inspector?.reset();
   }
@@ -636,8 +636,11 @@ async function run(saved=readReset(),carried){
   }
   function contactLoads(aircraft){
     const contacts=[];
-    const peers=model?.has('peerContact')?model.get('peerContact'):undefined;
-    if(peers?.length)contacts.push(['Peak peer normal load',Math.max(...peers)]);
+    for(const [output,label] of [['peerContact','Peak peer hull load'],['sceneContact','Peak scene hull load'],
+      ['rigPeerContact','Peak peer rig load'],['rigSceneContact','Peak scene rig load']]){
+      const loads=model?.has(output)?model.get(output):undefined;
+      if(loads?.length)contacts.push([label,Math.max(...loads)]);
+    }
     const marks=race.get('markWrench');
     if(marks?.length>=36)contacts.push(['Peak mark contact force',Math.max(
       Math.hypot(marks[0],marks[1],marks[2]),Math.hypot(marks[12],marks[13],marks[14]),
@@ -1792,7 +1795,6 @@ async function run(saved=readReset(),carried){
     if(collisionToggle.checked)url.searchParams.set('collisions','1');
     else url.searchParams.delete('collisions');
     history.replaceState(history.state,'',url);
-    world?.setPhysicsRequested(selectedRole!=='microduck'&&(physicsEnabled||collisionToggle.checked));
   };
   let inertiaPainter;
   function drawInertia(){
@@ -4578,6 +4580,7 @@ async function run(saved=readReset(),carried){
     $('windOut').value=knots;$('wind').setAttribute('aria-valuetext',knots);}
   $('wind').oninput=()=>{applyWind();remote.changeWeather('wind',Number($('wind').value));};
   function resize(){
+    lastFleetCapture=-Infinity;
     if(renderer.getPixelRatio()!==pixelScale)renderer.setPixelRatio(pixelScale);
     renderer.setSize(innerWidth,innerHeight,false);
     if(adaptiveWater())ocean.resizeCaptures(pixelScale/profile.ratio);
@@ -4753,6 +4756,17 @@ async function run(saved=readReset(),carried){
     }
     if(splitProfile)return serviceMs;
   }
+  let nextPeerContactPoll=-Infinity;
+  function updatePeerContactInputs(now){
+    if(!(model||motor)||!remote.needsTraffic(now>=nextPeerContactPoll))return;
+    nextPeerContactPoll=now+50;
+    const [east,north]=motor?world.get('boatPose'):model.getMany(['east','north']);
+    peerCollisionSamples=remote.contacts(east,north);
+    const plant=motor?world:model;
+    plant.set('traffic',peerCollisionSamples);
+    plant.set('trafficTilt',remote.contactTilts);
+    if(hasSailRigInput('traffic'))remote.contactRigs.write(plant,'traffic');
+  }
   function advanceWorld(now){
     const elapsed=Math.max(0,(now-physicsWall)/1000);
     physicsWall=now;
@@ -4772,7 +4786,16 @@ async function run(saved=readReset(),carried){
     const online=speedSelect.disabled,step=mode==='sailing'?.02:.01;
     acc=online?onlineBudget(acc+elapsed,.05,step,'World worker'):
       Math.min(.25*playbackRate,acc+elapsed*playbackRate);
-    acc=Math.max(0,acc-world.advance(Math.min(available,Math.floor(acc/.01)),false,playbackRate)*.01);
+    const readySteps=Math.min(available,Math.floor(acc/.01));
+    if(readySteps>=step*100){
+      updatePeerContactInputs(now);
+      if((model||motor)&&npcTraffic?.refreshHobieContacts(remote.npc.habitat.vessels)){
+        world.set('npcVessels',npcTraffic.contacts);
+        world.set('npcTilt',npcTraffic.tilts);
+        if(hasSailRigInput('scene'))npcTraffic.contactRigs.write(world,'scene');
+      }
+    }
+    acc=Math.max(0,acc-world.advance(readySteps,false,playbackRate)*.01);
     if(online)acc=onlineBudget(acc,0,step,'World worker');
   }
   let frameCost=1000/30,lastQualityCheck=0;
@@ -5228,15 +5251,7 @@ async function run(saved=readReset(),carried){
       probe?.begin(drawStartedAt);
       if(cat)boat?.setSailNumber(remote.fleetNumber());
       if(keyboard.active){keyboard.advance(now);helm();}
-      if((model||motor)&&remote.needsTraffic(now>=raceTick)){
-        probe?.mark('Helm input');
-        const [east,north]=motor?world.get('boatPose'):model.getMany(['east','north']);
-        peerCollisionSamples=remote.contacts(east,north);
-        (motor?world:model).set('traffic',peerCollisionSamples);
-        (motor?world:model).set('trafficTilt',remote.contactTilts);
-        if(hasSailRigInput('traffic'))remote.contactRigs.write(model,'traffic');
-        probe?.mark('Peer contact inputs');
-      }
+      if(!world)updatePeerContactInputs(now);
       if(now>=raceTick){
         raceTick=now+50;
         if(raceCourseRuntime!==Boolean(remote.npc.habitat.raceCourse)){
@@ -5381,11 +5396,13 @@ async function run(saved=readReset(),carried){
         winnerLine.hidden=!winner;
       }
       frameCost=.94*frameCost+.06*Math.min(120,now-prev);
+      const denseFleet=remote.npc.habitat.vessels.length>=3;
       const adaptive=adaptiveWater();
-      const minRatio=adaptive?.6:mobile||selector.value==='fast'?profile.min:1;
-      if(!starting&&minRatio<renderRatio&&now-lastQualityCheck>(adaptive?1000:1500)){
+      const minRatio=adaptive?.6:mobile||selector.value==='fast'?profile.min:denseFleet?.75:1;
+      const minimum=Math.min(devicePixelRatio,minRatio),maximum=Math.min(devicePixelRatio,renderRatio);
+      if(!starting&&(minimum<maximum||pixelScale<minimum-.01)&&now-lastQualityCheck>(adaptive?1000:1500)){
         const change=adaptive?(frameCost>42?-.15:frameCost<35?.05:0):(frameCost>39?-.1:frameCost<23?.05:0);
-        const next=Math.max(Math.min(devicePixelRatio,minRatio),Math.min(devicePixelRatio,renderRatio,pixelScale+change));
+        const next=Math.max(minimum,Math.min(maximum,pixelScale+change));
         if(Math.abs(next-pixelScale)>.01){pixelScale=next;resize();}
         lastQualityCheck=now;
       }
@@ -5610,7 +5627,7 @@ async function run(saved=readReset(),carried){
           const [x,y,z,heel,pitch,yaw]=world.get('boatPose'),speed=world.get('engine')[1];
           nearby.push({id:'local',x,y,z,yaw,heel,pitch,ve:speed*Math.cos(yaw),vn:speed*Math.sin(yaw),hull:3});
         }
-        npcTraffic.draw(vessels,roomTime,npcRaceUtc,npcDisplayUtc,nearby,drone?.hasVesselDecks,drawOcean);
+        npcTraffic.draw(vessels,roomTime,npcRaceUtc,npcDisplayUtc,nearby,drone?.hasVesselDecks,drawOcean,camera.position);
         if(world&&(model||motor)){
           world.set('npcVessels',npcTraffic.contacts);
           world.set('npcTilt',npcTraffic.tilts);
@@ -6198,8 +6215,14 @@ async function run(saved=readReset(),carried){
       if(face)face.visible=false;
       // Underwater draws capture their own view through the surface. Keep the
       // last above-water capture for the air portion of a straddling view.
-      if(drawOcean&&!profile.skipCaptures&&eyeHeight>=0)
-        ocean.capture(renderer,camera,submergedScenery,bottom.geometry);
+      if(drawOcean&&!profile.skipCaptures&&eyeHeight>=0){
+        // Both targets carry their original projection, so adjacent display
+        // frames can reuse them while still drawing current waves and poses.
+        if(!denseFleet||frameCost<=36||now-lastFleetCapture>=55){
+          ocean.capture(renderer,camera,submergedScenery,bottom.geometry,denseFleet);
+          lastFleetCapture=now;
+        }
+      }else lastFleetCapture=-Infinity;
       probe?.mark('water captures');
       rain.visible=storm && eyeHeight>=-surfaceBand;
       if(rain.visible)rain.material.uniforms.rainWind.value.set(...wind);
@@ -6246,7 +6269,10 @@ async function run(saved=readReset(),carried){
       probe?.mark('main scene render');
       if(showNameplates)nameplates.draw(camera,drawOcean?nameplateEntries:[],now,innerWidth,innerHeight);
       if(drawOcean&&coneToggle.checked)drawCameraCones(view);
-      if(drawOcean&&collisionToggle.checked)drawCollisions();
+      if(drawOcean&&collisionToggle.checked){
+        drawCollisions();
+        probe?.mark('collision shapes');
+      }
       if(drawOcean&&inertiaToggle.checked)drawInertia();
       if(drawOcean&&physicsEnabled){
         const inspected=subject??(sub?.active?sub.mesh:drone?.active?drone.group:
@@ -6487,9 +6513,12 @@ async function run(saved=readReset(),carried){
         remote.syncCourse(now,race);
       }
       if(!frameTest?.headroom&&playbackRate<=1){
-        // Refill a lagging mobile solver as soon as its previous result arrives.
-        // At normal pace the render and timer callbacks still drive the clock.
-        if(!mobile||mode!=='sailing'||selector.value!=='low'||acc+(now-physicsWall)*.001*playbackRate<.04)return;
+        // Refill a lagging solver at the next completed batch, even when the
+        // overlay or water renderer is missing frame slots. Wall credit still
+        // limits submissions to realtime.
+        const onlineRefill=speedSelect.disabled&&world.scheduledSteps===0;
+        const mobileRefill=mobile&&mode==='sailing'&&selector.value==='low';
+        if(!(onlineRefill||mobileRefill)||acc+(now-physicsWall)*.001<(onlineRefill?.02:.04))return;
       }
       if(frameTest?.headroom&&!frameTest.duck)visitors.advanceHost(t,now);
       advanceWorld(now);
