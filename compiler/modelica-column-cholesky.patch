@@ -1,5 +1,5 @@
---- a/MultiBodyLie/package.mo
-+++ b/MultiBodyLie/package.mo
+--- a/modelica/Robotics/MultiBodyLie/package.mo
++++ b/modelica/Robotics/MultiBodyLie/package.mo
 @@ -301,35 +301,23 @@
      protected
        Integer n = size(A, 1);

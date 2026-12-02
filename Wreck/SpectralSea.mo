@@ -1,2 +1,2 @@
 within Wreck;
-package SpectralSea = Marine.Environment.SpectralSea "Directional, finite-depth Fourier sea on a periodic patch";
+package SpectralSea = Robotics.Marine.Environment.SpectralSea "Directional, finite-depth Fourier sea on a periodic patch";

@@ -34,7 +34,7 @@ model BostonWhaler190 "Boston Whaler driveable in the Ocean Web harbor"
   output Integer contactFaces[80,3]=hullFaces;
 
   Real stationSea[4],propellerSea,anchorArm[3],anchorLeadArm[3],wrench[6];
-  Marine.Powerboats.BostonWhaler190 boat(mass=mass,waterplaneArea=waterplaneArea,shaftPower=shaftPower,
+  Robotics.Marine.Powerboats.BostonWhaler190 boat(mass=mass,waterplaneArea=waterplaneArea,shaftPower=shaftPower,
     initialEast=initialEast,initialNorth=initialNorth,initialHeading=initialHeading,
     initialZ=-.01,flotationDatum=.21,initialRoll=initialRoll,initialPitch=initialPitch,initialBilgeLitres=initialBilgeLitres,
     throttleLever=throttleLever,helmLever=helmLever,bilgePump=bilgePump,

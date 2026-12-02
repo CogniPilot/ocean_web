@@ -1,6 +1,6 @@
 within Wreck;
 function skinFrames "Inverse skin transforms mapping a body-local point into each neutral joint frame"
-    import MultiBodyLie.Frames.axisRotationT;
+    import Robotics.MultiBodyLie.Frames.axisRotationT;
     input Boolean whale;
     input Real angles[4] "Whale bend, feather, pectorals or shark trunk, peduncle, caudal";
     input Real starboard=angles[4] "Starboard incidence when the paired shark fins move independently";

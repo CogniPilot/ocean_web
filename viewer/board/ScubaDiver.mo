@@ -86,10 +86,10 @@ model ScubaDiver "Neutrally trimmed recreational diver swimming in a current"
     for k in 1:2 loop
       j := 5*(k-1); b := 5*k; side := if k==1 then 1 else -1;
       pivot[j+1,:] := {DiverTree.hipSocket[1],side*DiverTree.hipSocket[2],DiverTree.hipSocket[3]};
-      thigh:=MultiBodyLie.Math.axisRotation({0,0,-1},lateral[2*k-1])*MultiBodyLie.Math.axisRotation({0,1,0},q[j+1])
-        *MultiBodyLie.Math.axisRotation({-1,0,0},axial[2*k-1]);
-      shank:=thigh*MultiBodyLie.Math.axisRotation({0,1,0},q[j+2]);
-      sole:=shank*MultiBodyLie.Math.axisRotation({0,1,0},q[j+3]-1.5707963267948966);
+      thigh:=Robotics.MultiBodyLie.Math.axisRotation({0,0,-1},lateral[2*k-1])*Robotics.MultiBodyLie.Math.axisRotation({0,1,0},q[j+1])
+        *Robotics.MultiBodyLie.Math.axisRotation({-1,0,0},axial[2*k-1]);
+      shank:=thigh*Robotics.MultiBodyLie.Math.axisRotation({0,1,0},q[j+2]);
+      sole:=shank*Robotics.MultiBodyLie.Math.axisRotation({0,1,0},q[j+3]-1.5707963267948966);
       knee:=pivot[j+1,:]-DiverTree.thighLength*thigh[:,1];ankle:=knee-DiverTree.shankLength*shank[:,1];
       blade:=DiverTree.bladeAxes(sole,side,lateral[2*k]);chord:=blade[:,1];tip:=ankle+.596*chord;
       pivot[j+2,:] := knee; pivot[j+3,:] := ankle;
@@ -331,7 +331,7 @@ equation
       contact,contactMomentArm,contactRelativeVelocity,contactLink,meshSelfContact,contactWitness,state[15],collisionEnabled);
   end when;
   // Swimming uses the free torso pose. Only the ground gait has a prescribed mount.
-  treeRig=MultiBodyLie.Math.axisRotation({0,-1,0},1.5707963267948966*upright);
+  treeRig=Robotics.MultiBodyLie.Math.axisRotation({0,-1,0},1.5707963267948966*upright);
   bodyWrench=tree[35:40];
   for link in 1:15 loop
     linkWeights[link,:]=tree[324+4*link:327+4*link];
@@ -495,11 +495,11 @@ equation
       der(jointRates[5*k-5+j])=tree[7*k+j+(if j>3 then 1 else 0)];
     end for;
     // Kinematics of the same nested hinges used by the inertial tree.
-    sweepFrame[k,:,:]=MultiBodyLie.Math.axisRotation({0,0,-1},lateralAngles[2*k-1]);
-    hipFrame[k,:,:]=sweepFrame[k,:,:]*MultiBodyLie.Math.axisRotation({0,1,0},jointAngles[5*k-4]);
-    thighFrame[k,:,:]=hipFrame[k,:,:]*MultiBodyLie.Math.axisRotation({-1,0,0},axialAngles[2*k-1]);
-    kneeFrame[k,:,:]=thighFrame[k,:,:]*MultiBodyLie.Math.axisRotation({0,1,0},jointAngles[5*k-3]);
-    soleFrame[k,:,:]=kneeFrame[k,:,:]*MultiBodyLie.Math.axisRotation({0,1,0},jointAngles[5*k-2]-1.5707963267948966);
+    sweepFrame[k,:,:]=Robotics.MultiBodyLie.Math.axisRotation({0,0,-1},lateralAngles[2*k-1]);
+    hipFrame[k,:,:]=sweepFrame[k,:,:]*Robotics.MultiBodyLie.Math.axisRotation({0,1,0},jointAngles[5*k-4]);
+    thighFrame[k,:,:]=hipFrame[k,:,:]*Robotics.MultiBodyLie.Math.axisRotation({-1,0,0},axialAngles[2*k-1]);
+    kneeFrame[k,:,:]=thighFrame[k,:,:]*Robotics.MultiBodyLie.Math.axisRotation({0,1,0},jointAngles[5*k-3]);
+    soleFrame[k,:,:]=kneeFrame[k,:,:]*Robotics.MultiBodyLie.Math.axisRotation({0,1,0},jointAngles[5*k-2]-1.5707963267948966);
     thighArm[k,:]=-DiverTree.thighLength*thighFrame[k,:,1];
     shinArm[k,:]=-DiverTree.shankLength*kneeFrame[k,:,1];
     hipToFoot[k,:]=thighArm[k,:]+shinArm[k,:];

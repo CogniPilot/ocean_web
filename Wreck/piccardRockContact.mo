@@ -4,8 +4,8 @@ function piccardRockContact "Piccard's viewport and hardware against the baked s
   output Real force[3],moment[3];
 protected
   constant Real margin=.003;
-  .Collision.Material material(k=7200,d=1.6,mu=.24,eps=.0003,v_eps=.10);
-  .Collision.ContactPoint contact;
+  .Robotics.Collision.Material material(k=7200,d=1.6,mu=.24,eps=.0003,v_eps=.10);
+  .Robotics.Collision.ContactPoint contact;
   Boolean candidates[46];
   Real highest,centre[3],delta[3],inverse[3,3],gradient[3],magnitude;
   Real faces[80,4],bodyToWorld[3,3],normal[3],witness[3],arm[3],bestArm[3],bestNormal[3],w[3],f[3];
@@ -48,8 +48,8 @@ algorithm
         // One wrench per boulder avoids counting the same impact on the
         // frame, hull and thruster pods separately.
         arm:=bodyToWorld*bestArm;normal:=bodyToWorld*bestNormal;
-        contact:=.Collision.ContactPoint(gap=max(-.06,bestGap),n=normal,armA=arm,armB=zeros(3));
-        f:=.Collision.contactForce(contact,velocity+cross(w,arm),material);
+        contact:=.Robotics.Collision.ContactPoint(gap=max(-.06,bestGap),n=normal,armA=arm,armB=zeros(3));
+        f:=.Robotics.Collision.contactForce(contact,velocity+cross(w,arm),material);
         force:=force+f;moment:=moment+cross(arm,f);
       end if;
     end if;

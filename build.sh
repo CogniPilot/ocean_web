@@ -12,9 +12,8 @@ fetch() {
   fi
   git -C ".deps/$1" checkout -q --detach "$3"
 }
-fetch marine-models https://github.com/CogniPilot/modelica_models 07d6a4f8486888b8d774ef54a8908190c23431c3
+bash scripts/prepare-modelica-library.sh
 bash scripts/prepare-sail-membrane.sh
-bash scripts/prepare-wreck-sensor-mounts.sh
 fetch msl https://github.com/modelica/ModelicaStandardLibrary 8ae3d35c24e519cb2996cab20f3b13daf2b0c50a
 node scripts/bathymetry-grid.mjs
 node scripts/wreck-solids.mjs
@@ -39,7 +38,7 @@ fi
 library_root="$root/build/rum-libs"
 mkdir -p "$library_root"
 ln -sfn "$root/Wreck" "$library_root/Wreck"
-roots=(--source-root "$root/.deps/msl" --source-root "$root/.deps/marine-models" --source-root "$library_root")
+roots=(--source-root "$root/.deps/msl" --source-root "$root/.deps/rumoca-modelica/modelica" --source-root "$library_root")
 sailRoots=(--source-root "$root/build/sail-source/SailMembrane.mo" --source-root "$root/viewer/board/SailVortexLattice.mo" --source-root "$root/viewer/board/SailUnsteadyVortexLattice.mo" --source-root "$root/viewer/board/SailRigContact.mo")
 status=0
 "$compiler" compile models/Rdd2Telemetry.mo --model Rdd2Telemetry --target fmi3 -o build/fmi3/Rdd2Telemetry || status=1

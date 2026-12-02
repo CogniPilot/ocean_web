@@ -1,6 +1,6 @@
 model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   model LaunchAircraft "Release a carried airframe into unconstrained rigid-body flight"
-    extends Vehicles.Rdd2.Plant;
+    extends Robotics.Vehicles.Rdd2.Plant;
     input Boolean release;
     input Real releasePosition[3],releaseVelocity[3],releaseQuaternion[4],releaseRate[3];
   equation
@@ -37,7 +37,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
       receiving:=receiving or (sources[i,1]>.5 and relative*relative<144);
     end for;
     if receiving then
-      receiveRotation:=transpose(MultiBodyLie.Math.quaternionToT(orientation));
+      receiveRotation:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(orientation));
       up:=receiveRotation[:,3];
       point[1,:]:=position;
       for j in 1:4 loop
@@ -55,7 +55,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
           end for;
           maxInduced:=max(induced);
           if maxInduced>.01 then
-            sourceRotation:=transpose(MultiBodyLie.Math.quaternionToT(sources[i,5:8]));
+            sourceRotation:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(sources[i,5:8]));
             down:=-sourceRotation[:,3];
             drift:=wind-(wind*down)*down;
             drift:=drift/max(2*maxInduced,sqrt(drift*drift));
@@ -122,7 +122,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   parameter Real airborneStartVelocity[3]=zeros(3) "Free-flight starting velocity in ENU m/s";
   parameter Real airborneStartAngularVelocity[3]=zeros(3) "Free-flight starting angular velocity in ENU rad/s";
   final parameter Real initialAltitude=if islandLaunch then islandPad[3]+.10 else airborneStartAltitude;
-  final parameter Real initialRotation[3,3]=LieGroups.SO3.Quat.to_DCM(airborneStartQuaternion);
+  final parameter Real initialRotation[3,3]=Robotics.LieGroups.SO3.Quat.to_DCM(airborneStartQuaternion);
   parameter Real launchClearance=.90 "Deck-normal distance flown before release";
   output Real onCarrier=if noEvent(launchRise>=0 and launchRise<launchClearance) then 1.0 else 0.0;
   Real launchRise(start=if carrierLaunch then 0 else -1,fixed=true),launchSpeed;
@@ -153,7 +153,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
 
 
 
-  import Geometry = .Collision;
+  import Geometry = .Robotics.Collision;
 
   function droneMeshContacts "Compliant contact forces and moments from nearby RDD2 mesh components"
     input Real traffic[4,14],position[3],quaternion[4],velocity[3],bodyRate[3],parts[9,8,3];
@@ -174,7 +174,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
       ready:=ready or (traffic[peer,1]>.5 and relative*relative<.69^2);
     end for;
     if not ready then return; end if;
-    ownRotation:=transpose(MultiBodyLie.Math.quaternionToT(quaternion));
+    ownRotation:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(quaternion));
     partA:=zeros(9,8,3);
     boundsA:=zeros(9,2,3);
     for i in 1:9 loop
@@ -189,7 +189,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     for peer in 1:4 loop
       relative:=traffic[peer,2:4]-position;
       if traffic[peer,1]>.5 and relative*relative<.69^2 then
-        peerRotation:=transpose(MultiBodyLie.Math.quaternionToT(traffic[peer,5:8]));
+        peerRotation:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(traffic[peer,5:8]));
         partB:=zeros(9,8,3);
         boundsB:=zeros(9,2,3);
         for i in 1:9 loop
@@ -250,7 +250,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     Boolean candidates[46];
   algorithm
     wrench:=zeros(6);
-    A:=transpose(MultiBodyLie.Math.quaternionToT(quat));
+    A:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(quat));
     lowest:=p[3]+Geometry.boundsProjectionMin(lower,upper,A[3,:]);
     if not Shore.clearOfShore(p[1],p[2],lowest,radius) then
       (candidates,upperSurface):=Shore.rockCandidates(p,radius);
@@ -391,7 +391,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
       if nearRoof or (surfaceKind<.5 and center[3]<4.35 and center[3]>-.6 and abs(center[2])<1.55) or
          (surfaceKind>=.5 and surfaceKind<2.5 and abs(center[3]-(if surfaceKind<1.5 then .40 else .154))<.39) or
          (surfaceKind>=2.5 and surfaceKind<3.5 and center[3]>.15 and center[3]<2.58 and abs(center[2])<1.45) then
-        A:=transpose(MultiBodyLie.Math.quaternionToT(quat));
+        A:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(quat));
         w:=A*bodyRate;
         if surfaceKind<.5 then
           result:=committeeObstacleContact(B,A,center,v,w,deck,parts,atan2(wind[2],wind[1])-y);
@@ -633,10 +633,10 @@ equation
     reinit(yawTarget,deckState[4]+dockedYaw);
     reinit(integralAcceleration,zeros(3));
   end when;
-  deckQuaternion=LieGroups.SO3.EulerB321.to_Quat({deckState[4],-deckState[6],deckState[5]});
-  carrierQuaternion=LieGroups.SO3.Quat.product(deckQuaternion,LieGroups.SO3.EulerB321.to_Quat({dockedYaw,0,0}));
-  carrierFrame=LieGroups.SO3.Quat.to_DCM(deckQuaternion);
-  carrierAttitude=LieGroups.SO3.Quat.to_DCM(carrierQuaternion);
+  deckQuaternion=Robotics.LieGroups.SO3.EulerB321.to_Quat({deckState[4],-deckState[6],deckState[5]});
+  carrierQuaternion=Robotics.LieGroups.SO3.Quat.product(deckQuaternion,Robotics.LieGroups.SO3.EulerB321.to_Quat({dockedYaw,0,0}));
+  carrierFrame=Robotics.LieGroups.SO3.Quat.to_DCM(deckQuaternion);
+  carrierAttitude=Robotics.LieGroups.SO3.Quat.to_DCM(carrierQuaternion);
   carrierArm=carrierFrame*(dockedOffset+{0,0,launchRise});
   carrierPosition=deckState[1:3]+carrierArm;
   carrierVelocity=deckState[7:9]+cross(deckState[10:12],carrierArm)+launchSpeed*carrierFrame[:,3];
@@ -703,8 +703,8 @@ equation
   velocityCovariance={estimator[7],estimator[16],estimator[25]};
   // Body-rate gyro integration starts from the calibrated level launch pose.
   bodyRate=aircraft.imu.angularVelocityBodyFlu_rad_s;
-  der(gyroQ)=LieGroups.SO3.Quat.kinematics(gyroQ,bodyRate);
-  rotation=if onCarrier>.5 then carrierAttitude else LieGroups.SO3.Quat.to_DCM(gyroQ);
+  der(gyroQ)=Robotics.LieGroups.SO3.Quat.kinematics(gyroQ,bodyRate);
+  rotation=if onCarrier>.5 then carrierAttitude else Robotics.LieGroups.SO3.Quat.to_DCM(gyroQ);
   rotorForce=aircraft.thrustCoefficient_N_s2*(rotorSpeed*rotorSpeed);
   estimatedWindENU=estimator[34:35];
   windCovariance=estimator[36];

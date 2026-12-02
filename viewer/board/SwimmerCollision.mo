@@ -1,6 +1,6 @@
 package SwimmerCollision "MultiBodyLie shapes in the whale's articulated body frames"
-  import Collision = .Collision;
-  import MultiBodyLie.Frames.axisRotationT;
+  import Collision = .Robotics.Collision;
+  import Robotics.MultiBodyLie.Frames.axisRotationT;
 
   function whale "Shape kind, origin, shape-to-body rotation by rows, and size"
     input Real bend,feather,port,starboard;

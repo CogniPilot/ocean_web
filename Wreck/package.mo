@@ -9,7 +9,7 @@ package Wreck
   constant Real piccardDrag[3]={2,5.75,7.5} "Quadratic hull drag coefficients at the modeled projected areas";
   constant Real piccardLinearDrag=1.5;
 
-  model Ocean = Marine.Environment.WaterColumn(shelterFactor=1) "Harbor waves and ambient background current";
+  model Ocean = Robotics.Marine.Environment.WaterColumn(shelterFactor=1) "Harbor waves and ambient background current";
 
   model Tank "Floodable piston tank, positive stroke admits seawater"
     parameter Real capacity=0.0008, maxFlow=0.000028, stallPressure=300000;
@@ -38,7 +38,7 @@ package Wreck
   end thrusterWaveHeights;
 
   model Plant
-    inner MultiBodyLie.World world(n={0,0,-1});
+    inner Robotics.MultiBodyLie.World world(n={0,0,-1});
     parameter Real spawnPosition[3]={-24,18,-9.8},spawnVelocity[3]=zeros(3),spawnHeading=pi/2;
     input Real hoist[8]=zeros(8) "Command (2 owner-confirmed mount, 1 ordinary capture, 0 free, -1 release), ENU sling position, velocity and heading";
     input Real hoistUp[3]={0,0,1} "Upper normal of the support forks in ENU";
@@ -82,10 +82,10 @@ package Wreck
     Real manualUp[3](start={0,0,1},each fixed=true) "Gyro-propagated gravity direction in body coordinates";
     Real measuredGravity[3], accelerationNorm;
     Boolean manualAttitude;
-    MultiBodyLie.Parts.Body body(m=dryMass,I_11=dryInertia[1],I_22=dryInertia[2],I_33=dryInertia[3],
+    Robotics.MultiBodyLie.Parts.Body body(m=dryMass,I_11=dryInertia[1],I_22=dryInertia[2],I_33=dryInertia[3],
       angles_fixed=false,w_0_fixed=true,Q(start={cos(spawnHeading/2),0,0,sin(spawnHeading/2)},each stateSelect=StateSelect.always),w_a(each stateSelect=StateSelect.always),r_0(each stateSelect=StateSelect.always,start=spawnPosition,each fixed=true),v_0(start=spawnVelocity,each stateSelect=StateSelect.always,each fixed=true));
-    MultiBodyLie.Forces.WorldForceAndTorque collision(resolveInFrame=MultiBodyLie.Types.ResolveInFrameB.world);
-    MultiBodyLie.Forces.WorldForceAndTorque loads(resolveInFrame=MultiBodyLie.Types.ResolveInFrameB.frame_b);
+    Robotics.MultiBodyLie.Forces.WorldForceAndTorque collision(resolveInFrame=Robotics.MultiBodyLie.Types.ResolveInFrameB.world);
+    Robotics.MultiBodyLie.Forces.WorldForceAndTorque loads(resolveInFrame=Robotics.MultiBodyLie.Types.ResolveInFrameB.frame_b);
     input Real windSpeed(start=11), windDirection(start=0.45);
     input Real hullSurfaceOffset=0, propSurfaceOffset[6]=zeros(6)
       "Additional local free-surface elevation at the hull and at each propeller [m]";
@@ -225,8 +225,8 @@ package Wreck
     forkForward=forwardPlane/sqrt(max(1e-10,forwardPlane*forwardPlane));
     releaseQ=if hoistQuaternion*hoistQuaternion>.25 then
       hoistQuaternion/sqrt(max(.25,hoistQuaternion*hoistQuaternion)) else
-      LieGroups.SO3.Quat.from_DCM(transpose({forkForward,cross(forkNormal,forkForward),forkNormal}));
-    measuredT=if forkSecured then MultiBodyLie.Math.quaternionToT(releaseQ) else body.frame_a.R.T;
+      Robotics.LieGroups.SO3.Quat.from_DCM(transpose({forkForward,cross(forkNormal,forkForward),forkNormal}));
+    measuredT=if forkSecured then Robotics.MultiBodyLie.Math.quaternionToT(releaseQ) else body.frame_a.R.T;
     worldVelocity=if forkSecured then hoist[5:7] else body.v_0;
     der(carrierVelocity)=if forkSecured then (worldVelocity-carrierVelocity)/.10 else zeros(3);
     // Transfer the authoritative pose and rigid-body twist only for an accepted
@@ -235,7 +235,7 @@ package Wreck
       reinit(body.r_0,hoist[2:4]);
       reinit(body.v_0,hoist[5:7]);
       reinit(body.Q,releaseQ);
-      reinit(body.w_a,MultiBodyLie.Math.quaternionToT(releaseQ)*hoistAngularVelocity);
+      reinit(body.w_a,Robotics.MultiBodyLie.Math.quaternionToT(releaseQ)*hoistAngularVelocity);
       reinit(carrierVelocity,hoist[5:7]);
       reinit(filteredForce,zeros(3));
       reinit(filteredMoment,zeros(3));
@@ -264,12 +264,12 @@ package Wreck
     end when;
     // Rows 1..4 are signed DVL beam velocities, 5..8 slant ranges, 9..57 sonar.
     // Row 58 gyro, 59 pressure, 60..62 scan-matched planar pose, 63 lock.
-    cornerScore=Vision.Features.FastCircleScore(sensor[68:83]);
+    cornerScore=Robotics.Vision.Features.FastCircleScore(sensor[68:83]);
     visualWeight=if sensor[85]>0.5 and cornerScore>6 and abs(sensor[84]-sensor[58])<0.16 then 0.22 else 0;
     // Hold one coherent pose factor between successive 5 Hz scan acquisitions.
     when sample(0,0.2) then
-      (edge,Ji,Jj,edgeValid)=SLAM.PoseGraph.PGEdge({nav[1],nav[2],0},identity(3),
-        {sensor[60],sensor[61],0},SLAM.PoseGraph.PGExp({0,0,sensor[62]-nav[3]}),zeros(3),identity(3));
+      (edge,Ji,Jj,edgeValid)=Robotics.SLAM.PoseGraph.PGEdge({nav[1],nav[2],0},identity(3),
+        {sensor[60],sensor[61],0},Robotics.SLAM.PoseGraph.PGExp({0,0,sensor[62]-nav[3]}),zeros(3),identity(3));
     end when;
     trackWeight=if edgeValid and sensor[67]>=8 and edge[1]^2+edge[2]^2<1 then 1.8 else 0;
     der(nav[1])=sensor[64]*cos(nav[3])-sensor[65]*sin(nav[3])+trackWeight*edge[1];

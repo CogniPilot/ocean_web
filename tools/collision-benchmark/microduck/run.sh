@@ -26,7 +26,7 @@ lib="$sdk/libmujoco.so.4.0.1"
 OMP_NUM_THREADS=${OMP_NUM_THREADS:-1} "$out/walk" "$out/walk.txt"
 db=scripts/benchmarks/diver-dynamics
 "${RUMOCA:-.deps/rumoca-upstream/target/debug/rumoca}" compile "$db/DryDiverDynamics.mo" -m DryDiverDynamics \
-  --source-root "${MODELICA_MODELS:-.deps/marine-models}" --target fmi3 -o "$out"
+  --source-root "${MODELICA_MODELS:-.deps/rumoca-modelica/modelica}" --target fmi3 -o "$out"
 "${NODE:-node}" "$db/fixture.mjs" "$out"
 "${NODE:-node}" "$bench/robot.mjs" "$duck/site" "$out"
 kernel=$(sed -n 's/^#define TREE_FORWARD //p' "$out/fixture.h")

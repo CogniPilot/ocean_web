@@ -2,14 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compiler=${RUMOCA:-.deps/rumoca-upstream/target/debug/rumoca}
-bash scripts/prepare-wreck-sensor-mounts.sh
+bash scripts/prepare-modelica-library.sh
 # The articulated contact meshes are generated from the render assets.
 if [[ ! -f Wreck/WhaleSurface.mo || ! -f Wreck/SharkSurface.mo || viewer/assets/whale.glb -nt Wreck/WhaleSurface.mo || viewer/assets/shark.glb -nt Wreck/SharkSurface.mo || tools/build-swimmer-hulls.mjs -nt Wreck/WhaleSurface.mo ]]; then
   node tools/build-swimmer-hulls.mjs --modelica-only
 fi
-lib=build/world-libs
+lib=build/rumoca-world-libs
 mkdir -p "$lib"
-for package in "$PWD"/.deps/marine-models/*/package.mo "$PWD"/.deps/msl/*/package.mo "$PWD"/Wreck/package.mo; do
+for package in "$PWD"/.deps/rumoca-modelica/modelica/*/package.mo "$PWD"/.deps/msl/*/package.mo "$PWD"/Wreck/package.mo; do
   directory=${package%/package.mo}
   ln -sfn "$directory" "$lib/${directory##*/}"
 done

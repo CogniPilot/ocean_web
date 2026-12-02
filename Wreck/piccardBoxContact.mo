@@ -1,2 +1,2 @@
 within Wreck;
-function piccardBoxContact = .Collision.orientedBoxSupport;
+function piccardBoxContact = .Robotics.Collision.orientedBoxSupport;

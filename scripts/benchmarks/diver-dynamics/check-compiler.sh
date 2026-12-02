@@ -7,9 +7,10 @@ out=${1:?Set a build/output directory}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 export XDG_CACHE_HOME="$out/cache"
-m=${MODELICA_MODELS:?Set an unmodified Modelica checkout for comparing compilers}
-if [[ $(git -C "$m" rev-parse HEAD) != 54509b833bbd47153e4c9739c1ab5210c455157b ]] || ! git -C "$m" diff --quiet HEAD -- MultiBodyLie/package.mo; then
-  echo 'Compiler comparison requires the original 54509b8 MultiBodyLie/package.mo' >&2; exit 1
+m=${MODELICA_MODELS:?Set the modelica directory of a clean Rumoca checkout for comparing compilers}
+revision=$(cat "$root/compiler/modelica-revision")
+if [[ $(git -C "$m" rev-parse HEAD) != "$revision" ]] || ! git -C "$m" diff --quiet HEAD -- Robotics/MultiBodyLie/package.mo; then
+  echo "Compiler comparison requires the unmodified Rumoca Modelica pin $revision" >&2; exit 1
 fi
 "${RUMOCA:-rumoca}" --version
 "${RUMOCA:-rumoca}" compile "$bench/CholeskyCopy.mo" -m CholeskyCopy --target fmi3 -o "$out/reduced"

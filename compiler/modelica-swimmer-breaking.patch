@@ -1,7 +1,7 @@
-diff --git a/Marine/Environment/SwimmerWake.mo b/Marine/Environment/SwimmerWake.mo
+diff --git a/modelica/Robotics/Marine/Environment/SwimmerWake.mo b/modelica/Robotics/Marine/Environment/SwimmerWake.mo
 index 2d9ee3a..4461c71 100644
---- a/Marine/Environment/SwimmerWake.mo
-+++ b/Marine/Environment/SwimmerWake.mo
+--- a/modelica/Robotics/Marine/Environment/SwimmerWake.mo
++++ b/modelica/Robotics/Marine/Environment/SwimmerWake.mo
 @@ -80,13 +80,36 @@ model SwimmerWake "Moving free-surface patch driven by displaced swimmer volume"
        (1+h*(.55+max(0,6-min(min(i,j),min(n-i+1,n-j+1))))) else 0 for i in 1:n};
    end velocityRow;

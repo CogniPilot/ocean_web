@@ -5,7 +5,7 @@ package HarborGrid "Hex mesh coordinates shared by the live harbor and its offli
     output Real faces[n+1];
   protected
     Real section[n+1,2,2,3],p[:,3];
-    Meshing.PolyMesh strip;
+    Robotics.Meshing.PolyMesh strip;
     Integer i;
   algorithm
     for k in 1:2 loop
@@ -15,8 +15,8 @@ package HarborGrid "Hex mesh coordinates shared by the live harbor and its offli
         end for;
       end for;
     end for;
-    strip:=Meshing.loftHexMesh(section);
-    p:=Meshing.stretchFarField(strip,{nearLower,.25,.25},{nearUpper,.75,.75},
+    strip:=Robotics.Meshing.loftHexMesh(section);
+    p:=Robotics.Meshing.stretchFarField(strip,{nearLower,.25,.25},{nearUpper,.75,.75},
         {outerLower,0,0},{outerUpper,1,1});
     for v in 1:strip.nPoints loop
       if strip.points[v,2]==0 and strip.points[v,3]==0 then

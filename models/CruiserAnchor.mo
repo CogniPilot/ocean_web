@@ -1,5 +1,5 @@
 model CruiserAnchor "Anchor, windlass, and hull fairleads in the Ocean Web harbor"
-  extends Marine.Mooring.PartialCruiserAnchor(
+  extends Robotics.Marine.Mooring.PartialCruiserAnchor(
     mount=leadPoint, mountVelocity=bowVelocity+cross(angularVelocity,leadPoint-bowMount),
     guidedLength=Modelica.Math.Vectors.length(guide[1,:]-bowMount)+
       Modelica.Math.Vectors.length(guide[2,:]-guide[1,:]));

@@ -4,13 +4,13 @@ package Perception "Acoustic/optical acquisition and pressure- and gravity-aided
   constant Real cameraFx=18/tan(40*pi/180),cameraFy=12/tan(32*pi/180);
   constant Real dvlMount[3]={0,0,-.075} "Assumed transducer face below the body origin, FLU";
   constant Real cameraMount[3]={.31,0,.045};
-  function directions = Marine.Wreck.Perception.directions;
+  function directions = Robotics.Marine.Wreck.Perception.directions;
 
-  function slabInterval = Marine.Wreck.Perception.slabInterval;
+  function slabInterval = Robotics.Marine.Wreck.Perception.slabInterval;
 
-  function intersectsBounds = Marine.Wreck.Perception.intersectsBounds;
+  function intersectsBounds = Robotics.Marine.Wreck.Perception.intersectsBounds;
 
-  function plateRange = Marine.Wreck.Perception.plateRange;
+  function plateRange = Robotics.Marine.Wreck.Perception.plateRange;
 
   function renderDepth "First returns along the four DVL, 149 sonar and 864 pinhole-camera rays"
     input Real pos[3],T[3,3],d[rays,3];
@@ -29,18 +29,18 @@ package Perception "Acoustic/optical acquisition and pressure- and gravity-aided
     end for;
   end renderDepth;
 
-  function noise = Marine.Wreck.Perception.noise;
+  function noise = Robotics.Marine.Wreck.Perception.noise;
 
-  function instruments = Marine.Wreck.Perception.instruments;
+  function instruments = Robotics.Marine.Wreck.Perception.instruments;
 
-  function features = Marine.Wreck.Perception.features;
+  function features = Robotics.Marine.Wreck.Perception.features;
 
-  function registration = Marine.Wreck.Perception.registration;
-  function estimate = Marine.Wreck.Perception.estimate;
+  function registration = Robotics.Marine.Wreck.Perception.registration;
+  function estimate = Robotics.Marine.Wreck.Perception.estimate;
 
-  function seaHeight = Marine.Wreck.Perception.seaHeight;
+  function seaHeight = Robotics.Marine.Wreck.Perception.seaHeight;
 
-  function boatEnvironment = Marine.Wreck.Perception.boatEnvironment;
+  function boatEnvironment = Robotics.Marine.Wreck.Perception.boatEnvironment;
 
   function launchGyroBias "Zero-rate calibration in the stationary fixture before deployment"
     input Real d[rays,3];
@@ -63,7 +63,7 @@ package Perception "Acoustic/optical acquisition and pressure- and gravity-aided
     output Real sensor[91],elev[100],image[864],state[21],graph[keys,stride],ft[24,5],ping[65,32];
   protected Real T[3,3],depth[rays],raw[195],prior[21];
   algorithm
-    T:=MultiBodyLie.Math.quaternionToT(truth[4:7]);
+    T:=Robotics.MultiBodyLie.Math.quaternionToT(truth[4:7]);
     if useRaster>.5 then depth:=overrideDepth;else depth:=renderDepth(truth[1:3],T,d,camera,sonar);end if;
     (raw,image):=instruments(t,truth[1:3],T,truth[8:10],truth[16:18],truth[13:15],truth[12],depth,d,camera,dvlMount,cameraMount);
     if sonar and useRaster<.5 then

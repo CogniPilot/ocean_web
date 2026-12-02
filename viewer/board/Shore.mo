@@ -1,6 +1,6 @@
 package Shore "Beach and convex shoreline boulders in east, north, up coordinates"
-  import Geometry = .Collision;
-  import Collision = .Collision;
+  import Geometry = .Robotics.Collision;
+  import Collision = .Robotics.Collision;
   // BEGIN BAKED
   constant Real rocks[46,13]=[36.918666,50.4818769,0.0546509,1.2236195,0.5208195,0.5762196,0.254188,-0.7568849,0.2067527,1.0821336,0.5268973,-0.6976057,0.5018164;
 27.8436435,49.823778,-0.5012133,1.6249961,-0.5190957,-0.1877656,0.3979261,-0.0685292,-0.9039069,-0.5159145,0.3958481,-0.2558404,0.395664;

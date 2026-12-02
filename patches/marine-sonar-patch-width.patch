@@ -1,5 +1,5 @@
---- a/Marine/Wreck/ImagingSonar.mo
-+++ b/Marine/Wreck/ImagingSonar.mo
+--- a/modelica/Robotics/Marine/Wreck/ImagingSonar.mo
++++ b/modelica/Robotics/Marine/Wreck/ImagingSonar.mo
 @@ -2,6 +2,9 @@
  package ImagingSonar "Forward imaging sonar, bearing and two-way travel-time bins"
    constant Integer bearings=65,bins=128,verticalSamples=15;

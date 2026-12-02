@@ -3,7 +3,7 @@ package MicroduckObstacleContact "Static island obstacle contact on the MicroDuc
 
   function boxContact
     input Real body[7],box[7];
-    output Collision.ContactPoint point;
+    output Robotics.Collision.ContactPoint point;
   protected
     Real direction[3],length,c,s,toBox[3,3];
   algorithm
@@ -11,7 +11,7 @@ package MicroduckObstacleContact "Static island obstacle contact on the MicroDuc
     toBox:=[c,s,0;-s,c,0;0,0,1];
     direction:=body[4:6]-body[1:3];
     length:=sqrt(direction*direction);
-    point:=Collision.capsuleBox(zeros(3),body[1:3]+.5*direction,if length>0 then direction/length else {0,0,1},
+    point:=Robotics.Collision.capsuleBox(zeros(3),body[1:3]+.5*direction,if length>0 then direction/length else {0,0,1},
       .5*length,body[7],zeros(3),box[1:3],toBox,box[4:6]);
   end boxContact;
 
@@ -23,31 +23,31 @@ package MicroduckObstacleContact "Static island obstacle contact on the MicroDuc
   protected
     Real body[7],box[7],trunk[7],bounds[6],trunkBounds[slots,6],boxBound[slots,3];
     Real arm[3],motion[3],slip[3],force[3],rate,depth,normalLoad;
-    Collision.ContactPoint current,candidate;
+    Robotics.Collision.ContactPoint current,candidate;
   algorithm
     wrench:=zeros(size(shapes,1),6);status:=zeros(3);
     if max(boxes[:,6])<=0 and max(trunks[:,7])<=0 then return;end if;
     trunkBounds:=zeros(slots,6);boxBound:=zeros(slots,3);
     for obstacle in 1:slots loop
-      trunkBounds[obstacle,:]:=Collision.capsuleAabb(trunks[obstacle,:]);
+      trunkBounds[obstacle,:]:=Robotics.Collision.capsuleAabb(trunks[obstacle,:]);
       box:=boxes[obstacle,:];
       boxBound[obstacle,:]:={abs(cos(box[7]))*box[4]+abs(sin(box[7]))*box[5],
         abs(sin(box[7]))*box[4]+abs(cos(box[7]))*box[5],box[6]};
     end for;
     for link in 1:size(shapes,1) loop
       body:=shapes[link,:];
-      bounds:=Collision.capsuleAabb(body);
-      current:=Collision.ContactPoint(0,{0,0,1},zeros(3),zeros(3));
+      bounds:=Robotics.Collision.capsuleAabb(body);
+      current:=Robotics.Collision.ContactPoint(0,{0,0,1},zeros(3),zeros(3));
       for obstacle in 1:slots loop
         box:=boxes[obstacle,:];trunk:=trunks[obstacle,:];
-        if box[6]>0 and Collision.aabbOverlap(bounds[1:3],bounds[4:6],
+        if box[6]>0 and Robotics.Collision.aabbOverlap(bounds[1:3],bounds[4:6],
             box[1:3]-boxBound[obstacle,:],box[1:3]+boxBound[obstacle,:]) then
           candidate:=boxContact(body,box);
           if candidate.gap<current.gap then current:=candidate;end if;
         end if;
-        if trunk[7]>0 and Collision.aabbOverlap(bounds[1:3],bounds[4:6],
+        if trunk[7]>0 and Robotics.Collision.aabbOverlap(bounds[1:3],bounds[4:6],
             trunkBounds[obstacle,1:3],trunkBounds[obstacle,4:6]) then
-          candidate:=Collision.capsuleEndpoints(body,trunk);
+          candidate:=Robotics.Collision.capsuleEndpoints(body,trunk);
           if candidate.gap<current.gap then current:=candidate;end if;
         end if;
       end for;
@@ -60,7 +60,7 @@ package MicroduckObstacleContact "Static island obstacle contact on the MicroDuc
         slip:=motion-rate*current.n;
         depth:=-current.gap;
         normalLoad:=4200*min(.035,depth)*max(0,min(2.5,1-2.5*rate));
-        force:=Collision.regularizedSlidingForce(current.n,slip,normalLoad,.28,sqrt(.025));
+        force:=Robotics.Collision.regularizedSlidingForce(current.n,slip,normalLoad,.28,sqrt(.025));
         wrench[link,:]:=cat(1,force,cross(arm,force));
         status:={status[1]+1,max(status[2],depth),max(status[3],normalLoad)};
       end if;

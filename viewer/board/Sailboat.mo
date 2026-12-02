@@ -1,5 +1,5 @@
 model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
-  function jibMastPlane = Marine.Sailing.jibMastPlane;
+  function jibMastPlane = Robotics.Marine.Sailing.jibMastPlane;
 
   function sailLatticeCells "Native deformed panels and incident flow in level heading axes"
     input Real points[:,3], velocity[size(points,1),3], axes[3,3], origin[3], air[3], omega[3], t;
@@ -298,7 +298,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
     input Real yaw,heel,pitch;
     output Real R[3,3];
   protected
-    import MultiBodyLie.Frames.axisRotationT;
+    import Robotics.MultiBodyLie.Frames.axisRotationT;
   algorithm
     R:=transpose(axisRotationT(1,heel)*axisRotationT(2,pitch)*axisRotationT(3,yaw));
   end frameToWorld;
@@ -406,7 +406,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
       centresA[hull,:]:=axesA*centre;
       centresB[hull,:]:=separation+axesB*centre;
     end for;
-    depth:=Collision.boxSetOverlapDepth(centresA,half,transpose(axesA),centresB,half,transpose(axesB),.015);
+    depth:=Robotics.Collision.boxSetOverlapDepth(centresA,half,transpose(axesA),centresB,half,transpose(axesB),.015);
   end pontoonPenetration;
 
   function hullRecovery "A bounded, centre-to-centre separating force for already intersecting pontoons"
@@ -430,7 +430,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
         if displacement>1e-8 then
           axis:=axis/displacement;
           speed:=(a[4:5]-b[4:5])*axis;
-          added:=Collision.boundedRecoveryLoad(depth,speed,meshForce*axis,.025,11,1.9,930,950,.055)*axis;
+          added:=Robotics.Collision.boundedRecoveryLoad(depth,speed,meshForce*axis,.025,11,1.9,930,950,.055)*axis;
         end if;
       end if;
     end if;
@@ -1619,7 +1619,7 @@ equation
       max(linePaid[j],lineSpan[j]+.015) else linePaid[j]);
     sheetRateStiffness[j]=if j==1 then mainSheetStiffness else jibLineStiffness[j];
     if hobie16 then
-      (sheetAxialLoad[j,:],sheetAxialTension[j])=MultiBodyLie.Forces.tensionOnlyLine(-lineVector[j,:],
+      (sheetAxialLoad[j,:],sheetAxialTension[j])=Robotics.MultiBodyLie.Forces.tensionOnlyLine(-lineVector[j,:],
         tipVel[sailOf[j],:]-leadVel[j,:]+der(linePaid[j])*lineDirection[j,:],sheetLength[j],
         sheetRateStiffness[j],if j==1 then 240 else 40);
       lineForce[j,:]=sheetAxialLoad[j,:]+sheetWeight[j,:];

@@ -1,6 +1,6 @@
 within Wreck;
 function sharkSubLoad "Force and moment in ENU on Piccard from a rigged shark"
-  import MultiBodyLie.Frames.axisRotationT;
+  import Robotics.MultiBodyLie.Frames.axisRotationT;
   input Real traffic[10,9],angles[10,4],position[3],worldToSub[3,3],velocity[3],omegaBody[3];
   output Real wrench[6];
 protected
