@@ -292,8 +292,6 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #performanceTimeline pre{margin:4px 0;max-height:116px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.4 ui-monospace,monospace;color:#e3efed}
 #performanceTimeline small{font-size:10px;color:#a4c9ca}
 @media(max-width:620px) and (min-height:540px){#performanceTimeline{width:min(295px,calc(100vw - 20px));bottom:max(52px,env(safe-area-inset-bottom))}}
-#showPlayerNames{position:fixed;z-index:8;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);min-height:44px;touch-action:manipulation;border:1px solid #82b7b6;border-radius:6px;background:#103540;color:#effdf9;padding:0 12px;cursor:pointer}
-#showPlayerNames[aria-pressed=true]{background:#24545e}
 </style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
   <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
     <progress id="startupProgress" max="1" value="0" aria-label="Loading simulator"></progress>
@@ -301,7 +299,6 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   </div>
 </section>
 <canvas id="view" tabindex="0" aria-label="Interactive ocean simulation"></canvas>
-<button type="button" id="showPlayerNames" aria-controls="fleetNameplates" aria-keyshortcuts="Tab" aria-pressed="false" hidden>Players</button>
 <div id="fleetNameplates" aria-hidden="true" hidden></div>
 <output id="loadProbe" hidden style="position:fixed;z-index:5;pointer-events:none;padding:.35em .6em;color:white;background:#092935;border-radius:.3em"></output>
 <output id="stallWarning" role="status" hidden></output>
@@ -324,7 +321,11 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <use href="#diverLens" fill="none" stroke="#628381" stroke-opacity=".55" stroke-width="2" vector-effect="non-scaling-stroke"/>
 </svg>
 <div id="crtOverlay" aria-hidden="true"><div class="crt-glass"></div></div>
-<canvas id="physicsCanvas" aria-hidden="true" hidden></canvas><div id="fpvVideo" aria-hidden="true" hidden></div><header class="hud-panel"><small>OCEAN_WEB / RUMOCA FMI 3</small><div class="hud-heading"><button id="hudMinimize" type="button" aria-label="Minimize instruments" aria-controls="hudReadouts" aria-expanded="true" title="Minimize instruments"></button><h1>Sailboat</h1><div id="hudAudio" role="group" aria-label="Audio shortcuts"><button id="hudMusic" type="button" aria-label="Radio" aria-controls="musicRadio" aria-expanded="false" title="Open radio"><span aria-hidden="true">♫</span></button></div></div><output id="vesselLoss" role="status" aria-live="polite" hidden></output>
+<canvas id="physicsCanvas" aria-hidden="true" hidden></canvas><div id="fpvVideo" aria-hidden="true" hidden></div><header class="hud-panel"><small>OCEAN_WEB / RUMOCA FMI 3</small><div class="hud-heading"><button id="hudMinimize" type="button" aria-label="Minimize instruments" aria-controls="hudReadouts" aria-expanded="true" title="Minimize instruments"></button><h1>Sailboat</h1>
+<div id="hudShortcuts" role="group" aria-label="Instrument shortcuts">
+  <button id="hudMusic" type="button" aria-label="Radio" aria-controls="musicRadio" aria-expanded="false" title="Open radio"><span aria-hidden="true">♫</span></button>
+  <button id="showPlayerNames" type="button" aria-label="Player nameplates" aria-controls="fleetNameplates" aria-keyshortcuts="Tab" aria-pressed="false" title="Player nameplates (Tab)" hidden><span aria-hidden="true"></span></button>
+</div></div><output id="vesselLoss" role="status" aria-live="polite" hidden></output>
 <output id="hudCompactReadout" aria-live="off"></output><div id="hudReadouts"><output id="hudBrief" aria-live="off"></output><output id="readout" aria-live="off">Starting vehicle…</output><output id="hudRaceStatus" aria-live="off">Race · Waiting for start</output><output id="feedingHeat" aria-live="off" hidden></output><output id="subAim" aria-live="off" hidden></output><output id="subBattery" aria-live="off" hidden></output><output id="runStats" aria-live="off">— FPS · —× real time</output><canvas class="race-navigation" id="dial" width="548" height="264" hidden></canvas><output id="droneCovariance" aria-live="off" hidden></output><output id="cruiserIntegrity" hidden></output><div id="cabinControls" hidden><button id="cabinLight" type="button" aria-pressed="false">Cabin light</button> <button id="cabinRadio" type="button" aria-label="Cabin radio" aria-pressed="false">Radio <span id="cabinRadioState" aria-hidden="true">Off</span></button><output id="cabinRadioStatus" aria-live="polite"></output></div></div>
 <details class="hud-panel" id="roomChat" hidden>
 <summary id="roomChatTitle">Room chat</summary>
@@ -581,7 +582,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <p id="subKeys" hidden>↑/↓ pitch the bow · ←/→ or A/D yaw · W/S forward/back · Q/E strafe · R/F rise/dive · Release pitch to hold the angle · V view · Z lamp · X sonar map · C DVL rays</p>
 <p id="flightKeys" hidden>RDD2 · W/S forward/back · A/D yaw · Q/E strafe · R/F climb/descend · Z flight mode · X lights · Shift+C arm/disarm</p>
 <p id="sailKeys" data-boat>A/D steer · W eases the sheets · S hauls them in.</p>
-<p>Hold Shift for faster vehicle control or Ctrl for finer control. P pauses or resumes the simulation, V cycles cameras, M opens the map, and Enter opens room chat. Hold Tab in the game view or use Players to show nameplates.</p>
+<p>Hold Shift for faster vehicle control or Ctrl for finer control. P pauses or resumes the simulation, V cycles cameras, M opens the map, and Enter opens room chat. Hold Tab in the game view or use the person icon in the top card to show nameplates.</p>
 <p>External camera · Numpad 8/2 forward/back, 4/6 left/right, 9/3 up/down. Hold Shift to fly faster, drag to look around, and press Home to return to the vehicle.</p>
 <button type="button" id="closeKeyboardHelp">Close shortcuts</button>
 </div></details>

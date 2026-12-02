@@ -42,7 +42,7 @@ export function harborHud(signal,role){
   function placeShortcuts(){
     const actions=byId('hudActions'),bar=byId('hudMore').parentElement;
     for(const id of Object.keys(shortcuts)){
-      if(pinned(id)&&audioShortcuts.has(id))byId('hudAudio').appendChild(byId(id));
+      if(pinned(id)&&audioShortcuts.has(id))byId('showPlayerNames').before(byId(id));
       else if(pinned(id))bar.insertBefore(byId(id),byId('hudMore'));
       else actions.appendChild(byId(id));
     }
@@ -159,12 +159,8 @@ export function harborHud(signal,role){
     document.body.dataset.hudCompact=String(compact);
     const actions=pages.menu[1],menuButton=pages.menu[0];
     const secondary=[pages.instruments[0],pages.settings[0]];
-    const playerNames=byId('showPlayerNames');
-    if(compact)actions.prepend(...secondary,playerNames);
-    else{
-      menuButton.before(...secondary);
-      byId('fleetNameplates').before(playerNames);
-    }
+    if(compact)actions.prepend(...secondary);
+    else menuButton.before(...secondary);
     if(compact)quickTrim.append(mainsheet);
     else trimGrid.prepend(mainsheet);
     quickTrim.hidden=trimButton.hidden=!compact;

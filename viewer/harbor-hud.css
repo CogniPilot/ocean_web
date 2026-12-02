@@ -137,13 +137,17 @@ body > footer:has(#vehiclePanel[hidden]) .control-toolbar {border-bottom:0}
 #hudMinimize {pointer-events:auto;display:grid;place-items:center;min-width:26px;min-height:32px;padding:0;border:1px solid transparent;background:transparent;color:#a4e4d9;font:15px/1 system-ui,sans-serif}
 #hudMinimize::before {content:"▾"}
 #hudMinimize[aria-expanded=false]::before {content:"▸"}
-#hudAudio {display:flex;gap:2px;pointer-events:auto;flex:none}
-#hudAudio:empty {display:none}
-#hudAudio button {display:grid;place-items:center;min-width:32px;min-height:32px;padding:0;border:1px solid transparent;background:transparent;color:#bed9da;font:19px/1 system-ui,sans-serif}
-#hudMinimize:is(:hover,:focus-visible),#hudAudio button:is(:hover,:focus-visible),#hudAudio button[aria-pressed=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
+#hudShortcuts {display:flex;gap:2px;pointer-events:auto;flex:none}
+#hudShortcuts:not(:has(button:not([hidden]))) {display:none}
+#hudShortcuts button {display:grid;place-items:center;min-width:32px;min-height:32px;padding:0;border:1px solid transparent;background:transparent;color:#bed9da;font:19px/1 system-ui,sans-serif;touch-action:manipulation}
+#hudMinimize:is(:hover,:focus-visible),#hudShortcuts button:is(:hover,:focus-visible),#hudShortcuts button[aria-pressed=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
 #hudActions #hudMusic::after {content:" Radio"}
-#hudAudio #hudMusic[aria-expanded=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
-@media(pointer:coarse){#hudMinimize,#hudAudio button {min-width:44px;min-height:44px}}
+#hudShortcuts #hudMusic[aria-expanded=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
+#showPlayerNames span {position:relative;width:16px;height:16px}
+#showPlayerNames span::before,#showPlayerNames span::after {content:"";position:absolute;left:50%;translate:-50% 0;background:currentColor}
+#showPlayerNames span::before {top:0;width:7px;height:7px;border-radius:50%}
+#showPlayerNames span::after {bottom:0;width:15px;height:8px;border-radius:8px 8px 2px 2px}
+@media(pointer:coarse){#hudMinimize,#hudShortcuts button {min-width:44px;min-height:44px}}
 @media(pointer:coarse){#flightMode,#cutMotors {min-height:44px}}
 
 body:has(#hobieCockpit:not([hidden])) > header {max-width:min(278px,calc(100vw - 2 * var(--hud-gutter)))}
@@ -186,7 +190,6 @@ body[data-hud-compact=true] .control-toolbar {padding:3px}
 body[data-hud-compact=true] .control-toolbar .control-row {min-width:100%}
 body[data-hud-compact=true] .control-toolbar button {flex:1 0 auto;min-height:44px;font-size:13px}
 body[data-hud-compact=true] #hudActions > button {min-height:44px}
-body[data-hud-compact=true] #hudActions #showPlayerNames {position:static;transform:none}
 body[data-hud-compact=true] #sticks {inset-inline:var(--hud-left) var(--hud-right)}
 body[data-hud-compact=true]:has(#vehiclePanel:not([hidden])) :is(#sticks,#hobieCockpit) {visibility:hidden}
 
