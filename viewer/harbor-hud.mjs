@@ -10,6 +10,8 @@ const shortcuts={play:"Pause or resume",sound:"Mute audio",hudMusic:"Radio",rese
 export function harborHud(signal,role){
   const byId=id=>document.getElementById(id);
   const key='ocean-hud-v1-'+(matchMedia('(pointer: coarse)').matches?'touch':'desktop');
+  const compactLayout=matchMedia('(max-width: 650px), (max-height: 520px) and (pointer: coarse)');
+  let compact=compactLayout.matches,sailing=role==='boat'||role==='sloop';
   let preferences={};
   try{const stored=JSON.parse(localStorage.getItem(key));if(stored && typeof stored==='object')preferences=stored;}catch{}
   if(typeof preferences.racePanel!=='boolean'){
@@ -22,21 +24,21 @@ export function harborHud(signal,role){
     preferences[id]=value;
     try{localStorage.setItem(key,JSON.stringify(preferences));}catch{}
   }
-  const enabled=(id,initial=id==='racePanel'||id==='crewTrim')=>typeof preferences[id]==='boolean'?preferences[id]:initial;
+  const enabled=(id,initial=id==='crewTrim'||id==='racePanel'&&(!compact||sailing))=>
+    typeof preferences[id]==='boolean'?preferences[id]:initial;
   const hudMinimize=byId('hudMinimize'),hudReadouts=byId('hudReadouts');
   function header(){
-    for(const name of ['telemetry','performance','fpv'])document.body.dataset['hud'+name[0].toUpperCase()+name.slice(1)]=String(enabled(name,name!=='telemetry'));
-    const expanded=enabled('headerExpanded',true),label=expanded?'Minimize instruments':'Expand instruments';
+    for(const name of ['telemetry','performance','fpv'])document.body.dataset['hud'+name[0].toUpperCase()+name.slice(1)]=String(enabled(name,name==='fpv'||name==='performance'&&!compact));
+    const expanded=enabled('headerExpanded',!compact),label=expanded?'Minimize instruments':'Expand instruments';
     hudReadouts.hidden=!expanded;
     hudMinimize.setAttribute('aria-expanded',String(expanded));
     hudMinimize.setAttribute('aria-label',label);
     hudMinimize.title=label;
   }
-  header();
   hudMinimize.addEventListener('click',()=>{save('headerExpanded',hudReadouts.hidden);header();},{signal});
   const compassDefault=role==='boat'||role==='drone';
   const audioShortcuts=new Set(['sound','hudMusic']);
-  const pinned=id=>enabled('pin-'+id,audioShortcuts.has(id));
+  const pinned=id=>enabled('pin-'+id,!compact&&audioShortcuts.has(id));
   function placeShortcuts(){
     const actions=byId('hudActions'),bar=byId('hudMore').parentElement;
     for(const id of Object.keys(shortcuts)){
@@ -45,21 +47,26 @@ export function harborHud(signal,role){
       else actions.appendChild(byId(id));
     }
   }
-  placeShortcuts();
   const heading=document.querySelector('body > header');
   const size=new ResizeObserver(()=>document.body.style.setProperty('--hud-header-bottom',heading.getBoundingClientRect().bottom+'px'));
   size.observe(heading);
   signal.addEventListener('abort',()=>size.disconnect(),{once:true});
   const panelInputs=new Map();
+  const trim=byId('crewTrim'),trimButton=byId('hobieTrimButton'),quickTrim=byId('hobieQuickTrim');
+  const mainsheet=byId('mainsheetControl'),trimGrid=mainsheet.parentElement;
   function panelFocus(id){
     const input=panelInputs.get(id);
-    (input&&selected==='instruments'?input:byId('hudInstruments')).focus({preventScroll:true});
+    const control=input&&selected==='instruments'?input:id==='crewTrim'&&compact?trimButton:
+      compact?byId('hudMore'):byId('hudInstruments');
+    control.focus({preventScroll:true});
   }
   function setPanelVisible(id,visible){
     const details=byId(id);
     const collapsible=collapsiblePanels.has(id);
     if(collapsible)details.dataset.hudDismissed=String(!visible);
-    details.open=visible&&(!collapsible||enabled(id+'Expanded',true));
+    const expanded=!(compact&&(id==='racePanel'||id==='crewTrim'));
+    details.open=visible&&(!collapsible||enabled(id+'Expanded',expanded));
+    if(id==='crewTrim')trimButton.setAttribute('aria-expanded',String(details.open));
   }
   const panelVisible=id=>collapsiblePanels.has(id)?enabled(id):byId(id).open;
   for(const [id,label] of Object.entries(panelNames)){
@@ -76,6 +83,7 @@ export function harborHud(signal,role){
       save(id,!details.open);
     },{signal});
     details.addEventListener('toggle',()=>{
+      if(id==='crewTrim')trimButton.setAttribute('aria-expanded',String(details.open));
       const input=panelInputs.get(id);
       if(input)input.checked=panelVisible(id);
       if(returnFocus&&!details.open)panelFocus(id);
@@ -117,7 +125,7 @@ export function harborHud(signal,role){
     const fields=byId('hudWidgets');
     fields.replaceChildren(
       check('Detailed telemetry',enabled('telemetry'),v=>{save('telemetry',v);header();}),
-      check('Frame rate and simulation speed',enabled('performance',true),v=>{save('performance',v);header();})
+      check('Frame rate and simulation speed',enabled('performance',!compact),v=>{save('performance',v);header();})
     );
     if(['drone','sub'].includes(byId('controlTarget').value)){
       fields.append(check('First-person attitude and heading',enabled('fpv',true),v=>{save('fpv',v);header();}));
@@ -145,6 +153,25 @@ export function harborHud(signal,role){
   };
   const motion=matchMedia('(prefers-reduced-motion:no-preference)');
   let selected=null,exitAnimation;
+  const secondaryPage=page=>page==='instruments'||page==='settings';
+  const opener=page=>compact&&secondaryPage(page)?pages.menu[0]:pages[page][0];
+  function layout(){
+    document.body.dataset.hudCompact=String(compact);
+    const actions=pages.menu[1],menuButton=pages.menu[0];
+    const secondary=[pages.instruments[0],pages.settings[0]];
+    const playerNames=byId('showPlayerNames');
+    if(compact)actions.prepend(...secondary,playerNames);
+    else{
+      menuButton.before(...secondary);
+      byId('fleetNameplates').before(playerNames);
+    }
+    if(compact)quickTrim.append(mainsheet);
+    else trimGrid.prepend(mainsheet);
+    quickTrim.hidden=trimButton.hidden=!compact;
+    header();placeShortcuts();
+    for(const id of ['racePanel','crewTrim'])setPanelVisible(id,enabled(id));
+    if(selected==='instruments')instruments();
+  }
   function hideDrawer(){
     drawer.hidden=true;
     for(const [,content] of Object.values(pages))content.hidden=true;
@@ -158,7 +185,7 @@ export function harborHud(signal,role){
       button.setAttribute('aria-expanded',String(key===page));
     }
     if(!page){
-      if(previous&&drawer.contains(document.activeElement))pages[previous][0].focus({preventScroll:true});
+      if(previous&&drawer.contains(document.activeElement))opener(previous).focus({preventScroll:true});
       drawer.inert=true;
       if(previous&&motion.matches&&drawer.animate&&!drawer.hidden){
         const animation=drawer.animate([
@@ -184,7 +211,7 @@ export function harborHud(signal,role){
   }
   function closePanel(){
     if(!selected)return;
-    const [button]=pages[selected];
+    const button=opener(selected);
     if(selected==='controls')save('controls',false);
     button.focus({preventScroll:true});
     openPanel(null);
@@ -197,6 +224,12 @@ export function harborHud(signal,role){
     },{signal});
   }
   closeButton.addEventListener('click',closePanel,{signal});
+  trimButton.addEventListener('click',()=>{
+    const expanded=!trim.open;
+    save('crewTrim',true);save('crewTrimExpanded',expanded);
+    setPanelVisible('crewTrim',true);
+  },{signal});
+  compactLayout.addEventListener('change',event=>{compact=event.matches;layout();},{signal});
   drawer.addEventListener('keydown',event=>{
     if(event.key==='Escape')return;
     if(event.target.closest('.hud-drawer-head,#hudActions,#hudCustomize')||
@@ -209,12 +242,14 @@ export function harborHud(signal,role){
   },{signal});
   // Dismiss before a menu action opens another dialog or focuses chat.
   byId('hudActions').addEventListener('click',event=>{
-    if(event.target.closest('button'))closePanel();
+    const button=event.target.closest('button');
+    if(button&&button!==pages.instruments[0]&&button!==pages.settings[0])closePanel();
   },{capture:true,signal});
+  layout();
   openPanel(enabled('controls')?'controls':null);
   byId('hudReset').addEventListener('click',()=>{
     try{localStorage.removeItem('ocean.racePanel.open');}catch{}
-    for(const field of ['telemetry','performance','fpv','headerExpanded','racePanelExpanded','fleetRosterExpanded',...Object.keys(panelNames),'compass-'+role,'mastPanel',...Object.keys(shortcuts).map(id=>'pin-'+id)]){
+    for(const field of ['telemetry','performance','fpv','headerExpanded','racePanelExpanded','fleetRosterExpanded','crewTrimExpanded',...Object.keys(panelNames),'compass-'+role,'mastPanel',...Object.keys(shortcuts).map(id=>'pin-'+id)]){
       delete preferences[field];
     }
     for(const id of Object.keys(panelNames))setPanelVisible(id,enabled(id));
@@ -224,5 +259,11 @@ export function harborHud(signal,role){
     placeShortcuts();header();instruments();
     try{localStorage.setItem(key,JSON.stringify(preferences));}catch{}
   },{signal});
-  return {enabled,save,openPanel,get activePanel(){return selected;}};
+  return {enabled,save,openPanel,get activePanel(){return selected;},get compact(){return compact;},
+    setSailing(active){
+      if(sailing===active)return;
+      sailing=active;
+      if(compact)setPanelVisible('racePanel',enabled('racePanel'));
+    }
+  };
 }
