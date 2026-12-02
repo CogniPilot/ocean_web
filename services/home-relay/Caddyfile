@@ -1,0 +1,13 @@
+{$OCEAN_RELAY_HOST} {
+	handle /ice/* {
+		reverse_proxy 127.0.0.1:8788
+	}
+
+	handle /tracker {
+		reverse_proxy 127.0.0.1:8789
+	}
+
+	handle {
+		respond 404
+	}
+}

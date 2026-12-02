@@ -41,14 +41,25 @@ export function normalizeFleetNetwork(input={}){
     allowRelayFallback:config.allowRelayFallback,useLegacyServices:config.useLegacyServices};
 }
 
-let current=normalizeFleetNetwork();
+let current=normalizeFleetNetwork(),hasLocalConfig=false,hostConfig;
 let suggestions=new Set();
 try{
   const saved=localStorage.getItem(settingKey);
-  if(saved)current=normalizeFleetNetwork(JSON.parse(saved));
+  if(saved){current=normalizeFleetNetwork(JSON.parse(saved));hasLocalConfig=true;}
   suggestions=new Set(normalizeFleetNetwork({discoveryRelays:JSON.parse(localStorage.getItem(settingKey+'-suggestions')??'[]')}).discoveryRelays);
 }catch{}
 export const fleetNetwork=()=>current;
+
+export function loadHostFleetNetwork(){
+  if(hasLocalConfig)return Promise.resolve();
+  return hostConfig??=(async()=>{
+    try{
+      const address=new URL('./network-config.json',import.meta.url);
+      const response=await fetch(address,{signal:AbortSignal.timeout(1200),cache:'no-cache'});
+      if(response.ok&&!hasLocalConfig)current=normalizeFleetNetwork(await response.json());
+    }catch{}
+  })();
+}
 
 export function suggestFleetRelays(values){
   if(!Array.isArray(values)||values.length>12)return;
@@ -132,6 +143,7 @@ export function bindFleetNetwork(signal){
   document.getElementById('fleetNetworkSave').addEventListener('click',()=>{
     try{
       current=normalizeFleetNetwork(JSON.parse(json.value));
+      hasLocalConfig=true;
       try{localStorage.setItem(settingKey,JSON.stringify(current));}catch{}
       dialog.close();
       fleetNetworkChanges.dispatchEvent(new Event('change'));

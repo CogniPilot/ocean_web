@@ -61,7 +61,7 @@ import {oceanVehicles,vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs
 import {validRoomName} from './vendor/names.js';
 import {namedRoomId,observeDirectory,privateRoom,publicChannel,publicRoom,validFleetRoom} from './fleet-directory.mjs';
 import {optionalFleetSeat} from './fleet-seat.mjs';
-import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyFleetService} from './fleet-network.mjs';
+import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyFleetService,loadHostFleetNetwork} from './fleet-network.mjs';
 import {bindPlayerName} from './fleet-name.mjs';
 import {fleet} from "./fleet.mjs";
 const $=id=>document.getElementById(id);
@@ -174,6 +174,7 @@ const initialBodyStyle=document.body.style.cssText;
 let localRadioRecording,localRadioUrl;
 async function run(saved=readReset(),carried){
   const lifetime=new AbortController(),{signal}=lifetime;
+  await loadHostFleetNetwork();
   const on=(target,type,listener,options)=>target.addEventListener(type,listener,{...options,signal});
   const cleanup=callback=>signal.addEventListener('abort',callback,{once:true});
   bindFleetNetwork(signal);
@@ -2420,10 +2421,10 @@ async function run(saved=readReset(),carried){
       const address=URL.parse(local,url);
       if(address&&/^https?:$/.test(address.protocol)&&loopback(address.hostname)&&!address.username&&!address.password)return address.href;
     }
-    return deployed||'https://cognipilot.github.io/electrode_web/';
+    return deployed;
   }
   on($('openGroundStation'),'click',async()=>{
-    if(!groundControlAvailable()||groundStation.open)return;
+    if(!electrodeAddress()||!groundControlAvailable()||groundStation.open)return;
     const button=$('openGroundStation');
     if(microduck&&!stationAircraft){
       button.disabled=true;
@@ -3280,7 +3281,7 @@ async function run(saved=readReset(),carried){
     raceSidebar.hidden=Boolean(sensorPanel);
     $('flightModeLabel').hidden=!drone?.active;
     $('droneSensors').hidden=!drone?.active;
-    $('openGroundStation').hidden=!(groundControlAvailable()&&vehicleCatalog.drone.capabilities.groundStation);
+    $('openGroundStation').hidden=!(electrodeAddress()&&groundControlAvailable()&&vehicleCatalog.drone.capabilities.groundStation);
     if(!groundControlAvailable()&&groundStation.open)groundStation.close();
     $('autoLandMode').hidden=$('autoLandMode').disabled=!drone?.hasAutoland;
     if(drone?.active){

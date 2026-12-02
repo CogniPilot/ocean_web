@@ -1,0 +1,74 @@
+# Ocean Web multiplayer recovery
+
+## Join from independent copies
+
+The default game joins public or password-protected rooms using publicly reachable Nostr signaling and browser-to-browser WebRTC. There is no required account, central fleet service, or TURN provider. Tabs on the same origin also discover and communicate through BroadcastChannel. For remote players, at least one working signaling endpoint must be shared, unless the peers already have a connection.
+
+If the original relays disappear, open **Network settings** in the main menu or **Settings → Multiplayer fleet**, replace `discoveryRelays` with Nostr relays whose operators permit the game's signaling traffic, and save. Share the exported JSON with the other players so they can paste it into their copies. Peers can suggest addresses over existing game connections. Review those addresses before using them. The game tries all configured signaling relays and reconnects to available ones. Saving a new configuration reconnects the current room.
+
+Use `stunServers: []` to disable third-party STUN. Local network connections may still work. Replace the STUN URLs if you operate your own STUN service. `allowRelayFallback: false` disables configured TURN. `useLegacyServices: true` enables optional lobby and TURN endpoints included by the host of that static build. A legacy lobby can return a separate private channel for its seat holders. A failed reservation falls back to the decentralized fleet. An expired reservation leaves established connections in place.
+
+### WebTorrent discovery
+
+If you have a compatible WebTorrent tracker, import the following settings into both copies. Choose a tracker whose operator permits the connection. An empty tracker list makes no requests.
+
+```json
+{
+  "signaling": "torrent",
+  "torrentTrackers": ["wss://relay.example.net/tracker"],
+  "discoveryRelays": [],
+  "stunServers": ["stun:relay.example.net:3478"],
+  "turnProviders": []
+}
+```
+
+Both copies need the same signaling strategy. When using only trackers, share the room name or invitation. The server list uses Nostr announcements. A WebTorrent tracker exchanges only WebRTC offers and answers. TURN addresses configured in tracker mode are gathered alongside direct candidates in the first exchange.
+
+The optional tracker launcher uses the [WebTorrent tracker server](https://github.com/webtorrent/bittorrent-tracker#server). With Node.js 22 or newer, set `OCEAN_ORIGINS` as below and start it from the extracted archive.
+
+```sh
+npm install --prefix relay --no-save --ignore-scripts bittorrent-tracker@11.2.3
+node relay/tracker.mjs
+```
+
+The example Caddy configuration exposes the tracker on `wss://relay.example.net/tracker`. The tracker binds to loopback and limits sockets, rooms, frame size and requests. Its packets carry signaling.
+
+## Run an optional home TURN relay
+
+Install [coturn](https://github.com/coturn/coturn), [Caddy](https://caddyserver.com/docs/), Python 3 and OpenSSL on your relay machine. Use a name that points to a reachable public address and a browser-trusted TLS certificate for that name. A dynamic DNS name can work. Bind services to your LAN address and forward traffic from your router. The instructions use the paths in a portable archive. In the source tree the Python files are in `services/` and the sample configurations are in `services/home-relay/`.
+
+1. Generate a coturn shared secret and a separate invite. Keep the shared secret on the relay machine.
+
+   ```sh
+   umask 077
+   export OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
+   export OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
+   export OCEAN_RELAY_HOST=relay.example.net
+   export OCEAN_ORIGINS=https://game.example.net
+   export OCEAN_TURN_URLS="turn:$OCEAN_RELAY_HOST:3478,turn:$OCEAN_RELAY_HOST:3478?transport=tcp,turns:$OCEAN_RELAY_HOST:5349?transport=tcp"
+   sed "s/REPLACE_WITH_OCEAN_TURN_SECRET/$OCEAN_TURN_SECRET/" relay/turnserver.conf.example > "$HOME/ocean-turn.conf"
+   ```
+
+2. In `$HOME/ocean-turn.conf`, set the hostname, server and public IPs, and the certificate and key paths. If your machine has the public IP directly, use its address as the listening and relay IP and omit the NAT mapping. Forward TCP 80 and 443 for HTTPS and certificate provisioning, UDP and TCP 3478 for TURN, TCP 5349 for TURN/TLS, and UDP 49160–49223 for relay traffic. Keep TCP 8788 and 8789 private. Caddy can provision its HTTPS certificate. Give coturn its own certificate and renewal path, or let it read a securely managed copy of the same certificate.
+
+3. Run each service in its own process with the environment from step 1. The credential service has no database.
+
+   ```sh
+   turnserver -c "$HOME/ocean-turn.conf"
+   python3 relay/turn_credentials.py
+   caddy run --config relay/Caddyfile --adapter caddyfile
+   ```
+
+4. Add `https://relay.example.net/ice/<OCEAN_TURN_INVITE>` to `turnProviders` in **Network settings** and share it privately with eligible players. Add all hosting origins players actually use to `OCEAN_ORIGINS`, separated by commas, including any localhost port they use. The invite authorizes credential issuance. It cannot generate TURN credentials offline. Avoid logging or publishing the invite URL. Rotating it stops new requests with the old invite. Issued credentials expire within an hour.
+
+5. To use TURN/TLS on TCP 443, forward public TCP 443 on a second public IP to coturn's TLS listener, or move the credential HTTPS service to another reachable address or port. Use the resulting port in `OCEAN_TURN_URLS`. Raw TURN/TLS and HTTPS require distinct listeners. Some corporate proxies allow HTTPS upgrades and block TURN even on port 443.
+
+The relay quotas cap active allocations and bandwidth, and the example denies access to local and reserved networks. The credential service limits request rates and concurrent handlers. A home behind carrier-grade NAT may need reachable IPv6, a public address from the ISP, or a different community relay. IPv6 deployments need an IPv6 coturn listener, matching firewall rules, and a certificate-valid address. Stop the local services whenever you want. Active sessions that depend on their allocations may disconnect. Established direct connections continue, and configured alternative providers can be used on a new connection attempt.
+
+## Protocol and recovery boundaries
+
+- The WebRTC application identifier is `pelagic-sailing-v1`. Public fleet 1 uses `regatta`, and subsequent public fleets use `regatta/fleet/N`. Named identifiers and the password-based PBKDF2 derivation are in [fleet-directory.mjs](fleet-directory.mjs). Room names and channels are independent of the hosting origin.
+- Nostr carries transient directory and Trystero signaling events. Directory announcements are occupancy hints. The current elected host enforces an approximate ten-player cap using the existing moderation messages. Disconnected partitions can independently admit players.
+- [fleet-room.mjs](fleet-room.mjs) exposes the same action interface to gameplay. Per-peer binary snapshots preserve their existing formats and latest-state-only delivery over BroadcastChannel or WebRTC data channels. Reliable game actions continue through the existing channels. TURN relays WebRTC's encrypted traffic.
+- A replacement host retains the latest state it received. Unsynchronized events can be lost on abrupt departure. Peers report separately established room histories when they meet. A split within the same history can still choose one host's checkpoint when the partition heals. Two copies must support compatible action and snapshot formats.
+- A secure WebSocket carrying gameplay, peer forwarding, and periodic migration of healthy TURN connections to direct ICE are future work. The optional WSS tracker handles signaling. If available networks block WebRTC entirely, including TURN over TCP/TLS, use a different permitted network. Network resumption triggers reannouncement. Browsers may discard a suspended tab and require it to rejoin.

@@ -37,10 +37,18 @@ jobs:
           npm run build
       - run: scripts/package-pages.sh build/pages --world
         env:
-          OCEAN_ELECTRODE_URL: /${{ github.event.repository.name }}/electrode/
+          OCEAN_ELECTRODE_URL: ./electrode/
+      - run: cp -a .deps/electrode-web/apps/web/build build/pages/electrode
+      - run: scripts/package-portable.sh build/ocean-web-portable.tar.gz build/pages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocean-web-portable
+          path: build/ocean-web-portable.tar.gz
+          compression-level: 0
+      - run: node scripts/version-viewer.mjs build/pages
+        env:
           OCEAN_LOBBY_ENDPOINT: ${{ vars.OCEAN_LOBBY_ENDPOINT }}
           OCEAN_TURN_ENDPOINT: ${{ vars.OCEAN_TURN_ENDPOINT }}
-      - run: cp -a .deps/electrode-web/apps/web/build build/pages/electrode
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

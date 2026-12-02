@@ -27,7 +27,8 @@ if(electrode){
   const address=new URL(electrode,origin);
   if(address.protocol!=='https:'||address.username||address.password||(!electrode.startsWith('https://')&&address.origin!==origin))
     throw Error('OCEAN_ELECTRODE_URL must be HTTPS or a same-origin path');
-  const href=(address.origin===origin?address.href.slice(origin.length):address.href).replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+  const href=(address.origin===origin?(electrode.startsWith('./')?'.':'')+address.href.slice(origin.length):address.href)
+    .replace(/&/g,'&amp;').replace(/"/g,'&quot;');
   sources[0]=sources[0].replace('<meta name="ocean-electrode-url" content="">',
     `<meta name="ocean-electrode-url" content="${href}">`);
 }

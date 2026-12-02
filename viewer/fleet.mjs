@@ -288,8 +288,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     if(!status)return;
     const partial=failedPeers.size?' · '+failedPeers.size+
       (failedPeers.size===1?' peer connection failed':' peer connections failed'):'';
+    const history=room?.historyConflict?' · Separate room histories detected':'';
     status.textContent=room?roomName+' · '+roster.get(selfId)+' · '+roster.size+' online'+(npc.host?' · Host':'')+
-      (roster.size===1?' · '+(connectionIssue||(waitingForPrivateHost?'Waiting for host · Check the password if nobody joins':'Waiting for peers')):partial):'Offline';
+      (roster.size===1?' · '+(connectionIssue||(waitingForPrivateHost?'Waiting for host · Check the password if nobody joins':'Waiting for peers')):partial)+history:'Offline';
     for(const id of ['wind','sky','storm','seaState']){
       const el=document.getElementById(id);
       el.disabled=Boolean(room&&!npc.host);
@@ -414,6 +415,26 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const knownRelays=room.makeAction('discovery-list');
     knownRelays.onMessage=(addresses,{peerId})=>{
       if(room===active&&participants.has(peerId))suggestFleetRelays(addresses);
+    };
+    // A host that established a room with other players shares its history ID.
+    // Connected clients keep it through host migration and distinguish a second
+    // independently established room when the two partitions meet.
+    const histories=room.makeAction('room-history');
+    let historyId,lastHistory=-Infinity,membershipChanged=performance.now();
+    histories.onMessage=(id,{peerId})=>{
+      if(room!==active||!participants.has(peerId)||typeof id!=='string'||!/^\w{8}-[a-f0-9-]{27}$/i.test(id))return;
+      if(!historyId&&peerId===npc.owner)historyId=id;
+      else if(historyId&&id!==historyId&&!active.historyConflict){
+        active.historyConflict=true;
+        report();
+      }
+    };
+    room.updateHistory=now=>{
+      if(!participants.size||now-lastHistory<3000)return;
+      if(!historyId&&npc.host&&now-membershipChanged>2500)historyId=crypto.randomUUID();
+      if(!historyId)return;
+      lastHistory=now;
+      histories.send(historyId).catch(()=>{});
     };
     npc.connect(room.makeAction('harbor-npcs'),selfId,id=>{
       if(room!==active)return;
@@ -635,6 +656,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       lastSend=-Infinity;
       lastPolicySend=-Infinity;
       participants.add(id);npc.join(id);lifts.publish(id);
+      membershipChanged=performance.now();
       if(network.discoveryRelays.length)knownRelays.send(network.discoveryRelays,{target:id}).catch(()=>{});
       if(clockPaused)clockPauseChannel.send(true,{target:id}).catch(()=>{});
       const peer=peers.get(id);
@@ -653,6 +675,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     room.onPeerLeave=id=>{
       if(room!==active)return;
       lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);npc.leave(id);lampStates.delete(id);
+      membershipChanged=performance.now();
       wakeOptOut.delete(id);seaClock.remove(id);gustReports.delete(id);
       controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);
       clearWake(id);
@@ -735,6 +758,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       report();
     }
     npc.tick(now);
+    room?.updateHistory(now);
     if(npc.host&&participants.size>visiblePeerLimit){
       // All links use the existing host moderation protocol so overflow peers
       // are removed by the same authority that manages the running fleet.

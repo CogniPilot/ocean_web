@@ -10,7 +10,7 @@ Spectral synthesis reference: Jerry Tessendorf, Simulating Ocean Water.
 https://people.computing.clemson.edu/~jtessen/reports/papers_files/simdoc.pdf
 
 Three.js r160, including the browser GLTFLoader, MIT. See viewer/vendor/THREE-LICENSE.
-Trystero core/Nostr and the bundled noble-secp256k1 are MIT.
+Trystero core, Nostr and WebTorrent signaling, and the bundled noble-secp256k1 are MIT.
 See viewer/licenses/Trystero.txt and viewer/licenses/Noble-secp256k1.txt.
 
 Obscenity 0.4.6 is MIT licensed. See viewer/vendor/OBSCENITY-LICENSE.

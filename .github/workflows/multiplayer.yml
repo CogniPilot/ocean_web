@@ -33,11 +33,22 @@ jobs:
       - run: npm install --no-save playwright@1.56.1 ws@8.18.3
       - run: npx playwright install --with-deps chromium ${{ matrix.engine }}
       - run: node scripts/check-fleet-room.mjs
+      - run: node scripts/check-fleet-network.mjs
       - run: node scripts/check-npc-room.mjs
       - run: node scripts/check-fleet-sea-clock.mjs
       - run: node scripts/check-vehicle-catalog.mjs
       - run: node scripts/check-fleet-drone.mjs
       - run: node scripts/check-fleet-browser.cjs ${{ matrix.engine }}
+      - name: Verify independent home signaling and TURN credentials
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
+        shell: bash
+        run: |
+          python3 scripts/check-turn-credentials.py
+          npm install --prefix services/home-relay --no-save --ignore-scripts bittorrent-tracker@11.2.3
+          OCEAN_ORIGINS='http://127.0.0.1:43809,http://localhost:43809' node services/home-relay/tracker.mjs &
+          tracker_pid=$!
+          trap 'kill "$tracker_pid" 2>/dev/null || true' EXIT
+          OCEAN_TEST_TORRENT_TRACKER='ws://127.0.0.1:8789/tracker' node scripts/check-fleet-browser.cjs chromium
       - name: Verify direct play and TURN fallback
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
         shell: bash
