@@ -1,7 +1,8 @@
 export const waterReflectionTiers=[
-  {label:'Full',captures:true,compact:false},
-  {label:'Compact',captures:true,compact:true},
-  {label:'Sky only',captures:false,compact:false},
+  {label:'Full',captures:true,compact:false,refraction:true},
+  {label:'Compact',captures:true,compact:true,refraction:true},
+  {label:'Reflection only',captures:true,compact:true,refraction:false},
+  {label:'Sky only',captures:false,compact:false,refraction:false},
 ];
 
 export class WaterReflectionBudget {

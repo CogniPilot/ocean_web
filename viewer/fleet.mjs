@@ -1394,6 +1394,28 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     if(anchor)return anchor.deadline.overdue(now);
     return latest&&!peer.awaitingPose?peer.timeline.receiveDeadline.overdue(now):0;
   }
+  function networkPerformance(now){
+    let pingMs,poseAgeMs,nearbyPeers=0,missedSlots=0,overdueSlots=0;
+    const recentStart=now-2000;
+    for(const id of participants){
+      const ping=npc.peerPingMs(id,now);
+      if(Number.isFinite(ping))pingMs=Math.max(pingMs??0,ping);
+      if(!(peerDistance(id,now)<=80))continue;
+      const peer=peers.get(id),timeline=peer?.awaitingPose?undefined:peer?.timeline;
+      const anchor=playerAnchor(id,timeline?.latest);
+      const deadline=anchor?.deadline??timeline?.receiveDeadline;
+      if(!Number.isFinite(deadline?.lastArrival))continue;
+      nearbyPeers++;
+      poseAgeMs=Math.max(poseAgeMs??0,now-deadline.lastArrival);
+      const overdue=deadline.overdue(now);
+      overdueSlots+=overdue;
+      missedSlots+=overdue-deadline.overdue(recentStart);
+      for(const gap of deadline.receiveGaps)if(gap.endMs>=recentStart){
+        missedSlots+=gap.missedSlots-deadline.missedSlots(recentStart-gap.startMs);
+      }
+    }
+    return {peerCount:participants.size,nearbyPeers,pingMs,poseAgeMs,missedSlots,overdueSlots};
+  }
   async function diagnostics(){
     const active=room;
     if(!active)return null;
@@ -1427,7 +1449,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       room.publishCourse(frame);
     }
   }
-  return {diagnostics,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
+  return {diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
     if(ourPenalty!==turns){ourPenalty=turns;lastPenaltySend=-Infinity;}
   },setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
 }

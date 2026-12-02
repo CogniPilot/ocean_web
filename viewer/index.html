@@ -212,6 +212,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 .trim-assists .control-check{min-height:30px;font-size:12px}
 #hobieRudderPanel{padding:5px 10px 4px}
 #hobieRudderPanel label{font-size:12px}
+#hobieRudderPanel .trim-stepper{display:block}
+#hobieRudderPanel .trim-stepper button{display:none}
 #hobieRudder{
   --helm-pressure:#245c7a;appearance:none;display:block;width:100%;height:36px;margin:0;touch-action:none;
   border:0;background:transparent;cursor:ew-resize
@@ -277,21 +279,24 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #vehiclePicker select,#launchFleet{width:100%;min-height:44px}
 #fleetDirectoryStatus,#fleetLaunchStatus{display:block;margin-top:5px}
 #launchFleet{margin-top:14px;background:#9adbd2;color:#102b35;font-weight:650}
-#performanceTimeline{box-sizing:border-box;position:fixed;z-index:12;right:max(10px,env(safe-area-inset-right));bottom:max(58px,env(safe-area-inset-bottom));width:min(390px,calc(100vw - 20px));max-height:calc(100dvh - 72px);overflow:auto;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;overscroll-behavior:contain}
+#performanceTimeline{box-sizing:border-box;position:fixed;z-index:12;right:max(10px,env(safe-area-inset-right));bottom:max(58px,env(safe-area-inset-bottom));width:min(490px,calc(100vw - 20px));max-height:calc(100dvh - 72px);overflow:auto;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;overscroll-behavior:contain}
 #performanceTimeline .performance-heading,#performanceTimeline .performance-scale{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #performanceTimeline h2{font-size:15px;margin:0}
 #performanceTimeline output{display:block;color:#a4e4d9;margin:3px 0 6px;font:11px ui-monospace,monospace}
-#performanceTimeline figure{margin:4px 0}
-#performanceTimeline figcaption{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
-#performanceTimeline figcaption span{font:10px ui-monospace,monospace;color:#88e0cc}
-#performanceTimeline figcaption [data-gpu]{color:#b8a8fe}
-#performanceTimeline figcaption [data-round-trip]{color:#f4bd75}
-#performanceTimeline canvas{display:block;width:100%;height:44px;background:#092331;cursor:crosshair}
-#performanceTimeline .performance-scale{padding-right:36px;color:#a4c9ca;font:10px ui-monospace,monospace}
+#performanceTimeline figure{margin:7px 0}
+#performanceTimeline figcaption strong{font-weight:600;color:#e3efed}
+#performanceTimeline .performance-metrics{display:flex;gap:3px 10px;flex-wrap:wrap;font:10px/1.5 ui-monospace,monospace;color:#88e0cc}
+#performanceTimeline .performance-metrics .purple{color:#b8a8fe}
+#performanceTimeline .performance-metrics .amber{color:#f4bd75}
+#performanceTimeline .performance-metrics .muted{color:#a4c9ca}
+#performanceTimeline .performance-metrics .blue{color:#89baff}
+#performanceTimeline .performance-facts{color:#a4c9ca;font-size:10px}
+#performanceTimeline canvas{position:static;display:block;width:100%;height:55px;background:#092331;cursor:crosshair;touch-action:pan-y}
+#performanceTimeline .performance-scale{padding-right:42px;color:#a4c9ca;font:10px ui-monospace,monospace}
 #performanceTimeline .performance-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:6px 0}
 #performanceTimeline pre{margin:4px 0;max-height:116px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.4 ui-monospace,monospace;color:#e3efed}
 #performanceTimeline small{font-size:10px;color:#a4c9ca}
-@media(max-width:620px) and (min-height:540px){#performanceTimeline{width:min(295px,calc(100vw - 20px));bottom:max(52px,env(safe-area-inset-bottom))}}
+@media(max-width:620px) and (min-height:540px){#performanceTimeline{bottom:max(52px,env(safe-area-inset-bottom))}}
 </style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
   <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
     <progress id="startupProgress" max="1" value="0" aria-label="Loading simulator"></progress>
@@ -305,13 +310,14 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <section id="performanceTimeline" class="hud-panel" aria-labelledby="performanceTitle" hidden>
   <div class="performance-heading"><h2 id="performanceTitle">Performance timeline</h2><button type="button" data-close>Close</button></div>
   <output aria-live="off"></output>
-  <figure><figcaption>Physics batches <span data-round-trip>Round trip</span><span>Physics pipeline</span></figcaption><canvas data-track="physics" aria-label="Physics work and round trip history"></canvas></figure>
-  <figure><figcaption>Graphics work <span>Draw callback</span><span data-gpu>GPU samples</span></figcaption><canvas data-track="graphics" aria-label="Draw callback and GPU history"></canvas></figure>
-  <figure><figcaption>Rendered updates <span>Frame interval · dashed target</span></figcaption><canvas data-track="cadence" aria-label="Time between rendered update callbacks"></canvas></figure>
+  <figure><figcaption><strong>Frame pacing</strong><div class="performance-metrics"><span>Interval <b data-metric="gapMs">—</b></span><span class="amber">Deadline late <b data-metric="deadlineLateMs">—</b></span><span class="purple">Callback delay <b data-metric="callbackDelayMs">—</b></span><span class="blue">After draw <b data-metric="afterDrawMs">—</b></span></div></figcaption><canvas data-track="cadence" aria-label="Frame pacing line chart. Dashed line is the frame target."></canvas><div class="performance-facts" data-facts="cadence"></div></figure>
+  <figure><figcaption><strong>Physics</strong><div class="performance-metrics"><span>Worker <b data-metric="serviceMs">—</b></span><span class="amber">Round trip <b data-metric="wallMs">—</b></span><span class="muted">Simulated <b data-metric="simulatedMs">—</b></span></div></figcaption><canvas data-track="physics" aria-label="Physics worker time, round trip, and simulated time line chart"></canvas><div class="performance-facts" data-facts="physics"></div></figure>
+  <figure><figcaption><strong>Graphics</strong><div class="performance-metrics"><span>Draw callback <b data-metric="durationMs">—</b></span><span class="purple"><span data-gpu>GPU samples</span> <b data-metric="gpuMs">—</b></span><span class="blue">Water captures <b data-metric="waterCaptureMs">—</b></span></div></figcaption><canvas data-track="graphics" aria-label="Draw callback, GPU time, and water capture line chart"></canvas><div class="performance-facts" data-facts="graphics"></div></figure>
+  <figure><figcaption><strong>Network</strong><div class="performance-metrics"><span>Oldest nearby arrival <b data-metric="poseAgeMs">—</b></span><span class="amber">Highest ping <b data-metric="pingMs">—</b></span></div></figcaption><canvas data-track="network" aria-label="Peer ping and time since last nearby pose arrived"></canvas><div class="performance-facts" data-facts="network"></div></figure>
   <div class="performance-scale"><span>12 s ago</span><span>Latest</span></div>
-  <div class="performance-actions"><label>Inspect <select><option value="cadence">Worst frame gap</option><option value="physics">Most physics work</option><option value="round-trip">Longest physics round trip</option><option value="solve">Slowest FMI call</option><option value="graphics">Slowest draw</option><option value="latest">Latest frame</option></select></label><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>
-  <pre aria-label="Performance sample details"></pre>
-  <small>¹ FMI solve time includes internal collisions. Contact loads show activity at the end of the batch. Frame intervals measure browser callbacks.</small>
+  <div class="performance-actions"><label>Inspect <select><option value="latest">Latest frame</option><option value="cadence">Worst frame gap</option><option value="physics">Most physics work</option><option value="round-trip">Longest physics round trip</option><option value="solve">Slowest FMI call</option><option value="graphics">Slowest draw</option><option value="network">Oldest nearby pose arrival</option></select></label><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>
+  <details><summary>Sample details</summary><pre aria-label="Performance sample details"></pre></details>
+  <small>▲ Above chart scale · Red ticks mark missed deadlines. FMI solve time includes collisions.</small>
 </section>
 <svg id="diverMaskRim" aria-hidden="true" hidden viewBox="0 0 1000 600" preserveAspectRatio="none" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none">
   <defs><path id="diverLens" d="M -5,236 Q -2,19 145,7 C 320,-2 680,-2 855,7 Q 1002,19 1005,236 L 1005,385 Q 997,557 922,581 C 831,610 638,611 555,590 C 524,582 523,558 500,557 C 477,558 476,582 445,590 C 362,611 169,610 78,581 Q 3,557 -5,385 Z"/>
@@ -628,7 +634,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </details>
 <div class="hud-panel" id="hobieRudderPanel">
 <div class="control-label"><label for="hobieRudder">Rudder</label></div>
-<input id="hobieRudder" type="range" min="-100" max="100" step="1" value="0">
+<div class="trim-stepper"><input id="hobieRudder" type="range" min="-100" max="100" step="1" value="0"></div>
 </div>
 <div id="hobieQuickTrim" class="hud-panel" hidden></div>
 <button id="hobieTrimButton" type="button" aria-controls="crewTrim" aria-expanded="false" hidden>Trim</button>

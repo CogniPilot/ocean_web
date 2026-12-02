@@ -195,15 +195,15 @@ body[data-hud-compact=true]:has(#vehiclePanel:not([hidden])) :is(#sticks,#hobieC
 
 body[data-hud-compact=true] #hobieCockpit {
   inset:auto var(--hud-right) calc(var(--hud-bottom) + var(--panel-height,52px) + 6px) var(--hud-left);
-  width:auto;gap:6px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+  width:auto;gap:6px;grid-template-columns:minmax(0,1fr);
 }
 body[data-hud-compact=true] #hobieCockpit #hobieRudderPanel,
 body[data-hud-compact=true] #hobieQuickTrim {position:static;width:auto;min-width:0;padding:4px 8px 0}
 body[data-hud-compact=true] #hobieRudder,body[data-hud-compact=true] #hobieQuickTrim input {height:40px;touch-action:none}
 body[data-hud-compact=true] #hobieQuickTrim .trim-control {column-gap:3px}
-body[data-hud-compact=true] #hobieQuickTrim .trim-stepper {display:block}
-body[data-hud-compact=true] #hobieQuickTrim .trim-stepper button {display:none}
-body[data-hud-compact=true] #hobieTrimButton {min-height:44px;padding-inline:12px}
+body[data-hud-compact=true] :is(#hobieQuickTrim,#hobieRudderPanel) .trim-stepper {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px}
+body[data-hud-compact=true] :is(#hobieQuickTrim,#hobieRudderPanel) .trim-stepper button {display:block;min-height:44px;touch-action:manipulation}
+body[data-hud-compact=true] #hobieTrimButton {min-height:44px;padding-inline:12px;justify-self:end}
 body[data-hud-compact=true] #crewTrim {grid-column:1/-1;padding:5px 8px;max-height:42dvh;overflow:auto;overscroll-behavior:contain}
 body[data-hud-compact=true] #crewTrim:not([open]) {display:none}
 body[data-hud-compact=true] #crewTrim > summary {min-height:44px;padding-top:12px}

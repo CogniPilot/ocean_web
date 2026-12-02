@@ -817,7 +817,8 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  }
  vec4 reflectionTap(vec2 uv,vec3 surface,vec3 ray){
    vec4 color=textureLod(reflection,uv,0.);
-   return color.a>.001?color*reflectionCoverage(uv,surface,ray,0.):vec4(0.);
+   // The resolved edge can contain coverage even when its depth sample missed.
+   return color.a>.001?color*reflectionCoverage(uv,surface,ray,1.):vec4(0.);
  }
  // Filter premultiplied, depth-tested reflection samples. A texel outside a
  // hull silhouette contains no hit even if a neighbouring color blends into it.
@@ -1013,7 +1014,6 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      color=mix(waterColor,reflectedSky,fres);
      #ifndef SIMPLE_SURFACE
      if(planarCapture>.5){
-     vec3 levelNormal=vec3(0.,0.,1.);
      // Start the optical ray on the displaced water surface. At a hull
      // touching the water the reflection and the real hull have the same
      // projection. The sail is farther from the surface and bends more.
@@ -1047,9 +1047,15 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      // describe the silhouette coverage across the pixel.
      vec2 reflectionFootprint=max(abs(dFdx(uv)),abs(dFdy(uv)))*reflectionSize;
      float filtered=1.-smoothstep(1.,2.5,max(reflectionFootprint.x,reflectionFootprint.y)*exp2(mirrorBlur));
-     if(filtered>.001&&objects.a>.001)objects=mix(objects,filteredReflection(mirrorUV,wp,ref),filtered);
+     if(filtered>.001&&objects.a>.001){
+       if(planarCapture>1.5)objects=mix(objects,filteredReflection(mirrorUV,wp,ref),filtered);
+       else objects*=mix(1.,reflectionCoverage(mirrorUV,wp,ref,1.),filtered);
+     }
      objects*=mirrorVisible;
      vec3 reflected=reflectedSky*(1.-objects.a)+objects.rgb;
+     color=mix(waterColor,reflected,fres);
+     if(planarCapture>1.5){
+     vec3 levelNormal=vec3(0.,0.,1.);
      // Compare both depths in the camera that captured the seabed.
      vec4 captureClip=throughMatrix*vec4(wp,1.);
      vec2 screen=captureClip.xy/max(.001,captureClip.w)*.5+.5;
@@ -1103,6 +1109,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      vec2 frameMargin=min(screen,1.-screen);
      float visible=smoothstep(0.,.025,min(frameMargin.x,frameMargin.y))*step(.001,surfaceDepth);
      color=mix(waterColor+visible*transmitted.rgb,reflected,fres);
+     }
      }
      #endif
      // Rough patches scatter more light away from the view. Keep direct sun
@@ -1283,7 +1290,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  const mirrorLook=new THREE.Vector3(),mirrorClip=new THREE.Plane(new THREE.Vector3(0,0,1));
  const viewPlane=new THREE.Plane(),clip=new THREE.Vector4(),corner=new THREE.Vector4();
  const clearThrough=new THREE.Color(0x144958);
- let simpleCapture=false,compactCapture=false,captureScale=1,captureRatio=1;
+ let simpleCapture=false,simpleReflection=false,compactCapture=false,captureScale=1,captureRatio=1;
  let baseThroughWidth=320,baseThroughHeight=200;
  function clipReflectionAtSurface(){
    // Replace the reflected camera's near plane. Geometry is clipped in the
@@ -1300,10 +1307,11 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    mirrorCamera.projectionMatrixInverse.copy(matrix).invert();
    return true;
  }
- function capture(renderer,camera,submergedScenery,terrain,compact=false){
+ function capture(renderer,camera,submergedScenery,terrain,compact=false,refraction=true){
    // The simplified layer retains hulls and sails without drawing their
    // small fittings in both optical targets in a crowded fleet.
    const captureSilhouettes=simpleCapture||compact;
+   reflectRT.samples=Math.min(2,renderer.capabilities.maxSamples??0);
    if(compact!==compactCapture){
      compactCapture=compact;
      resizeCaptures(captureRatio);
@@ -1316,7 +1324,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    {
      camera.getWorldDirection(mirrorLook).add(camera.position);
      mirrorCamera.copy(camera);
-     if(captureSilhouettes)mirrorCamera.layers.set(waterCaptureLayer);
+     if(captureSilhouettes||simpleReflection)mirrorCamera.layers.set(waterCaptureLayer);
      const surfaceZ=sampleSurface(water.position.x,water.position.y,true);
      const twiceHeight=2*surfaceZ;
      mirrorCamera.position.z=twiceHeight-camera.position.z;mirrorLook.z=twiceHeight-mirrorLook.z;
@@ -1348,7 +1356,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
        }
      }
    }
-   {
+   if(refraction){
      U.throughMatrix.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
      U.throughEye.value.copy(camera.position);U.cameraRange.value.set(camera.near,camera.far);
      renderer.getDrawingBufferSize(U.viewport.value);
@@ -1380,7 +1388,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    renderer.setRenderTarget(null);
    scene.fog=oldFog;scene.background=oldBackground;water.visible=true;dome.visible=true;
    if(spray)spray.points.visible=sprayVisible;
-   U.planarCapture.value=1;
+   U.planarCapture.value=refraction?2:1;
  }
  // Each submerged view has its own projection, including camera thumbnails.
  // Reuse the transmission sampler slots so the water still fits mobile GPU limits.
@@ -1435,6 +1443,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    const foamResolution=vertexSlope||mobileWater||profile.skipCaptures?320:512;
    whitecaps.setResolution(lowMobileHobie?192:foamResolution);
    simpleCapture=vertexSlope;
+   simpleReflection=Boolean(profile.compactReflection);
    water.material.defines=vertexSlope||compactMobile?{VERTEX_SLOPE:1}:{};
    if(vertexSlope)water.material.defines.DISABLE_BOW_FIELD=1;
    if(mobileWater)water.material.defines.MOBILE_WATER=1;
@@ -1444,9 +1453,6 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    skyTarget.setSize(Math.round(512*profile.sky),Math.round(192*profile.sky));lastSky=-Infinity;
    if(profile.skipCaptures){reflectRT.dispose();throughRT.dispose();return;}
    captureScale=profile.capture;
-   // Resolving MSAA averages the color coverage while the depth texture
-   // keeps one sample. Match their coverage by filtering single-sample taps.
-   reflectRT.samples=0;
    resizeCaptures(1);
  }
  function resizeCaptures(ratio){
@@ -1455,7 +1461,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    const detail=compactCapture?.75:1;
    const scale=captureScale*ratio*detail;
    const width=Math.round(512*scale),height=Math.round(320*scale);
-   const reflectionWidth=Math.max(448*detail,width),reflectionHeight=Math.max(280*detail,height);
+   const reflectionWidth=Math.max(640*detail,width),reflectionHeight=Math.max(400*detail,height);
    reflectRT.setSize(reflectionWidth,reflectionHeight);
    U.reflectionSize.value.set(reflectRT.width,reflectRT.height);
    baseThroughWidth=Math.max(320*detail,width);baseThroughHeight=Math.max(200*detail,height);

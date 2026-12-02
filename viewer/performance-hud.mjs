@@ -1,11 +1,13 @@
 const windowMs=12000;
-const chartHeight=44;
+const axisWidth=42;
 const tracks=[
-  {id:'physics',title:'Physics batches',series:[['wallMs','Round trip','#f4bd75'],['serviceMs','Physics pipeline','#88e0cc']]},
-  {id:'graphics',title:'Graphics work',series:[['durationMs','Draw callback','#88e0cc'],['gpuMs','GPU samples','#b8a8fe']]},
-  {id:'cadence',title:'Rendered updates',series:[['gapMs','Between draw callbacks','#88e0cc']]},
+  {id:'cadence',series:[['gapMs','#88e0cc'],['deadlineLateMs','#f4bd75'],['callbackDelayMs','#b8a8fe'],['afterDrawMs','#89baff']]},
+  {id:'physics',series:[['wallMs','#f4bd75'],['serviceMs','#88e0cc'],['simulatedMs','#8aadb4']]},
+  {id:'graphics',series:[['durationMs','#88e0cc'],['gpuMs','#b8a8fe'],['waterCaptureMs','#89baff']]},
+  {id:'network',series:[['pingMs','#f4bd75'],['poseAgeMs','#88e0cc']]},
 ];
 const ms=value=>Number.isFinite(value)?value.toFixed(1)+' ms':'—';
+const interpolationGapMs=1500;
 
 function deadlineStats(samples,measure,budget){
   let measured=0,late=0,worstMsOver=0;
@@ -31,16 +33,17 @@ function deadlines(cadence,physics,targetMs){
     physicsRoundTrip:deadlineStats(physics,sample=>sample.wallMs,batchBudget)};
 }
 
-export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggle}){
+export function performanceHud(panel,{signal,buttons,targetMs,mode,state,network,onToggle}){
   const charts=new Map(tracks.map(track=>[track.id,panel.querySelector('[data-track="'+track.id+'"]')]));
+  const legends=new Map(Array.from(panel.querySelectorAll('[data-metric]'),label=>[label.dataset.metric,label]));
   const detail=panel.querySelector('pre');
   const status=panel.querySelector('output');
   const select=panel.querySelector('select');
   const freeze=panel.querySelector('[data-freeze]');
-  const history={physics:[],graphics:[],cadence:[],browser:[]};
+  const history={physics:[],graphics:[],cadence:[],network:[],browser:[]};
   const peaks={};
   const expiredSteps=new Map();
-  let frozen,selected,lastUpdated,nextPaint=0,gpuSupported;
+  let frozen,selected,lastUpdated,nextPaint=0,nextNetworkSample=0,gpuSupported;
   const context=Object.fromEntries(tracks.map(({id})=>[id,charts.get(id).getContext('2d')]));
   const anchor=()=>frozen?.time??performance.now();
 
@@ -57,47 +60,82 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
   }
 
   function visibleSamples(track,now){
-    return frozen?.series[track]??history[track].filter(s=>s.endMs>=now-windowMs&&s.endMs<=now);
+    return frozen?.series[track]??history[track].filter(s=>s.endMs>=now-windowMs&&s.endMs<=now)
+      .sort((a,b)=>a.endMs-b.endMs);
   }
 
   function plot(track,samples,now,chosen){
     const canvas=charts.get(track.id),rect=canvas.getBoundingClientRect();
     const scale=Math.min(devicePixelRatio,2);
-    const width=Math.round(rect.width),height=chartHeight;
-    if(!width)return;
+    const width=Math.round(rect.width),height=Math.round(rect.height),plotWidth=width-axisWidth;
+    if(plotWidth<=0||!height)return;
     if(canvas.width!==Math.round(width*scale))canvas.width=Math.round(width*scale);
     if(canvas.height!==Math.round(height*scale))canvas.height=Math.round(height*scale);
     const ctx=context[track.id];
     ctx.setTransform(scale,0,0,scale,0,0);
     ctx.clearRect(0,0,width,height);
-    const x=time=>(time-now+windowMs)/windowMs*(width-36);
-    const ceiling=Math.max(targetMs*1.5,...samples.map(sample=>
-      Math.max(...track.series.map(([key])=>sample[key]??0))));
-    const y=value=>height-4-value/ceiling*(height-10);
+    const x=time=>(time-now+windowMs)/windowMs*plotWidth;
+    // A single stall must stay visible without flattening the rest of the trace.
+    const maxima=samples.map(sample=>Math.max(...track.series.map(([key])=>sample[key]??0))).sort((a,b)=>a-b);
+    const typicalMax=maxima[Math.ceil(maxima.length*.95)-1]??0;
+    const ceiling=10*Math.ceil(Math.max(targetMs*1.5,typicalMax)/10);
+    const y=value=>height-4-Math.min(value,ceiling)/ceiling*(height-10);
     ctx.font='10px ui-monospace, monospace';
     ctx.fillStyle='#a4c9ca';
-    ctx.fillText(Math.round(ceiling)+' ms',width-34,10);
-    ctx.fillText('0',width-34,height-2);
+    ctx.fillText(Math.round(ceiling)+' ms',plotWidth+3,10);
+    ctx.fillText('0',plotWidth+3,height-2);
     ctx.strokeStyle='#44636c';
     ctx.beginPath();
-    ctx.moveTo(0,y(0));ctx.lineTo(width-36,y(0));
+    ctx.moveTo(0,y(0));ctx.lineTo(plotWidth,y(0));
+    for(let offset=0;offset<=4;offset++){
+      const at=plotWidth*offset/4;
+      ctx.moveTo(at,5);ctx.lineTo(at,y(0));
+    }
     ctx.stroke();
     if(track.id==='cadence'){
       ctx.setLineDash([3,3]);
-      ctx.beginPath();ctx.moveTo(0,y(targetMs));ctx.lineTo(width-36,y(targetMs));ctx.stroke();
+      ctx.beginPath();ctx.moveTo(0,y(targetMs));ctx.lineTo(plotWidth,y(targetMs));ctx.stroke();
       ctx.setLineDash([]);
     }
-    // Stems preserve peaks when several timestamps land in the same pixel.
-    for(const [key,,color] of track.series){
-      ctx.strokeStyle=color;
+    for(const [key,color] of track.series){
+      ctx.strokeStyle=color;ctx.fillStyle=color;
       ctx.beginPath();
+      let previous;
+      const spikes=[];
       for(const sample of samples){
-        if(!Number.isFinite(sample[key]))continue;
+        if(!Number.isFinite(sample[key])){
+          if(track.id==='network')previous=undefined;
+          continue;
+        }
         const position=x(sample.endMs);
-        ctx.moveTo(position,y(0));
-        ctx.lineTo(position,y(sample[key]));
+        const sampleY=y(sample[key]);
+        if(previous&&sample.endMs-previous.endMs<=interpolationGapMs)ctx.lineTo(position,sampleY);
+        else {ctx.moveTo(position,sampleY);ctx.fillRect(position-1,sampleY-1,2,2);}
+        if(sample[key]>ceiling)spikes.push(position);
+        previous=sample;
       }
       ctx.stroke();
+      if(spikes.length){
+        ctx.beginPath();
+        for(const position of spikes){
+          ctx.moveTo(position,4);ctx.lineTo(position+3,9);ctx.lineTo(position-3,9);ctx.closePath();
+        }
+        ctx.fill();
+      }
+      const at=chosen?.endMs??now;
+      const sample=nearest(samples,at,key);
+      const value=sample&&Math.abs(at-sample.endMs)<=interpolationGapMs?sample[key]:undefined;
+      const label=legends.get(key),valueText=ms(value);
+      if(label.textContent!==valueText)label.textContent=valueText;
+      if(Number.isFinite(value))ctx.fillRect(x(sample.endMs)-1.5,y(value)-1.5,3,3);
+    }
+    if(track.id==='cadence'||track.id==='physics'||track.id==='network'){
+      ctx.fillStyle='#f58f82';
+      for(const sample of samples){
+        const late=track.id==='cadence'?sample.missedSlots:
+          track.id==='physics'?sample.wallMs>sample.simulatedMs:sample.overdueSlots;
+        if(late)ctx.fillRect(x(sample.endMs),0,2,3);
+      }
     }
     if(chosen&&chosen.endMs>=now-windowMs&&chosen.endMs<=now){
       ctx.strokeStyle='#fff';
@@ -105,8 +143,9 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
     }
   }
 
-  function nearest(samples,time){
-    return samples.reduce((best,sample)=>!best||Math.abs(sample.endMs-time)<Math.abs(best.endMs-time)?sample:best,undefined);
+  function nearest(samples,time,key){
+    return samples.reduce((best,sample)=>(!key||Number.isFinite(sample[key]))&&
+      (!best||Math.abs(sample.endMs-time)<Math.abs(best.endMs-time))?sample:best,undefined);
   }
 
   function describe(chosen){
@@ -157,6 +196,11 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
           +(script.source?' · '+script.source.split('/').at(-1):''));
       }
     }
+    const net=nearest(samples.network,chosen.endMs);
+    if(net&&net.peerCount&&Math.abs(net.endMs-chosen.endMs)<500)lines.push(
+      'Network · '+net.peerCount+' connected · '+net.nearbyPeers+' nearby with poses',
+      '  Highest peer ping '+ms(net.pingMs)+' · oldest nearby pose arrival '+ms(net.poseAgeMs),
+      '  Nearby pose deadlines missed in the last 2 s · '+net.missedSlots);
     return lines.join('\n');
   }
 
@@ -188,11 +232,24 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
     const displayedRate=online&&Number.isFinite(rate)?Math.min(1,rate):rate;
     const fps=total?(1000*steady.length/total).toFixed(1)+' fps':'— fps';
     const timing=deadlines(steady,recent.physics.filter(sample=>sample.endMs>=now-2000),targetMs);
+    const networkLatest=recent.network.at(-1);
+    const graphicsPeak=recent.graphics.reduce((worst,sample)=>sample.durationMs>(worst?.durationMs??0)?sample:worst,undefined);
+    const slowestStage=graphicsPeak?.stages?.reduce((worst,stage)=>stage.wallMs>(worst?.wallMs??0)?stage:worst,undefined);
+    const facts={
+      cadence:timing.render.missedSlots+' skipped slots in 2 s',
+      physics:timing.physicsRoundTrip.late+' late replies · '+timing.physicsService.late+' late solves in 2 s',
+      graphics:slowestStage?'Slowest draw '+ms(graphicsPeak.durationMs)+' · '+slowestStage.name+' '+ms(slowestStage.wallMs):'Waiting for draw timing',
+      network:!networkLatest?.peerCount?'Waiting for multiplayer peers':networkLatest.peerCount+(networkLatest.peerCount===1?' peer':' peers')+
+        ' · '+networkLatest.missedSlots+' nearby pose deadlines missed in 2 s',
+    };
+    for(const [track,value] of Object.entries(facts)){
+      const label=panel.querySelector('[data-facts="'+track+'"]');
+      if(label.textContent!==value)label.textContent=value;
+    }
     const expired=frozen?.expired??totalExpiredSteps();
     const summary=fps+' / '+Math.round(1000/targetMs)+' target · '+mode+' · '+
       (running?Number.isFinite(displayedRate)?displayedRate.toFixed(2)+'× real time':'measuring':'paused')+
       (reflections?' · water '+reflections.toLowerCase():'')+
-      ' · last 2 s '+timing.render.missedSlots+' missed frames · '+timing.physicsRoundTrip.late+' late physics replies'+
       (online&&expired?' · '+expired+' expired solver steps':'')+
       (!frozen&&pending!==undefined?' · batch pending '+ms(performance.now()-pending):'');
     if(status.value!==summary)status.value=summary;
@@ -231,7 +288,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
   },{signal});
   for(const [id,canvas] of charts)canvas.addEventListener('click',event=>{
     const rect=canvas.getBoundingClientRect(),now=anchor();
-    const position=Math.max(0,Math.min(1,(event.clientX-rect.left)/(rect.width-36)));
+    const position=Math.max(0,Math.min(1,(event.clientX-rect.left)/(rect.width-axisWidth)));
     selected=nearest(visibleSamples(id,now),now-(1-position)*windowMs);
     if(selected&&!frozen)freezeAt(now);
     update();
@@ -254,14 +311,18 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
       panel.querySelector('[data-gpu]').textContent=gpuSupported?'GPU samples':'GPU timer unavailable';
     },
     frame(sample){
-      if(sample.gapMs>0)remember('cadence',sample,'gapMs');
+      if(sample.gapMs>0){
+        sample.afterDrawMs=Math.max(0,sample.gapMs-(sample.previousDrawMs??0));
+        remember('cadence',sample,'gapMs');
+      }
       lastUpdated=sample;
     },
     render(sample){
+      sample.waterCaptureMs=sample.stages?.find(stage=>stage.name==='water captures')?.wallMs;
       remember('graphics',sample,'durationMs');
     },
     physics(sample){
-      remember('physics',sample,'serviceMs');
+      remember('physics',{...sample,simulatedMs:sample.steps*10},'serviceMs');
       rememberPeak('round-trip',sample,'wallMs');
       rememberPeak('solve',sample,'slowestCallMs');
     },
@@ -276,6 +337,11 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
       remember('browser',{...event,endMs:event.startMs+event.durationMs});
     },
     paint(now){
+      if(!panel.hidden&&!document.hidden&&now>=nextNetworkSample){
+        const sample={type:'network-sample',endMs:now,...network(now)};
+        remember('network',sample,'poseAgeMs');
+        nextNetworkSample=now+250;
+      }
       if(panel.hidden||frozen||now<nextPaint)return false;
       nextPaint=now+250;
       update();

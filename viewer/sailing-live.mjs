@@ -74,7 +74,7 @@ const directControls=oceanVehicles.filter(vehicle=>vehicle.role!=='boat').map(ve
 const profiles={
   fast:{target:20,ratio:1,min:.6,mesh:48,sky:.375,omitWake:true,skipCaptures:true},
   low:{target:20,ratio:.75,min:.5,capture:.375,mesh:88,sky:.5,omitWake:true},
-  balanced:{target:10,ratio:1,min:.75,capture:.75,mesh:120,sky:.75,compactOnMobile:true},
+  balanced:{target:10,ratio:1,min:.75,capture:.75,mesh:120,sky:.75,compactReflection:true,compactOnMobile:true},
   high:{target:5,ratio:1,min:1,capture:1.25,mesh:144,sky:1}
 };
 const physicsHeadroomTargets={fast:16,low:8,balanced:4,high:2};
@@ -622,6 +622,7 @@ async function run(saved=readReset(),carried){
   const performanceTimeline=performanceHud($('performanceTimeline'),{
     signal,buttons:[$('performanceSettings'),$('performanceInstrument')],targetMs:renderInterval,
     mode:mode?'World worker':'Split runtime',
+    network:now=>remote.networkPerformance(now),
     state:()=>({running,online:speedSelect.disabled,pending:world?.oldestProfiledBatch??waveProfileStartedAt,
       reflections:reflectionLabel()}),
     onToggle:open=>{
@@ -3328,7 +3329,8 @@ async function run(saved=readReset(),carried){
         button.setAttribute('aria-label',caption+' '+label);
         slider[place](button);
         button.onclick=()=>{
-          if(direction<0)slider.stepDown();else slider.stepUp();
+          if(slider===rudderSlider)slider.value=slider.valueAsNumber+5*direction;
+          else if(direction<0)slider.stepDown();else slider.stepUp();
           slider.dispatchEvent(new Event('input'));
         };
         trimStepSync.push(()=>{
@@ -3360,7 +3362,7 @@ async function run(saved=readReset(),carried){
     if($('mainsheetValue').value!==payoutLabel){
       $('mainsheetValue').value=payoutLabel;mainsheetSlider.setAttribute('aria-valuetext',payout+' eased');
     }
-    if(trimOpen)for(const sync of trimStepSync)sync();
+    for(const sync of trimStepSync)sync();
   }
   function touchControls(){
     syncSharkController();
@@ -6238,7 +6240,7 @@ async function run(saved=readReset(),carried){
         reason??=frame?.gapMs>0?reflectionBudget.sample(frame,running&&playbackRate===1):undefined;
         const tier=waterReflectionTiers[reflectionBudget.level];
         if(reason)logResponsiveness({type:'water-reflections',tier:tier.label,reason});
-        if(tier.captures)ocean.capture(renderer,camera,submergedScenery,bottom.geometry,tier.compact);
+        if(tier.captures)ocean.capture(renderer,camera,submergedScenery,bottom.geometry,tier.compact,tier.refraction);
       }else reflectionBudget.pause();
       probe?.mark('water captures');
       rain.visible=storm && eyeHeight>=-surfaceBand;
