@@ -6,6 +6,31 @@ const {join}=require('node:path');
 const playwright=require('playwright');
 const {WebSocketServer}=require('ws');
 
+async function verifyOfflineCopy(archiveUrl){
+  const executablePath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+  const browser=await playwright.chromium.launch({executablePath,args:[
+    '--mute-audio','--use-angle=swiftshader','--enable-unsafe-swiftshader'
+  ]});
+  try{
+    const base=new URL(archiveUrl),context=await browser.newContext();
+    await context.route('**/*',route=>new URL(route.request().url()).origin===base.origin?route.continue():route.abort());
+    await context.addInitScript(()=>{
+      localStorage.setItem('ocean-web-network-v1',JSON.stringify({discoveryRelays:[],stunServers:[]}));
+      globalThis.RTCPeerConnection=class extends RTCPeerConnection{
+        constructor(config){super({...config,iceTransportPolicy:'relay'});}
+      };
+    });
+    const pages=await Promise.all([context.newPage(),context.newPage()]);
+    const url=new URL('?boat=Hobie16&room=offline-test-'+randomUUID().slice(0,8)+'&join=1&quality=fast',base);
+    await Promise.all(pages.map(page=>page.goto(url.href)));
+    await Promise.all(pages.map(page=>page.waitForFunction(()=>
+      document.querySelector('#startupScreen')?.hidden&&Number(document.body.dataset.simTime)>0&&
+      document.querySelector('#online')?.textContent.includes('2 online')&&Number(document.body.dataset.visiblePeers)>0,
+    null,{timeout:90000})));
+    console.log('The extracted archive ran the Hobie physics and exchanged gameplay over BroadcastChannel with no external requests.');
+  }finally{await browser.close();}
+}
+
 async function verify(engine,{turnUrl,pageUrl,secondPageUrl,relayOnly=false,replacement=false,tracker}){
   const {fleetRelays}=await import('../viewer/fleet-directory.mjs');
   const replacementUrl='wss://community.example.invalid/ocean';
@@ -49,9 +74,9 @@ async function verify(engine,{turnUrl,pageUrl,secondPageUrl,relayOnly=false,repl
   async function open(browserType,secondOrigin=false){
     const isChromium=browserType==='chromium',executablePath=isChromium?process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE:undefined;
     const browser=await playwright[browserType].launch({executablePath,
-      ...(isChromium?{args:['--disable-features=WebRtcHideLocalIpsWithMdns',
+      ...(isChromium?{args:['--mute-audio','--disable-features=WebRtcHideLocalIpsWithMdns',
         ...(pageUrl?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:[])]}:{}),
-      ...(browserType==='firefox'?{firefoxUserPrefs:{'media.peerconnection.ice.obfuscate_host_addresses':false}}:{})});
+      ...(browserType==='firefox'?{firefoxUserPrefs:{'media.peerconnection.ice.obfuscate_host_addresses':false,'media.volume_scale':'0.0'}}:{})});
     browsers.push(browser);
     const page=await browser.newPage(pageUrl&&isChromium?{permissions:['clipboard-read','clipboard-write']}:undefined);
     await page.addInitScript(({host,reachable,relayOnly,replacement,tracker})=>{
@@ -127,11 +152,9 @@ async function verify(engine,{turnUrl,pageUrl,secondPageUrl,relayOnly=false,repl
       const config=fleetNetwork();
       const transport=await fleetSignaling(config);
       const directory=new AbortController();
-      if(config.signaling==='torrent'){
-        // Trackers do not host the Nostr directory. Clients use an invitation.
-      }else if(fleetHost){
+      if(config.signaling!=='torrent'&&fleetHost){
         observeDirectory({signal:directory.signal,getFleet:()=>({id,name,count:1})});
-      }else{
+      }else if(config.signaling!=='torrent'){
         await new Promise((resolve,reject)=>{
           const timeout=setTimeout(()=>reject(Error('Named room never appeared in the directory')),18000);
           observeDirectory({signal:directory.signal,onList:list=>{
@@ -224,6 +247,7 @@ async function verify(engine,{turnUrl,pageUrl,secondPageUrl,relayOnly=false,repl
 }
 async function main(){
   const engine=process.argv[2]??'chromium';
+  if(process.env.OCEAN_TEST_ARCHIVE_URL){await verifyOfflineCopy(process.env.OCEAN_TEST_ARCHIVE_URL);return;}
   const turnUrl=process.env.OCEAN_TEST_TURN_URL,pageUrl=process.env.OCEAN_TEST_PAGE_URL;
   const tracker=process.env.OCEAN_TEST_TORRENT_TRACKER;
   if(tracker){await verify(engine,{tracker});return;}

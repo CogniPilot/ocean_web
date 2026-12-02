@@ -9,7 +9,7 @@ archive="$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")"
 if [[ -z "$site" ]]; then
   site=$(mktemp -d)
   trap 'rm -rf "$site"' EXIT
-  env -u OCEAN_LOBBY_ENDPOINT -u OCEAN_TURN_ENDPOINT -u OCEAN_ELECTRODE_URL +    scripts/package-pages.sh "$site" --world
+  env -u OCEAN_LOBBY_ENDPOINT -u OCEAN_TURN_ENDPOINT -u OCEAN_ELECTRODE_URL scripts/package-pages.sh "$site" --world
 fi
 test -f "$site/index.html"
 test -f "$site/network-config.json"

@@ -422,7 +422,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const histories=room.makeAction('room-history');
     let historyId,lastHistory=-Infinity,membershipChanged=performance.now();
     histories.onMessage=(id,{peerId})=>{
-      if(room!==active||!participants.has(peerId)||typeof id!=='string'||!/^\w{8}-[a-f0-9-]{27}$/i.test(id))return;
+      if(room!==active||!participants.has(peerId)||typeof id!=='string'||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return;
       if(!historyId&&peerId===npc.owner)historyId=id;
       else if(historyId&&id!==historyId&&!active.historyConflict){
         active.historyConflict=true;
