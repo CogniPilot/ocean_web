@@ -75,7 +75,7 @@ The relay quotas cap active allocations and bandwidth, and the example denies ac
 
 ## Race courses
 
-Open **Set course** in the race panel as the host or in solo play. Pick an example or paste a JSON definition, then set the course to start a new countdown. The committee board and race panel show the course designation and mark order. The harbor chart shows the route and both lines.
+Open **Set course** in the race panel as the host or in solo play. Pick a preset and edit its mark positions, or choose **Custom sequence** to edit the full JSON definition. The editor turns the sequence into sailing instructions. Set the course to start a new countdown. The committee board and race panel show the course designation and mark order. The harbor chart shows the route and both lines.
 
 Custom courses load an expanded physics model when selected. The fleet connection stays active during the brief model reload. The default triangular course uses the compact model.
 
@@ -97,7 +97,7 @@ Custom courses load an expanded physics model when selected. The fleet connectio
 
 Coordinates are `[east, north]` in metres and indices start at zero. Coordinates 0 and 1 are the starting pin and committee boat. A sequence entry such as `[2, "port"]` rounds buoy 2 counterclockwise. Use `"starboard"` for clockwise, or use the aliases `"ccw"` and `"cw"`. Two indices make a gate, and the last pair is the finish line. Order the ends so boats cross toward the left when looking from the first end toward the second. Repeat entries to sail extra legs. The current limit is eight buoys, including the pin, and 32 legs.
 
-Add an optional `"designation": "LA1"` for the committee board. Custom definitions use `X1` by default. The editor also accepts existing definitions that use named buoys.
+Presets supply their committee-board designations. For a custom sequence, add an optional `"designation": "LA1"`. Custom definitions use `X1` by default.
 
 The host simulates the drifting anchored bodies and distributes their pose and velocity. Race scoring, local contact and the rendered course use those shared poses. Impact loads from a guest are calculated on the guest's boat. The host's buoy still responds to its own simulation forces. Course definitions survive host migration along with the fleet habitat. A new host may briefly show a different mooring position when its local simulation takes over.
 

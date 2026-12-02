@@ -6,7 +6,7 @@ import {committeePad} from './spawn-sites.mjs';
 import {padLayout,padMaterial} from './landing-tags.mjs';
 import {vehicleShell} from './vehicle-assets.mjs';
 import {boatAnchorView} from './boat-anchor.mjs';
-import {courseBuoyCapacity,courseCode} from './race-course.mjs';
+import {courseBuoyCapacity,courseMarkName,isCourseGate} from './race-course.mjs';
 
 // Compass bearing clockwise from true north in the east/north world frame.
 export function trueBearing(east,north){
@@ -27,9 +27,7 @@ export function firstLeg(race){
   const n=race.get('markNorth')[0]-y;
   return trueBearing(e,n);
 }
-const triangleCourse={type:'T',finish:'L',beats:1,roundings:[
-  {mark:'1',side:'port'},{mark:'2',side:'port'}
-]};
+const shortMark=index=>index===0?'Pin':index===1?'RC':String(index);
 export function raceBuoyPositions(race){
   if(!race.has('activeBuoys')){
     const [east,north]=race.getMany(['markEast','markNorth']);
@@ -46,33 +44,34 @@ function finishMidpoint(race){
 
 export function raceRoute(race,course){
   const start=raceGateCenter(race),buoys=raceBuoyPositions(race);
-  if(!course||buoys.length!==course.buoys.length)return;
-  const positions=new Map(course.buoys.map(({id},i)=>[id,buoys[i]]));
-  positions.set('COM',race.get('deckState').slice(0,2));
-  return {start,buoys,finish:finishMidpoint(race),legs:course.legs.map(leg=>{
-    if(leg.mark)return positions.get(leg.mark);
-    const [[ax,ay],[bx,by]]=leg.gate.map(id=>positions.get(id));
+  if(!course||buoys.length!==course.coordinates.length-1)return;
+  const [pin,...marks]=buoys;
+  const positions=[pin,race.get('deckState').slice(0,2),...marks];
+  return {start,buoys,finish:finishMidpoint(race),legs:course.sequence.slice(0,-1).map(([first,second])=>{
+    if(typeof second!=='number')return positions[first];
+    const [ax,ay]=positions[first],[bx,by]=positions[second];
     return [(ax+bx)/2,(ay+by)/2];
   })};
 }
 
 export function raceCourseNotice(race,course){
-  if(!course)return {code:courseCode(triangleCourse),bearing:firstLeg(race),
-    labels:triangleCourse.roundings.map(({mark,side})=>mark+side[0])};
+  if(!course)return {code:'TL1',bearing:firstLeg(race),labels:['1p','2p']};
   const route=raceRoute(race,course);
   const bearing=route?trueBearing(route.legs[0][0]-route.start[0],route.legs[0][1]-route.start[1]):firstLeg(race);
-  return {code:courseCode(course),bearing,
-    labels:course.legs.map(leg=>leg.gate?leg.gate.join('/') : leg.mark+leg.side[0])};
+  return {code:course.designation??'X1',bearing,
+    labels:course.sequence.slice(0,-1).map(entry=>isCourseGate(entry)?entry.map(shortMark).join('/') : shortMark(entry[0])+entry[1][0])};
 }
 // The line midpoint gives a single course-to-steer reference for an open gate.
 export function raceTarget(race,stage,east,north,course,legNumber){
   let x,y,label;
   const route=course&&raceRoute(race,course);
   if(route&&stage===2){
-    const leg=course.legs[legNumber-1];
-    if(!leg)return null;
-    [x,y]=route.legs[legNumber-1];
-    label=leg.gate?'Gate '+leg.gate.join('/'):'Mark '+leg.mark+' to '+leg.side;
+    const point=route.legs[legNumber-1];
+    if(!point)return null;
+    const entry=course.sequence[legNumber-1];
+    [x,y]=point;
+    label=isCourseGate(entry)?'Gate '+entry.map(shortMark).join('/'):courseMarkName(entry[0])+' to '+entry[1];
+    label=label[0].toUpperCase()+label.slice(1);
   }else if(route&&stage===4){
     [x,y]=route.finish;label='Finish';
   }else if(stage===2 || stage===3){

@@ -1,119 +1,104 @@
-// The first buoy is the start pin. The committee boat is the other end.
+// The start pin and committee boat occupy coordinates 0 and 1.
 export const courseBuoyCapacity=8;
 export const courseLegCapacity=32;
-const pin={id:'PIN',at:[22,-6.5]},committee=[-42,-6.5];
-const windward={id:'1',at:[-10,-206.5]},reach={id:'2',at:[163.2,-106.5]};
-const leeward={id:'3',at:[-10,53.5]};
-const port=mark=>({mark,side:'port'});
+const pin=[22,-6.5],committee=[-42,-6.5],windward=[-10,-206.5];
 export const courseExamples={
-  windwardLeeward:{type:'L',beats:2,buoys:[pin,windward,{id:'4P',at:[-29,53.5]},
-    {id:'4S',at:[9,53.5]}],committee,legs:[port('1'),{gate:['4P','4S']},port('1')],finishGate:['COM','PIN']},
-  olympic:{type:'X',beats:2,buoys:[pin,windward,reach,leeward],committee,
-    legs:[port('1'),port('2'),port('3'),port('1')],finishGate:['COM','PIN']},
-  outerTrapezoid:{type:'O',finish:'R',beats:2,buoys:[pin,windward,{id:'2',at:[123,-165]},
-    {id:'3P',at:[105,15]},{id:'3S',at:[141,15]},{id:'F1',at:[51,44]},{id:'F2',at:[37,20]}],
-    committee,legs:[port('1'),port('2'),{gate:['3P','3S']},port('2'),port('3P')],finishGate:['F2','F1']}
+  windwardLeeward:{
+    designation:'L2',
+    coordinates:[pin,committee,windward,[-29,53.5],[9,53.5]],
+    sequence:[[2,'port'],[3,4],[2,'port'],[1,0]]
+  },
+  olympic:{
+    designation:'X2',
+    coordinates:[pin,committee,windward,[163.2,-106.5],[-10,53.5]],
+    sequence:[[2,'port'],[3,'port'],[4,'port'],[2,'port'],[1,0]]
+  },
+  outerTrapezoid:{
+    designation:'OR2',
+    coordinates:[pin,committee,windward,[123,-165],[105,15],[141,15],[51,44],[37,20]],
+    sequence:[[2,'port'],[3,'port'],[4,5],[3,'port'],[4,'port'],[7,6]]
+  }
 };
 
+const validCoordinate=value=>Number.isFinite(value)&&Math.abs(value)<=2000;
 const coordinate=value=>Array.isArray(value)&&value.length===2&&
-  value.every(component=>Number.isFinite(component)&&Math.abs(component)<=2000);
-const markName=value=>typeof value==='string'&&/^[A-Z0-9]{1,8}$/i.test(value);
+  validCoordinate(value[0])&&validCoordinate(value[1]);
 
-function expandCoordinateCourse({coordinates,sequence,designation='X1'}){
+export function parseRaceCourse(source){
+  const {coordinates,sequence,designation='X1'}=source??{};
   if(!Array.isArray(coordinates)||coordinates.length<2||coordinates.length>courseBuoyCapacity+1||
-    !coordinates.every(coordinate))throw Error('Enter east/north coordinates for the pin, committee boat and up to seven more buoys.');
+    !Array.from(coordinates).every(coordinate))
+    throw Error('Enter east/north coordinates for the pin, committee boat and up to seven more buoys.');
   if(!Array.isArray(sequence)||sequence.length<2||sequence.length>courseLegCapacity+1)
     throw Error('Enter 1 to 32 roundings or gates followed by a finish line.');
-  const code=typeof designation==='string'&&/^([LMWIOTX])([RGSLW]?)(A?)([1-9])$/.exec(designation);
-  if(!code)throw Error('Enter a valid course designation, such as L1 or OR2.');
-  const [,type,finish,modifier,beats]=code;
-  function markId(index){
+  if(typeof designation!=='string'||!/^([LMWIOTX])([RGSLW]?)(A?)([1-9])$/.test(designation))
+    throw Error('Enter a valid course designation, such as L1 or OR2.');
+
+  function mark(index){
     if(!Number.isInteger(index)||index<0||index>=coordinates.length)
       throw Error('Each coordinate index must be between 0 and '+(coordinates.length-1)+'.');
-    return index===1?'COM':String(index);
+    return coordinates[index];
   }
-  const buoys=coordinates.flatMap((at,index)=>index===1?[]:[{id:markId(index),at}]);
-  const legs=sequence.slice(0,-1).map(entry=>{
+  function gate(first,second){
+    const [ax,ay]=mark(first),[bx,by]=mark(second);
+    if(Math.hypot(ax-bx,ay-by)<2)throw Error('A gate needs two different marks at least 2 m apart.');
+    return [first,second];
+  }
+  gate(0,1);
+  const route=Array.from(sequence,(entry,index)=>{
+    if(index===sequence.length-1){
+      if(!Array.isArray(entry)||entry.length!==2||!Number.isInteger(entry[0])||!Number.isInteger(entry[1]))
+        throw Error('The last sequence entry must contain the two finish-line coordinate indices.');
+      return gate(...entry);
+    }
     if(!Array.isArray(entry)||entry.length!==2)
       throw Error('Use [index, "port"] or [index, "starboard"] for a rounding and two indices for a gate.');
     const [first,second]=entry;
-    if(typeof second==='number')return {gate:[markId(first),markId(second)]};
+    if(typeof second==='number')return gate(first,second);
+    mark(first);
     const side=second==='ccw'?'port':second==='cw'?'starboard':second;
-    return {mark:markId(first),side};
+    if(side!=='port'&&side!=='starboard')throw Error('A rounding needs a mark and a side.');
+    return [first,side];
   });
-  const line=sequence.at(-1);
-  if(!Array.isArray(line)||line.length!==2||!line.every(Number.isInteger))
-    throw Error('The last sequence entry must contain the two finish-line coordinate indices.');
-  return {type,finish,modifier,beats:Number(beats),buoys,committee:coordinates[1],legs,finishGate:line.map(markId)};
+  const course={coordinates:coordinates.map(at=>[...at]),sequence:route};
+  if(designation!=='X1')course.designation=designation;
+  return course;
 }
-
-export function parseRaceCourse(source){
-  if(!source||typeof source!=='object')throw Error('Enter a course definition.');
-  if(Object.hasOwn(source,'coordinates')||Object.hasOwn(source,'sequence'))source=expandCoordinateCourse(source);
-  const {type,finish='',modifier='',beats,buoys,committee,legs,finishGate}=source;
-  if(!['L','M','W','I','O','T','X'].includes(type)||
-    !['','R','G','S','L','W'].includes(finish)||!['','A'].includes(modifier)||
-    !Number.isInteger(beats)||beats<1||beats>9)throw Error('Enter a valid course designation.');
-  if(!Array.isArray(buoys)||buoys.length<1||buoys.length>courseBuoyCapacity||
-    !coordinate(committee))throw Error('Enter the start pin, committee boat and up to seven other buoys.');
-  const indices=new Map([['COM',courseBuoyCapacity+1]]);
-  const points=new Map([['COM',committee]]);
-  const marks=buoys.map((buoy,index)=>{
-    const {id,at}=buoy??{};
-    if(!markName(id)||indices.has(id)||!coordinate(at))throw Error('Use unique buoy names and east/north positions.');
-    indices.set(id,index+1);
-    points.set(id,at);
-    return {id,at:[...at]};
-  });
-  function gate(ends){
-    if(!Array.isArray(ends)||ends.length!==2||!ends.every(id=>indices.has(id))||
-      Math.hypot(...points.get(ends[0]).map((value,i)=>value-points.get(ends[1])[i]))<2)
-      throw Error('A gate needs two different marks at least 2 m apart.');
-    return [...ends];
-  }
-  gate([marks[0].id,'COM']);
-  if(!Array.isArray(legs)||!legs.length||legs.length>courseLegCapacity)
-    throw Error('Enter 1 to 32 roundings or gates in sailing order.');
-  const route=legs.map(leg=>{
-    if(leg?.gate)return {gate:gate(leg.gate)};
-    if(!indices.has(leg?.mark)||!['port','starboard'].includes(leg.side))
-      throw Error('A rounding needs a mark and a side.');
-    return {mark:leg.mark,side:leg.side};
-  });
-  return {type,finish,modifier,beats,buoys:marks,committee:[...committee],legs:route,
-    finishGate:gate(finishGate)};
-}
-
-export const courseCode=({type,finish,modifier,beats})=>[type,finish,modifier,beats].join('');
 
 export function formatRaceCourse(course){
   if(!course)return 'null';
-  const [pin,...marks]=course.buoys;
-  const coordinates=[pin.at,course.committee,...marks.map(mark=>mark.at)];
-  const indices=new Map([[pin.id,0],['COM',1],...marks.map(({id},i)=>[id,i+2])]);
-  const index=id=>indices.get(id);
-  const sequence=course.legs.map(leg=>leg.gate?leg.gate.map(index):[index(leg.mark),leg.side]);
-  sequence.push(course.finishGate.map(index));
   const list=entries=>'[\n'+entries.map(entry=>'    '+JSON.stringify(entry)).join(',\n')+'\n  ]';
-  const designation=courseCode(course);
-  const label=designation==='X1'?'':`,\n  "designation": ${JSON.stringify(designation)}`;
+  const {coordinates,sequence,designation}=course;
+  const label=designation?`,\n  "designation": ${JSON.stringify(designation)}`:'';
   return `{\n  "coordinates": ${list(coordinates)},\n  "sequence": ${list(sequence)}${label}\n}`;
+}
+
+export const courseMarkName=index=>index===0?'start pin':index===1?'committee boat':'mark '+index;
+export const isCourseGate=([,second])=>typeof second==='number';
+export function describeRaceCourse(course){
+  const name=index=>(index<2?'the ':'')+courseMarkName(index);
+  const crossing=([first,second])=>`with ${name(first)} to port and ${name(second)} to starboard.`;
+  return ['Start between the pin and committee boat.',
+    ...course.sequence.slice(0,-1).map(entry=>{
+      const [first,second]=entry;
+      return isCourseGate(entry)?`Pass through the gate ${crossing(entry)}`:
+        `Round ${name(first)}, leaving it to ${second}.`;
+    }),
+    `Cross the finish line ${crossing(course.sequence.at(-1))}`];
 }
 
 export function courseInputs(course){
   if(!course)return {courseBuoyCount:0,courseLength:0};
-  const positions=new Float64Array(2*(courseBuoyCapacity+1)),indices=new Map();
-  for(const [index,mark] of course.buoys.entries()){
-    positions.set(mark.at,index*2);
-    indices.set(mark.id,index+1);
-  }
-  positions.set(course.committee,courseBuoyCapacity*2);
-  indices.set('COM',courseBuoyCapacity+1);
-  const route=new Float64Array(3*courseLegCapacity);
-  for(const [index,leg] of course.legs.entries()){
-    if(leg.gate)route.set([2,...leg.gate.map(id=>indices.get(id))],index*3);
-    else route.set([leg.side==='port'?1:-1,indices.get(leg.mark),1],index*3);
-  }
-  return {courseBuoyCount:course.buoys.length,courseLayout:positions,courseLength:course.legs.length,
-    courseRoute:route,courseFinish:course.finishGate.map(id=>indices.get(id))};
+  // The FMU stores buoys starting at index 1 and the committee in a fixed last slot.
+  const slot=index=>index===1?courseBuoyCapacity+1:Math.max(1,index);
+  const positions=new Float64Array(2*(courseBuoyCapacity+1));
+  const {coordinates,sequence}=course;
+  coordinates.forEach((at,index)=>positions.set(at,(slot(index)-1)*2));
+  const legs=sequence.slice(0,-1),route=new Float64Array(3*courseLegCapacity);
+  legs.forEach(([first,second],index)=>{
+    const values=typeof second==='number'?[2,slot(first),slot(second)]:[second==='port'?1:-1,slot(first),1];
+    route.set(values,index*3);
+  });
+  return {courseBuoyCount:coordinates.length-1,courseLayout:positions,courseLength:legs.length,
+    courseRoute:route,courseFinish:sequence.at(-1).map(slot)};
 }
