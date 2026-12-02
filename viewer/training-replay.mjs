@@ -7,7 +7,7 @@ export function trainingReplay(overviewLanes){
     current=[];previous=[];playing=[];index=-1;lastTime=-1;count=0;
   }
   const ready=take=>take.length>=2&&take.at(-1).time-take[0].time>=.2-1e-6;
-  function record(rows,time,focus=-1){
+  function record(rows,time,focus=-1,rig){
     if(!rows.length||!Number.isFinite(time))return;
     if(rows.length!==count){
       clear();count=rows.length;
@@ -17,7 +17,7 @@ export function trainingReplay(overviewLanes){
       current=[];
     }
     lastTime=time;
-    const width=rows[0].length;
+    const poseWidth=rows[0].length,rigWidth=rig?.[0]?.length??0,width=poseWidth+rigWidth;
     const samples=Math.floor(bytesPerTake/(4*width*Math.min(count,lanes.length+1)));
     if(samples<2)return;
     const interval=Math.max(1/30,legSeconds/(samples-1));
@@ -26,8 +26,11 @@ export function trainingReplay(overviewLanes){
     const extra=focus>=0&&focus<count&&!overview.has(focus)?focus:-1;
     const captured=extra<0?lanes:[...lanes,extra];
     const data=new Float32Array(width*captured.length);
-    for(let i=0;i<captured.length;i++)data.set(rows[captured[i]],i*width);
-    current.push({time,data,width,count,captured,extra});
+    for(const [i,lane] of captured.entries()){
+      data.set(rows[lane],i*width);
+      if(rigWidth)data.set(rig[lane],i*width+poseWidth);
+    }
+    current.push({time,data,poseWidth,rigWidth,count,captured,extra});
   }
   function clip(focus){
     if(focus<0||overview.has(focus))return ready(previous)?previous:current;
@@ -47,10 +50,52 @@ export function trainingReplay(overviewLanes){
     while(next+1<playing.length&&playing[next+1].time<=time)next++;
     if(next===index)return;
     index=next;
-    const {count,width,data,captured}=playing[index];
-    const rows={length:count};
-    for(const [i,lane] of captured.entries())rows[lane]=data.subarray(width*i,width*(i+1));
-    return rows;
+    const {count,poseWidth,rigWidth,data,captured,time:batchSeconds}=playing[index];
+    const width=poseWidth+rigWidth,frames=new Array(count),rig=rigWidth?new Array(count):undefined;
+    for(const [i,lane] of captured.entries()){
+      frames[lane]=data.subarray(i*width,i*width+poseWidth);
+      if(rig)rig[lane]=data.subarray(i*width+poseWidth,(i+1)*width);
+    }
+    return {frames,rig,batchSeconds,recorded:true};
   }
   return {clear,record,sample,available,stop};
+}
+
+export function trainingPlaybackView(view,playback,signal,overviewLanes){
+  const recorded=playback.querySelector('[value=replay]'),replay=trainingReplay(overviewLanes);
+  let raf,latest,selected=-1;
+  function showRecorded(now){
+    const frame=replay.sample(now,selected);
+    if(frame)view.frames(frame);
+  }
+  function play(now){
+    showRecorded(now);
+    raf=requestAnimationFrame(play);
+  }
+  function syncPlayback(){
+    recorded.disabled=!replay.available(selected);
+    if(recorded.disabled&&playback.value==='replay'){
+      playback.value='live';cancelAnimationFrame(raf);replay.stop();
+    }
+    if(playback.value==='live'&&latest)view.frames(latest);
+  }
+  playback.value='live';recorded.disabled=true;
+  playback.addEventListener('change',()=>{
+    cancelAnimationFrame(raf);replay.stop();
+    if(playback.value==='replay')raf=requestAnimationFrame(play);
+    else if(latest)view.frames(latest);
+  },{signal});
+  signal.addEventListener('abort',()=>{
+    cancelAnimationFrame(raf);replay.clear();
+    playback.value='live';recorded.disabled=true;
+  },{once:true});
+  return {...view,frames(data){
+    latest=data;
+    if(data.phase!=='sizing')replay.record(data.frames,data.batchSeconds,selected,data.rig);
+    syncPlayback();
+  },focus(i){
+    if(i===selected)return;
+    selected=i;replay.stop();view.focus(i);syncPlayback();
+    if(playback.value==='replay')showRecorded(performance.now());
+  }};
 }

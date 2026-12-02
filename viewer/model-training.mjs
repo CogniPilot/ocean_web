@@ -2,6 +2,7 @@ import {diverTask,diverTrainingView} from './diver-training.mjs';
 import {requestTrainingAdapter} from './diver-training-update.mjs';
 import {trainingChart} from './training-chart.mjs';
 import {trainingPaths} from './model-training-paths.mjs';
+import {trainingPlaybackView} from './training-replay.mjs';
 import {defaultTrainingCpuWorkers,maxTrainingCpuWorkers,trainingDevices,trainingDeviceFor,releaseTrainingDevice} from './training-physics.mjs';
 import {trainingTasks,getTrainingTask,importTrainingCheckpoint,getAppliedPolicy,setAppliedPolicy,
   rememberTrainingPolicy,savedTrainingPolicies} from './live-training-tasks.mjs';
@@ -51,7 +52,7 @@ export function modelTraining(signal,controlledSwimmer){
     if(viewSession)return;
     const session=new AbortController();viewSession=session;
     const updateStatus=message=>{if(!session.signal.aborted)viewStatus.textContent=message;};
-    viewport.hidden=false;element('ViewTools').hidden=false;element('DiverTools').hidden=task!==diverTask;
+    viewport.hidden=false;element('ViewTools').hidden=false;
     element('OverlayLabel').hidden=task!==diverTask&&!task.sailing;
     element('WaveLabel').hidden=!task.waveGrid;
     updateStatus('Loading '+task.label+' model…');
@@ -63,6 +64,8 @@ export function modelTraining(signal,controlledSwimmer){
         const {trainingFleetView}=await import('./training-fleet-view.mjs');
         if(session.signal.aborted)return;
         view=await trainingFleetView(canvas,task.id);
+        if(!session.signal.aborted)view=trainingPlaybackView(view,document.getElementById('trainingPlayback'),session.signal,
+          count=>Array.from({length:Math.min(64,count)},(_,i)=>i));
       }
       if(session.signal.aborted){view?.dispose?.();return;}
       fleet=view;fleet.frames(latestFrame);fleet.focus(Number(focus.value));updateStatus('');
