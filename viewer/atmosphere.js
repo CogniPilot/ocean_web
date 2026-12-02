@@ -606,7 +606,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  }
  const pixels=new Uint8Array(32*32*4),tile=new THREE.DataTexture(pixels,32,32);
  tile.wrapS=tile.wrapT=THREE.RepeatWrapping;tile.minFilter=tile.magFilter=THREE.LinearFilter;tile.needsUpdate=true;
- Object.assign(U,{tile:{value:tile},blend:{value:1},tide:{value:0},wind:{value:11},bearing:{value:.45},boat:{value:new THREE.Vector4()},reflection:{value:null},transmission:{value:null},mirrorMatrix:{value:new THREE.Matrix4()},viewport:{value:new THREE.Vector2(1,1)}});
+ Object.assign(U,{tile:{value:tile},blend:{value:1},tide:{value:0},wind:{value:11},bearing:{value:.45},boat:{value:new THREE.Vector4()},reflection:{value:null},transmission:{value:null},planarCapture:{value:0},mirrorMatrix:{value:new THREE.Matrix4()},viewport:{value:new THREE.Vector2(1,1)}});
  const whitecaps=whitecapField(THREE,U);
  U.whitecapMap=whitecaps.map;U.whitecapBounds=whitecaps.bounds;
  const field=oceanHeightGLSL+`
@@ -731,6 +731,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
  uniform sampler2D windMap,foamTexture,whitecapMap,swimmerFoam; uniform vec3 whitecapBounds; uniform float windFieldActive,windBlend,referenceWind,windPeriod,rippleScale;
  uniform vec3 underwaterFogColor;uniform float underwaterFogDensity;
  uniform highp sampler2D reflection,reflectionDepth,transmission; uniform mat4 mirrorMatrix,mirrorInverse;uniform vec2 viewport,reflectionSize; uniform float under,wind,bearing;varying vec3 wp;
+ uniform float planarCapture;
  #ifndef DISABLE_STERN_FOAM
  uniform sampler2D sternFoamMap;
  uniform vec4 sternFoamRegion;
@@ -1009,10 +1010,9 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
        shoreFoam=smoothstep(.05,.29,crest)*smoothstep(.05,.22,crest-.39*depth)
           *smoothstep(.29,.68,scum)*smoothstep(.025,.14,depth);
      }
-     #ifdef SIMPLE_SURFACE
-     vec3 reflected=reflectedSky;
-     color=mix(waterColor,reflected,fres);
-     #else
+     color=mix(waterColor,reflectedSky,fres);
+     #ifndef SIMPLE_SURFACE
+     if(planarCapture>.5){
      vec3 levelNormal=vec3(0.,0.,1.);
      // Start the optical ray on the displaced water surface. At a hull
      // touching the water the reflection and the real hull have the same
@@ -1103,6 +1103,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
      vec2 frameMargin=min(screen,1.-screen);
      float visible=smoothstep(0.,.025,min(frameMargin.x,frameMargin.y))*step(.001,surfaceDepth);
      color=mix(waterColor+visible*transmitted.rgb,reflected,fres);
+     }
      #endif
      // Rough patches scatter more light away from the view. Keep direct sun
      // glitter and foam above the darker surface so gusts are legible at sea level.
@@ -1374,6 +1375,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    renderer.setRenderTarget(null);
    scene.fog=oldFog;scene.background=oldBackground;water.visible=true;dome.visible=true;
    if(spray)spray.points.visible=sprayVisible;
+   U.planarCapture.value=1;
  }
  // Each submerged view has its own projection, including camera thumbnails.
  // Reuse the transmission sampler slots so the water still fits mobile GPU limits.
@@ -1414,6 +1416,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    }
  }
  function setQuality(profile,vertexSlope,mobileWater=false){
+   U.planarCapture.value=0;
    const compactMobile=mobileWater&&profile.compactOnMobile;
    const lowMobileHobie=mobileWater&&hobieSurface&&profile.omitWake;
    const compact=compactMobile||lowMobileHobie||(hobieSurface&&!profile.omitWake);
@@ -1442,6 +1445,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    resizeCaptures(1);
  }
  function resizeCaptures(ratio){
+   U.planarCapture.value=0;
    const scale=captureScale*ratio;
    const width=Math.round(512*scale),height=Math.round(320*scale);
    const reflectionWidth=Math.max(448,width),reflectionHeight=Math.max(280,height);

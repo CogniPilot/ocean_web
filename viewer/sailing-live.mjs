@@ -7,6 +7,7 @@ import {harborHud} from './harbor-hud.mjs';
 import {fleetNameplates} from './fleet-nameplates.mjs';
 import {simulationProgress} from './simulation-progress.mjs';
 import {renderProbe,responsivenessLog} from './responsiveness.mjs';
+import {WaterReflectionBudget,waterReflectionTiers} from './water-reflection-budget.mjs';
 import {performanceHud} from './performance-hud.mjs';
 import {createMusicRadio} from './music-radio.mjs';
 import {fixedSpawnPoints,entryPose,islandPad,committeePad,islandWalk} from './spawn-sites.mjs';
@@ -266,7 +267,10 @@ async function run(saved=readReset(),carried){
   const requestedQuality=url.searchParams.get('quality');
   selector.value=saved?.fields.quality??(Object.hasOwn(profiles,requestedQuality)?requestedQuality:
     Object.hasOwn(profiles,preferred)?preferred:mobile?'fast':'high');
-  let profile=profiles[selector.value],omitWake=Number(Boolean(profile.omitWake)),pixelScale,renderRatio,lastFleetCapture=-Infinity;
+  let profile=profiles[selector.value],omitWake=Number(Boolean(profile.omitWake)),pixelScale,renderRatio;
+  const reflectionBudget=new WaterReflectionBudget(renderInterval);
+  let lastWaterCapture=-Infinity,reflectionView,reflectionCrowded=false;
+  const reflectionLabel=()=>profile.skipCaptures?'Sky only':waterReflectionTiers[reflectionBudget.level].label;
   const adaptiveWater=()=>mobile&&(selector.value==='balanced'||selector.value==='high');
   const speedSelect=$('simulationSpeed'),multiplayerButton=$('multiplayer');
   const requestedSpeed=saved?.fields.simulationSpeed??url.searchParams.get('speed');
@@ -618,7 +622,8 @@ async function run(saved=readReset(),carried){
   const performanceTimeline=performanceHud($('performanceTimeline'),{
     signal,buttons:[$('performanceSettings'),$('performanceInstrument')],targetMs:renderInterval,
     mode:mode?'World worker':'Split runtime',
-    state:()=>({running,online:speedSelect.disabled,pending:world?.oldestProfiledBatch??waveProfileStartedAt}),
+    state:()=>({running,online:speedSelect.disabled,pending:world?.oldestProfiledBatch??waveProfileStartedAt,
+      reflections:reflectionLabel()}),
     onToggle:open=>{
       if(open)getRenderProbe();
       diagnostics.observe(open);
@@ -654,7 +659,11 @@ async function run(saved=readReset(),carried){
     return contacts;
   }
   let lastPresentedAt,lastDrawMs;
-  on(document,'visibilitychange',()=>{lastPresentedAt=undefined;});
+  on(document,'visibilitychange',()=>{
+    lastPresentedAt=undefined;
+    reflectionBudget.pause();
+    lastWaterCapture=-Infinity;
+  });
   const canStepMicroduck=()=>!starting&&running&&!document.hidden&&!document.querySelector('dialog[open]:not(.ground-station-side)');
   const microduckGround=(x,y)=>harborBed.surfaceHeight(x,y);
   const microduckFootstep=({x,y,worldHeight,wood},load)=>audio.footstep([x,y,worldHeight],wood,load,camera);
@@ -1545,6 +1554,8 @@ async function run(saved=readReset(),carried){
   ocean.U.windPeriod.value=windField.get('period');
   function applyQuality(){
     profile=profiles[selector.value];
+    reflectionBudget.reset(reflectionCrowded?1:0);
+    lastWaterCapture=-Infinity;
     omitWake=Number(Boolean(profile.omitWake));
     world?.setWakeEnabled(!omitWake);
     if(omitWake)ocean.clearWake();
@@ -4580,7 +4591,7 @@ async function run(saved=readReset(),carried){
     $('windOut').value=knots;$('wind').setAttribute('aria-valuetext',knots);}
   $('wind').oninput=()=>{applyWind();remote.changeWeather('wind',Number($('wind').value));};
   function resize(){
-    lastFleetCapture=-Infinity;
+    lastWaterCapture=-Infinity;
     if(renderer.getPixelRatio()!==pixelScale)renderer.setPixelRatio(pixelScale);
     renderer.setSize(innerWidth,innerHeight,false);
     if(adaptiveWater())ocean.resizeCaptures(pixelScale/profile.ratio);
@@ -5237,10 +5248,10 @@ async function run(saved=readReset(),carried){
     if(drawDeadline<=now)drawDeadline=now+renderInterval;
     const drawStartedAt=performance.now();
     const probe=!starting&&!document.hidden&&(performanceTimeline.active||diagnostics.monitor)?renderDiagnostics:null;
-    let inlinePhysicsMs;
+    let inlinePhysicsMs,frame;
     if(!starting&&!document.hidden){
       const gapMs=drawStartedAt-(lastPresentedAt??drawStartedAt);
-      const frame={type:'render-gap',gapMs,budgetMs:renderInterval,startMs:lastPresentedAt,scheduledAt,
+      frame={type:'render-gap',gapMs,budgetMs:renderInterval,startMs:lastPresentedAt,scheduledAt,
         missedSlots,deadlineLateMs:Math.max(0,drawStartedAt-scheduledAt-missedSlots*renderInterval),
         endMs:drawStartedAt,previousDrawMs:lastDrawMs,callbackDelayMs:drawStartedAt-now,time:worldClock.time,running};
       if(gapMs>=2*renderInterval)logResponsiveness(frame);
@@ -6215,14 +6226,35 @@ async function run(saved=readReset(),carried){
       if(face)face.visible=false;
       // Underwater draws capture their own view through the surface. Keep the
       // last above-water capture for the air portion of a straddling view.
+      if(reflectionView!==viewMode){
+        reflectionView=viewMode;
+        reflectionBudget.pause();
+        lastWaterCapture=-Infinity;
+        ocean.U.planarCapture.value=0;
+      }
       if(drawOcean&&!profile.skipCaptures&&eyeHeight>=0){
-        // Both targets carry their original projection, so adjacent display
-        // frames can reuse them while still drawing current waves and poses.
-        if(!denseFleet||frameCost<=36||now-lastFleetCapture>=55){
-          ocean.capture(renderer,camera,submergedScenery,bottom.geometry,denseFleet);
-          lastFleetCapture=now;
+        let reason;
+        if(reflectionCrowded!==denseFleet){
+          reflectionCrowded=denseFleet;
+          if(denseFleet&&reflectionBudget.level===0){reflectionBudget.reset(1);reason='crowded fleet';}
         }
-      }else lastFleetCapture=-Infinity;
+        reason??=frame?.gapMs>0?reflectionBudget.sample(frame,running&&playbackRate===1):undefined;
+        const tier=waterReflectionTiers[reflectionBudget.level];
+        if(reason){
+          logResponsiveness({type:'water-reflections',tier:tier.label,reason});
+          lastWaterCapture=-Infinity;
+        }
+        // Reuse both targets with their original projection between captures.
+        if(tier.intervalMs===Infinity)ocean.U.planarCapture.value=0;
+        else if(now-lastWaterCapture>=tier.intervalMs){
+          ocean.capture(renderer,camera,submergedScenery,bottom.geometry,tier.compact);
+          lastWaterCapture=now;
+        }
+      }else{
+        reflectionBudget.pause();
+        lastWaterCapture=-Infinity;
+        if(!drawOcean||profile.skipCaptures)ocean.U.planarCapture.value=0;
+      }
       probe?.mark('water captures');
       rain.visible=storm && eyeHeight>=-surfaceBand;
       if(rain.visible)rain.material.uniforms.rainWind.value.set(...wind);

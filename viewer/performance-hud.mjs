@@ -181,7 +181,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
     for(const track of tracks)plot(track,recent[track.id],now,chosen);
     const steady=recent.cadence.filter(sample=>sample.endMs>=now-2000);
     const total=steady.reduce((sum,sample)=>sum+sample.gapMs,0);
-    const {pending,running,online}=frozen?.state??state();
+    const {pending,running,online,reflections}=frozen?.state??state();
     const first=steady[0],last=steady.at(-1);
     const rate=last?.endMs>first?.endMs&&last.time>=first.time?
       (last.time-first.time)*1000/(last.endMs-first.endMs):undefined;
@@ -191,6 +191,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,state,onToggl
     const expired=frozen?.expired??totalExpiredSteps();
     const summary=fps+' / '+Math.round(1000/targetMs)+' target · '+mode+' · '+
       (running?Number.isFinite(displayedRate)?displayedRate.toFixed(2)+'× real time':'measuring':'paused')+
+      (reflections?' · water '+reflections.toLowerCase():'')+
       ' · last 2 s '+timing.render.missedSlots+' missed frames · '+timing.physicsRoundTrip.late+' late physics replies'+
       (online&&expired?' · '+expired+' expired solver steps':'')+
       (!frozen&&pending!==undefined?' · batch pending '+ms(performance.now()-pending):'');
