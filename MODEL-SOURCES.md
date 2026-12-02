@@ -13,6 +13,10 @@ The library's existing SailMembrane has a different batten layout and parameter 
 
 The sailing build generates `build/sail-source/SailMembrane.mo` from the pinned PanelSailMembrane using `scripts/prepare-sail-membrane.sh`. The patch connects the main and jib vortex lattices to the membrane while retaining its fabric, water, and contact solver. The FMU input `sailVortexLattice` selects the existing panel model at 0, the steady coupled lattice at 1, or the experimental convected unsteady wake at 2.
 
+### Hobie 16 mast
+
+`viewer/board/Sailboat.mo` uses a first fore–aft bending mode with effective rigidity of 11,000 N·m², modal mass of 6 kg and damping ratio of 0.22. Those values are modeling assumptions. Rahman and colleagues compared a baseline Hobie 16 mast and alternative mast designs in ANSYS. The public abstract establishes the comparison but gives no deflection values. To calibrate the simulation from that study, match its load cases, supports and mast construction before comparing the displacement at each height. Wally Myers's tuning guide supplies representative rig setup and distinguishes mast rake from bend. [Rahman et al., 2014](https://doi.org/10.1115/IMECE2014-37228) · [Hobie University tuning guide](https://hobieclass.com/archive.hobieclass.com/site/hobie/ihca/downloads/hobieu/HobieU.pdf#page=24)
+
 ### Piccard electrical load
 
 Piccard uses an assumed six-cell, 10 Ah LiPo pack (22.2 V nominal) and a regulated 16 V thruster bus. The installed thruster model is unconfirmed. The simulation interpolates forward and reverse current separately from the September 2019 Blue Robotics 16 V bollard test over the simulated ±14 N range. The simulated pack resistance (45 mΩ), converter efficiency (94%), hotel load (18 W), pump losses, dry-rotor load and resting voltage curve are estimates. The pack supplies the motors and pumps until its modeled usable charge is exhausted. [Manufacturer’s T200 specifications](https://bluerobotics.com/store/thrusters/t100-t200-thrusters/t200-thruster-r2-rp/) · [Original performance workbook](https://cad.bluerobotics.com/T200-Public-Performance-Data-10-20V-September-2019.xlsx)
