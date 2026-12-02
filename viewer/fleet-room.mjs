@@ -70,6 +70,29 @@ export function joinFleetRoom(transport,config,name,callbacks){
       link?.connection?.close();
       if(link||hadLocal)room.onPeerLeave?.(id);
     },
+    async diagnostics(){
+      const seen=new Set([...local.keys(),...online.keys(),...network.getDiscoveredPeers?.()??[]]);
+      const paths=await Promise.all([...seen].filter(id=>!excluded.has(id)&&(local.has(id)||online.has(id))).map(async id=>{
+        if(local.has(id))return {id,transport:'BroadcastChannel'};
+        const connection=online.get(id)?.connection;
+        const path={id,transport:'WebRTC'};
+        try{
+          const stats=await connection?.getStats();
+          if(!stats)return path;
+          const reports=[...stats.values()];
+          const selected=reports.find(row=>row.type==='transport'&&row.selectedCandidatePairId)?.selectedCandidatePairId;
+          const pair=stats.get(selected)??reports.find(row=>row.type==='candidate-pair'&&row.nominated&&row.state==='succeeded');
+          if(!pair)return path;
+          const local=stats.get(pair.localCandidateId),remote=stats.get(pair.remoteCandidateId);
+          path.transport=local?.candidateType==='relay'||remote?.candidateType==='relay'?'WebRTC via TURN':'Direct WebRTC';
+          path.latencyMs=Number.isFinite(pair.currentRoundTripTime)?Math.round(pair.currentRoundTripTime*1000):undefined;
+        }catch{}
+        return path;
+      }));
+      const sockets=transport.getRelaySockets?.()??{};
+      const relays=(config.relayConfig?.urls??[]).map(url=>({url,open:sockets[url]?.readyState===1}));
+      return {discovered:[...seen].filter(id=>!excluded.has(id)).length,paths,relays};
+    },
     leave(){
       if(closed)return;
       closed=true;
@@ -77,7 +100,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
       clearTimeout(discovery);
       clearInterval(heartbeat);
       if(bus){post('bye');bus.close();}
-      return network.leave();
+      return Promise.resolve(network.leave()).finally(()=>transport.closeRelaySockets?.());
     }
   };
   // A healthy link to one sailor says nothing about discovery of the next.

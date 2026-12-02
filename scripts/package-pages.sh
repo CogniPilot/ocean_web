@@ -7,6 +7,8 @@ cp viewer/{index.html,world-view.mjs,sailing-start.mjs,instrumentation.mjs,compa
 cp viewer/microduck-{direct,ground,model,patrol,physics,play,skates,training,worker}.mjs "$out/"
 cp viewer/{simulation-progress,responsiveness,performance-hud}.mjs "$out/"
 cp viewer/fleet-nameplates.mjs "$out/"
+cp viewer/fleet-network.mjs "$out/"
+cp viewer/vendor/trystero-torrent.mjs "$out/vendor/"
 cp viewer/island-boardwalk-props.mjs "$out/"
 cp viewer/island-obstacles.mjs "$out/"
 cp viewer/sail-contact-data.mjs "$out/"

@@ -3,11 +3,13 @@ import {chartNavigation} from './harbor-map-input.mjs';
 import {vehicleCatalog} from './vehicle-catalog.mjs';
 import {fixedSpawnPoints} from './spawn-sites.mjs';
 import {createNamedRoom,namedRoomChannel,namedRoomId,observeDirectory,privateRoom,publicRoom,validFleetRoom} from './fleet-directory.mjs';
-import {reserveFleetSeat} from './fleet-seat.mjs';
+import {optionalFleetSeat} from './fleet-seat.mjs';
+import {fleetNetworkChanges,legacyFleetService} from './fleet-network.mjs';
 import {bindPlayerName} from './fleet-name.mjs';
 import {validRoomName} from './vendor/names.js';
 
-export async function chooseVehicle(url,endpoint){
+export async function chooseVehicle(url){
+  const lobby=()=>legacyFleetService('lobby');
   const $=id=>document.getElementById(id);
   const dialog=$('vehiclePicker'),form=dialog.querySelector('form'),vehicles=$('vehicleType');
   const world=$('worldType'),oceanVehicles=[...vehicles.options],tumblehome=new Option(vehicleCatalog.onrt.label,vehicleCatalog.onrt.id);
@@ -102,7 +104,7 @@ export async function chooseVehicle(url,endpoint){
   let directoryRows=[],serviceRows=[];
   function display(){
     const name=row=>row.name??'Regatta '+row.fleet;
-    const fleetRows=endpoint?[...serviceRows,...directoryRows.filter(row=>row.id)]:directoryRows;
+    const fleetRows=[...directoryRows.filter(row=>row.id||!serviceRows.some(service=>service.fleet===row.fleet)),...serviceRows];
     const fleetsNow=fleetRows.filter(row=>(namedRoomId(row.id)?validRoomName(row.name):Number.isSafeInteger(row.fleet)&&row.fleet>0)&&
       Number.isInteger(row.count)&&row.count>0&&row.count<=10).sort((a,b)=>{
       const byName=name(a).localeCompare(name(b),undefined,{numeric:true});
@@ -135,6 +137,7 @@ export async function chooseVehicle(url,endpoint){
     discovery=new AbortController();
     const {signal}=discovery;
     observeDirectory({signal,onList:entries=>{directoryRows=entries;display();}});
+    const endpoint=lobby();
     if(!endpoint)return;
     async function poll(){
       try{
@@ -142,8 +145,8 @@ export async function chooseVehicle(url,endpoint){
           body:'{"action":"list"}',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])});
         if(!response.ok)throw Error();
         const data=await response.json();
-        if(!signal.aborted){serviceRows=data.fleets;display();}
-      }catch{if(!signal.aborted)$('fleetDirectoryStatus').textContent='Fleet directory unavailable';}
+        if(!signal.aborted&&Array.isArray(data.fleets)){serviceRows=data.fleets;display();}
+      }catch{if(!signal.aborted){serviceRows=[];display();}}
       if(!signal.aborted)timer=setTimeout(poll,10000);
     }
     let timer;signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});void poll();
@@ -157,6 +160,7 @@ export async function chooseVehicle(url,endpoint){
     status.textContent=multi&&invited&&!validInvite?'Invalid room name in invite. Choose a public fleet.':'';
     if(multi){display();if(!invited||!validInvite)startDirectory();}else update();
   }
+  fleetNetworkChanges.addEventListener('change',()=>{directoryRows=[];serviceRows=[];mode(multi);},{signal:mapLifetime.signal});
   $('pickSolo').onclick=()=>mode(false);$('pickFleet').onclick=()=>mode(true);
   world.onchange=()=>{
     if(world.value==='basin'){
@@ -199,12 +203,12 @@ export async function chooseVehicle(url,endpoint){
     busy=true;update();status.textContent='Joining fleet…';
     try{
       if(target.named)target.named={...target.named,channel:await namedRoomChannel(target.room,password.value)};
-      const seat=endpoint&&!target.named?await reserveFleetSeat(endpoint,target.room,target.fleet,target.exact):null;
+      const seat=!target.named?await optionalFleetSeat(lobby(),target.room,target.fleet,target.exact):null;
       password.value='';
       dialog.close();finish({vehicle,spawnPoint,...target,fleet:seat?.fleet??target.fleet,seat});
     }catch(error){
       if(error.message==='Fleet full'&&choice()==='invite')inviteFull=true;
-      status.textContent=error.message==='Fleet full'?'That fleet is full. Choose the first available public fleet.':'Could not reserve a seat. Try again.';
+      status.textContent=error.message==='Fleet full'?'That fleet is full. Choose the first available public fleet.':'Could not join the room. Try again.';
     }finally{busy=false;update();}
   };
   dialog.oncancel=e=>e.preventDefault();

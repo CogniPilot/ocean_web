@@ -1,6 +1,8 @@
 import {validRoomName} from './vendor/names.js';
 
-export const fleetRelays=['wss://relay.primal.net','wss://relay.ditto.pub','wss://relay.nostr.net','wss://yabu.me/v2'];
+import {defaultDiscoveryRelays,fleetNetwork} from './fleet-network.mjs';
+
+export const fleetRelays=defaultDiscoveryRelays;
 export const publicRoom='regatta';
 export const namedRoomId=value=>typeof value==='string'&&/^fleet-[op]-[a-f0-9]{32}$/.test(value);
 export const privateRoom=value=>namedRoomId(value)&&value.startsWith('fleet-p-');
@@ -25,7 +27,7 @@ export function publicChannel(number){
 
 // Public relay messages and same-browser announcements carry occupancy hints only.
 // A configured seat service supplies authoritative occupancy and admission instead.
-export function observeDirectory({signal,onList,getFleet}){
+export function observeDirectory({signal,onList,getFleet,relays=fleetNetwork().discoveryRelays}){
   const topic='ocean-web-public-fleets-v1',active=new Map(),sockets=new Set();
   let bus,events,lastAnswer=-Infinity;
   function render(){
@@ -71,7 +73,8 @@ export function observeDirectory({signal,onList,getFleet}){
   },{once:true});
   function connect(address){
     if(signal.aborted)return;
-    const socket=new WebSocket(address);
+    let socket;
+    try{socket=new WebSocket(address);}catch{return;}
     sockets.add(socket);
     socket.onopen=()=>{
       if(signal.aborted)return;
@@ -92,6 +95,6 @@ export function observeDirectory({signal,onList,getFleet}){
   }
   refresh();
   if(globalThis.crypto?.subtle)void import('./vendor/trystero.mjs').then(module=>{
-    events=module;if(!signal.aborted)for(const address of fleetRelays)connect(address);
+    events=module;if(!signal.aborted)for(const address of relays)connect(address);
   }).catch(()=>{});
 }

@@ -5,7 +5,7 @@ export async function reserveFleetSeat(endpoint,room,fleet=1,exact=false){
     return fetch(endpoint,{
       method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',
       body:JSON.stringify({action,token,...fields}),keepalive:action==='leave',
-      signal:AbortSignal.timeout(6000)
+      signal:AbortSignal.timeout(action==='join'?1000:4000)
     });
   }
   let started=Date.now();
@@ -78,4 +78,12 @@ export async function reserveFleetSeat(endpoint,room,fleet=1,exact=false){
     schedule(data.leaseSeconds);
     return seat;
   }catch(error){seat.leave();throw error;}
+}
+
+// A legacy service can explicitly report a full fleet. On service failure,
+// callers can join the deterministic channel without reserving a seat.
+export async function optionalFleetSeat(endpoint,room,fleet,exact){
+  if(!endpoint)return null;
+  try{return await reserveFleetSeat(endpoint,room,fleet,exact);}
+  catch(error){if(error.message==='Fleet full')throw error;return null;}
 }

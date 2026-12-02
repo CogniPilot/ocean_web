@@ -60,7 +60,8 @@ import {chooseVehicle} from './fleet-menu.mjs';
 import {oceanVehicles,vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {validRoomName} from './vendor/names.js';
 import {namedRoomId,observeDirectory,privateRoom,publicChannel,publicRoom,validFleetRoom} from './fleet-directory.mjs';
-import {reserveFleetSeat} from './fleet-seat.mjs';
+import {optionalFleetSeat} from './fleet-seat.mjs';
+import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyFleetService} from './fleet-network.mjs';
 import {bindPlayerName} from './fleet-name.mjs';
 import {fleet} from "./fleet.mjs";
 const $=id=>document.getElementById(id);
@@ -175,6 +176,7 @@ async function run(saved=readReset(),carried){
   const lifetime=new AbortController(),{signal}=lifetime;
   const on=(target,type,listener,options)=>target.addEventListener(type,listener,{...options,signal});
   const cleanup=callback=>signal.addEventListener('abort',callback,{once:true});
+  bindFleetNetwork(signal);
   const option=(vehicle,value=vehicle.id)=>new Option(vehicle.label,value);
   $('vehicleType').replaceChildren(...oceanVehicles.map(vehicle=>option(vehicle)));
   $('spawnKind').replaceChildren(...oceanVehicles.filter(vehicle=>vehicle.capabilities.npc).map(vehicle=>option(vehicle)));
@@ -210,7 +212,7 @@ async function run(saved=readReset(),carried){
   musicRadio.mount(signal);
   const splitPiccard=url.searchParams.get('control')==='sub'&&url.searchParams.get('runtime')==='split';
   const packaged=document.body.dataset.defaultRuntime==='world'&&!splitPiccard;
-  const lobbyEndpoint=document.querySelector('meta[name="ocean-lobby-endpoint"]')?.content;
+  const lobby=()=>legacyFleetService('lobby');
   let landingSeat,entryPoint,chooseEntryHoist=false,namedRoom=carried?.namedRoom;
   let controlledSwimmer;
   const trainer=modelTraining(signal,()=>controlledSwimmer?.());
@@ -221,7 +223,7 @@ async function run(saved=readReset(),carried){
   const invited=url.searchParams.get('join')==='1';
   const needsPicker=invited&&(!validFleetRoom(invitedRoom)||(privateRoom(invitedRoom)&&!namedRoom?.channel));
   if(needsPicker||url.searchParams.has('menu')||(packaged&&!['runtime','boat','control','demo'].some(name=>url.searchParams.has(name)))){
-    const choice=await chooseVehicle(url,lobbyEndpoint);
+    const choice=await chooseVehicle(url);
     if(choice.world==='basin'){location.assign('./onrt.html');return;}
     url=vehicleLink(url,choice.vehicle);
     for(const key of ['room','join','fleet','fleetName','menu','spawn'])url.searchParams.delete(key);
@@ -1152,7 +1154,7 @@ async function run(saved=readReset(),carried){
   let seat=carried?.seat,advertising;
   function advertiseFleet(){
     advertising?.abort();advertising=null;
-    if(!remote.connected||(!namedRoom&&(lobbyEndpoint||roomName!==publicRoom)))return;
+    if(!remote.connected||(!namedRoom&&roomName!==publicRoom))return;
     advertising=new AbortController();
     observeDirectory({signal:advertising.signal,getFleet:()=>{
       if(namedRoom&&remote.hasPeers)namedRoom.confirmed=true;
@@ -1175,22 +1177,16 @@ async function run(saved=readReset(),carried){
     current.onExpired=()=>{
       if(seat!==current)return;
       seat=null;
-      remote.leave();
-      if(!signal.aborted&&multiplayerButton.getAttribute('aria-pressed')==='true')void multiplayer(true);
+      // Keep healthy peer links and the room state across a legacy service outage.
     };
   }
   if(seat)watchSeat(seat);
   function roomInviteUrl(){
-    // Loopback addresses point back to the scanning phone. Plain HTTP LAN
-    // origins also lack the Web Crypto used by the signaling transport.
-    const loopback=['localhost','[::1]'].includes(location.hostname)||location.hostname.startsWith('127.');
-    const base=location.protocol==='https:'&&!loopback
-      ?new URL(location.pathname,location.origin):'https://cognipilot.github.io/ocean_web/';
-    const link=joinRoomLink(new URL(base),roomName,preferredFleet);
+    const link=joinRoomLink(new URL(location.pathname,location.origin),roomName,preferredFleet);
     if(namedRoom)link.searchParams.set('fleetName',namedRoom.name);
     link.searchParams.set('menu','fleet');return link;
   }
-  const secureRoomLink=$('secureRoomLink'),roomQrDialog=$('roomQrDialog');
+  const roomQrDialog=$('roomQrDialog');
   $('chatRoomQr').onclick=$('showRoomQr').onclick=async()=>{
     const link=roomInviteUrl();
     try{
@@ -1220,24 +1216,22 @@ async function run(saved=readReset(),carried){
     const attempt=++joinAttempt;
     multiplayerButton.setAttribute('aria-pressed',String(on));
     updatePlayback();
-    $('invite').hidden=true;secureRoomLink.hidden=true;
+    $('invite').hidden=true;
     if(!on){leaveFleet();return;}
     if(!globalThis.crypto?.subtle||typeof RTCPeerConnection!=='function'){
       multiplayerButton.setAttribute('aria-pressed','false');
       updatePlayback();
       if(!globalThis.crypto?.subtle&&!isSecureContext){
-        $('online').textContent='Open the HTTPS room to use multiplayer on this device.';
-        secureRoomLink.href=roomInviteUrl().href;
-        secureRoomLink.hidden=false;
+        $('online').textContent='Open this copy over HTTPS or localhost to use multiplayer.';
       }else $('online').textContent='This browser requires WebRTC and Web Crypto to join a room.';
       return;
     }
-    $('online').textContent=lobbyEndpoint&&!namedRoom?'Finding a seat…':'Joining…';
+    $('online').textContent='Joining…';
     try{
-      const endpoint=document.querySelector('meta[name="ocean-turn-endpoint"]')?.content;
-      const transport=await import('./vendor/trystero.mjs');
+      const network=fleetNetwork();
+      const transport=await fleetSignaling(network);
       if(signal.aborted||attempt!==joinAttempt)return;
-      const reservation=landingSeat??(lobbyEndpoint&&!namedRoom?await reserveFleetSeat(lobbyEndpoint,roomName,preferredFleet):null);
+      const reservation=landingSeat??(!namedRoom?await optionalFleetSeat(lobby(),roomName,preferredFleet):null);
       landingSeat=null;
       if(signal.aborted||attempt!==joinAttempt){reservation?.leave();return;}
       if(reservation){
@@ -1249,7 +1243,10 @@ async function run(saved=readReset(),carried){
       const label=namedRoom?.name??(seat||preferredFleet>1?roomName+' · Fleet '+preferredFleet:roomName);
       const channel=namedRoom?.channel??seat?.channel??(roomName===publicRoom?publicChannel(preferredFleet):roomName);
       if(privateRoom(roomName)&&!namedRoom?.channel)throw Error('Enter the server password from the main menu.');
-      remote.join(transport,label,{endpoint,servers:seat?.servers,locked:privateRoom(roomName)&&!namedRoom?.host},channel);
+      await remote.join(transport,label,network,reservation?.servers,channel,{
+        locked:privateRoom(roomName)&&!namedRoom?.host,signal,isCurrent:()=>attempt===joinAttempt
+      });
+      if(signal.aborted||attempt!==joinAttempt)return;
       advertiseFleet();
       restoreNpcRoster();
       $('invite').hidden=false;
@@ -1258,10 +1255,36 @@ async function run(saved=readReset(),carried){
       leaveFleet();
       multiplayerButton.setAttribute('aria-pressed','false');
       updatePlayback();
-      $('online').textContent=lobbyEndpoint?'Could not join the fleet. Tap Multiplayer to retry.':'Unable to join';
+      $('online').textContent=error.message==='Fleet full'?'Fleet full. Choose another fleet.':'Unable to join';
       console.error(error);
     }
   }
+  const connectionDetails=$('fleetDiagnostics'),connectionOutput=$('fleetConnectionDetails');
+  let diagnosticsPending=false;
+  async function showConnectionDetails(){
+    if(!connectionDetails.open||diagnosticsPending)return;
+    diagnosticsPending=true;
+    try{
+      const summary=await remote.diagnostics();
+      connectionOutput.textContent=summary?[
+        summary.discovered+' discovered · '+summary.paths.length+' connected',
+        'Signaling '+summary.relays.filter(relay=>relay.open).length+'/'+summary.relays.length+' reachable',
+        'TURN '+summary.turn,
+        ...summary.paths.map(path=>path.name+' · '+path.transport+
+          (path.latencyMs===undefined?'':' · '+path.latencyMs+' ms')),
+        summary.failure
+      ].filter(Boolean).join('\n'):'Offline';
+    }finally{diagnosticsPending=false;}
+  }
+  on(connectionDetails,'toggle',showConnectionDetails);
+  const diagnosticsTimer=setInterval(showConnectionDetails,2000);
+  cleanup(()=>clearInterval(diagnosticsTimer));
+  on(fleetNetworkChanges,'change',()=>{
+    if(multiplayerButton.getAttribute('aria-pressed')==='true'){
+      void multiplayer(false);
+      void multiplayer(true);
+    }
+  });
   roomField.onchange=()=>{
     if(namedRoom){
       const name=roomField.value.trim();
@@ -1346,7 +1369,7 @@ async function run(saved=readReset(),carried){
   });
   on(window,'pageshow',event=>{if(event.persisted){seat?.check();remote.recover();}});
   on(window,'online',()=>{seat?.check();remote.recover();});
-  on(document,'visibilitychange',()=>{if(!document.hidden)seat?.check();});
+  on(document,'visibilitychange',()=>{if(!document.hidden){seat?.check();remote.recover();}});
   for(const id of ['invite','chatInvite'])$(id).onclick=async event=>{
     const button=event.currentTarget,link=roomInviteUrl();
     try{await navigator.clipboard.writeText(link.href);button.textContent='Copied';}

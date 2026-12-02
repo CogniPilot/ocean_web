@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=build/trystero-refresh
 npm install --prefix "$work" --no-save --no-package-lock \
-  esbuild@0.27.4 @trystero-p2p/nostr@0.25.3 @noble/secp256k1@3.1.0
+  esbuild@0.27.4 @trystero-p2p/nostr@0.25.3 @trystero-p2p/torrent@0.25.3 @noble/secp256k1@3.1.0
 turn_patch=tools/peers/trystero-turn-fallback.patch
 turn_dir="$work/node_modules/@trystero-p2p/core/dist"
 if ! git apply --reverse --check --directory "$turn_dir" "$turn_patch" 2>/dev/null; then
@@ -38,8 +38,34 @@ patch('core/dist/strategy.mjs',[
   ['const queueAnnounce = async (relay, i) => {','const queueAnnounce = async (relay, i) => {\n\t\t\t\tconst generation = announceGeneration;'],
   ['if (didLeaveRoom || isPassive && !ctx.isActive) return;','if (generation !== announceGeneration || didLeaveRoom || isPassive && !ctx.isActive) return;'],
   ['ctx.requeueAnnounce = () => {','ctx.requeueAnnounce = () => {\n\t\t\t\tannounceGeneration++;'],
-  ['}, roomOptions);','}, roomOptions);\n\t\tjoinedRoom.reannounce = () => ctx.requeueAnnounce?.();']
+  ['}, roomOptions);','}, roomOptions);\n\t\tjoinedRoom.reannounce = () => ctx.requeueAnnounce?.();\n\t\tjoinedRoom.getDiscoveredPeers = () => keys(ctx.peerStates);'],
+  ['const unsubFns = initPromises.map(async (relayP, i) => subscribe(await relayP, await rootTopicP, await selfTopicP, handleMessage(i), (n) => pool.getOffers(n, encryptOffer), strategyContext));',
+   'const unsubFns = initPromises.map(async (relayP, i) => {\n\t\t\tconst [relay, root, own] = await all([relayP, rootTopicP, selfTopicP]);\n\t\t\treturn didLeaveRoom ? noOp : subscribe(relay, root, own, handleMessage(i), (n) => pool.getOffers(n, encryptOffer), strategyContext);\n\t\t});']
 ]);
+// A runtime STUN list replaces the built-in list without discarding TURN.
+patch('core/dist/peer.mjs',[
+  ['iceServers: defaultIceServers.concat(turnConfig ?? []),\n\t\t...rtcConfig',
+   '...rtcConfig,\n\t\ticeServers: (rtcConfig?.iceServers ?? defaultIceServers).concat(turnConfig ?? [])']
+]);
+patch('core/dist/utils.mjs',[
+  ['let didOpen = false;', 'let didOpen = false;\n\tlet disposed = false;\n\tlet retryTimer;'],
+  ['const init = () => {\n\t\tisReconnectPending = false;',
+   'const init = () => {\n\t\tif (disposed) return;\n\t\tisReconnectPending = false;'],
+  ['if (isReconnectPending) return;', 'if (disposed || isReconnectPending) return;'],
+  ['setTimeout(init, Math.random() * period);','retryTimer = setTimeout(init, Math.random() * period);'],
+  ['init();\n\treturn client;', 'init();\n\tclient.dispose = () => {\n\t\tdisposed = true;\n\t\tclearTimeout(retryTimer);\n\t\tclient.socket.close();\n\t\tresolveReady(client);\n\t};\n\treturn client;'],
+  ['\t\tkeyOf,\n\t\tscoped,','\t\tdispose: () => {\n\t\t\tfor (const [key, relay] of entries(relays)) {\n\t\t\t\trelay.dispose();\n\t\t\t\tdelete relays[key];\n\t\t\t}\n\t\t},\n\t\tkeyOf,\n\t\tscoped,']
+]);
+patch('core/dist/room.mjs',[
+  ['await leaveAction.send("");','let timer;\n\t\ttry {\n\t\t\tawait Promise.race([leaveAction.send(""), new Promise((resolve) => { timer = setTimeout(resolve, 350); })]);\n\t\t} finally { clearTimeout(timer); }']
+]);
+for(const strategy of ['nostr','torrent']){
+  patch(strategy+'/dist/index.mjs',[
+    ['const getRelaySockets = relayManager.getSockets;','const getRelaySockets = relayManager.getSockets;\nexport const closeRelaySockets = relayManager.dispose;']
+  ]);
+}
 writeFileSync(work+'/entry.mjs',readFileSync('tools/peers/entry.mjs'));
+writeFileSync(work+'/torrent.mjs',"export {joinRoom,selfId,getRelaySockets,closeRelaySockets} from '@trystero-p2p/torrent';\n");
 JS
 "$work/node_modules/.bin/esbuild" "$work/entry.mjs" --bundle --minify --format=esm --outfile=viewer/vendor/trystero.mjs
+"$work/node_modules/.bin/esbuild" "$work/torrent.mjs" --bundle --minify --format=esm --outfile=viewer/vendor/trystero-torrent.mjs
