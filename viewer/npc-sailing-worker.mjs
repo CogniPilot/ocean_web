@@ -1,5 +1,6 @@
 import {loadInstance} from './fmi3/instance.mjs';
 import {readRacerFrame} from './npc-sailing-frame.mjs';
+import {raceBuoyFrameSize} from './regatta.mjs';
 
 import {raceController} from './hobie-race-policies.mjs';
 import {sailContactSlots,readSailContact,sailCollisionRank} from './sail-contact-data.mjs';
@@ -7,7 +8,7 @@ import {sailContactSlots,readSailContact,sailCollisionRank} from './sail-contact
 const models=new Map();
 self.onmessage=async({data})=>{
   try{
-    const {racers,utc,traffic,step,sea,coursePoints,courseGateEnds}=data;
+    const {racers,utc,traffic,step,sea,coursePoints,courseGateEnds,raceInputs,courseFrame}=data;
     const incident=sea?{incidentSea:1,seaTide:sea.tide,seaTile:sea.tile,swellSample:sea.swell}:{incidentSea:0};
     const active=new Set(racers.map(racer=>racer.id));
     for(const [id,entry] of models)if(!active.has(id)){entry.model.close();entry.pilot.close();models.delete(id);}
@@ -15,13 +16,17 @@ self.onmessage=async({data})=>{
     for(const racer of racers){
       self.postMessage({started:racer.id});
       let entry=models.get(racer.id);
+      const expanded=Boolean(raceInputs?.courseBuoyCount);
+      if(entry&&entry.expanded!==expanded){
+        entry.model.close();entry.pilot.close();models.delete(racer.id);entry=undefined;
+      }
       if(!entry){
         const kind=racer.controller??'vmg';
         const pilot=await raceController(kind,racer.weights);
-        const model=await loadInstance('HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
+        const model=await loadInstance(expanded?'race/HobieFleetPilot':'HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
           undefined,courseGateEnds?{courseGateEnds}:{});
         if(model.has('collisionRank'))model.set('collisionRank',sailCollisionRank(racer.id));
-        entry={model,pilot,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
+        entry={model,pilot,expanded,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
       }
       const started=performance.now();
       const {model,pilot,rigSlots}=entry;
@@ -36,6 +41,14 @@ self.onmessage=async({data})=>{
       }
       if(coursePoints){model.set('coursePoints',coursePoints);model.set('externalCourse',1);}
       if(courseGateEnds&&model.has('courseGateEnds'))model.set('courseGateEnds',courseGateEnds);
+      if(model.has('courseBuoyCount')){
+        for(const [key,value] of Object.entries(raceInputs??{}))model.set(key,value);
+        if(courseFrame){
+          model.set('fleetBuoys',courseFrame.subarray(0,raceBuoyFrameSize));
+          model.set('fleetCommittee',courseFrame.subarray(raceBuoyFrameSize));
+        }
+        model.set('useFleetCourse',Number(Boolean(courseFrame)));
+      }
       model.set('traffic',nearby);model.set('trafficTilt',attitude);
       rigSlots?.write(model,'traffic');
       model.set('raceStart',racer.raceStart);

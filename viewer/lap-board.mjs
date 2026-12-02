@@ -138,7 +138,7 @@ export function controlledRace(create){
     generation++;model?.close();model=undefined;pending=undefined;previous=undefined;key=undefined;nextAttempt=0;
   }
   return {reset,get generation(){return generation;},
-    sample(id,position,time,utc,start,course,trajectoryTime=time,gateEnds){
+    sample(id,position,time,utc,start,course,trajectoryTime=time,gateEnds,courseState){
       if(!position||!Number.isFinite(position[0])||!Number.isFinite(position[1])||!Number.isFinite(time)||!Number.isFinite(utc)){
         if(key!==undefined)reset();return;
       }
@@ -151,7 +151,7 @@ export function controlledRace(create){
           const ticket=generation;
           previous={time,trajectoryTime,east,north};
           const gate=gateEnds?{courseGateEnds:gateEnds()}:{};
-          pending=create({east,north,utc,raceStart:start,coursePoints:course()},gate).then(loaded=>{
+          pending=create({east,north,utc,raceStart:start,coursePoints:course(),...courseState?.()},gate).then(loaded=>{
             if(generation!==ticket){loaded.close();return;}
             model=loaded;pending=undefined;
           }).catch(error=>{
@@ -165,6 +165,7 @@ export function controlledRace(create){
         model.set('east',east);model.set('north',north);model.set('utc',utc);
         model.set('raceStart',start);model.set('coursePoints',course());
         if(gateEnds&&model.has('courseGateEnds'))model.set('courseGateEnds',gateEnds());
+        if(courseState)for(const [name,value] of Object.entries(courseState()))model.set(name,value);
         model.advance(Math.min(dt,.1));previous={time,trajectoryTime,east,north};
       }
       return model;
@@ -176,7 +177,10 @@ export function lapLeaderboard(hull,roomName,panel,signal){
   let storage;
   try{storage=window.localStorage;}catch{}
   const details=panel.querySelector('#bestLaps');
-  const personal=new Map(boards.map(kind=>[kind,lapTable(storage,'personal',kind)]));
+  let courseScope='';
+  const scope=(base,kind)=>!courseScope||feeding(kind)?base:base+'/course/'+courseScope;
+  const personalTables=()=>new Map(boards.map(kind=>[kind,lapTable(storage,scope('personal',kind),kind)]));
+  let personal=personalTables();
   const epochKey=name=>'ocean.laps.epoch.v1.'+encodeURIComponent(name);
   function storedEpoch(name){
     let epoch;
@@ -184,7 +188,7 @@ export function lapLeaderboard(hull,roomName,panel,signal){
     return Number.isSafeInteger(epoch)&&epoch>0?epoch:0;
   }
   const roomTables=(name,epoch)=>new Map(boards.map(kind=>[
-    kind,lapTable(storage,epoch?'room-reset/'+epoch+'/'+name:'room/'+name,kind)]));
+    kind,lapTable(storage,scope(epoch?'room-reset/'+epoch+'/'+name:'room/'+name,kind),kind)]));
   let roomEpoch=storedEpoch(roomName),room=roomTables(roomName,roomEpoch);
   let channel;
   let acceptPeer,host;
@@ -243,7 +247,7 @@ export function lapLeaderboard(hull,roomName,panel,signal){
     if(!channel)return;
     for(const [boat,table] of room){
       const rows=table.rows;
-      if(rows.length)channel.send({boat,rows,epoch:roomEpoch},target?{target}:undefined).catch(()=>{});
+      if(rows.length)channel.send({boat,rows,epoch:roomEpoch,course:courseScope||undefined},target?{target}:undefined).catch(()=>{});
     }
   }
   const requests=new Map();
@@ -254,7 +258,7 @@ export function lapLeaderboard(hull,roomName,panel,signal){
     channel=action;acceptPeer=hasPeer;host=roomHost;
     if(!action)clear.hidden=true;
     if(action)action.onMessage=(packet,{peerId})=>{
-      if(channel!==action||!acceptPeer(peerId)||(packet?.epoch??0)!==roomEpoch)return;
+      if(channel!==action||!acceptPeer(peerId)||(packet?.epoch??0)!==roomEpoch||(packet?.course??'')!==courseScope)return;
       if(packet?.request===true&&host()){
         const now=performance.now();
         if(now-(requests.get(peerId)??-Infinity)<1000)return;
@@ -272,7 +276,7 @@ export function lapLeaderboard(hull,roomName,panel,signal){
     try{storage?.setItem(epochKey(roomName),String(epoch));}catch{}
     room=roomTables(roomName,roomEpoch);
     render();
-    if(owner)channel.send({request:true,epoch},{target:owner}).catch(()=>{});
+    if(owner)channel.send({request:true,epoch,course:courseScope||undefined},{target:owner}).catch(()=>{});
   }
   function observe(stage,seconds,captain,eligible=true,policyName){
     const entered=stage===5&&!finished.has(hull);
@@ -309,6 +313,13 @@ export function lapLeaderboard(hull,roomName,panel,signal){
   },{signal});
   render();
   return {connect,send,observe,observeNpc,setRoomEpoch,get roomEpoch(){return channel?roomEpoch:0;},
+    setCourse(id){
+      if(id===courseScope)return;
+      courseScope=id;
+      personal=personalTables();room=roomTables(roomName,roomEpoch);
+      finished.clear();
+      render();send();
+    },
     setClearHandler(handler){
       clear.hidden=!handler;
       clear.onclick=handler?()=>{

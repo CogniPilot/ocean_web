@@ -1,4 +1,7 @@
 partial model RegattaBase "Five-minute fleet starts and an equilateral triangular course"
+  final parameter Integer buoyCapacity=8,legCapacity=32;
+  input Real courseBuoyCount=0,courseLayout[buoyCapacity+1,2]=zeros(buoyCapacity+1,2);
+  input Real courseLength=0,courseRoute[legCapacity,3]=zeros(legCapacity,3),courseFinish[2]={1,buoyCapacity+1};
   input Real utc "Unix seconds from the browser clock";
   input Real finishAllowed=1 "Zero while the racer owes a turn penalty";
   input Real raceStart=0 "UTC of a host-scheduled start, zero for the regular UTC cycle";
@@ -37,18 +40,19 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   discrete Real water[4](each start=0,each fixed=true),priorWater[4](each start=0,each fixed=true);
   discrete Real stamp(start=0,fixed=true);
   Real fraction;
-  output Real markPose[3,3] "Heave, east-axis roll and bow-up pitch for each pyramid";
-  Real buoySpeed[3,3](each start=0,each fixed=true),buoyState[3,3](each start=0,each fixed=true);
+  output Real markPose[buoyCapacity,3] "Heave, east-axis roll and bow-up pitch for each pyramid";
+  Real buoySpeed[buoyCapacity,3](each start=0,each fixed=true),buoyState[buoyCapacity,3](each start=0,each fixed=true);
   final parameter Real bx[3]={0,.55,-.55},by[3]={.6351,-.31755,-.31755};
   parameter Real pyramidHeight=1.75,pyramidArea=3*sqrt(3.0)*1.34^2/4,pyramidDraft=.10;
   final parameter Real pyramidMass=1025*pyramidArea*pyramidHeight/3*(1-(1-pyramidDraft/pyramidHeight)^3);
   parameter Real ballastDepth(unit="m")=.20 "Assumed vertical separation between buoyancy and ballast centers";
   parameter Real markRollDamping(unit="N.m.s")=50 "Effective rotational drag including entrained water";
-  discrete Real buoyWater[3,3](each start=0,each fixed=true),lastBuoyWater[3,3](each start=0,each fixed=true);
-  Real buoyEast[3],buoyNorth[3],depthAt[3,3],buoyLift[3,3],buoyV[3,3];
+  discrete Real buoyWater[buoyCapacity,3](each start=0,each fixed=true),lastBuoyWater[buoyCapacity,3](each start=0,each fixed=true);
+  output Real buoyEast[buoyCapacity],buoyNorth[buoyCapacity],activeBuoys;
+  Real depthAt[buoyCapacity,3],buoyLift[buoyCapacity,3],buoyV[buoyCapacity,3];
   input Real racerState[11](each start=0) "Enabled, yaw, roll, pitch, elevation, EN velocity, yaw rate, vertical speed and roll/pitch rates";
   input Real hullStations[7],hullWidths[7],hullOffset;
-  discrete output Real markWrench[3,12](each start=0,each fixed=true) "Paired contact forces and moments in ENU";
+  discrete output Real markWrench[buoyCapacity,12](each start=0,each fixed=true) "Paired contact forces and moments in ENU";
   output Real racerLoad[6] "Total ENU contact load on the racer";
   input Real mooringWind[2]=zeros(2),mooringCurrent[2]=zeros(2) "Harbor wind and surface current EN, m/s";
   final parameter Real laidE[4]={gateEast-rightE*lineLength/2,gateEast+legLength*upE,
@@ -59,18 +63,19 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   final parameter Real bowLead=3.06,bowHeight=1.06;
   final parameter Real anchorE[4]=laidE+upE*anchorReach,anchorN[4]=laidN+upN*anchorReach;
   final parameter Real anchorBed[4]={Shore.seabed(anchorE[i],anchorN[i]) for i in 1:4};
-  final parameter Real rode[4]={sqrt((anchorReach[i]-(if i==4 then bowLead else 0))^2+
+  final parameter Real defaultRode[4]={sqrt((anchorReach[i]-(if i==4 then bowLead else 0))^2+
     ((if i==4 then bowHeight else -pyramidDraft)-anchorBed[i])^2)+(if i==4 then .45 else .25) for i in 1:4}
     "Paid-out line measured between the seabed and fairlead with initial slack [m]";
   Real launchOffset[2](each start=0,each fixed=true),launchVelocity[2](each start=0,each fixed=true);
   Real yawOffset(start=0,fixed=true),yawRate(start=0,fixed=true),yaw,fore[2],port[2],bowArm[3],bowVelocity[3];
   Real launchWind[2],launchFlow[2],windForce[2],flowForce[2];
-  Real lineForce[4,3],markAir[3,2],markFlow[3,2];
-  output Real mooringTension[4],anchorPosition[4,3],fairlead[4,3];
+  Real lineForce[buoyCapacity+1,3],markAir[buoyCapacity,2],markFlow[buoyCapacity,2];
+  output Real mooringTension[buoyCapacity+1],anchorPosition[buoyCapacity+1,3],fairlead[buoyCapacity+1,3],rode[buoyCapacity+1];
+  Real laid[buoyCapacity+1,2],anchorDistance[buoyCapacity+1];
   Real gateCenter[2],lineRight[2],lineUp[2],span;
   input Real externalCourse=0;
   input Real useFleetCourse=0;
-  input Real fleetBuoys[3,10]=zeros(3,10)
+  input Real fleetBuoys[buoyCapacity,10]=zeros(buoyCapacity,10)
     "Host buoy east, north, heave, roll, pitch, and their rates";
   input Real fleetCommittee[12]=zeros(12) "Host committee deck pose and twist";
   input Real coursePoints[4,2]=zeros(4,2) "Live body centers from the course simulation";
@@ -79,7 +84,7 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   output Real startGateEnds[2,2] "Horizontal projections of the pin apex and the committee flagstaff head, in ENU";
   Real gateVector[2],pinSightArm[3],committeeSightArm[3];
   Boolean hasExternalGate;
-  Real markOffset[3,2](each start=0,each fixed=true),markVelocity[3,2](each start=0,each fixed=true);
+  Real markOffset[buoyCapacity,2](each start=0,each fixed=true),markVelocity[buoyCapacity,2](each start=0,each fixed=true);
   function rodeLoad "Tension-only elastic rode with axial damping"
     input Real lead[3],velocity[3],length,stiffness,damping;
     output Real force[3];
@@ -189,14 +194,14 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
       end for;
     end if;
   end markContact;
-  function markContacts "Sample the three moored marks on the same collision clock"
+  function markContacts "Sample moored marks on the same collision clock"
     input Real east,north,state[11],stations[7],widths[7],offset;
-    input Real markE[3],markN[3],pose[3,3],velXY[3,2],rates[3,3];
-    output Real wrenches[3,12];
+    input Real markE[:],markN[size(markE,1)],pose[size(markE,1),3],velXY[size(markE,1),2],rates[size(markE,1),3],count;
+    output Real wrenches[size(markE,1),12];
   algorithm
-    wrenches:=zeros(3,12);
-    for b in 1:3 loop
-      if state[1]>.5 and (east-markE[b])^2+(north-markN[b])^2<25 then
+    wrenches:=zeros(size(markE,1),12);
+    for b in 1:size(markE,1) loop
+      if b<=count and state[1]>.5 and (east-markE[b])^2+(north-markN[b])^2<25 then
         wrenches[b,:]:=markContact({east-markE[b],north-markN[b],state[5]-pose[b,1]},
           state,stations,widths,offset,pose[b,2],pose[b,3],
           {velXY[b,1],velXY[b,2],rates[b,1]},rates[b,2:3]);
@@ -246,6 +251,85 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
       crossedGate:=distance>.70 and distance<=limit;
     end if;
   end passedToPort;
+  function coursePoint "Position of a buoy or the committee deck"
+    input Real points[:,:],index;
+    output Real point[2];
+  algorithm
+    point:=points[min(size(points,1),max(1,integer(index))),:];
+  end coursePoint;
+  function legGeometry
+    input Real points[:,:],leg[3];
+    output Real point[2];
+  algorithm
+    point:=coursePoint(points,leg[2]);
+    if leg[1]==2 then point:=.5*(point+coursePoint(points,leg[3]));end if;
+  end legGeometry;
+  function legDirection
+    input Real position[2],mark[2],incoming[2],outgoing[2],side;
+    output Real approach[2],exit[2],gate[2];
+  protected
+    Real away[2],tangent[2],entryLine[2],nextLine[2],relative[2];
+  algorithm
+    entryLine:=mark-incoming;nextLine:=mark-outgoing;
+    away:=entryLine/max(.01,sqrt(entryLine*entryLine))+nextLine/max(.01,sqrt(nextLine*nextLine));
+    if away*away<1e-4 then away:=side*{entryLine[2],-entryLine[1]};end if;
+    away:=away/max(.01,sqrt(away*away));
+    tangent:=side*{-away[2],away[1]};relative:=position-mark;
+    approach:=mark+12*away-11*tangent;exit:=mark+12*away+11*tangent;
+    gate:={relative*away,relative*tangent};
+  end legDirection;
+  function routeCrossing
+    input Real prior[2],position[2],points[:,:],leg[3],before[2],after[2],radius;
+    input Boolean active;
+    output Boolean crossed;
+  protected
+    Real left[2],right[2],direction[2],normal[2],oldSide,newSide,portion,intersection[2],delta[2],
+      unusedEntry[2],unusedExit[2],oldGate[2],newGate[2];
+  algorithm
+    crossed:=false;
+    if not active then return;end if;
+    left:=coursePoint(points,leg[2]);
+    if leg[1]==2 then
+      right:=coursePoint(points,leg[3]);direction:=right-left;
+      normal:={-direction[2],direction[1]};
+      oldSide:=(prior-left)*normal;newSide:=(position-left)*normal;
+      if oldSide<=0 and newSide>0 then
+        portion:=-oldSide/(newSide-oldSide);
+        intersection:=prior+portion*(position-prior);
+        delta:=intersection-left;
+        crossed:=delta*direction>=0 and delta*direction<=direction*direction;
+      end if;
+    else
+      (unusedEntry,unusedExit,oldGate):=legDirection(prior,left,before,after,leg[1]);
+      (unusedEntry,unusedExit,newGate):=legDirection(position,left,before,after,leg[1]);
+      if oldGate[2]<=0 and newGate[2]>0 then
+        portion:=-oldGate[2]/(newGate[2]-oldGate[2]);
+        crossed:=oldGate[1]+portion*(newGate[1]-oldGate[1])>.70 and oldGate[1]+portion*(newGate[1]-oldGate[1])<=radius;
+      end if;
+    end if;
+  end routeCrossing;
+  function routeGeometry
+    input Real position[2],points[:,:],route[:,:],length,leg,start[2],finish[2];
+    output Real target[2],entry[2],exit[2],gate[2];
+  protected
+    Integer k,n;
+    Real current[3],before[2],after[2],gateVector[2];
+  algorithm
+    target:=zeros(2);entry:=zeros(2);exit:=zeros(2);gate:=zeros(2);
+    if length<1 then return;end if;
+    n:=size(route,1);k:=min(n,max(1,integer(leg)));
+    current:=route[k,:];
+    target:=legGeometry(points,current);
+    if current[1]>1.5 then
+      gateVector:=coursePoint(points,current[3])-coursePoint(points,current[2]);
+      entry:=target+15*{-gateVector[2],gateVector[1]}/max(.01,sqrt(gateVector*gateVector));
+      exit:=entry;
+    else
+      before:=if k<=1 then start else legGeometry(points,route[k-1,:]);
+      after:=if k>=length then finish else legGeometry(points,route[min(n,k+1),:]);
+      (entry,exit,gate):=legDirection(position,target,before,after,current[1]);
+    end if;
+  end routeGeometry;
   function nearHullElevation "Sample the bound wake in the same coordinates as the water surface"
     input Real sources[14,6],pose[4],velocity[2],point[2];
     output Real elevation;
@@ -261,6 +345,12 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   discrete output Integer stage(start=0,fixed=true) "0 prestart, 1 start open, 2/3 marks, 4 finish, 5 finished";
   discrete Boolean roundingReady(start=false,fixed=true);
   Real markApproach[2],markDeparture[2],markPosition[2];
+  discrete output Integer courseLeg(start=1,fixed=true);
+  output Real finishGateEnds[2,2],finishCenter[2],finishUp[2],courseActiveTarget[2];
+  Real points[buoyCapacity+1,2],legTarget[2],routeApproach[2],routeExit[2],routePosition[2];
+  Real finishVector[2],finishSpan,finishAcross,finishAlong;
+  discrete Real lastFinishAcross(start=0,fixed=true),lastFinishAlong(start=0,fixed=true);
+  discrete Boolean legCross(start=false,fixed=true);
   discrete output Real elapsed(start=0,fixed=true);
   discrete output Real lapTime(start=0,fixed=true) "Time from the boat crossing the start until it crosses the finish";
   discrete output Real earlyStart(start=0,fixed=true) "One when the whole hull must return to the prestart side";
@@ -276,15 +366,22 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   Real fleetHeat;
   discrete Real startFraction,finishFraction,startedUtc,finishedUtc,lastSchedule(start=0,fixed=true);
   discrete Boolean startCross,finishCross,scheduleChanged;
-  Real mooringPoint[4,3],localDeck[12],localBuoyEast[3],localBuoyNorth[3];
+  Real mooringPoint[buoyCapacity+1,3],localDeck[12],localBuoyEast[buoyCapacity],localBuoyNorth[buoyCapacity];
+  Real activeMark[buoyCapacity];
 equation
+  activeBuoys=if (courseBuoyCount>0.5) then courseBuoyCount else 3;
+  for b in 1:buoyCapacity loop
+    activeMark[b]=if noEvent(b<=activeBuoys) then 1 else 0;
+    laid[b,:]=if (courseBuoyCount>0.5) then courseLayout[b,:] else {laidE[min(b,3)],laidN[min(b,3)]};
+  end for;
+  laid[buoyCapacity+1,:]=if (courseBuoyCount>0.5) then courseLayout[buoyCapacity+1,:] else {laidE[4],laidN[4]};
   committeeEast=deckState[1];
   committeeNorth=deckState[2];
   launchPose={deckState[3],deckState[5],deckState[6]};
   yaw=windBearing+3.141592653589793+yawOffset;
   fore={cos(yaw),sin(yaw)};port={-fore[2],fore[1]};
-  localDeck={if externalCourse>.5 then coursePoints[4,1] else laidE[4]+launchOffset[1],
-    if externalCourse>.5 then coursePoints[4,2] else laidN[4]+launchOffset[2],heave,yaw,roll,pitch,launchVelocity[1],launchVelocity[2],
+  localDeck={if externalCourse>.5 then coursePoints[4,1] else laid[buoyCapacity+1,1]+launchOffset[1],
+    if externalCourse>.5 then coursePoints[4,2] else laid[buoyCapacity+1,2]+launchOffset[2],heave,yaw,roll,pitch,launchVelocity[1],launchVelocity[2],
     heaveRate,fore[1]*cos(pitch)*rollRate+fore[2]*pitchRate,fore[2]*cos(pitch)*rollRate-fore[1]*pitchRate,
     yawRate+sin(pitch)*rollRate};
   deckState=(useFleetCourse*(fleetCommittee)+(1-useFleetCourse)*(localDeck));
@@ -292,9 +389,9 @@ equation
   bowVelocity=cat(1,launchVelocity,{heaveRate})+cross(localDeck[10:12],bowArm);
   // Secondary scorers may receive EN positions from another course. Keep the
   // physical line attached to its own integrated body in either mode.
-  mooringPoint[4,:]={laidE[4]+launchOffset[1],laidN[4]+launchOffset[2],heave}+bowArm;
-  fairlead[4,:]=(useFleetCourse*(fleetCommittee[1:3]+
-    transpose(hullAxes(fleetCommittee[4],fleetCommittee[5],-fleetCommittee[6]))*{bowLead,0,bowHeight})+(1-useFleetCourse)*(mooringPoint[4,:]));
+  mooringPoint[buoyCapacity+1,:]={laid[buoyCapacity+1,1]+launchOffset[1],laid[buoyCapacity+1,2]+launchOffset[2],heave}+bowArm;
+  fairlead[buoyCapacity+1,:]=(useFleetCourse*(fleetCommittee[1:3]+
+    transpose(hullAxes(fleetCommittee[4],fleetCommittee[5],-fleetCommittee[6]))*{bowLead,0,bowHeight})+(1-useFleetCourse)*(mooringPoint[buoyCapacity+1,:]));
   launchWind=mooringWind-launchVelocity;
   launchFlow=mooringCurrent-launchVelocity;
   // Projected windage and underwater drag areas along and abeam. The bow
@@ -302,17 +399,24 @@ equation
   windForce=.6125*sqrt(launchWind*launchWind)*(2.1*(launchWind*fore)*fore+5.2*(launchWind*port)*port);
   flowForce=512.5*sqrt(launchFlow*launchFlow)*(.26*(launchFlow*fore)*fore+1.45*(launchFlow*port)*port);
   der(launchOffset)=launchVelocity;
-  (launchMass*1.35)*der(launchVelocity)=windForce+flowForce+lineForce[4,1:2]+landingReaction[1:2];
+  (launchMass*1.35)*der(launchVelocity)=windForce+flowForce+lineForce[buoyCapacity+1,1:2]+landingReaction[1:2];
   der(yawOffset)=yawRate;
-  4300*der(yawRate)=bowArm[1]*lineForce[4,2]-bowArm[2]*lineForce[4,1]+landingReaction[6]
+  4300*der(yawRate)=bowArm[1]*lineForce[buoyCapacity+1,2]-bowArm[2]*lineForce[buoyCapacity+1,1]+landingReaction[6]
     -(.42*(windForce*port)+.55*(flowForce*port))-(280+1200*abs(yawRate))*yawRate;
-  for i in 1:4 loop
-    anchorPosition[i,:]={anchorE[i],anchorN[i],anchorBed[i]};
+  for i in 1:buoyCapacity+1 loop
+    anchorDistance[i]=anchorReach[if i==buoyCapacity+1 then 4 else min(i,3)];
+    anchorPosition[i,1:2]=laid[i,:]+anchorDistance[i]*{upE,upN};
+    anchorPosition[i,3]=if (courseBuoyCount>0.5) then Shore.seabed(anchorPosition[i,1],anchorPosition[i,2])
+      else anchorBed[if i==buoyCapacity+1 then 4 else min(i,3)];
+    rode[i]=if (courseBuoyCount>0.5) then sqrt((anchorDistance[i]-(if i==buoyCapacity+1 then bowLead else 0))^2+
+      ((if i==buoyCapacity+1 then bowHeight else -pyramidDraft)-anchorPosition[i,3])^2)+
+      (if i==buoyCapacity+1 then .45 else .25) else defaultRode[if i==buoyCapacity+1 then 4 else min(i,3)];
     (lineForce[i,:],mooringTension[i])=rodeLoad(mooringPoint[i,:]-anchorPosition[i,:],
-      if i==4 then bowVelocity else {markVelocity[min(i,3),1],markVelocity[min(i,3),2],buoySpeed[min(i,3),1]},
-      rode[i],if i==4 then 4200 else 1300,if i==4 then 440 else 95);
+      if i==buoyCapacity+1 then bowVelocity else {markVelocity[min(i,buoyCapacity),1],markVelocity[min(i,buoyCapacity),2],buoySpeed[min(i,buoyCapacity),1]},
+      rode[i],if i==buoyCapacity+1 then 4200 else 1300,if i==buoyCapacity+1 then 440 else 95);
   end for;
-  buoyEast={pinEast,markEast[1],markEast[2]};buoyNorth={pinNorth,markNorth[1],markNorth[2]};
+  buoyEast=useFleetCourse*fleetBuoys[:,1]+(1-useFleetCourse)*localBuoyEast;
+  buoyNorth=useFleetCourse*fleetBuoys[:,2]+(1-useFleetCourse)*localBuoyNorth;
   markPose=(useFleetCourse*(fleetBuoys[:,3:5])+(1-useFleetCourse)*(buoyState));
   racerLoad={sum(markWrench[:,k]) for k in 1:6};
   // Contact shares the existing 20 Hz race clock and is held through the
@@ -321,18 +425,18 @@ equation
     markWrench=markContacts(east,north,racerState,hullStations,hullWidths,hullOffset,
       buoyEast,buoyNorth,markPose,
       (useFleetCourse*(fleetBuoys[:,6:7])+(1-useFleetCourse)*(markVelocity)),
-      (useFleetCourse*(fleetBuoys[:,8:10])+(1-useFleetCourse)*(buoySpeed)));
+      (useFleetCourse*(fleetBuoys[:,8:10])+(1-useFleetCourse)*(buoySpeed)),activeBuoys);
   end when;
-  for b in 1:3 loop
-    mooringPoint[b,:]={laidE[b]+markOffset[b,1],laidN[b]+markOffset[b,2],buoyState[b,1]-pyramidDraft};
+  for b in 1:buoyCapacity loop
+    mooringPoint[b,:]={laid[b,1]+markOffset[b,1],laid[b,2]+markOffset[b,2],buoyState[b,1]-pyramidDraft};
     fairlead[b,:]=(useFleetCourse*({buoyEast[b],buoyNorth[b],markPose[b,1]-pyramidDraft})+(1-useFleetCourse)*(mooringPoint[b,:]));
     markAir[b,:]=mooringWind-markVelocity[b,:];
     markFlow[b,:]=mooringCurrent-markVelocity[b,:];
-    der(markOffset[b,:])=markVelocity[b,:];
-    (1.5*pyramidMass)*der(markVelocity[b,:])=markWrench[b,7:8]+lineForce[b,1:2]
+    der(markOffset[b,:])=activeMark[b]*markVelocity[b,:];
+    (1.5*pyramidMass)*der(markVelocity[b,:])=activeMark[b]*(markWrench[b,7:8]+lineForce[b,1:2]
       +1.03*sqrt(markAir[b,:]*markAir[b,:])*markAir[b,:]
-      +(22+138*sqrt(markFlow[b,:]*markFlow[b,:]))*markFlow[b,:];
-    der(buoyState[b,:])=buoySpeed[b,:];
+      +(22+138*sqrt(markFlow[b,:]*markFlow[b,:]))*markFlow[b,:]);
+    der(buoyState[b,:])=activeMark[b]*buoySpeed[b,:];
     for j in 1:3 loop
       depthAt[b,j]=max(0,min(pyramidHeight,pyramidDraft+(1-fraction)*lastBuoyWater[b,j]+fraction*buoyWater[b,j]
         -buoyState[b,1]-by[j]*sin(buoyState[b,2])-bx[j]*sin(buoyState[b,3])));
@@ -340,9 +444,9 @@ equation
       buoyLift[b,j]=if depthAt[b,j]>0 then max(0,1025*9.80665*pyramidArea*pyramidHeight/9*
         (1-(1-depthAt[b,j]/pyramidHeight)^3)+120*((buoyWater[b,j]-lastBuoyWater[b,j])/.1-buoyV[b,j])) else 0;
     end for;
-    pyramidMass*der(buoySpeed[b,1])=sum(buoyLift[b,:])-pyramidMass*9.80665+markWrench[b,9]+lineForce[b,3];
-    (.40*pyramidMass)*der(buoySpeed[b,2])=cos(buoyState[b,3])*markWrench[b,10]+sin(buoyState[b,3])*markWrench[b,12]+cos(buoyState[b,2])*(by*buoyLift[b,:])-pyramidMass*9.80665*ballastDepth*sin(buoyState[b,2])-markRollDamping*buoySpeed[b,2];
-    (.40*pyramidMass)*der(buoySpeed[b,3])=-markWrench[b,11]+cos(buoyState[b,3])*(bx*buoyLift[b,:])-pyramidMass*9.80665*ballastDepth*sin(buoyState[b,3])-markRollDamping*buoySpeed[b,3];
+    pyramidMass*der(buoySpeed[b,1])=activeMark[b]*(sum(buoyLift[b,:])-pyramidMass*9.80665+markWrench[b,9]+lineForce[b,3]);
+    (.40*pyramidMass)*der(buoySpeed[b,2])=activeMark[b]*(cos(buoyState[b,3])*markWrench[b,10]+sin(buoyState[b,3])*markWrench[b,12]+cos(buoyState[b,2])*(by*buoyLift[b,:])-pyramidMass*9.80665*ballastDepth*sin(buoyState[b,2])-markRollDamping*buoySpeed[b,2]);
+    (.40*pyramidMass)*der(buoySpeed[b,3])=activeMark[b]*(-markWrench[b,11]+cos(buoyState[b,3])*(bx*buoyLift[b,:])-pyramidMass*9.80665*ballastDepth*sin(buoyState[b,3])-markRollDamping*buoySpeed[b,3]);
   end for;
   der(heave)=heaveRate; der(roll)=rollRate; der(pitch)=pitchRate;
   fraction=min(1,max(0,(time-stamp)/.1));
@@ -356,9 +460,9 @@ equation
     lift[k]=if immersion[k]>0 then max(0,1025*9.80665*waterplaneArea/4*min(.78,immersion[k])
       +1400*((water[k]-priorWater[k])/.1-stationRate[k])) else 0;
   end for;
-  launchMass*der(heaveRate)=landingReaction[3]+lineForce[4,3]+sum(lift)-launchMass*9.80665;
-  rollInertia*der(rollRate)=fore[1]*landingReaction[4]+fore[2]*landingReaction[5]-bowArm[3]*(lineForce[4,1:2]*port)+cos(roll)*cos(pitch)*(stationY*lift);
-  pitchInertia*der(pitchRate)=fore[2]*landingReaction[4]-fore[1]*landingReaction[5]+(bowArm[1:2]*fore)*lineForce[4,3]-bowArm[3]*(lineForce[4,1:2]*fore)+cos(pitch)*(stationX*lift)-sin(roll)*sin(pitch)*(stationY*lift);
+  launchMass*der(heaveRate)=landingReaction[3]+lineForce[buoyCapacity+1,3]+sum(lift)-launchMass*9.80665;
+  rollInertia*der(rollRate)=fore[1]*landingReaction[4]+fore[2]*landingReaction[5]-bowArm[3]*(lineForce[buoyCapacity+1,1:2]*port)+cos(roll)*cos(pitch)*(stationY*lift);
+  pitchInertia*der(pitchRate)=fore[2]*landingReaction[4]-fore[1]*landingReaction[5]+(bowArm[1:2]*fore)*lineForce[buoyCapacity+1,3]-bowArm[3]*(lineForce[buoyCapacity+1,1:2]*fore)+cos(pitch)*(stationX*lift)-sin(roll)*sin(pitch)*(stationY*lift);
   when sample(0,.1) then
     for k in 1:4 loop
       water[k]=tide+elevationAt(backgroundTile,stationE[k],stationN[k],64)
@@ -366,9 +470,9 @@ equation
         +nearHullElevation(bowSources,bowFrame,bowSpeed,{stationE[k],stationN[k]})
         +swellHeight*sin(swellK*(stationE[k]*cos(swellBearing)+stationN[k]*sin(swellBearing))-swellOmega*(time+seaClockOffset));
     end for;
-    for b in 1:3 loop
+    for b in 1:buoyCapacity loop
       for j in 1:3 loop
-        buoyWater[b,j]=tide+elevationAt(backgroundTile,localBuoyEast[b]+bx[j],localBuoyNorth[b]+by[j],64)
+        buoyWater[b,j]=if b>activeBuoys then 0 else tide+elevationAt(backgroundTile,localBuoyEast[b]+bx[j],localBuoyNorth[b]+by[j],64)
           +localWaveElevation(wakeTile,hullWaveTile,{localBuoyEast[b]+bx[j],localBuoyNorth[b]+by[j]},{driftEast,driftNorth},{east,north},64)
           +nearHullElevation(bowSources,bowFrame,bowSpeed,{localBuoyEast[b]+bx[j],localBuoyNorth[b]+by[j]})
           +swellHeight*sin(swellK*((localBuoyEast[b]+bx[j])*cos(swellBearing)+(localBuoyNorth[b]+by[j])*sin(swellBearing))-swellOmega*(time+seaClockOffset));
@@ -378,12 +482,12 @@ equation
     priorWater=if initial() then water else pre(water);
     stamp=time;
   end when;
-  localBuoyEast=if externalCourse>.5 then coursePoints[1:3,1] else laidE[1:3]+markOffset[:,1];
-  localBuoyNorth=if externalCourse>.5 then coursePoints[1:3,2] else laidN[1:3]+markOffset[:,2];
-  pinEast=(useFleetCourse*(fleetBuoys[1,1])+(1-useFleetCourse)*(localBuoyEast[1]));
-  pinNorth=(useFleetCourse*(fleetBuoys[1,2])+(1-useFleetCourse)*(localBuoyNorth[1]));
-  markEast=(useFleetCourse*(fleetBuoys[2:3,1])+(1-useFleetCourse)*(localBuoyEast[2:3]));
-  markNorth=(useFleetCourse*(fleetBuoys[2:3,2])+(1-useFleetCourse)*(localBuoyNorth[2:3]));
+  for b in 1:buoyCapacity loop
+    localBuoyEast[b]=if externalCourse>.5 and b<=3 then coursePoints[min(b,3),1] else laid[b,1]+markOffset[b,1];
+    localBuoyNorth[b]=if externalCourse>.5 and b<=3 then coursePoints[min(b,3),2] else laid[b,2]+markOffset[b,2];
+  end for;
+  pinEast=buoyEast[1];pinNorth=buoyNorth[1];
+  markEast=buoyEast[2:3];markNorth=buoyNorth[2:3];
   // A sighting point moves horizontally as its hull pitches or rolls.
   pinSightArm=transpose(hullAxes(0,markPose[1,2],-markPose[1,3]))*{0,0,pyramidHeight-pyramidDraft};
   committeeSightArm=transpose(hullAxes(deckState[4],deckState[5],-deckState[6]))*{committeeMastX,0,committeeMastTop};
@@ -396,6 +500,22 @@ equation
   gateCenter=.5*(startGateEnds[1,:]+startGateEnds[2,:]);
   gateVector=startGateEnds[2,:]-startGateEnds[1,:];
   span=max(.01,sqrt(gateVector*gateVector));
+  points[1:buoyCapacity,1]=buoyEast;
+  points[1:buoyCapacity,2]=buoyNorth;
+  points[buoyCapacity+1,:]=deckState[1:2];
+  finishGateEnds[1,:]=if (courseBuoyCount>0.5) then coursePoint(points,courseFinish[1]) else startGateEnds[2,:];
+  finishGateEnds[2,:]=if (courseBuoyCount>0.5) then coursePoint(points,courseFinish[2]) else startGateEnds[1,:];
+  finishCenter=if courseBuoyCount>.5 then .5*(finishGateEnds[1,:]+finishGateEnds[2,:]) else gateCenter;
+  finishVector=finishGateEnds[2,:]-finishGateEnds[1,:];
+  finishSpan=if courseBuoyCount>.5 then max(.01,sqrt(finishVector*finishVector)) else span;
+  finishUp=if courseBuoyCount>.5 then {finishVector[2],-finishVector[1]}/finishSpan else lineUp;
+  finishAcross=if courseBuoyCount>.5 then ({east,north}-finishCenter)*finishVector/(finishSpan*finishSpan) else -across;
+  finishAlong=if courseBuoyCount>.5 then ({east,north}-finishCenter)*finishUp+(if racerState[1]>.5 then
+    min({hullStations[i]*(axes[1,1:2]*finishUp)-(hullOffset+hullWidths[i])*abs(axes[2,1:2]*finishUp) for i in 1:7}) else 0)
+    else sternAlong;
+  (legTarget,routeApproach,routeExit,routePosition)=routeGeometry({east,north},points,courseRoute,courseLength,courseLeg,gateCenter,finishCenter);
+  courseActiveTarget=if (courseBuoyCount>0.5) then legTarget else
+    if stage==2 then {markEast[1],markNorth[1]} else {markEast[2],markNorth[2]};
   lineRight=gateVector/span;
   lineUp={-lineRight[2],lineRight[1]};
   along=({east,north}-gateCenter)*lineUp;
@@ -411,7 +531,10 @@ equation
     if stage==2 then {markEast[1],markNorth[1]} else {markEast[2],markNorth[2]},
     if stage==2 then gateCenter else {markEast[1],markNorth[1]},
     if stage==2 then {markEast[2],markNorth[2]} else gateCenter);
-  pilotTarget=if stage==2 or stage==3 then (if roundingReady then markDeparture else markApproach)
+  pilotTarget=if courseBuoyCount>.5 and stage==2 then
+      (if roundingReady then routeExit else routeApproach)
+    elseif (courseBuoyCount>0.5) and stage==4 then finishCenter+(if finishAlong<0 and abs(finishAcross)>.4 then 15 else -14)*finishUp
+    elseif stage==2 or stage==3 then (if roundingReady then markDeparture else markApproach)
     else gateCenter+lineUp*(if stage==1 and earlyStart<.5 then 14
       elseif stage==4 and along<0 and abs(across)>.4 then 15 else -14);
   fleetHeat=raceStart+floor((utc-raceStart)/300)*300;
@@ -422,22 +545,31 @@ equation
     lastSchedule=raceStart;
     scheduleChanged=abs(raceStart-pre(lastSchedule))>.5;
     startFraction=-pre(lastFront)/max(1e-8,frontAlong-pre(lastFront));
-    finishFraction=pre(lastStern)/max(1e-8,pre(lastStern)-sternAlong);
+    finishFraction=if (courseBuoyCount>0.5) then pre(lastFinishAlong)/max(1e-8,pre(lastFinishAlong)-finishAlong)
+      else pre(lastStern)/max(1e-8,pre(lastStern)-sternAlong);
     startedUtc=pre(lastUtc)+min(1,max(0,startFraction))*(utc-pre(lastUtc));
     finishedUtc=pre(lastUtc)+min(1,max(0,finishFraction))*(utc-pre(lastUtc));
     startCross=not initial() and pre(startReady) and pre(lastFront)<=0 and frontAlong>0
       and abs(pre(lastAcross)+startFraction*(across-pre(lastAcross)))<.5
       and startedUtc>=max(fleetHeat,raceStart);
-    finishCross=not initial() and pre(lastStern)>=0 and sternAlong<0
-      and abs(pre(lastAcross)+finishFraction*(across-pre(lastAcross)))<.5;
+    finishCross=not initial() and (if (courseBuoyCount>0.5) then pre(lastFinishAlong)>=0 and finishAlong<0
+      and abs(pre(lastFinishAcross)+finishFraction*(finishAcross-pre(lastFinishAcross)))<.5 else pre(lastStern)>=0 and sternAlong<0
+      and abs(pre(lastAcross)+finishFraction*(across-pre(lastAcross)))<.5);
+    legCross=routeCrossing(pre(lastPosition),{east,north},points,
+      courseRoute[min(legCapacity,max(1,pre(courseLeg))),:],
+      if pre(courseLeg)<=1 then gateCenter else legGeometry(points,courseRoute[max(1,pre(courseLeg)-1),:]),
+      if pre(courseLeg)>=courseLength then finishCenter else legGeometry(points,courseRoute[min(legCapacity,pre(courseLeg)+1),:]),zone,courseBuoyCount>.5 and pre(stage)==2);
+    courseLeg=if scheduleChanged or pre(stage)<=1 or (pre(stage)==5 and fleetHeat>pre(heat)) then 1
+      elseif legCross and pre(courseLeg)<courseLength then pre(courseLeg)+1 else pre(courseLeg);
     heat=fleetHeat;
     stage=if scheduleChanged then (if utc<raceStart then 0 else 1)
           elseif utc<raceStart then 0
           elseif fleetHeat>pre(heat) and pre(heat)>=0 and (pre(stage)<=1 or pre(stage)==5) then (if startCross then 2 else 1)
           elseif pre(stage)==1 and startCross then 2
-          elseif pre(stage)==2 and passedToPort(pre(lastPosition),{east,north},{markEast[1],markNorth[1]},
+          elseif (courseBuoyCount>0.5) and legCross and pre(courseLeg)>=courseLength then 4
+          elseif not (courseBuoyCount>0.5) and pre(stage)==2 and passedToPort(pre(lastPosition),{east,north},{markEast[1],markNorth[1]},
             gateCenter,{markEast[2],markNorth[2]},zone) then 3
-          elseif pre(stage)==3 and passedToPort(pre(lastPosition),{east,north},{markEast[2],markNorth[2]},
+          elseif not (courseBuoyCount>0.5) and pre(stage)==3 and passedToPort(pre(lastPosition),{east,north},{markEast[2],markNorth[2]},
             {markEast[1],markNorth[1]},gateCenter,zone) then 4
           elseif pre(stage)==5 and finishAllowed<.5 then 4
           elseif pre(stage)==4 and finishCross and finishAllowed>.5 then 5 else pre(stage);
@@ -445,7 +577,9 @@ equation
     earlyStart=if stage<2 and not startReady then 1 else 0;
     // Keep the departure target through the crossing. A miss outside the
     // scored segment sends the pilot back to the approach side for another try.
-    roundingReady=if stage<>pre(stage) or (stage<>2 and stage<>3) then false
+    roundingReady=if stage<>pre(stage) or courseLeg<>pre(courseLeg) or (stage<>2 and stage<>3) then false
+      elseif (courseBuoyCount>0.5) then (if routePosition[2]<-5 and routePosition[1]>8 and routePosition[1]<zone-2 then true
+        elseif routePosition[2]>1 and (routePosition[1]<.70 or routePosition[1]>zone) then false else pre(roundingReady))
       elseif markPosition[2]<-5 and markPosition[1]>8 and markPosition[1]<zone-2 then true
       elseif markPosition[2]>1 and (markPosition[1]<.70 or markPosition[1]>zone) then false
       else pre(roundingReady);
@@ -457,6 +591,7 @@ equation
     lastAcross=across;
     lastFront=frontAlong;
     lastStern=sternAlong;
+    lastFinishAlong=finishAlong;lastFinishAcross=finishAcross;
     lastUtc=utc;
     lastPosition={east,north};
   end when;

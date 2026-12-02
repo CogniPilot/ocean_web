@@ -359,6 +359,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <details id="racePanel" open>
 <summary><span class="race-title">Race committee</span><span class="compact-race-title">Race</span><output id="countdown" aria-label="Next fleet start">—</output></summary>
 <div><small id="raceCourse"></small><output id="raceStatus"></output><output id="raceWinner" aria-live="polite" hidden></output></div>
+<button id="openRaceCourse" type="button" aria-haspopup="dialog" aria-controls="raceCourseDialog">Set course</button>
 <p id="racePenalty" role="status" hidden></p><section id="bestLaps" aria-label="Best laps"><label>Leaderboard <select aria-label="Leaderboard event"></select></label><small></small><ol tabindex="0" aria-label="Leaderboard results" hidden></ol><p>No finished laps yet.</p><button id="clearRoomLeaderboard" type="button" hidden>Clear room leaderboard</button></section>
 </details><details id="fleetRoster"><summary>Players &amp; NPCs <span id="fleetCount"></span></summary><div><table aria-label="Players and NPCs"><thead><tr><th scope="col">Name</th><th scope="col">Model</th></tr></thead><tbody id="fleetEntries"></tbody></table></div></details><section id="mastPanel" aria-label="Live mast cameras" hidden><button type="button" id="mastClose" aria-label="Close mast cameras">Close</button><label>Mast camera <select id="mastPort"><option value="0">Forward</option><option value="1">Port</option><option value="2">Aft</option><option value="3">Starboard</option></select></label><canvas id="mastImage" width="256" height="256" aria-label="Live mast fisheye image"></canvas><button type="button" id="mastExport">Export calibrated capture</button></section></aside><footer class="hud-panel" aria-label="Simulator controls">
 <div class="control-toolbar"><div class="control-row">
@@ -691,6 +692,16 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <dialog id="roomQrDialog" aria-labelledby="roomQrTitle" aria-describedby="roomQrName">
 <h2 id="roomQrTitle">Scan to join</h2><img id="roomQrImage" alt="QR code for the multiplayer room">
 <p id="roomQrName"></p><form method="dialog"><button autofocus>Close</button></form></dialog>
+<dialog id="raceCourseDialog" aria-labelledby="raceCourseTitle">
+<h2 id="raceCourseTitle">Race course</h2>
+<label>Example <select id="raceCourseExample"><option value="">Choose a course</option><option value="triangle">Default triangle</option><option value="windwardLeeward">Windward/leeward with gate</option><option value="olympic">Olympic triangle and beat</option><option value="outerTrapezoid">Outer trapezoid</option></select></label>
+<label for="raceCourseJson">Course definition in east/north metres</label>
+<textarea id="raceCourseJson" rows="14" cols="52" spellcheck="false" style="display:block;max-width:100%;font:inherit"></textarea>
+<p>The first buoy is the start pin. COM is the committee boat. Order gate ends so boats cross toward the left of the line.</p>
+<output id="raceCourseError" role="status"></output>
+<button id="applyRaceCourse" type="button">Set course and restart countdown</button>
+<form method="dialog" style="display:inline"><button>Close</button></form>
+</dialog>
 <dialog id="fleetNetworkDialog" aria-labelledby="fleetNetworkTitle">
 <h2 id="fleetNetworkTitle">Multiplayer network</h2>
 <p>Paste a shared network configuration or edit the relay addresses. Saving reconnects an active room.</p>

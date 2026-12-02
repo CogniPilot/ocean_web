@@ -6,6 +6,7 @@ import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {fleetNumbers} from '../viewer/fleet-numbers.mjs';
 import {raceBuoyFrameSize,raceCourseFrame,raceCourseNotice,raceGateEnds,raceTarget} from '../viewer/regatta.mjs';
 import {sailingStart,startGate} from '../viewer/sailing-start.mjs';
+import {courseExamples,courseInputs,parseRaceCourse} from '../viewer/race-course.mjs';
 const read=async url=>new Response(await readFile(url));
 for(const angle of [Math.atan2(4,10),Math.PI/2,-2.5]){
   const race=await loadInstance('Regatta',{...startGate,windBearing:angle,utc:299},read);
@@ -103,7 +104,7 @@ for(const angle of [Math.atan2(4,10),Math.PI/2,-2.5]){
 }
 console.log('Three wind bearings passed start, port roundings at 4 m and 7 m, finish and lap time.');
 const [courseHost,courseGuest]=await Promise.all([0,8].map(mooringWind=>
-  loadInstance('Regatta',{...startGate,windBearing:Math.PI/2,utc:123,mooringWind:[mooringWind,0]},read)));
+  loadInstance('race/Regatta',{...startGate,windBearing:Math.PI/2,utc:123,mooringWind:[mooringWind,0]},read)));
 for(let i=0;i<60;i++){
   courseHost.advance(.1);
   courseGuest.advance(.1);
@@ -119,7 +120,8 @@ for(let i=0;i<20;i++){
   courseGuest.set('useFleetCourse',1);
   courseGuest.advance(.1);
   for(const field of courseFields){
-    const host=Array.from([courseHost.get(field)].flat()),guest=Array.from([courseGuest.get(field)].flat());
+    const visible=value=>field==='fairlead'?[...value.slice(0,9),...value.slice(-3)]:[value].flat();
+    const host=visible(courseHost.get(field)),guest=visible(courseGuest.get(field));
     assert(host.every((value,j)=>Math.abs(value-guest[j])<2e-5),field+' should follow the host');
   }
   assert.equal(raceCourseFrame(courseGuest),undefined,'A follower must never echo the host course');
@@ -131,6 +133,48 @@ assert(Math.abs(raceGateEnds(courseGuest)[0]-raceGateEnds(courseHost)[0])>.3,
   'Leaving the fleet returns to the local anchoring state');
 courseHost.close();courseGuest.close();
 console.log('Shared buoy poses, moorings, committee deck and live start/finish line matched.');
+for(const example of Object.values(courseExamples))assert.doesNotThrow(()=>parseRaceCourse(example));
+const definition=parseRaceCourse({
+  type:'X',beats:1,committee:[-10,0],
+  buoys:[{id:'PIN',at:[10,0]},{id:'A',at:[0,-80]},{id:'B',at:[70,-80]},
+    {id:'G1',at:[15,-35]},{id:'G2',at:[35,-35]},{id:'F1',at:[-10,10]},{id:'F2',at:[10,10]}],
+  legs:[{mark:'A',side:'port'},{mark:'B',side:'starboard'},{gate:['G1','G2']}],
+  finishGate:['F1','F2']
+});
+const custom=await loadInstance('race/Regatta',{...courseInputs(definition),raceStart:300,utc:299},read);
+const installed=raceCourseFrame(custom);
+custom.set('useFleetCourse',1);
+custom.set('fleetBuoys',installed.subarray(0,raceBuoyFrameSize));
+custom.set('fleetCommittee',installed.subarray(raceBuoyFrameSize));
+let customUtc=299;
+function enter(point,expectedStage,expectedLeg){
+  custom.set('east',point[0]);custom.set('north',point[1]);custom.set('utc',customUtc++);
+  custom.advance(.051);
+  assert.equal(custom.get('stage'),expectedStage);
+  assert.equal(custom.get('courseLeg'),expectedLeg);
+}
+enter([0,3],0,1);
+enter([0,2],1,1);
+enter([0,-2],2,1);
+function rounding(mark,previous,next,side,later,stage,leg){
+  const away=previous.map((_,i)=>(mark[i]-previous[i])/Math.hypot(mark[0]-previous[0],mark[1]-previous[1])+
+    (mark[i]-next[i])/Math.hypot(mark[0]-next[0],mark[1]-next[1]));
+  const length=Math.hypot(...away),a=away.map(value=>value/length),t=[-side*a[1],side*a[0]];
+  enter(mark.map((value,i)=>value+7*a[i]+2*(later?1:-1)*t[i]),stage,leg);
+}
+rounding([0,-80],[0,0],[70,-80],1,false,2,1);
+rounding([0,-80],[0,0],[70,-80],1,true,2,2);
+rounding([70,-80],[0,-80],[25,-35],-1,false,2,2);
+rounding([70,-80],[0,-80],[25,-35],-1,true,2,3);
+enter([50,-40],2,3);
+enter([50,-30],2,3);
+enter([25,-40],2,3);
+enter([25,-30],4,3);
+enter([0,-3],4,3);
+enter([0,3],4,3);
+enter([0,12],5,3);
+custom.close();
+console.log('Custom mark sequence accepted port and starboard roundings, a directed gate and a separate finish definition.');
 const hullRace=await loadInstance('Regatta',{...startGate,windBearing:0,utc:299,raceStart:300,
   hullStations:[-2.52,-1.9,-.9,.15,1.12,1.95,2.52],hullWidths:[.09,.156,.185,.184,.155,.093,.009],hullOffset:1.02,
   racerState:[1,Math.PI,0,0,.2,0,0,0,0,0,0]},read);
@@ -217,7 +261,7 @@ for(let i=0;i<9;i++){
  assert(travel>(i%3===0?.35:.03) && travel<(i%3===0?.9:.5),JSON.stringify({i,travel}));
 }
 assert(difference>.1);
-console.log({markRanges:hi.map((v,i)=>v-lo[i]),difference});
+console.log({markRanges:hi.slice(0,9).map((v,i)=>v-lo[i]),difference});
 
 // Ranking uses the same tenth-second precision as the race clock. Replayed
 // peer snapshots and simultaneous browser sessions must preserve each finish.

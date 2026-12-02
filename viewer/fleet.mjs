@@ -13,7 +13,7 @@ import {fleetNumbers} from './fleet-numbers.mjs';
 import {FleetSeaClock} from './fleet-sea-clock.mjs';
 import {loadVehicleShell,vehicleShell} from './vehicle-assets.mjs';
 import {sailboatMesh} from './board/boat.mjs';
-import {createWhaler,raceCourseFrame,raceCourseFrameSize} from './regatta.mjs';
+import {classicBuoyFrameSize,createWhaler,raceBuoyFrameSize,raceCourseFrame,raceCourseFrameSize} from './regatta.mjs';
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
 import {rigContactValues,sailContactSlots,validSailContact,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
@@ -430,12 +430,27 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     room.turnStatus=turn.status;
     const courseFrames=room.makeAction('race-course-v1',{latest:true});
-    room.publishCourse=data=>courseFrames.send(new Uint8Array(data.buffer)).catch(()=>{});
+    const classicFrameSize=classicBuoyFrameSize+12;
+    room.publishCourse=frame=>{
+      let data=frame;
+      if(!npc.habitat.raceCourse){
+        data=new Float32Array(classicFrameSize);
+        data.set(frame.subarray(0,classicBuoyFrameSize));
+        data.set(frame.subarray(raceBuoyFrameSize),classicBuoyFrameSize);
+      }
+      return courseFrames.send(new Uint8Array(data.buffer)).catch(()=>{});
+    };
     courseFrames.onMessage=(packet,{peerId})=>{
       if(room!==active||npc.host||peerId!==npc.owner||!participants.has(peerId)||
-        !(packet instanceof Uint8Array)||packet.byteLength!==4*raceCourseFrameSize)return;
+        !(packet instanceof Uint8Array)||![classicFrameSize,raceCourseFrameSize].includes(packet.byteLength/4))return;
       const frame=new Float32Array(packet.slice().buffer);
-      if(frame.every(value=>Number.isFinite(value)&&Math.abs(value)<5000))sharedCourse=frame;
+      if(!frame.every(value=>Number.isFinite(value)&&Math.abs(value)<5000))return;
+      if(frame.length===raceCourseFrameSize)sharedCourse=frame;
+      else{
+        sharedCourse=new Float32Array(raceCourseFrameSize);
+        sharedCourse.set(frame.subarray(0,classicBuoyFrameSize));
+        sharedCourse.set(frame.subarray(classicBuoyFrameSize),raceBuoyFrameSize);
+      }
     };
     const knownRelays=room.makeAction('discovery-list');
     knownRelays.onMessage=(addresses,{peerId})=>{

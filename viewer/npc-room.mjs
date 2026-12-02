@@ -3,6 +3,7 @@ import {validSchoolSnapshot} from './fish-schools.mjs';
 import {racerFrameSize} from './npc-sailing-frame.mjs';
 import {oceanVehicles,vehicleCatalog} from './vehicle-catalog.mjs';
 import {validSailContact} from './sail-contact-data.mjs';
+import {parseRaceCourse} from './race-course.mjs';
 export function gullIndex(id){
   if(id==='gull')return 0;
   const numbered=typeof id==='string'&&/^gull-([1-6])$/.exec(id);
@@ -353,8 +354,11 @@ export function npcRoom(){
             animals=next;
             if(data.type==='harbor'&&acceptHabitat(data.habitat)){
               const {gulls,gullSeats=gulls.map(()=>null),vessels=[],restock}=data.habitat;
+              let raceCourse;
+              try{if(data.habitat.raceCourse)raceCourse=parseRaceCourse(data.habitat.raceCourse);}catch{}
+              if(JSON.stringify(raceCourse)===JSON.stringify(habitat.raceCourse))raceCourse=habitat.raceCourse;
               if(gullSeats.length!==habitat.gullSeats.length||gullSeats.some((seat,index)=>seat!==habitat.gullSeats[index]))revision++;
-              habitat={...data.habitat,schoolSnapshot:data.habitat.schoolSnapshot??(habitatOwner===peerId?habitat.schoolSnapshot:undefined),gullSeats,vessels,restock:Array.from({length:fishCount},(_,i)=>restock[i]??0)};habitatOwner=peerId;receivedHabitat=true;
+              habitat={...data.habitat,raceCourse,schoolSnapshot:data.habitat.schoolSnapshot??(habitatOwner===peerId?habitat.schoolSnapshot:undefined),gullSeats,vessels,restock:Array.from({length:fishCount},(_,i)=>restock[i]??0)};habitatOwner=peerId;receivedHabitat=true;
             }
             if(data.type==='harbor'){
               const rules=data.sailingRules;
@@ -443,6 +447,13 @@ export function npcRoom(){
       for(const vessel of habitat.vessels)if(vessel.kind==='hobie')vessel.raceAt=start;
       sync();
       return true;
+    },
+    setRaceCourse(course,start){
+      if(owner!==self||!validStart(start))return false;
+      habitat.raceCourse=course?parseRaceCourse(course):undefined;
+      habitat.raceStart=start;
+      for(const vessel of habitat.vessels)if(vessel.kind==='hobie')vessel.raceAt=start;
+      sync();return true;
     },
     setLeaderboardEpoch(epoch){
       if(owner!==self||!validStart(epoch)||epoch<=(habitat.leaderboardEpoch??0))return false;

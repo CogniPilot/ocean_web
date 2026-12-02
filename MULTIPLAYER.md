@@ -71,5 +71,35 @@ The relay quotas cap active allocations and bandwidth, and the example denies ac
 - Nostr carries transient directory and Trystero signaling events. Directory announcements are occupancy hints. The current elected host enforces an approximate ten-player cap using the existing moderation messages. Disconnected partitions can independently admit players.
 - [fleet-room.mjs](fleet-room.mjs) exposes the same action interface to gameplay. Per-peer binary snapshots preserve their existing formats and latest-state-only delivery over BroadcastChannel or WebRTC data channels. The `sail-pose` action carries binary Float32 snapshots. A rigid vehicle starts with its kind (1 submarine, 2 drone, 3 cruiser, 4 Whaler), sender time in seconds, position XYZ and quaternion XYZW. Vehicle-specific controls extend that prefix. Sailboats use a 232-float rig packet, with sender time at index 215. Exact layouts and capability announcements are in the compiled viewer's `fleet.mjs`. Reliable actions such as `harbor-npcs`, `weather`, `sea-clock`, `race-finish` and `best-laps` retain their existing formats. TURN relays WebRTC's encrypted traffic.
 - A replacement host retains the latest state it received. Unsynchronized events can be lost on abrupt departure. Peers report separately established room histories when they meet. A split within the same history can still choose one host's checkpoint when the partition heals. Two copies must support compatible action and snapshot formats.
-- The host sends the anchored buoys and committee deck pose from its local simulation. Guests feed those poses to rendering, contact and scoring. Guest impacts affect the guest's boat. The host integrates the shared moorings from its own forces. Changing hosts can briefly shift their positions.
 - A secure WebSocket carrying gameplay, peer forwarding, and periodic migration of healthy TURN connections to direct ICE are future work. The optional WSS tracker handles signaling. If available networks block WebRTC entirely, including TURN over TCP/TLS, use a different permitted network. Network resumption triggers reannouncement. Browsers may discard a suspended tab and require it to rejoin.
+
+## Race courses
+
+Open **Set course** in the race panel as the host or in solo play. Pick an example or paste a JSON definition, then set the course to start a new countdown. The committee board and race panel show the course designation and mark order. The harbor chart shows the route and both lines.
+
+Custom courses load an expanded physics model when selected. The fleet connection stays active during the brief model reload. The default triangular course uses the compact model.
+
+```json
+{
+  "type": "L",
+  "modifier": "A",
+  "beats": 1,
+  "buoys": [
+    {"id": "PIN", "at": [22, -6.5]},
+    {"id": "1", "at": [-10, -206.5]},
+    {"id": "1A", "at": [15, -206.5]}
+  ],
+  "committee": [-42, -6.5],
+  "legs": [
+    {"mark": "1", "side": "port"},
+    {"mark": "1A", "side": "port"}
+  ],
+  "finishGate": ["COM", "PIN"]
+}
+```
+
+Coordinates are east and north in metres. The first buoy and the committee boat form the starting line. Use `COM` for the committee boat in gate definitions. A gate leg uses `{"gate":["4P","4S"]}`. List its ends so the crossing is toward the left of the line when looking from the first end to the second. List repeated legs in sailing order. The current limit is eight buoys, including the pin, and 32 legs.
+
+The host simulates the drifting anchored bodies and distributes their pose and velocity. Race scoring, local contact and the rendered course use those shared poses. Impact loads from a guest are calculated on the guest's boat. The host's buoy still responds to its own simulation forces. Course definitions survive host migration along with the fleet habitat. A new host may briefly show a different mooring position when its local simulation takes over.
+
+Course designations follow the letter groups described by [Sail Canada](https://www.sailing.ca/course-diagrams/). The Olympic example uses `X2` because `O` denotes an outer trapezoid in that system.

@@ -8,7 +8,8 @@ import {remoteDroneMesh} from './drone.mjs';
 import {vehicleCatalog} from './vehicle-catalog.mjs';
 import {nextFleetStart} from './npc-hobie-race.mjs';
 import {drawRacerFrame,racerFrameSize} from './npc-sailing-frame.mjs';
-import {raceCoursePoints,raceGateEnds} from './regatta.mjs';
+import {raceCourseFrame,raceCoursePoints,raceGateEnds} from './regatta.mjs';
+import {courseInputs} from './race-course.mjs';
 import {startGate} from './sailing-start.mjs';
 import {sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
 
@@ -110,7 +111,10 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
     }
     if(plannerSession!==room.session){stopPlanner();plannerSession=room.session;}
     const sea=incidentSea?.();
-    const prevailing=race.get('windBearing'),upwind=prevailing+Math.PI,course=[Math.cos(upwind),Math.sin(upwind)];
+    const courseGateEnds=raceGateEnds(race),raceDefinition=room.habitat.raceCourse;
+    const prevailing=race.get('windBearing'),upwind=raceDefinition?
+      Math.atan2(courseGateEnds[2]-courseGateEnds[0],courseGateEnds[1]-courseGateEnds[3]):prevailing+Math.PI;
+    const course=[Math.cos(upwind),Math.sin(upwind)];
     const side=[-course[1],course[0]],groups=new Map(),traffic=[],vessels=new Map();
     const active=new Set(rows.flatMap((row,index)=>row.kind==='hobie'?[craft.get('npc-'+(index+1)).pilotId]:[]));
     const slotLoads=Array(plannerLimit).fill(0);
@@ -121,7 +125,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
     function contact(id,pose,tilt,rig){traffic.push({id,pose,tilt,rig});}
     const [z,roll,pitch]=race.get('launchPose');
     const deck=race.get('deckState'),coursePoints=raceCoursePoints(race);
-    const courseGateEnds=raceGateEnds(race);
+    const raceInputs=courseInputs(raceDefinition),courseFrame=raceCourseFrame(race);
     contact('committee',[1,deck[0],deck[1],deck[3],deck[6],deck[7],deck[11],z,3],[roll,-pitch]);
     for(const row of nearby)contact(row.id,[1+(row.rank??0),row.x,row.y,row.yaw,row.ve,row.vn,row.yawRate??0,row.z,row.hull===3?2:row.hull===1?1:0],[row.heel??0,row.pitch??0],row.rig);
     rows.forEach((row,index)=>{
@@ -170,7 +174,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       planner.awaiting=true;
       planner.vessels=vessels;
       planner.armTimeout();
-      planner.worker.postMessage({racers,utc:utc-(time-planner.time),step,traffic,sea,coursePoints,courseGateEnds});
+      planner.worker.postMessage({racers,utc:utc-(time-planner.time),step,traffic,sea,coursePoints,courseGateEnds,raceInputs,courseFrame});
     }
   }
   function rig(kind){

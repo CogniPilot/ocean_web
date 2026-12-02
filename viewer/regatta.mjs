@@ -6,6 +6,7 @@ import {committeePad} from './spawn-sites.mjs';
 import {padLayout,padMaterial} from './landing-tags.mjs';
 import {vehicleShell} from './vehicle-assets.mjs';
 import {boatAnchorView} from './boat-anchor.mjs';
+import {courseBuoyCapacity,courseCode} from './race-course.mjs';
 
 // Compass bearing clockwise from true north in the east/north world frame.
 export function trueBearing(east,north){
@@ -29,17 +30,52 @@ export function firstLeg(race){
 const triangleCourse={type:'T',finish:'L',beats:1,roundings:[
   {mark:'1',side:'port'},{mark:'2',side:'port'}
 ]};
-export function raceCourseNotice(race,course=triangleCourse){
-  return {
-    code:[course.type,course.finish,course.modifier,course.beats].join(''),
-    bearing:firstLeg(race),
-    roundings:course.roundings
-  };
+export function raceBuoyPositions(race){
+  if(!race.has('activeBuoys')){
+    const [east,north]=race.getMany(['markEast','markNorth']);
+    return [[race.get('pinEast'),race.get('pinNorth')],...Array.from(east,(x,i)=>[x,north[i]])];
+  }
+  const [east,north,count]=race.getMany(['buoyEast','buoyNorth','activeBuoys']);
+  return Array.from(east.slice(0,count),(x,i)=>[x,north[i]]);
+}
+
+function finishMidpoint(race){
+  const [ax,ay,bx,by]=race.get('finishGateEnds');
+  return [(ax+bx)/2,(ay+by)/2];
+}
+
+export function raceRoute(race,course){
+  const start=raceGateCenter(race),buoys=raceBuoyPositions(race);
+  if(!course||buoys.length!==course.buoys.length)return;
+  const positions=new Map(course.buoys.map(({id},i)=>[id,buoys[i]]));
+  positions.set('COM',race.get('deckState').slice(0,2));
+  return {start,buoys,finish:finishMidpoint(race),legs:course.legs.map(leg=>{
+    if(leg.mark)return positions.get(leg.mark);
+    const [[ax,ay],[bx,by]]=leg.gate.map(id=>positions.get(id));
+    return [(ax+bx)/2,(ay+by)/2];
+  })};
+}
+
+export function raceCourseNotice(race,course){
+  if(!course)return {code:courseCode(triangleCourse),bearing:firstLeg(race),
+    labels:triangleCourse.roundings.map(({mark,side})=>mark+side[0])};
+  const route=raceRoute(race,course);
+  const bearing=route?trueBearing(route.legs[0][0]-route.start[0],route.legs[0][1]-route.start[1]):firstLeg(race);
+  return {code:courseCode(course),bearing,
+    labels:course.legs.map(leg=>leg.gate?leg.gate.join('/') : leg.mark+leg.side[0])};
 }
 // The line midpoint gives a single course-to-steer reference for an open gate.
-export function raceTarget(race,stage,east,north){
+export function raceTarget(race,stage,east,north,course,legNumber){
   let x,y,label;
-  if(stage===2 || stage===3){
+  const route=course&&raceRoute(race,course);
+  if(route&&stage===2){
+    const leg=course.legs[legNumber-1];
+    if(!leg)return null;
+    [x,y]=route.legs[legNumber-1];
+    label=leg.gate?'Gate '+leg.gate.join('/'):'Mark '+leg.mark+' to '+leg.side;
+  }else if(route&&stage===4){
+    [x,y]=route.finish;label='Finish';
+  }else if(stage===2 || stage===3){
     x=race.get('markEast')[stage-2];y=race.get('markNorth')[stage-2];
     label='Mark '+(stage-1);
   }else if(stage===0 || stage===1 || stage===4){
@@ -148,15 +184,15 @@ export function raceCoursePoints(race){
   return [p,q,e[0],n[0],e[1],n[1],c,d];
 }
 
-export const raceBuoyFrameSize=30,raceCourseFrameSize=raceBuoyFrameSize+12;
-export function raceCourseFrame(race){
-  if(!race.has('useFleetCourse')||race.get('useFleetCourse')>.5||!race.has('markVelocity')||!race.has('buoySpeed'))return;
-  const [pinE,pinN,markE,markN,pose,velocity,rates,deck]=race.getMany([
-    'pinEast','pinNorth','markEast','markNorth','markPose','markVelocity','buoySpeed','deckState'
-  ]);
+export const classicBuoyFrameSize=30,raceBuoyFrameSize=courseBuoyCapacity*10,raceCourseFrameSize=raceBuoyFrameSize+12;
+export function raceCourseFrame(race,{following=false}={}){
+  if(!race.has('useFleetCourse')||(!following&&race.get('useFleetCourse')>.5)||
+    !race.has('markVelocity')||!race.has('buoySpeed'))return;
+  const buoys=raceBuoyPositions(race);
+  const [pose,velocity,rates,deck]=race.getMany(['markPose','markVelocity','buoySpeed','deckState']);
   const frame=new Float32Array(raceCourseFrameSize);
-  for(let i=0;i<3;i++){
-    frame.set(i?[markE[i-1],markN[i-1]]:[pinE,pinN],10*i);
+  for(const [i,position] of buoys.entries()){
+    frame.set(position,10*i);
     frame.set(pose.slice(3*i,3*i+3),10*i+2);
     frame.set(velocity.slice(2*i,2*i+2),10*i+5);
     frame.set(rates.slice(3*i,3*i+3),10*i+7);
@@ -253,20 +289,21 @@ export function courseScene(T,scene,race){
     body.position.set(x,y,0);
     group.add(body);marks.push(body);
   }
-  mark(race.get('pinEast'),race.get('pinNorth'));
-  race.get('markEast').forEach((x,i)=>mark(x,race.get('markNorth')[i]));
-  const anchorPoints=race.get('anchorPosition'),paid=race.get('rode');
+  for(let i=0;i<courseBuoyCapacity;i++)mark(0,0);
+  const anchors=[];
   const deadweight=mat(0x454b47,.94);
-  for(let i=0;i<4;i++){
-    const [x,y,z]=anchorPoints.slice(3*i,3*i+3),w=i===3?.85:.42;
-    mesh(group,new T.CylinderGeometry(w*.32,w*.68,w*.46,4),deadweight,x,y,z+w*.12).rotation.x=Math.PI/2;
-    const eye=mesh(group,new T.TorusGeometry(w*.11,w*.025,6,12),metal,x,y,z+w*.38);
+  for(let i=0;i<=courseBuoyCapacity;i++){
+    const w=i===courseBuoyCapacity?.85:.42;
+    const weight=mesh(group,new T.CylinderGeometry(w*.32,w*.68,w*.46,4),deadweight,0,0,0);
+    weight.rotation.x=Math.PI/2;
+    const eye=mesh(group,new T.TorusGeometry(w*.11,w*.025,6,12),metal,0,0,0);
     eye.rotation.x=Math.PI/2;
+    anchors.push({weight,eye,w});
   }
   const ropes=new T.Group();ropes.name='Anchor rodes';group.add(ropes);
   const ropeMaterial=mat(0x665c42,.89);
-  const spans=Array.from({length:4},(_,i)=>{
-    const radius=i===3?.013:.008;
+  const spans=Array.from({length:courseBuoyCapacity+1},(_,i)=>{
+    const radius=i===courseBuoyCapacity?.013:.008;
     const geometry=new T.CylinderGeometry(radius,radius,1,8);
     return [mesh(ropes,geometry,ropeMaterial,0,0,0),mesh(ropes,geometry,ropeMaterial,0,0,0)];
   });
@@ -286,14 +323,21 @@ export function courseScene(T,scene,race){
     const [x,y,z,yaw,roll,pitch]=race.get('deckState');
     boat.position.set(x,y,z);boat.rotation.set(roll,-pitch,yaw,'ZYX');
   }
-  function update(label,time=0,sampleWind){
+  function update(label,time=0,sampleWind,course){
     setDeckPose();
-    const ends=race.get('fairlead');
-    for(let i=0;i<4;i++){
-      const j=3*i,ax=anchorPoints[j],ay=anchorPoints[j+1],az=anchorPoints[j+2];
+    const [ends,anchorPoints,paid]=race.getMany(['fairlead','anchorPosition','rode']);
+    const buoyPositions=raceBuoyPositions(race);
+    for(const [i,{weight,eye,w}] of anchors.entries()){
+      const committee=i===courseBuoyCapacity;
+      weight.visible=eye.visible=committee||i<buoyPositions.length;
+      if(!weight.visible){for(const part of spans[i])part.visible=false;continue;}
+      const index=committee?paid.length-1:i;
+      const j=3*index,ax=anchorPoints[j],ay=anchorPoints[j+1],az=anchorPoints[j+2];
+      weight.position.set(ax,ay,az+w*.12);
+      eye.position.set(ax,ay,az+w*.38);
       const dx=ends[j]-ax,dy=ends[j+1]-ay,h=ends[j+2]-az,run=Math.hypot(dx,dy);
       // Draw paid-out slack resting on the bottom followed by a lifted span.
-      const bedRun=Math.min(run,Math.max(0,(paid[i]**2-run**2-h**2)/(2*Math.max(.001,paid[i]-run))));
+      const bedRun=Math.min(run,Math.max(0,(paid[index]**2-run**2-h**2)/(2*Math.max(.001,paid[i]-run))));
       const f=bedRun/Math.max(.001,run);
       anchor.set(ax,ay,az+.025);
       liftPoint.set(ax+f*dx,ay+f*dy,az+.025);
@@ -313,17 +357,20 @@ export function courseScene(T,scene,race){
       verticesFlag.needsUpdate=true;cloth.computeVertexNormals();
     }
     const poses=race.get('markPose');
-    const east=race.get('markEast'),north=race.get('markNorth');
     marks.forEach((mark,i)=>{
-      mark.position.set(i?east[i-1]:race.get('pinEast'),i?north[i-1]:race.get('pinNorth'),poses[3*i]);
+      mark.visible=i<buoyPositions.length;
+      if(!mark.visible)return;
+      mark.position.set(...buoyPositions[i],poses[3*i]);
       mark.rotation.set(poses[3*i+1],-poses[3*i+2],0,'ZYX');
     });
-    const {code,bearing,roundings}=raceCourseNotice(race),key=label+code+bearing;
+    const {code,bearing,labels}=raceCourseNotice(race,course);
+    const instructions=labels.length<=5?['S',...labels,'F']:['S',...labels.slice(0,5),'…','F'];
+    const key=label+code+bearing+instructions.join();
     if(previous===key)return;previous=key;ctx.fillStyle='#101d23';ctx.fillRect(0,0,512,168);
     ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 48px monospace';
     ctx.fillText(code+'   '+bearing,256,49);
     ctx.font='bold 35px monospace';
-    ctx.fillText(['S',...roundings.map(({mark,side})=>mark+side[0]),'F'].join(' – '),256,99);
+    ctx.fillText(instructions.join(' – '),256,99,488);
     ctx.fillStyle='#ffbe52';ctx.font='bold 43px monospace';ctx.fillText(label,256,151);texture.needsUpdate=true;
   }
   return {update,setDeckPose,committee:boat,committeeHelipad,marks,addHelipad,createWhaler:()=>createWhaler(T,scene),flag,padSize:[padWidth,padLength],landingTags,
