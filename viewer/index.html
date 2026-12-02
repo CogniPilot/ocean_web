@@ -340,7 +340,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </details>
 <div id="flightModeLabel" hidden>
   <label for="flightMode">Flight mode</label>
-  <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
+  <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="acro-policy" hidden disabled>Acro position (RL)</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
   <button id="cutMotors" type="button" aria-pressed="false" aria-keyshortcuts="Shift+C">Disarm</button>
   <button id="droneLights" type="button" aria-pressed="false" aria-keyshortcuts="X">Lights</button>
   <output id="flightModeStatus" aria-live="polite"></output>
@@ -660,6 +660,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <form id="modelTrainingForm">
     <div class="model-fields">
       <label>Model<select id="modelTrainingTask"></select></label>
+      <label id="modelTrainingFlightLabel" hidden>Drone controller<select id="modelTrainingFlight"><option value="drone">Position hold</option><option value="drone-acro">Acro position control</option></select></label>
       <label>Start from<select id="modelTrainingInit"><option value="scratch">Scratch</option><option value="pretrained">Pre-trained policy</option><option value="current">Saved policy</option></select></label>
       <label>Physics<select id="modelTrainingPhysics"><option value="cpu">CPU (WASM)</option><option value="cuda" disabled>GPU (CUDA)</option></select></label>
       <label id="modelTrainingCpuWorkersLabel">CPU workers<input id="modelTrainingCpuWorkers" type="number" min="1" step="1" required></label>

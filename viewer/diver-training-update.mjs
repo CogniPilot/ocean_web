@@ -18,7 +18,7 @@ async function cpu(layout){
     async compute(data,count,groups){
       const out=new Float64Array(count*4);
       for(let i=0;i<count;i++){
-        let grad=0;
+        let grad=data[i*groups*layout.p+layout.inputs.previousGradient];
         for(let group=0;group<groups;group++){
           const start=(i*groups+group)*layout.p;
           for(const [key,offset] of Object.entries(layout.inputs)){
@@ -68,7 +68,7 @@ async function gpu(layout,onStage){
     @group(0) @binding(2) var<uniform> dims:vec4<u32>;
     @compute @workgroup_size(64) fn train(@builtin(global_invocation_id) id:vec3<u32>){
       if(id.x>=dims.x){return;}
-      var grad=0.0;
+      var grad=samples[id.x*dims.y*${layout.p}u+${layout.inputs.previousGradient}u];
       for(var g=0u;g<dims.y;g++){
         let offset=(id.x*dims.y+g)*${layout.p}u;
         var p:array<f32,${layout.p}>;
@@ -118,25 +118,41 @@ export async function openTrainingUpdate(backend,onStage=()=>{}){
   return {adapter:runner.adapter,get dispatches(){return runner.dispatches;},close:()=>runner.close(),
     async update(episodes,state,{sigma=.22,learningRate=.019}={}){
       const {weights,m,v,step}=state,rows=weights.length,columns=weights[0].length;
-      const groups=episodes.length/4;
-      if(!Number.isInteger(groups)||groups<1||episodes.some(lane=>lane.length!==6))throw Error('Each paired group needs four lanes and six decisions.');
+      const groups=episodes.length/4,decisions=episodes[0]?.length;
+      if(!Number.isInteger(groups)||groups<1||!decisions||decisions%6||episodes.some(lane=>lane.length!==decisions))
+        throw Error('Each paired group needs four lanes with the same number of six-decision blocks.');
+      const blocks=decisions/6;
+      // The six-decision kernel discounts by .94. Fold each block's future
+      // return into its last reward to preserve credit across block boundaries.
+      const tails=blocks===1?null:episodes.map(lane=>{
+        const tail=new Float64Array(blocks);
+        let value=0;
+        for(let t=decisions-1;t>=0;t--){
+          if(t%6===5)tail[Math.floor(t/6)]=.94*value;
+          value=lane[t].reward+.94*value;
+        }
+        return tail;
+      });
       const count=rows*columns,data=new Float64Array(count*groups*layout.p),idx=layout.inputs;
-      for(let i=0;i<count;i++){
-        const r=Math.floor(i/columns),c=i%columns;
-        for(let g=0;g<groups;g++){
-          const at=(i*groups+g)*layout.p;
-          for(let j=0;j<24;j++){
-            const sample=episodes[4*g+Math.floor(j/6)][j%6];
-            data[at+idx.feature+j]=sample.features[c];
-            data[at+idx.noise+j]=sample.eps[r];
-            data[at+idx.reward+j]=sample.reward;
-          }
-          for(const [key,value] of Object.entries({weight:weights[r][c],moment:m[r][c],variance:v[r][c],step,sigma,learningRate,groupCount:groups})){
-            data[at+idx[key]]=value;
+      let out;
+      for(let block=0;block<blocks;block++){
+        for(let i=0;i<count;i++){
+          const r=Math.floor(i/columns),c=i%columns;
+          data[i*groups*layout.p+idx.previousGradient]=out?.[4*i+3]??0;
+          for(let g=0;g<groups;g++){
+            const at=(i*groups+g)*layout.p;
+            for(let j=0;j<24;j++){
+              const lane=4*g+Math.floor(j/6),t=j%6,sample=episodes[lane][6*block+t];
+              data[at+idx.feature+j]=sample.features[c];
+              data[at+idx.noise+j]=sample.eps[r];
+              data[at+idx.reward+j]=sample.reward+(tails&&t===5?tails[lane][block]:0);
+            }
+            for(const [key,value] of Object.entries({weight:weights[r][c],moment:m[r][c],variance:v[r][c],step,sigma,
+              learningRate,groupCount:groups*blocks}))data[at+idx[key]]=value;
           }
         }
+        out=await runner.compute(data,count,groups);
       }
-      const out=await runner.compute(data,count,groups);
       if(!out.every(Number.isFinite))throw Error('Nonfinite policy update.');
       const matrix=offset=>weights.map((row,r)=>row.map((_,c)=>out[4*(r*columns+c)+offset]));
       return {weights:matrix(0),m:matrix(1),v:matrix(2),gradient:matrix(3),step:step+1};

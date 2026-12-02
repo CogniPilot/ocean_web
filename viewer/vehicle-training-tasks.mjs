@@ -35,7 +35,7 @@ function bodyVelocity(yaw,[east,north,up]){
 }
 export const droneTask={
   applicationHint:'Active while you pilot the RDD2 drone in position mode.',
-  id:'drone',label:'RDD2 survey drone',plant:'Rdd2Survey',
+  id:'drone',label:'RDD2 survey drone',plant:'Rdd2Survey',flightMode:0,
   summary:'Track body-forward, lateral and climb velocities in wind using the survey drone’s position-mode pilot inputs.',
   featureNames:['Bias','Forward command','Port command','Climb command','Forward speed','Port speed','Climb rate','Roll','Pitch'],
   actionNames:['Forward','Port','Climb'],outputs:['position','attitude','estimatedVelocity','rotorAngle'],dt:.01,ticksPerDecision:20,
@@ -48,6 +48,40 @@ export const droneTask={
     return 1-((s.forward-f)/2)**2-((s.left-l)/2)**2-(s.up-u)**2-.1*(r*r+p*p);},
   rigPose:m=>m.get('rotorAngle'),
   pose(m){const [roll,pitch,yaw]=m.get('attitude');return [...m.get('position'),yaw,-pitch,roll];}
+};
+
+export const droneAcroTask={
+  id:'drone-acro',label:'RDD2 Acro position control',plant:droneTask.plant,viewId:droneTask.id,flightMode:2,
+  applicationHint:'Selects Acro position control on the RDD2.',
+  summary:'Learn to hold a position and heading by commanding Acro body rates and adjustments to collective throttle.',
+  featureNames:['Bias','Forward error','Port error','Altitude error','Forward speed','Port speed','Climb rate',
+    'Roll','Pitch','Heading error','Throttle'],
+  actionNames:['Pitch rate','Roll rate','Throttle adjustment','Yaw rate'],
+  outputs:['position','attitude','estimatedPosition','estimatedVelocity','throttle','rotorAngle'],
+  dt:.01,ticksPerDecision:5,decisionsPerRollout:48,
+  scenario(draw){
+    const origin=[-6+3*signed(draw),3*signed(draw)],altitude=5,heading=Math.PI*signed(draw);
+    return {position:[origin[0]+1.5*signed(draw),origin[1]+1.5*signed(draw),altitude+.8*signed(draw)],
+      yaw:heading+.5*signed(draw),inputs:{pilot:1,flightMode:2,origin,airborneStartAltitude:altitude,
+        airborneStartQuaternion:[Math.cos(heading/2),0,0,Math.sin(heading/2)],windENU:[2*signed(draw),2*signed(draw),0]}};
+  },
+  observe(m,target){
+    const [r,p,y]=m.get('attitude'),position=m.get('estimatedPosition');
+    const [de,dn,dz]=bodyVelocity(y,target.position.map((v,i)=>v-position[i]));
+    const [f,l,u]=bodyVelocity(y,m.get('estimatedVelocity')),yaw=target.yaw-y;
+    return [1,bound(de/2),bound(dn/2),bound(dz),bound(f/2),bound(l/2),bound(u),
+      bound(r),bound(p),Math.atan2(Math.sin(yaw),Math.cos(yaw))/Math.PI,2*m.get('throttle')-1];
+  },
+  act(m,target,a){
+    m.set('forward',.45*a[0]);m.set('left',.45*a[1]);m.set('climb',.35*a[2]);m.set('turn',.6*a[3]);
+  },
+  reward(m,target){
+    const [roll,pitch,yaw]=m.get('attitude'),[east,north,up]=m.get('position');
+    const [e,n,z]=target.position,[ve,vn,vu]=m.get('estimatedVelocity');
+    return 1-.25*((east-e)**2+(north-n)**2)-(up-z)**2-.12*(ve*ve+vn*vn+vu*vu)
+      -.3*(1-Math.cos(yaw-target.yaw))-.15*(roll*roll+pitch*pitch)-2*Math.max(0,1-up)**2;
+  },
+  pose:droneTask.pose,rigPose:droneTask.rigPose
 };
 
 export const basinTask={

@@ -1,7 +1,7 @@
 import T from './vendor/three-browser.mjs';
 import {preloadCruiserWindshield} from './motorboat.mjs';
 import {createPlayablePolicy} from './live-policy-actor.mjs';
-import {getAppliedPolicy,setAppliedPolicy,savedTrainingPolicies,rememberTrainingPolicy} from './live-training-tasks.mjs';
+import {getAppliedPolicy,getAppliedDronePolicy,setAppliedPolicy,savedTrainingPolicies,rememberTrainingPolicy} from './live-training-tasks.mjs';
 import {motorboatTask,whalerTask} from './vehicle-training-tasks.mjs';
 import {harborHud} from './harbor-hud.mjs';
 import {fleetNameplates} from './fleet-nameplates.mjs';
@@ -217,8 +217,8 @@ async function run(saved=readReset(),carried){
   const packaged=document.body.dataset.defaultRuntime==='world'&&!splitPiccard;
   const lobby=()=>legacyFleetService('lobby');
   let landingSeat,entryPoint,chooseEntryHoist=false,namedRoom=carried?.namedRoom;
-  let controlledSwimmer;
-  const trainer=modelTraining(signal,()=>controlledSwimmer?.());
+  let controlledSwimmer,updateDronePolicy;
+  const trainer=modelTraining(signal,()=>controlledSwimmer?.(),()=>updateDronePolicy?.());
   on($('entryModelTraining'),'click',()=>trainer.open($('vehicleType').value));
   for(const button of document.querySelectorAll('[data-about-ocean]'))
     on(button,'click',()=>$('aboutOcean').showModal());
@@ -3381,8 +3381,9 @@ async function run(saved=readReset(),carried){
     if(!groundControlAvailable()&&groundStation.open)groundStation.close();
     $('autoLandMode').hidden=$('autoLandMode').disabled=!drone?.hasAutoland;
     if(drone?.active){
-      $('flightKeys').textContent=foreAftKeys+(flightControl.value==='0'?' forward/back · '+sideKeys+' strafe':' pitch · '+sideKeys+' roll')+
-        ' · A/D yaw · '+verticalKeys+(flightControl.value==='0'?' climb/descend':' throttle')+
+      const position=flightControl.value==='0'||flightControl.value==='acro-policy';
+      $('flightKeys').textContent=foreAftKeys+(position?' forward/back · '+sideKeys+' strafe':' pitch · '+sideKeys+' roll')+
+        ' · A/D yaw · '+verticalKeys+(position?' climb/descend':' throttle')+
         ' · Z flight mode · X lights · Shift+C arm/disarm'+(flightControl.value==='2'?' · Release roll/pitch to stop rotating':'');
     }
 
@@ -3409,7 +3410,7 @@ async function run(saved=readReset(),carried){
       fast.onclick=()=>{touchFastSwim=!touchFastSwim;fast.setAttribute('aria-pressed',String(touchFastSwim));};
       pad.append(fast);
     }
-    const attitudeControl=drone?.active && flightControl.value!=='0';
+    const attitudeControl=drone?.active && !['0','acro-policy'].includes(flightControl.value);
     let leftLabel,rightLabel;
     if(animalId){
       leftLabel=gull?'Turn / flap or glide':diver?'Turn / move':'Turn / swim';
@@ -3417,7 +3418,7 @@ async function run(saved=readReset(),carried){
     }else if(microduck){
       leftLabel='Turn / walk';
     }else if(drone?.active){
-      leftLabel=attitudeControl?'Yaw / throttle':'Yaw / climb';rightLabel='Roll / pitch';
+      leftLabel=attitudeControl?'Yaw / throttle':'Yaw / climb';rightLabel=attitudeControl?'Roll / pitch':'Strafe / forward';
     }else if(sub?.active){
       leftLabel=sub.mode===0?'Strafe / travel':'Bank / travel';rightLabel='Aim yaw / pitch';
     }else{
@@ -3816,6 +3817,16 @@ async function run(saved=readReset(),carried){
   const flightControl=$('flightMode'),droneLights=$('droneLights');
   const launchPadPosition=new T.Vector3();
   let takeoffPad;
+  function syncDroneTrainingMode(){
+    const policy=getAppliedDronePolicy(),acro=policy?.flightMode===2;
+    const option=flightControl.querySelector('[value="acro-policy"]');
+    option.hidden=option.disabled=!acro;
+    if(!drone?.active)return;
+    if(policy||flightControl.value==='acro-policy'){
+      flightControl.value=acro?'acro-policy':'0';
+      flightControl.onchange();
+    }
+  }
   function updateKeyboardLayout(){
     keyLayout.value=drone?.active?(flightControl.value==='2'?'mode2':droneKeyboardLayout):defaultKeyboardLayout;
   }
@@ -3856,7 +3867,7 @@ async function run(saved=readReset(),carried){
     drone.manual=!race;
     drone.raceNavigation(race);
     world?.set('racePilot',Number(race));
-    drone.flightMode=race||landing||takeoff?0:Number(choice);
+    drone.flightMode=choice==='acro-policy'?choice:race||landing||takeoff?0:Number(choice);
     drone.autoland(landing);
     if(landing){landingCueTime=-Infinity;drone.landingCue([0,0,0,0,0,0]);}
     takeoffPad=takeoff&&!drone.disarmed?currentLaunchPad():undefined;
@@ -4003,6 +4014,7 @@ async function run(saved=readReset(),carried){
     }
     if(targetSelect.value!=='drone')holdGroundMission();
     drone?.select(targetSelect.value==='drone');
+    if(!starting&&drone?.active)syncDroneTrainingMode();
     updateKeyboardLayout();
     const flying=Boolean(drone?.active);
     $('view').focus({preventScroll:true});
@@ -4708,6 +4720,7 @@ async function run(saved=readReset(),carried){
     if(starting||!running||document.hidden)return;
     const available=Math.max(0,Math.floor((stepLimit()-world.time)*100+1e-7)-world.scheduledSteps);
     learnedHelm?.step(roomAllowsHelm&&roomAllowsSails&&!animalId&&!sub?.active&&!drone?.active&&(!cat||$('hobieController').value==='rl'));
+    drone?.updatePolicy();
     if(frameTest?.headroom){
       // Count the offline harbor as well as the vehicle. Limit the lead
       // so contact inputs and animal poses stay close to the world clock.
@@ -4906,6 +4919,8 @@ async function run(saved=readReset(),carried){
       for(const [key,offset] of savedOrbit.pan??[])if(!fixedView(key))cameraPan.set(savedOrbit.views?key:orbitKey(key),new T.Vector3().fromArray(offset));
     }
   }
+  updateDronePolicy=syncDroneTrainingMode;
+  updateDronePolicy();
   let savedView=saved?.view;
   function restoreCamera(){
     if(savedView&&[...cameraMenu.options].some(option=>option.value===savedView&&!option.disabled)){
@@ -5884,7 +5899,8 @@ async function run(saved=readReset(),carried){
         const landingMode=drone.landing&&drone.landingState;
         const mode=drone.disarmed?(automaticCut?'Landed · disarmed':flightControl.value==='takeoff'?'Auto takeoff ready':'Disarmed'):
           drone.takingOff?'Auto takeoff':drone.landing?(['Autoland','Autoland searching','Autoland acquired','Autoland acquired','Autoland landed'][landingMode]??'Autoland'):
-          missionPhase==='active'||missionPhase==='complete'?'Ground station mission':!drone.manual?'Race autopilot':drone.learned?'RL policy':flightControl.selectedOptions[0]?.text;
+          missionPhase==='active'||missionPhase==='complete'?'Ground station mission':!drone.manual?'Race autopilot':drone.learned&&flightControl.value==='0'?
+            'Position hold (RL)':flightControl.selectedOptions[0]?.text;
         drawInstruments({...drone.instruments(),...drone.hudTelemetry(),mode},camera.fov,renderer.domElement.clientHeight,courseTarget);
       }
       if(!flightHud.hidden&&subFpv){

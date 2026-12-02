@@ -7,7 +7,7 @@ function loadAirframe(){
 }
 import {createPlayablePolicy} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
-import {droneTask} from './vehicle-training-tasks.mjs';
+import {droneTask,droneAcroTask} from './vehicle-training-tasks.mjs';
 
 function assembleAirframe(T,model,mounts){
   const group=new T.Group(),props=[];
@@ -97,17 +97,57 @@ export async function surveyDrone(T,scene,world,spawnOnPad=false,localOrigin){
   const compassFields=[...instrumentsFields,'estimatedWindENU','windEstimateValid'];
   const covarianceFields=['positionCovariance','velocityCovariance','windCovariance'];
   let active=false,manual=true,flightMode=0,landing=false,disarmed=false,learned=false,takeoffTarget=null;
-  const flyPolicy=createPlayablePolicy(droneTask);
-  function input(axis,fast=false){
-    if(takeoffTarget!==null)return;
-    const stick=pilotSticks(axis),gain=fast?2:1;
-    const forward=active&&manual?gain*stick.pitch:0,left=active&&manual?-gain*stick.roll:0,climb=active&&manual?stick.throttle:0;
-    const policy=active&&manual&&!landing&&flightMode===0&&hasNavigation?getAppliedPolicy('drone'):null;
-    learned=flyPolicy(flight,{forward:2*forward,left:2*left,up:climb},policy);
+  let forward=0,left=0,climb=0,turn=0,reference,plantMode;
+  const flyPolicy=createPlayablePolicy(droneTask),flyAcroPolicy=createPlayablePolicy(droneAcroTask);
+  function setPlantMode(mode){
+    if(plantMode===mode)return;
+    plantMode=mode;flight.set('flightMode',mode);
+  }
+  function acroTarget(checkpoint){
+    const now=flight.time;
+    if(reference?.checkpoint!==checkpoint||now<reference.time){
+      reference={checkpoint,time:now,position:Array.from(flight.get('estimatedPosition')),yaw:flight.get('attitude')[2]};
+    }
+    const dt=Math.min(.1,now-reference.time);
+    reference.time=now;
+    if(dt>0&&(forward||left||climb||turn)){
+      const [east,north,up]=flight.get('estimatedPosition');
+      const yaw=flight.get('attitude')[2],c=Math.cos(yaw),s=Math.sin(yaw),target=reference.position;
+      const de=target[0]-east+1.5*dt*(c*forward-s*left),dn=target[1]-north+1.5*dt*(s*forward+c*left);
+      const scale=Math.max(1,Math.hypot(de,dn)/2);
+      target[0]=east+de/scale;target[1]=north+dn/scale;
+      target[2]=up+Math.max(-1,Math.min(1,target[2]-up+.8*dt*climb));
+      const error=reference.yaw+.8*dt*turn-yaw;
+      reference.yaw=yaw+Math.max(-.8,Math.min(.8,Math.atan2(Math.sin(error),Math.cos(error))));
+    }
+    return reference;
+  }
+  function applyInputs(){
+    const canFlyPolicy=active&&manual&&!landing&&!disarmed&&hasNavigation;
+    if(flightMode==='acro-policy'){
+      const checkpoint=canFlyPolicy?getAppliedPolicy(droneAcroTask.id):null;
+      if(!checkpoint)reference=null;
+      learned=flyAcroPolicy(flight,checkpoint?acroTarget(checkpoint):null,checkpoint);
+      setPlantMode(learned?checkpoint.flightMode:0);
+    }else{
+      const checkpoint=canFlyPolicy&&flightMode===droneTask.flightMode?getAppliedPolicy(droneTask.id):null;
+      learned=flyPolicy(flight,{forward:2*forward,left:2*left,up:climb},checkpoint);
+    }
     if(!learned){
       flight.set('forward',forward);flight.set('left',left);flight.set('climb',climb);
     }
-    flight.set('turn',active&&manual?stick.yaw:0);
+    if(!learned||flightMode!=='acro-policy')flight.set('turn',turn);
+  }
+  function input(axis,fast=false){
+    if(takeoffTarget!==null)return;
+    const stick=pilotSticks(axis),gain=fast?2:1,enabled=active&&manual;
+    forward=enabled?gain*stick.pitch:0;left=enabled?-gain*stick.roll:0;
+    climb=enabled?stick.throttle:0;turn=enabled?stick.yaw:0;
+    applyInputs();
+  }
+  function updatePolicy(){
+    if(!active||!manual||takeoffTarget!==null)return;
+    if(flightMode==='acro-policy'||flightMode===0&&(learned||getAppliedPolicy(droneTask.id)))applyInputs();
   }
   function instruments(compass=false){
     const [[roll,pitch,yaw],position,velocity,wind,windValid]=flight.getMany(compass&&hasNavigation?compassFields:instrumentsFields);
@@ -202,7 +242,13 @@ export async function surveyDrone(T,scene,world,spawnOnPad=false,localOrigin){
     get throttle(){return flight.get('throttle');},get rotorAngles(){return flight.get('rotorAngle');},
     get rotorSpeeds(){return hasRotorSpeeds?flight.get('rotorSpeed'):null;},
     get estimatedPosition(){return flight.get(instrumentsFields[1]);},
-    set flightMode(value){flightMode=value;flight.set('flightMode',value);},get active(){return active;},get position(){return flight.get('position');},
+    set flightMode(value){
+      if(value!==flightMode){
+        flightMode=value;reference=null;learned=false;
+        flyPolicy(flight,null,null);flyAcroPolicy(flight,null,null);
+      }
+      if(value!=='acro-policy'||plantMode===undefined)setPlantMode(value==='acro-policy'?0:value);
+    },get active(){return active;},get position(){return flight.get('position');},
     get drag(){return flight.get('dragBody');},
     get manual(){return manual;},set manual(value){manual=value;flight.set('pilot',Number(value));input(()=>0);},
     raceNavigation(value){if(!world&&flight.has('raceNavigation'))flight.set('raceNavigation',Number(value));},
@@ -219,7 +265,7 @@ export async function surveyDrone(T,scene,world,spawnOnPad=false,localOrigin){
     deck(state){flight.set('deckState',state);flight.set('deckEnabled',1);},
     get deckReaction(){return flight.get('deckWrench').slice(6);},
     wind(velocity){flight.set('windENU',velocity);},
-    input,step(dt){flight.advance(dt);},
+    input,updatePolicy,step(dt){updatePolicy();flight.advance(dt);},
     remove(){group.removeFromParent();if(!world)flight.close();telemetry.close();},
     draw(night=false,seconds=0){group.position.fromArray(flight.get('position'));
       const [w,x,y,z]=flight.get('quaternion');group.quaternion.set(x,y,z,w);
