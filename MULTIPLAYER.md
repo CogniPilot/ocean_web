@@ -75,30 +75,29 @@ The relay quotas cap active allocations and bandwidth, and the example denies ac
 
 ## Race courses
 
-Open **Set course** in the race panel as the host or in solo play. Pick an example or paste a JSON definition, then set the course to start a new countdown. The committee board and race panel show the course designation and mark order. The harbor chart shows the route and both lines.
+Open **Set course** in the race panel as the host or in solo play. Pick a preset and edit its mark positions, or choose **Custom sequence** to edit the full JSON definition. The editor turns the sequence into sailing instructions. Set the course to start a new countdown. The committee board and race panel show the course designation and mark order. The harbor chart shows the route and both lines.
 
 Custom courses load an expanded physics model when selected. The fleet connection stays active during the brief model reload. The default triangular course uses the compact model.
 
 ```json
 {
-  "type": "L",
-  "modifier": "A",
-  "beats": 1,
-  "buoys": [
-    {"id": "PIN", "at": [22, -6.5]},
-    {"id": "1", "at": [-10, -206.5]},
-    {"id": "1A", "at": [15, -206.5]}
+  "coordinates": [
+    [22, -6.5],
+    [-42, -6.5],
+    [-10, -206.5],
+    [15, -206.5]
   ],
-  "committee": [-42, -6.5],
-  "legs": [
-    {"mark": "1", "side": "port"},
-    {"mark": "1A", "side": "port"}
-  ],
-  "finishGate": ["COM", "PIN"]
+  "sequence": [
+    [2, "port"],
+    [3, "port"],
+    [1, 0]
+  ]
 }
 ```
 
-Coordinates are east and north in metres. The first buoy and the committee boat form the starting line. Use `COM` for the committee boat in gate definitions. A gate leg uses `{"gate":["4P","4S"]}`. List its ends so the crossing is toward the left of the line when looking from the first end to the second. List repeated legs in sailing order. The current limit is eight buoys, including the pin, and 32 legs.
+Coordinates are `[east, north]` in metres and indices start at zero. Coordinates 0 and 1 are the starting pin and committee boat. A sequence entry such as `[2, "port"]` rounds buoy 2 counterclockwise. Use `"starboard"` for clockwise, or use the aliases `"ccw"` and `"cw"`. Two indices make a gate, and the last pair is the finish line. Order the ends so boats cross toward the left when looking from the first end toward the second. Repeat entries to sail extra legs. The current limit is eight buoys, including the pin, and 32 legs.
+
+Presets supply their committee-board designations. For a custom sequence, add an optional `"designation": "LA1"`. Custom definitions use `X1` by default.
 
 The host simulates the drifting anchored bodies and distributes their pose and velocity. Race scoring, local contact and the rendered course use those shared poses. Impact loads from a guest are calculated on the guest's boat. The host's buoy still responds to its own simulation forces. Course definitions survive host migration along with the fleet habitat. A new host may briefly show a different mooring position when its local simulation takes over.
 
