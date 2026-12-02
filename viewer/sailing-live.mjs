@@ -40,7 +40,7 @@ import {forceDisplay,firstPersonInstruments} from './instrumentation.mjs?hud=2';
 import {mastCamera} from "./mast-camera.mjs";
 import {cameraCones} from './camera-cones.mjs';
 import {classicBuoyFrameSize,courseScene,raceBuoyFrameSize,raceBuoyPositions,raceCourseFrame,raceCourseNotice,raceCoursePoints,raceGateEnds,raceAudio,underwaterMix,raceTarget,surfaceSlap} from "./regatta.mjs";
-import {courseExamples,courseInputs,parseRaceCourse} from './race-course.mjs';
+import {courseExamples,courseInputs,formatRaceCourse,parseRaceCourse} from './race-course.mjs';
 import {sha256Hex} from './vendor/sha256.mjs';
 import {raceRules} from './race-rules.mjs';
 import {lapLeaderboard,lapClock,controlledRace,rollingFeedingScore} from "./lap-board.mjs";
@@ -707,18 +707,32 @@ async function run(saved=readReset(),carried){
   const courseSettings=$('raceCourseDialog'),courseJson=$('raceCourseJson'),courseError=$('raceCourseError');
   const courseEditor=$('openRaceCourse'),courseExample=$('raceCourseExample');
   const courseDraftKey='ocean-web-race-course-draft';
+  let editedCourse;
   courseEditor.onclick=()=>{
     let draft;
     try{draft=localStorage.getItem(courseDraftKey);}catch{}
-    courseJson.value=raceDefinition?JSON.stringify(raceDefinition,null,2):draft??'null';
+    editedCourse=raceDefinition;
+    if(!editedCourse&&draft)try{
+      const saved=JSON.parse(draft);
+      if(saved!==null)editedCourse=parseRaceCourse(saved);
+    }catch{}
+    courseJson.value=editedCourse?formatRaceCourse(editedCourse):draft??'null';
     courseError.textContent='';courseExample.value='';courseSettings.showModal();
   };
   courseExample.onchange=()=>{
-    if(courseExample.value)courseJson.value=JSON.stringify(courseExamples[courseExample.value]??null,null,2);
+    if(courseExample.value){
+      const example=courseExamples[courseExample.value];
+      editedCourse=example&&parseRaceCourse(example);
+      courseJson.value=formatRaceCourse(editedCourse);
+    }
   };
   $('applyRaceCourse').onclick=()=>{
     try{
-      const definition=JSON.parse(courseJson.value),course=definition===null?null:parseRaceCourse(definition);
+      const definition=JSON.parse(courseJson.value);
+      let course=definition===null?null:parseRaceCourse(definition);
+      // A course opened from a legacy definition can retain its existing marks and lap history.
+      if(course&&editedCourse&&Object.hasOwn(definition,'coordinates')&&
+        formatRaceCourse(course)===formatRaceCourse(editedCourse))course=editedCourse;
       if(!remote.npc.setRaceCourse(course,Math.floor(Date.now()/1000)+300))throw Error('The host sets the course.');
       try{localStorage.setItem(courseDraftKey,JSON.stringify(course,null,2));}catch{}
       courseSettings.close();

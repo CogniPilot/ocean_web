@@ -19,8 +19,37 @@ const coordinate=value=>Array.isArray(value)&&value.length===2&&
   value.every(component=>Number.isFinite(component)&&Math.abs(component)<=2000);
 const markName=value=>typeof value==='string'&&/^[A-Z0-9]{1,8}$/i.test(value);
 
+function expandCoordinateCourse({coordinates,sequence,designation='X1'}){
+  if(!Array.isArray(coordinates)||coordinates.length<2||coordinates.length>courseBuoyCapacity+1||
+    !coordinates.every(coordinate))throw Error('Enter east/north coordinates for the pin, committee boat and up to seven more buoys.');
+  if(!Array.isArray(sequence)||sequence.length<2||sequence.length>courseLegCapacity+1)
+    throw Error('Enter 1 to 32 roundings or gates followed by a finish line.');
+  const code=typeof designation==='string'&&/^([LMWIOTX])([RGSLW]?)(A?)([1-9])$/.exec(designation);
+  if(!code)throw Error('Enter a valid course designation, such as L1 or OR2.');
+  const [,type,finish,modifier,beats]=code;
+  function markId(index){
+    if(!Number.isInteger(index)||index<0||index>=coordinates.length)
+      throw Error('Each coordinate index must be between 0 and '+(coordinates.length-1)+'.');
+    return index===1?'COM':String(index);
+  }
+  const buoys=coordinates.flatMap((at,index)=>index===1?[]:[{id:markId(index),at}]);
+  const legs=sequence.slice(0,-1).map(entry=>{
+    if(!Array.isArray(entry)||entry.length!==2)
+      throw Error('Use [index, "port"] or [index, "starboard"] for a rounding and two indices for a gate.');
+    const [first,second]=entry;
+    if(typeof second==='number')return {gate:[markId(first),markId(second)]};
+    const side=second==='ccw'?'port':second==='cw'?'starboard':second;
+    return {mark:markId(first),side};
+  });
+  const line=sequence.at(-1);
+  if(!Array.isArray(line)||line.length!==2||!line.every(Number.isInteger))
+    throw Error('The last sequence entry must contain the two finish-line coordinate indices.');
+  return {type,finish,modifier,beats:Number(beats),buoys,committee:coordinates[1],legs,finishGate:line.map(markId)};
+}
+
 export function parseRaceCourse(source){
   if(!source||typeof source!=='object')throw Error('Enter a course definition.');
+  if(Object.hasOwn(source,'coordinates')||Object.hasOwn(source,'sequence'))source=expandCoordinateCourse(source);
   const {type,finish='',modifier='',beats,buoys,committee,legs,finishGate}=source;
   if(!['L','M','W','I','O','T','X'].includes(type)||
     !['','R','G','S','L','W'].includes(finish)||!['','A'].includes(modifier)||
@@ -29,7 +58,8 @@ export function parseRaceCourse(source){
     !coordinate(committee))throw Error('Enter the start pin, committee boat and up to seven other buoys.');
   const indices=new Map([['COM',courseBuoyCapacity+1]]);
   const points=new Map([['COM',committee]]);
-  const marks=buoys.map(({id,at}={},index)=>{
+  const marks=buoys.map((buoy,index)=>{
+    const {id,at}=buoy??{};
     if(!markName(id)||indices.has(id)||!coordinate(at))throw Error('Use unique buoy names and east/north positions.');
     indices.set(id,index+1);
     points.set(id,at);
@@ -55,6 +85,20 @@ export function parseRaceCourse(source){
 }
 
 export const courseCode=({type,finish,modifier,beats})=>[type,finish,modifier,beats].join('');
+
+export function formatRaceCourse(course){
+  if(!course)return 'null';
+  const [pin,...marks]=course.buoys;
+  const coordinates=[pin.at,course.committee,...marks.map(mark=>mark.at)];
+  const indices=new Map([[pin.id,0],['COM',1],...marks.map(({id},i)=>[id,i+2])]);
+  const index=id=>indices.get(id);
+  const sequence=course.legs.map(leg=>leg.gate?leg.gate.map(index):[index(leg.mark),leg.side]);
+  sequence.push(course.finishGate.map(index));
+  const list=entries=>'[\n'+entries.map(entry=>'    '+JSON.stringify(entry)).join(',\n')+'\n  ]';
+  const designation=courseCode(course);
+  const label=designation==='X1'?'':`,\n  "designation": ${JSON.stringify(designation)}`;
+  return `{\n  "coordinates": ${list(coordinates)},\n  "sequence": ${list(sequence)}${label}\n}`;
+}
 
 export function courseInputs(course){
   if(!course)return {courseBuoyCount:0,courseLength:0};

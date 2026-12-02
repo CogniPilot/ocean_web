@@ -697,7 +697,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label>Example <select id="raceCourseExample"><option value="">Choose a course</option><option value="triangle">Default triangle</option><option value="windwardLeeward">Windward/leeward with gate</option><option value="olympic">Olympic triangle and beat</option><option value="outerTrapezoid">Outer trapezoid</option></select></label>
 <label for="raceCourseJson">Course definition in east/north metres</label>
 <textarea id="raceCourseJson" rows="14" cols="52" spellcheck="false" style="display:block;max-width:100%;font:inherit"></textarea>
-<p>The first buoy is the start pin. COM is the committee boat. Order gate ends so boats cross toward the left of the line.</p>
+<p>Coordinate 0 is the start pin and 1 is the committee boat. Use [index, "port"] or [index, "starboard"] to round a buoy. Use two indices for a gate. The last pair is the finish line.</p>
 <output id="raceCourseError" role="status"></output>
 <button id="applyRaceCourse" type="button">Set course and restart countdown</button>
 <form method="dialog" style="display:inline"><button>Close</button></form>
