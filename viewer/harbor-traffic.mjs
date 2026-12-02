@@ -223,7 +223,7 @@ export async function marineAnimal(T,name,length,caustics,tideUniform){
   return {group,articulate,mouth,edgePoints,socket:model.getObjectByName('HumpbackBlowholes')};
 }
 
-export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tideUniform,gullEnvironment,signal,otherActors,sampleBed,fishWaterLimits,sampleActorCurrents,sampleMappedCurrent){
+export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tideUniform,gullEnvironment,signal,otherActors,sampleBed,fishWaterLimits,sampleActorCurrents,sampleMappedCurrent,diagnostics){
   let perceived=[],lastPerception=-Infinity,diverPhysics;
   const room=fleet.npc,feeding=feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurface,signal,()=>perceived,fishWaterLimits,sampleMappedCurrent);
   const visuals=new Map(),started=new Set();
@@ -341,8 +341,14 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
     owned.onmessage=({data})=>{
       if(worker!==owned||room.session!==sourceSession||!room.host||!room.animals.size||!pending)return;
       if(data.error){failed(data.error);return;}
-      const {steps,swimmers}=pending;
+      const {steps,swimmers,sentAt}=pending;
       pending=undefined;
+      if(data.profile&&diagnostics?.active()){
+        const endMs=performance.now(),{started,ended}=data.profile;
+        diagnostics.record({type:'wildlife-batch',endMs,wildlifeWorkerMs:ended-started,wallMs:endMs-sentAt,
+          requestMs:Math.max(0,started-performance.timeOrigin-sentAt),
+          replyMs:Math.max(0,performance.timeOrigin+endMs-ended),simulatedMs:steps*10,models:data.frames.length});
+      }
       let base;
       for(const {id,frame,attempt,loads} of data.frames){
         if(loads)for(const [animalId,values] of loads)room.publishLoads(animalId,values);
@@ -582,7 +588,9 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
     }
     started.clear();for(const actor of actors)started.add(actor.id);
     pending={steps,swimmers:new Map(actors.filter(a=>individualSwimmer(a.kind)).map(a=>[a.id,room.animals.get(a.id)]))};
-    worker.postMessage({actors,steps,environment:{currentVelocity:flow,wind,waterLevel:level,
+    const profile=Boolean(diagnostics?.active());
+    if(profile)pending.sentAt=performance.now();
+    worker.postMessage({actors,steps,profile,environment:{currentVelocity:flow,wind,waterLevel:level,
       npcTraffic:contacts(),npcArticulation:animalJoints}});
   }
   function update(time,now,wind,level,local,flow,localHull){

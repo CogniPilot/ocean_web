@@ -38,7 +38,7 @@ export function harborHud(signal,role){
   hudMinimize.addEventListener('click',()=>{save('headerExpanded',hudReadouts.hidden);header();},{signal});
   const compassDefault=role==='boat'||role==='drone';
   const audioShortcuts=new Set(['sound','hudMusic']);
-  const pinned=id=>enabled('pin-'+id,!compact&&audioShortcuts.has(id));
+  const pinned=id=>enabled('pin-'+id,audioShortcuts.has(id));
   function placeShortcuts(){
     const actions=byId('hudActions'),bar=byId('hudMore').parentElement;
     for(const id of Object.keys(shortcuts)){
@@ -130,7 +130,7 @@ export function harborHud(signal,role){
     if(['drone','sub'].includes(byId('controlTarget').value)){
       fields.append(check('First-person attitude and heading',enabled('fpv',true),v=>{save('fpv',v);header();}));
     }
-    const pins=byId('hudShortcuts');pins.replaceChildren();
+    const pins=byId('hudShortcutOptions');pins.replaceChildren();
     for(const [id,label] of Object.entries(shortcuts)){
       pins.append(check(label,pinned(id),value=>{save('pin-'+id,value);placeShortcuts();}));
     }

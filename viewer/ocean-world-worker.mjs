@@ -30,7 +30,7 @@ function expand(names,variables){
 async function handle(request){
   const started=performance.now();
   const profile=request.type==='advance'&&request.profile?{
-    startedAt:performance.timeOrigin+started,calls:0,maxStepMs:0,
+    startedAt:performance.timeOrigin+started,calls:0,maxStepMs:0,fmiCalls:[],
   }:null;
   let layout;
   if(request.type==='open'){
@@ -200,6 +200,8 @@ async function handle(request){
       if(profile){
         const elapsed=performance.now()-start;
         profile.calls++;
+        profile.fmiCalls.push({time:(stepCount+i)*.01,simulatedMs:ticks*10,wallMs:elapsed,
+          sailingClockBoundary:twoTickSailing&&(stepCount+i+ticks)%10===0});
         stepMs+=elapsed;
         if(elapsed>profile.maxStepMs){
           profile.maxStepMs=elapsed;

@@ -102,7 +102,7 @@ body #subPanel:has(details[open],:is(#racePanel,#fleetRoster):not([hidden],[data
 }
 #hudShortcutSettings {margin:4px 0 14px}
 #hudShortcutSettings summary {cursor:pointer;padding:.35em 0;color:#9fd3c9;font-size:13px;font-weight:650}
-#hudShortcuts {display:grid;grid-template-columns:1fr 1fr;padding-top:4px}
+#hudShortcutOptions {display:grid;grid-template-columns:1fr 1fr;padding-top:4px}
 .control-toolbar {min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin}
 .control-toolbar .control-row {width:max-content}
 body > footer:has(#vehiclePanel[hidden]) .control-toolbar {border-bottom:0}

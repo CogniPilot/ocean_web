@@ -37,14 +37,14 @@ function dispose(group){
   for(const resource of [...geometries,...materials,...textures])resource.dispose();
 }
 
-export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,incidentSea,fleetNumber){
+export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,incidentSea,fleetNumber,diagnostics){
   const craft=new Map(),sailRigs=new Map(),wind=new T.Vector2(),contacts=new Float64Array(45),tilts=new Float64Array(10);
   const cruisers=[];
   const planners=new Map(),pilotSlots=new Map(),slowBatches=new Map();
   // Reserve capacity for the world worker and the renderer. Small devices
   // can share a worker across several boats while larger ones get one each.
   const plannerLimit=Math.max(1,Math.min(5,(navigator.hardwareConcurrency||4)-2));
-  let plannerSession;
+  let plannerSession,visualQueue=Promise.resolve();
   function stopWorker(slot,planner){
     clearTimeout(planner.timer);
     planner.worker.terminate();
@@ -89,16 +89,27 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       clearTimeout(planner.timer);
       planner.awaiting=false;
       planner.current=undefined;
+      const endMs=data.profile?performance.now():0;
+      let slowest;
       const frames=[];
-      for(const {computeMs,...frame} of data.frames){
+      for(const {computeMs,timing,...frame} of data.frames){
         const row=planner.vessels.get(frame.id);
         if(!room.habitat.vessels.includes(row))continue;
+        if(data.profile&&computeMs>(slowest?.computeMs??0))slowest={id:frame.id,controller:row.controller??'vmg',computeMs,timing};
         const slow=computeMs>250?(slowBatches.get(frame.id)??0)+1:0;
         slowBatches.set(frame.id,slow);
         if(slow>=8)removeSlowVessel(row,'physics exceeded its step budget repeatedly');
         else frames.push(frame);
       }
       if(frames.length)room.publishVessels(frames);
+      if(data.profile&&diagnostics?.active()){
+        const {started,ended,startupMs}=data.profile;
+        diagnostics.record({type:'npc-batch',endMs,workerMs:ended-started,wallMs:endMs-planner.sentAt,
+          requestMs:Math.max(0,started-performance.timeOrigin-planner.sentAt),
+          replyMs:Math.max(0,performance.timeOrigin+endMs-ended),
+          publishMs:performance.now()-endMs,startupMs,simulatedMs:planner.simulatedMs,
+          racers:data.frames.length,workers:planners.size,slowest});
+      }
     };
     worker.onerror=event=>fail(Error(event.message));
     planners.set(slot,planner);
@@ -111,13 +122,17 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       return;
     }
     if(plannerSession!==room.session){stopPlanner();plannerSession=room.session;}
+    const active=new Set(rows.flatMap((row,index)=>row.kind==='hobie'?[craft.get('npc-'+(index+1)).pilotId]:[]));
+    if(active.size===pilotSlots.size&&[...active].every(id=>{
+      const planner=planners.get(pilotSlots.get(id));
+      return planner&&(planner.awaiting||time-planner.time+1e-7<.10);
+    }))return;
     const sea=incidentSea?.();
     const courseGateEnds=raceGateEnds(race),raceDefinition=room.habitat.raceCourse;
     const prevailing=race.get('windBearing'),upwind=raceDefinition?
       Math.atan2(courseGateEnds[2]-courseGateEnds[0],courseGateEnds[1]-courseGateEnds[3]):prevailing+Math.PI;
     const course=[Math.cos(upwind),Math.sin(upwind)];
     const side=[-course[1],course[0]],groups=new Map(),traffic=[],vessels=new Map();
-    const active=new Set(rows.flatMap((row,index)=>row.kind==='hobie'?[craft.get('npc-'+(index+1)).pilotId]:[]));
     const slotLoads=Array(plannerLimit).fill(0);
     for(const [id,slot] of pilotSlots){
       if(active.has(id))slotLoads[slot]++;
@@ -175,7 +190,9 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       planner.awaiting=true;
       planner.vessels=vessels;
       planner.armTimeout();
-      planner.worker.postMessage({racers,utc:utc-(time-planner.time),step,traffic,sea,coursePoints,courseGateEnds,raceInputs,courseFrame});
+      const profile=Boolean(diagnostics?.active());
+      if(profile){planner.sentAt=performance.now();planner.simulatedMs=step*50;}
+      planner.worker.postMessage({racers,utc:utc-(time-planner.time),step,traffic,sea,coursePoints,courseGateEnds,raceInputs,courseFrame,profile});
     }
   }
   function rig(kind){
@@ -183,22 +200,31 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       const cat=kind==='hobie',shell=vehicleCatalog[kind].asset;
       const loading=Promise.all([loadVehicleShell(shell),loadInstance(cat?'Hobie16':'Sailboat',{
         windEast:0,windNorth:8})]).then(([,model])=>{
-          const panels=cat?readSailPanels(model):null;
-          const geometry={mastRotation:cat&&model.has('mastRotation')?model.get('mastRotation'):undefined,
-            rig:cat?model.getMany(sailingRigFields):null,
-            forestay:cat&&model.has('forestayPath')?model.get('forestayPath'):null,
-            cloth:panels?model.getMany(sailPanelFields.map(fields=>fields[3])):null};
-          const [axisX,axisZ,trim]=model.getMany(['axisX','axisZ','trim']);
-          const axes=axisX.map((x,i)=>new T.Vector3(x,0,axisZ[i]).normalize());
-          return {state:observeBoat(model),foilX:model.get('foilX')[0],panels,geometry,axes,trim,
-            stays:cat?model.get('stayPath'):null};
+          try{
+            const panels=cat?readSailPanels(model):null;
+            const geometry={mastRotation:cat&&model.has('mastRotation')?model.get('mastRotation'):undefined,
+              rig:cat?model.getMany(sailingRigFields):null,
+              forestay:cat&&model.has('forestayPath')?model.get('forestayPath'):null,
+              cloth:panels?model.getMany(sailPanelFields.map(fields=>fields[3])):null};
+            const [axisX,axisZ,trim]=model.getMany(['axisX','axisZ','trim']);
+            const axes=axisX.map((x,i)=>new T.Vector3(x,0,axisZ[i]).normalize());
+            return {state:observeBoat(model),foilX:model.get('foilX')[0],panels,geometry,axes,trim,
+              stays:cat?model.get('stayPath'):null};
+          }finally{model.close();}
         });
       sailRigs.set(kind,loading);
       loading.catch(()=>sailRigs.delete(kind));
     }
     return sailRigs.get(kind);
   }
-  async function load(kind){
+  function queueSailingVisual(create){
+    const visual=visualQueue.then(create);
+    // Give rendering and physics replies a frame between expensive mesh builds.
+    visualQueue=visual.then(pauseAfterBuild,pauseAfterBuild);
+    return visual;
+  }
+  function pauseAfterBuild(){return new Promise(resolve=>setTimeout(resolve,34));}
+  async function load(kind,stillPresent){
     if(kind==='motorboat'){
       const cruiser=cabinCruiser(T);
       return {group:cruiser.group,cruiser,animate:(t,speed)=>cruiser.update(t,speed*240,.06,darkLamps),
@@ -215,11 +241,21 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       return {group:surveyVehicle(T,vehicleShell(shell))};
     }
     const {state,foilX,panels,geometry,axes,trim,stays}=await rig(kind);
-    const boat=sailboatMesh(T,kind==='hobie',foilX,panels);
-    boat.update(state,null,null,null,null,null,stays,0,geometry);
+    const boat=await queueSailingVisual(()=>{
+      if(!stillPresent())return;
+      const profile=diagnostics?.active(),started=profile?performance.now():0;
+      const visual=sailboatMesh(T,kind==='hobie',foilX,panels);
+      visual.update(state,null,null,null,null,null,stays,0,geometry);
+      if(profile){
+        const endMs=performance.now();
+        diagnostics.record({type:'npc-model-build',endMs,buildMs:endMs-started,kind});
+      }
+      return visual;
+    });
+    if(!boat)return;
+    if(kind==='hobie')return {group:boat.group,boat};
     const pivots=boat.inspection.sails.map(sail=>sail.pivot);
     const orientations=pivots.map(pivot=>pivot.quaternion.clone());
-    if(kind==='hobie')return {group:boat.group,boat};
     return {group:boat.group,animate(t,speed,heading){
       const {x,y}=boat.group.position;
       windAt(x,y,wind);
@@ -235,7 +271,8 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       raceAt:row.raceAt??nextFleetStart(utc,race.get('countdown')),
       pilotId:row.raceId??'v-'+index+'-'+Math.round(row.started*1000)};
     craft.set(id,entry);
-    load(row.kind).then(visual=>{
+    load(row.kind,()=>craft.get(id)===entry).then(visual=>{
+      if(!visual)return;
       if(craft.get(id)!==entry){(visual.dispose??(()=>dispose(visual.group)))();return;}
       entry.visual=visual;visual.group.name=vehicleCatalog[row.kind].label+' NPC';scene.add(visual.group);
     }).catch(error=>{
@@ -249,7 +286,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
     craft.delete(id);
   };
   function attachView(bindings){
-    ({scene,surface,windAt,race,incidentSea,onError,onFinish}=bindings);
+    ({scene,surface,windAt,race,incidentSea,onError,onFinish,diagnostics}=bindings);
     for(const entry of craft.values())if(entry.visual)scene.add(entry.visual.group);
   }
   const matches=(entry,row)=>Boolean(entry&&row&&row.started===entry.started&&row.kind===entry.kind&&row.raceId===entry.raceId);

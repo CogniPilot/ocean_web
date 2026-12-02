@@ -624,6 +624,7 @@ async function run(saved=readReset(),carried){
     mode:mode?'World worker':'Split runtime',
     network:now=>remote.networkPerformance(now),
     state:()=>({running,online:speedSelect.disabled,pending:world?.oldestProfiledBatch??waveProfileStartedAt,
+      npcCount:npcRosterCount,vesselCount:remote.npc.habitat.vessels.length,
       reflections:reflectionLabel()}),
     onToggle:open=>{
       if(open)getRenderProbe();
@@ -640,6 +641,10 @@ async function run(saved=readReset(),carried){
     performanceTimeline.physics(event);
     if(sample.wallMs>=50)logResponsiveness(event);
   }
+  const npcDiagnostics={active:profilePhysics,record:event=>{
+    performanceTimeline.npc(event);
+    if((event.wallMs??event.buildMs??0)>=50)logResponsiveness(event);
+  }};
   function contactLoads(aircraft){
     const contacts=[];
     for(const [output,label] of [['peerContact','Peak peer hull load'],['sceneContact','Peak scene hull load'],
@@ -1454,7 +1459,6 @@ async function run(saved=readReset(),carried){
   function fleetToolbar(){
     const button=$('fleetButton');
     button.textContent=remote.connected?'Fleet · '+(remote.peerCount+1)+'/10':'Invite a friend';
-    $('showPlayerNames').hidden=!remote.connected;
   }
   const fleetStatusObserver=new MutationObserver(fleetToolbar);
   fleetStatusObserver.observe($('online'),{childList:true,subtree:true,characterData:true});
@@ -1621,7 +1625,7 @@ async function run(saved=readReset(),carried){
     const relative=position.clone().sub(camera.position),distance=relative.length();
     const pan=relative.normalize().dot(new T.Vector3(1,0,0).applyQuaternion(camera.quaternion));
     audio.wildlife(kind,distance,Math.max(-1,Math.min(1,pan)),camera.position.z<ocean.U.tide.value,strength);
-  },caustics,ocean.U.tide,gullEnvironment,signal,()=>npcTraffic?.observations??[],wildlifeBed,fishWaterLimits,sampleActorCurrents,sampleMappedCurrent);
+  },caustics,ocean.U.tide,gullEnvironment,signal,()=>npcTraffic?.observations??[],wildlifeBed,fishWaterLimits,sampleActorCurrents,sampleMappedCurrent,npcDiagnostics);
   // These objects are wholly below mean sea level, including their animation ranges.
   const submergedScenery=new T.Group();scene.add(submergedScenery);
   const diveTextures=diveSurfaces(T);cleanup(()=>diveTextures.dispose());
@@ -2882,7 +2886,7 @@ async function run(saved=readReset(),carried){
   const racePanel=$('racePanel'),raceSidebar=$('raceSidebar');
   const npcStage=['Prestart','Crossing start','Mark 1','Mark 2','Heading to finish','Finished'];
   const hostControls=$('roomHostControls'),hostTarget=$('hostTarget'),transferHost=$('transferHost');
-  let fleetSignature='',hostTargets='',lastFleetReport=-Infinity,poweredBoatUsesPolicy=false;
+  let fleetSignature='',hostTargets='',lastFleetReport=-Infinity,poweredBoatUsesPolicy=false,npcRosterCount=0;
   const rosterTargets=new WeakMap();
   let nextRosterTarget=0;
   function rosterKey(target){
@@ -3032,6 +3036,7 @@ async function run(saved=readReset(),carried){
       addNpc(id,row.kind,[remote.npcName(id),fleetModel(row.kind,id),hpFor(id)??progress,false,policy,canTakeover(id)?id:undefined,action],
         ()=>npcTraffic?.subject(id));
     }
+    npcRosterCount=npcs.length;
     nameplateEntries=entries;
     const rows=[...players,...npcs],signature=JSON.stringify(rows);
     if(signature===fleetSignature){updateFleetPings(now);return;}
@@ -3187,7 +3192,7 @@ async function run(saved=readReset(),carried){
     if(rows.length&&!npcTraffic&&!npcTrafficLoad){
       npcTrafficLoad=import('./npc-vessels.mjs').then(({vesselTraffic})=>{
         if(signal.aborted)return;
-        npcTraffic=vesselTraffic(T,scene,npcSurface,ocean.sampleWind,race,remote.npc,npcError,observeNpcFinish,npcIncidentSea,remote.fleetNumber);
+        npcTraffic=vesselTraffic(T,scene,npcSurface,ocean.sampleWind,race,remote.npc,npcError,observeNpcFinish,npcIncidentSea,remote.fleetNumber,npcDiagnostics);
       }).catch(reason=>{npcError(reason);npcTrafficLoad=undefined;});
     }
     while(npcCamCount>rows.length){
@@ -4429,7 +4434,7 @@ async function run(saved=readReset(),carried){
   on(window,'keyup',event=>{if(event.key==='Tab')releasePlayerNames();});
   on(window,'blur',releasePlayerNames);
   on(document,'visibilitychange',()=>{if(document.hidden)releasePlayerNames();});
-  signal.addEventListener('abort',()=>{nameplates.show(false);playerNamesButton.hidden=true;},{once:true});
+  signal.addEventListener('abort',()=>nameplates.show(false),{once:true});
   on(window,'keydown',e=>{
     if(e.defaultPrevented||e.isComposing||e.repeat||e.altKey||e.ctrlKey||e.metaKey||chatPanel.contains(e.target)||
       e.target.isContentEditable||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
@@ -5077,7 +5082,7 @@ async function run(saved=readReset(),carried){
     remote.attachView({scene,status:$('online'),weather,crew:$('crew'),laps,onImagingHit:playImagingHit,chat,onFinish:audio.finishGun,onKicked:removedFromFleet});
     chatLog.append(...carried.chatMessages);
     if(chatScope)chatPanel.open=carried.chatOpen;
-    npcTraffic?.attachView({scene,surface:npcSurface,windAt:ocean.sampleWind,race,incidentSea:npcIncidentSea,onError:npcError,onFinish:observeNpcFinish});
+    npcTraffic?.attachView({scene,surface:npcSurface,windAt:ocean.sampleWind,race,incidentSea:npcIncidentSea,onError:npcError,onFinish:observeNpcFinish,diagnostics:npcDiagnostics});
     if(carried.online&&!remote.connected)joinForStartup();
     else{
       multiplayerButton.setAttribute('aria-pressed',String(carried.online));
@@ -5235,6 +5240,7 @@ async function run(saved=readReset(),carried){
       }else spawnStatus.value='The cruiser left while Piccard was loading. Choose another spawn point.';
     }
   }
+  let previousSailSide;
   function draw(now){
     if(signal.aborted)return;
     // Keep a 30 Hz deadline across refresh rates. If a frame missed a
@@ -5247,7 +5253,7 @@ async function run(saved=readReset(),carried){
     if(drawDeadline<=now)drawDeadline=now+renderInterval;
     const drawStartedAt=performance.now();
     const probe=!starting&&!document.hidden&&(performanceTimeline.active||diagnostics.monitor)?renderDiagnostics:null;
-    let inlinePhysicsMs,frame;
+    let inlinePhysicsMs,frame,renderContext,waveFieldMs,npcDrawMs=0,wildlifeDrawMs=0,networkFrameMs=0;
     if(!starting&&!document.hidden){
       const gapMs=drawStartedAt-(lastPresentedAt??drawStartedAt);
       frame={type:'render-gap',gapMs,budgetMs:renderInterval,startMs:lastPresentedAt,scheduledAt,
@@ -5489,6 +5495,7 @@ async function run(saved=readReset(),carried){
           world.set('animals',[...rows.subarray(0,6),...rows.subarray(9,15)]);
         }
         advanceWorld(performance.now());
+        const waterStarted=probe?performance.now():0;
         const tick=Math.round(world.time*100),waveTick=waterStamp(),fieldTick=Math.floor(tick/25);
         const hullHeight=world.get('waves.height');
         if(hullHeight && hullHeight!==lastHullHeight){
@@ -5521,6 +5528,7 @@ async function run(saved=readReset(),carried){
         }
         ocean.U.blend.value=seaPresentation.blend(now,running);
         wakeTicks=tick;
+        if(probe)waveFieldMs=performance.now()-waterStarted;
       }
       if(!world){inlinePhysicsMs=advanceSplit(now,playbackRate>1?18:8);scheduleSplit();}
       ocean.U.spectrumBlend.value=wavePresentation.blend(now,running);
@@ -5639,7 +5647,13 @@ async function run(saved=readReset(),carried){
           const [x,y,z,heel,pitch,yaw]=world.get('boatPose'),speed=world.get('engine')[1];
           nearby.push({id:'local',x,y,z,yaw,heel,pitch,ve:speed*Math.cos(yaw),vn:speed*Math.sin(yaw),hull:3});
         }
+        const npcDrawStarted=probe?performance.now():0;
         npcTraffic.draw(vessels,roomTime,npcRaceUtc,npcDisplayUtc,nearby,drone?.hasVesselDecks,drawOcean,camera.position);
+        if(probe&&vessels.length){
+          const endMs=performance.now();
+          npcDrawMs=endMs-npcDrawStarted;
+          performanceTimeline.npc({type:'npc-draw',endMs,sceneMs:npcDrawMs,vessels:vessels.length});
+        }
         if(world&&(model||motor)){
           world.set('npcVessels',npcTraffic.contacts);
           world.set('npcTilt',npcTraffic.tilts);
@@ -5707,9 +5721,11 @@ async function run(saved=readReset(),carried){
         playerPosition=networkPlayerAnchor.copy(microduck.subject.position);playerPosition.z+=.15;
       }
       const poseKind=networkPoseKind();
+      const networkStarted=probe?performance.now():0;
       remote.frame(now,s,cat,extra,subPose,drone?.group,poseKind,lamp?.visible,drone,motor?.group,motorState,roomTime,mastRotation,sub?.frame?.rpm,
         sub?.active&&!sub.seatedOnLift?sub.frame?.time??NaN:t,tender?.group,whalerState,
         {localRig:readLocalSailRig,cameraPosition:camera.position,playerPosition,workerPose:workerPublishesPose(poseKind)});
+      if(probe)networkFrameMs=performance.now()-networkStarted;
       if(!starting)updateEncounter(now,t,roomTime,running);
       reportFleet(now);
       updateSailAeroStatus();
@@ -5939,6 +5955,7 @@ async function run(saved=readReset(),carried){
       sharkMouthTime=now;
       sharkMouth+=(mouthTarget-sharkMouth)*-Math.expm1(-mouthDt/(mouthTarget?.024:.037));
       visitors.setMouthOverride(sharkPuppeting?sharkMouth:undefined);
+      const wildlifeStart=probe?performance.now():0;
       visitors.update(t,now,wind,ocean.U.tide.value,{id:'local',player:true,local:true,kind:targetSelect.value,
         x:localPos[0],y:localPos[1],z:targetSelect.value==='boat'?localPos[3]:localPos[2],
         ve:targetSelect.value==='boat'?extra[4]:sub?.active?(subFrame?.velocity?.[0]??0):0,
@@ -5947,6 +5964,11 @@ async function run(saved=readReset(),carried){
         pitch:sub?.active?sub.mesh.rotation.y:0,heel:sub?.active?sub.mesh.rotation.x:0},
         model?[model.get('currentEast'),model.get('currentNorth')]:[.2,.04],localHull);
       visitors.surfaceWakes(ocean.swimmerWater,now);
+      if(probe&&(remote.npc.animals.size||remote.npc.habitat.gulls.length)){
+        const endMs=performance.now();
+        wildlifeDrawMs=endMs-wildlifeStart;
+        performanceTimeline.npc({type:'wildlife-draw',endMs,wildlifeDrawMs});
+      }
       if(mapDialog.open&&now-lastChart>=120){
         lastChart=now;
         const controlled=animalId&&visitors.cameraSubject(animalId)?.position;
@@ -6213,10 +6235,11 @@ async function run(saved=readReset(),carried){
       reef.update(camera.position,opticalTime);
       cave.update(camera.position);
       updateWreckSites(camera.position,eyeSurface,collisionToggle.checked);
+      probe?.mark('environment effects');
       if(drawOcean&&eyeHeight>=-surfaceBand)ocean.updateWhitecaps(renderer,now,eyeX,eyeY,
         model?.get('currentEast')??.2,model?.get('currentNorth')??.04);
       if(drawOcean)caustics.update(opticalTime,!omitWake);
-      probe?.mark('environment effects');
+      probe?.mark('foam and caustics');
       const storm=$('storm').checked;
       const cloudFog=clouds(ocean.U.cloudTravel.value,camera.position,storm,ocean.U);
       rain.visible=false; // Optical reflection and refraction targets exclude foreground streaks.
@@ -6245,6 +6268,7 @@ async function run(saved=readReset(),carried){
       probe?.mark('water captures');
       rain.visible=storm && eyeHeight>=-surfaceBand;
       if(rain.visible)rain.material.uniforms.rainWind.value.set(...wind);
+      probe?.mark('weather display');
       const radioCruiser=motor??backgroundCruiser;
       if(radio&&!radio.paused&&radioCruiser?.group.visible)placeRadio(radioCruiser.cabinObjects.get('radio'),camera);
       const engineBoats=[...litBoats,...remote.whalers,...(npcTraffic?.cruisers??[])];
@@ -6278,14 +6302,32 @@ async function run(saved=readReset(),carried){
           ocean.U.tide.value,eyeHeight,!omitWake,waterSpeed,hullDistance,
           sub?.active&&!subject&&!animalId?sub.mesh.position:ownHull?localHull?.position:undefined,cat);
       }
+      probe?.mark('audio updates');
       const floodedCabin=motor&&view==='motorCabin'&&!animalId&&
         motor.group.worldToLocal(cabinEye.copy(camera.position)).z<motor.cabinWaterLevel;
       const waterFog=floodedCabin?cabinWaterFog:underwaterFog;
-      probe?.mark('audio and view state');
+      probe?.mark('view state');
+      const programsBefore=probe?renderer.info.programs?.length:undefined;
+      const texturesBefore=probe?renderer.info.memory.textures:undefined;
       if(drawOcean)drawWaterCamera(scene,camera,{waterFog,airFog:cloudFog,renderBelow,eyeHeight,
         band:surfaceBand,physicalPort:subFpv?opticalPort:null});
       if(face)face.visible=true;
       probe?.mark('main scene render');
+      if(probe&&drawOcean){
+        const {calls,triangles}=renderer.info.render;
+        renderContext={camera:viewMode,eyeHeight,hullDistance,reflection:reflectionLabel(),
+          calls,triangles,newPrograms:(renderer.info.programs?.length??0)-(programsBefore??0),
+          newTextures:renderer.info.memory.textures-texturesBefore};
+        if(s){
+          const angle=Math.atan2(s[189],s[186]),side=Math.abs(angle)>.12?Math.sign(angle):0;
+          renderContext.sailing={heading:s[2],rudder:s[7],mainsheet:s[6],boomAngle:angle,windVane:s[30]};
+          if(side&&previousSailSide&&side!==previousSailSide){
+            const event={type:'sail-crossing',endMs:performance.now(),time:t,...renderContext.sailing};
+            performanceTimeline.maneuver(event);logResponsiveness(event);
+          }
+          if(side)previousSailSide=side;
+        }
+      }else previousSailSide=undefined;
       if(showNameplates)nameplates.draw(camera,drawOcean?nameplateEntries:[],now,innerWidth,innerHeight);
       if(drawOcean&&coneToggle.checked)drawCameraCones(view);
       if(drawOcean&&collisionToggle.checked){
@@ -6511,10 +6553,11 @@ async function run(saved=readReset(),carried){
       if(starting)finishStartup();
       drawCockpit();
       probe?.mark('HUD');
-      if(performanceTimeline.paint(performance.now()))probe?.mark('Performance timeline');
       const drawEndedAt=performance.now();
       lastDrawMs=drawEndedAt-drawStartedAt;
-      probe?.end(drawEndedAt,t,{inlinePhysicsMs});
+      if(probe)probe.end(drawEndedAt,t,{inlinePhysicsMs,renderContext,waveFieldMs,npcDrawMs,wildlifeDrawMs,networkFrameMs,
+        audio:{effects:audio.timing(),music:musicRadio.timing()}});
+      performanceTimeline.tick(drawEndedAt);
       requestAnimationFrame(draw);
     }catch(error){clearInterval(physicsTimer);showStartupError(error);}
   }

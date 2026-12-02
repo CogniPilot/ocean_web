@@ -171,5 +171,8 @@ export function createMusicRadio(media){
     render=draw;
     draw();
   }
-  return {mount,connectEffects,get muted(){return muted;}};
+  return {mount,connectEffects,get muted(){return muted;},
+    timing(){return {state:context?.state??'inactive',audible:selected&&!muted&&!media.paused&&volume>0,
+      baseMs:Number.isFinite(context?.baseLatency)?context.baseLatency*1000:undefined,
+      outputMs:Number.isFinite(context?.outputLatency)?context.outputLatency*1000:undefined};}};
 }

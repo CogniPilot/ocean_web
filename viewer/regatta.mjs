@@ -1211,6 +1211,9 @@ export function raceAudio(T){
     source.start(t,Math.random()*Math.max(0,noise.duration-duration),duration);
   }
   const mixer={get enabled(){return enabled;},get audible(){return enabled&&level>0;},
+    timing(){return {state:audio?.state??'inactive',audible:mixer.audible,
+      baseMs:Number.isFinite(audio?.baseLatency)?audio.baseLatency*1000:undefined,
+      outputMs:Number.isFinite(audio?.outputLatency)?audio.outputLatency*1000:undefined};},
     setEnabled,setVolume,connectCabinRadio,preloadWater,onOutputError:undefined,
     dispose(){
       stopRain();

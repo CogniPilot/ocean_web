@@ -8,7 +8,9 @@ import {sailContactSlots,readSailContact,sailCollisionRank} from './sail-contact
 const models=new Map();
 self.onmessage=async({data})=>{
   try{
-    const {racers,utc,traffic,step,sea,coursePoints,courseGateEnds,raceInputs,courseFrame}=data;
+    const {racers,utc,traffic,step,sea,coursePoints,courseGateEnds,raceInputs,courseFrame,profile}=data;
+    const batchStart=profile?performance.now():0;
+    let startupMs=0;
     const incident=sea?{incidentSea:1,seaTide:sea.tide,seaTile:sea.tile,swellSample:sea.swell}:{incidentSea:0};
     const active=new Set(racers.map(racer=>racer.id));
     for(const [id,entry] of models)if(!active.has(id)){entry.model.close();entry.pilot.close();models.delete(id);}
@@ -21,12 +23,14 @@ self.onmessage=async({data})=>{
         entry.model.close();entry.pilot.close();models.delete(racer.id);entry=undefined;
       }
       if(!entry){
+        const loadStart=profile?performance.now():0;
         const kind=racer.controller??'vmg';
         const pilot=await raceController(kind,racer.weights);
         const model=await loadInstance(expanded?'race/HobieFleetPilot':'HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
           undefined,courseGateEnds?{courseGateEnds}:{});
         if(model.has('collisionRank'))model.set('collisionRank',sailCollisionRank(racer.id));
         entry={model,pilot,expanded,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
+        if(profile)startupMs+=performance.now()-loadStart;
       }
       const started=performance.now();
       const {model,pilot,rigSlots}=entry;
@@ -58,18 +62,30 @@ self.onmessage=async({data})=>{
       model.set('seaHeight',racer.water);
       model.set('windEast',racer.wind[0]);
       model.set('windNorth',racer.wind[1]);
+      const inputsMs=profile?performance.now()-started:0;
+      let controllerMs=0,solveMs=0;
       for(let j=0;j<step;j++){
         model.set('utc',utc-.05*(step-j-1));
+        const controlStart=profile?performance.now():0;
         pilot.step(model);
+        const solveStart=profile?performance.now():0;
+        if(profile)controllerMs+=solveStart-controlStart;
         model.advance(.05);
+        if(profile)solveMs+=performance.now()-solveStart;
       }
+      const readbackStart=profile?performance.now():0;
       const rig=readSailContact(model,'boat.');
       const frame={id:racer.id,data:readRacerFrame(model),
         rig:rig&&Array.from(rig,value=>Math.round(value*1000)/1000),
         forestay:model.has('boat.forestayPath')?model.get('boat.forestayPath'):undefined,
         mastRotation:model.has('boat.mastRotation')?model.get('boat.mastRotation'):undefined};
-      frames.push({...frame,computeMs:performance.now()-started});
+      const finished=performance.now();
+      frames.push({...frame,computeMs:finished-started,
+        ...(profile?{timing:{inputsMs,controllerMs,solveMs,readbackMs:finished-readbackStart}}:{})});
     }
-    self.postMessage({frames});
+    if(profile){
+      const end=performance.now();
+      self.postMessage({frames,profile:{started:performance.timeOrigin+batchStart,ended:performance.timeOrigin+end,startupMs}});
+    }else self.postMessage({frames});
   }catch(error){self.postMessage({error:error.message});}
 };
