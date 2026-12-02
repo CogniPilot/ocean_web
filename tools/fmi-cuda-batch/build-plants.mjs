@@ -36,15 +36,18 @@ const env={...process.env,FMI_INCLUDE:process.env.FMI_INCLUDE??join(templates,'f
 const run=(program,args)=>execFileSync(program,args,{stdio:'inherit',env});
 const entries={};
 for(const name of new Set(names)){
-  const metadata=join(runtime,name+'.json');
-  const {token}=JSON.parse(readFileSync(metadata));
+  const browserMetadata=readFileSync(join(runtime,name+'.json'));
+  const {token}=JSON.parse(browserMetadata);
   const dir=join(work,name),source=join(dir,'source'),device=join(dir,'device'),host=join(dir,'host');
+  const metadata=join(dir,'metadata.json');
   mkdirSync(source,{recursive:true});
   const trainingArchive=join(runtime,name+'.training.fmu');
   const archive=existsSync(trainingArchive)?trainingArchive:join(runtime,name+'.fmu');
   run('unzip',['-q',archive,'modelDescription.xml','sources/*','-d',source]);
   const xml=readFileSync(join(source,'modelDescription.xml'),'utf8');
   if(xml.match(/instantiationToken="([^"]+)"/)?.[1]!==token)throw Error('Browser and source archive FMI tokens differ for '+name);
+  // Keep the metadata paired with this runner when the viewer is rebuilt.
+  writeFileSync(metadata,browserMetadata);
   const entry=join(source,'sources/rmc_cuda_step.c.inc');
   if(!existsSync(entry)||(blockCopies&&!readFileSync(entry,'utf8').includes(blockKernel))){
     // Early source archives predate the optional CUDA entry. Supply the same
