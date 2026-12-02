@@ -5,6 +5,9 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
   input Real incidentSea=0,seaTide=0,seaTile[32,32]=zeros(32,32);
   input Real swellSample[5]=zeros(5) "Amplitude, origin phase, east/north wave number and angular frequency";
   input Real swellSampleTime=0;
+  input Real courseBuoyCount=0,courseLayout[9,2]=zeros(9,2);
+  input Real courseLength=0,courseRoute[32,3]=zeros(32,3),courseFinish[2]={1,9};
+  input Real useFleetCourse=0,fleetBuoys[8,10]=zeros(8,10),fleetCommittee[12]=zeros(12);
   input Real externalCourse=0,coursePoints[4,2]=zeros(4,2);
   input Real courseGateEnds[2,2]=zeros(2,2);
   input Real traffic[10,9]=zeros(10,9),trafficTilt[10,2]=zeros(10,2);
@@ -70,6 +73,9 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
   discrete Real oldMark(start=0,fixed=true);
   discrete Boolean turning(start=false,fixed=true),finishReady(start=false,fixed=true);
   Regatta race(externalCourse=externalCourse,coursePoints=coursePoints,courseGateEnds=courseGateEnds,
+    courseBuoyCount=courseBuoyCount,courseLayout=courseLayout,courseLength=courseLength,
+    courseRoute=courseRoute,courseFinish=courseFinish,
+    useFleetCourse=useFleetCourse,fleetBuoys=fleetBuoys,fleetCommittee=fleetCommittee,
     utc=utc,raceStart=raceStart,east=east,north=north,finishAllowed=if owed<.5 then 1 else 0,
     gateEast=gateEast,gateNorth=gateNorth,lineLength=lineLength,windBearing=prevailing,tide=background,landingReaction=zeros(6),
     wakeTile=zeros(64,64),backgroundTile=zeros(32,32),driftEast=0,driftNorth=0,swellHeight=0,
@@ -107,8 +113,8 @@ equation
   // Allow each NPC its own lane, while favouring the upwind end of a biased line.
   courseUp=race.lineUp;courseSide=-race.lineRight;
   startLine=race.gateCenter+courseSide*min(.38*race.span,max(-.38*race.span,lane+.07*race.span*(courseSide*windward)));
-  finishAlong=({east,north}-race.gateCenter)*courseUp;
-  finishAcross=({east,north}-race.gateCenter)*courseSide;
+  finishAlong=({east,north}-race.finishCenter)*race.finishUp;
+  finishAcross=({east,north}-race.finishCenter)*{-race.finishUp[2],race.finishUp[1]};
   along=({east,north}-startLine)*courseUp;
   across=({east,north}-startLine)*courseSide;
   seconds=max(0,raceStart-utc);
@@ -119,10 +125,9 @@ equation
     elseif race.stage==0 and seconds>27 then startLine-40*courseUp-13*courseSide
     elseif race.stage==0 or race.stage==1 then
       (if along>1 then startLine-18*courseUp else startLine+14*courseUp)
-    elseif race.stage==4 then race.gateCenter+courseUp*(if finishReady then -26 else 22)
+    elseif race.stage==4 then race.finishCenter+race.finishUp*(if finishReady then -26 else 22)
     else race.pilotTarget;
-  roundingRange=sqrt((east-race.markEast[if race.stage==2 then 1 else 2])^2+
-    (north-race.markNorth[if race.stage==2 then 1 else 2])^2);
+  roundingRange=sqrt((east-race.courseActiveTarget[1])^2+(north-race.courseActiveTarget[2])^2);
   // Ease the sheets before turning inside the scoring zone. At full power
   // the boat can carry enough speed to sail wide of the mark on every pass.
   pace=if owed>.5 then 1

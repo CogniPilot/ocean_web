@@ -84,6 +84,7 @@ export function surfaceCollisionShapes(T,island,committeeGroup,markGroups){
       prepared.add(painter);
     }
     for(const mark of markGroups??[]){
+      if(!mark.visible)continue;
       mark.updateWorldMatrix(true,false);
       painter.lines(mark,buoyWire,colors.marks);
     }

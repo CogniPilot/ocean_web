@@ -7,7 +7,7 @@ cp viewer/{index.html,world-view.mjs,sailing-start.mjs,instrumentation.mjs,compa
 cp viewer/microduck-{direct,ground,model,patrol,physics,play,skates,training,worker}.mjs "$out/"
 cp viewer/{simulation-progress,responsiveness,performance-hud}.mjs "$out/"
 cp viewer/fleet-nameplates.mjs "$out/"
-cp viewer/{fleet-identity,fleet-network}.mjs "$out/"
+cp viewer/{fleet-identity,fleet-network,race-course}.mjs "$out/"
 node --input-type=module -e 'import {fleetNetwork} from "./viewer/fleet-network.mjs"; console.log(JSON.stringify(fleetNetwork(),null,2));' > "$out/network-config.json"
 cp viewer/vendor/trystero-torrent.mjs "$out/vendor/"
 cp viewer/island-boardwalk-props.mjs "$out/"

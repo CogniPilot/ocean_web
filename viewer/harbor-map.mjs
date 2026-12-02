@@ -1,9 +1,9 @@
 import {abyssSite} from './harbor-sites.mjs';
 import {wreckSites} from './red-sea-sites.mjs';
 import {contour} from './cruiser-chart.mjs';
-import {raceGateEnds} from './regatta.mjs';
+import {raceGateEnds,raceRoute} from './regatta.mjs';
 
-export function harborMap(canvas,terrain,race,summary,abyss=abyssSite,signal){
+export function harborMap(canvas,terrain,race,summary,abyss=abyssSite,signal,course){
   const ctx=canvas.getContext('2d');
   const shores=terrain?[-10,-6,-3,-1,0,1,2].map(level=>contour(terrain,level)):[];
   let width,height,scale,fitScale,east,north,manual=false,lastFrame,pins=[];
@@ -39,8 +39,10 @@ export function harborMap(canvas,terrain,race,summary,abyss=abyssSite,signal){
     const pin=gate&&[gate[0],gate[1]];
     const committee=gate&&[gate[2],gate[3]];
     const start=race&&pin.map((x,i)=>(x+committee[i])/2);
+    const definition=course?.();
+    const route=definition&&race&&raceRoute(race,definition);
     const northings=race?.get('markNorth');
-    const marks=race?Array.from(race.get('markEast'),(x,i)=>[x,northings[i]]):[];
+    const marks=route?route.buoys.slice(1):race?Array.from(race.get('markEast'),(x,i)=>[x,northings[i]]):[];
     const dive=spawns.some(p=>p.sub);
     const positions=[...(shores[0]??[]),...wreckSites.flatMap(s=>[[s.east-s.halfLength,s.north],[s.east+s.halfLength,s.north]]),
       [abyss.east-abyss.eastRadius,abyss.north-abyss.northRadius],...spawns.map(s=>[s.x,s.y])];
@@ -85,7 +87,12 @@ export function harborMap(canvas,terrain,race,summary,abyss=abyssSite,signal){
     ctx.stroke();
     if(race){
       ctx.strokeStyle=dive?'#d9a38960':'#e2a38c';ctx.lineWidth=1.25;ctx.setLineDash([5,5]);
-      path([start,...marks,start]);ctx.stroke();ctx.setLineDash([]);path([pin,committee]);ctx.stroke();
+      path(route?[start,...route.legs,route.finish]:[start,...marks,start]);ctx.stroke();
+      ctx.setLineDash([]);path([pin,committee]);ctx.stroke();
+      if(route){
+        const [ax,ay,bx,by]=race.get('finishGateEnds');
+        path([[ax,ay],[bx,by]]);ctx.stroke();
+      }
     }
     const occupied=[],places=[];
     const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
@@ -130,9 +137,10 @@ export function harborMap(canvas,terrain,race,summary,abyss=abyssSite,signal){
       p.box=label(p.text,p.cx,p.cy,true,p.active);
     }
     for(const [i,[x,y]] of marks.entries()){
-      dot(px(x),py(y),3,'#ecab8a');places.push(['Mark '+(i+1),px(x),py(y)]);
+      dot(px(x),py(y),3,'#ecab8a');places.push(['Mark '+(route?definition.buoys[i+1].id:i+1),px(x),py(y)]);
     }
-    if(start)places.push(['Start / finish',px(start[0]),py(start[1])]);
+    if(start)places.push([route?'Start':'Start / finish',px(start[0]),py(start[1])]);
+    if(route)places.push(['Finish',px(route.finish[0]),py(route.finish[1])]);
     if(!pins.some(pin=>pin.id==='abyss'&&pin.box))places.push(['Abyss',px(abyss.east),py(abyss.north)]);
     if(terrain)places.push(['Island',px(terrain.center[0]),py(terrain.center[1])]);
     for(const site of wreckSites){

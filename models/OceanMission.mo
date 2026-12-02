@@ -6,7 +6,9 @@ partial model OceanMission "Sea, wind and anchored race course for one local veh
   input Real seaClockOffset(start=0),omitWake(start=0),peerWake[4,38](each start=0),windAnchor[5](each start=0);
   input Real windSpeed(start=11),windBearing(start=prevailingBearing),seaState,epoch;
   input Real raceStart=0;
-  input Real useFleetCourse=0,fleetBuoys[3,10]=zeros(3,10),fleetCommittee[12]=zeros(12);
+  input Real courseBuoyCount=0,courseLayout[9,2]=zeros(9,2);
+  input Real courseLength=0,courseRoute[32,3]=zeros(32,3),courseFinish[2]={1,9};
+  input Real useFleetCourse=0,fleetBuoys[8,10]=zeros(8,10),fleetCommittee[12]=zeros(12);
   Real focus[3],committeeLoad[6];
   output Real swell[4] "Amplitude, phase at ENU origin, east and north wavevector";
   MarineWind wind(phaseOffset=seaClockOffset,advectionAnchor=windAnchor,
@@ -20,6 +22,8 @@ partial model OceanMission "Sea, wind and anchored race course for one local veh
     currentEast=boatWater.profile[1,2],currentNorth=boatWater.profile[1,3],
     windEast=0,windNorth=0,seaAmplitude=0);
   SharedRegatta race(useFleetCourse=useFleetCourse,fleetBuoys=fleetBuoys,fleetCommittee=fleetCommittee,
+    courseBuoyCount=courseBuoyCount,courseLayout=courseLayout,courseLength=courseLength,
+    courseRoute=courseRoute,courseFinish=courseFinish,
     mooringWind=windSpeed*{cos(windBearing),sin(windBearing)},mooringCurrent=boatWater.meanFlow[1:2],racerState=zeros(11),hullStations=zeros(7),hullWidths=zeros(7),hullOffset=0,seaClockOffset=seaClockOffset,swellK=swellK,swellBearing=swellBearing,swellOmega=swellOmega,landingReaction=committeeLoad,
     driftEast=waves.driftE,driftNorth=waves.driftN,
     tide=boatWater.tide,swellHeight=swell[1],windBearing=prevailingBearing,utc=epoch+time,raceStart=raceStart,

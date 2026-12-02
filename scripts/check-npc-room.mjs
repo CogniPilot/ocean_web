@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {npcRoom} from '../viewer/npc-room.mjs';
+import {courseExamples,parseRaceCourse} from '../viewer/race-course.mjs';
 
 const solo=npcRoom();
 assert.equal(solo.hasWildlife,false);
@@ -343,3 +344,18 @@ assert.deepEqual(diveRoom.animals.get(first).spawn,marker);
 assert(Math.hypot(...diveRoom.animals.get(second).spawn.slice(0,2).map((n,i)=>n-marker[i]))>2);
 diveRoom.select(first,[-29,-30,-43,0]);assert.deepEqual(diveRoom.animals.get(first).spawn,marker);
 diveRoom.release(first);assert.equal(diveRoom.animals.get(first).auto,true);assert.equal(diveRoom.animals.get(first).seat,null);
+
+const raceHost=npcRoom(),raceGuest=npcRoom(),raceA=channel('a'),raceB=channel('b');
+peers.clear();peers.set('a',raceA);peers.set('b',raceB);
+raceHost.connect(raceA,'a');raceGuest.connect(raceB,'b');
+raceHost.join('b');raceGuest.join('a');flush();
+const course=parseRaceCourse(courseExamples.outerTrapezoid);
+assert.equal(raceGuest.setRaceCourse(course,12345),false);
+assert.equal(raceHost.setRaceCourse(course,12345),true);
+flush();
+assert.deepEqual(raceGuest.habitat.raceCourse,course);
+assert.equal(raceGuest.habitat.raceStart,12345);
+peers.delete('a');raceGuest.leave('a');flush();
+assert.equal(raceGuest.host,true);
+assert.deepEqual(raceGuest.habitat.raceCourse,course);
+console.log('The fleet retained the host-defined course and countdown after host migration.');
