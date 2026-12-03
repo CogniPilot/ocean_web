@@ -13,6 +13,7 @@ const siteSelect=byId('site'),speedInput=byId('speed'),bearingInput=byId('bearin
 for(const site of wreckSites)siteSelect.append(new Option(site.name,site.id));
 siteSelect.append(new Option('Offline recording','recording'));
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.04,2000);
+scene.background=new T.Color(0x081a23);
 const renderer=new T.WebGLRenderer({canvas,antialias:true});
 renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));
 renderer.setClearColor(0x081a23);
@@ -70,8 +71,12 @@ function drawVectors(){
   byId('upperScale').textContent='≥ '+maxSpeed.toFixed(2)+' m/s';
   const selected=Number(depth.value);
   byId('elevation').textContent=zs[selected].toFixed(2)+' m';
-  const lateral=slice?36:18,stepX=Math.max(1,Math.ceil(nx/lateral)),stepY=Math.max(1,Math.ceil(ny/lateral));
-  const levels=slice?[selected]:Array.from({length:Math.min(nz,8)},(_,i)=>Math.round(i*(nz-1)/Math.max(1,Math.min(nz,8)-1)));
+  const lateral=slice?36:14,stepX=Math.max(1,Math.ceil(nx/lateral)),stepY=Math.max(1,Math.ceil(ny/lateral));
+  const hullTop=mesh.geometry.boundingBox?.max.z;
+  const top=!slice&&siteSelect.value!=='recording'&&Number.isFinite(hullTop)?
+    Math.max(0,zs.findLastIndex(z=>z<=hullTop+2*spacingM)):nz-1;
+  const levelCount=Math.min(top+1,5);
+  const levels=slice?[selected]:Array.from({length:levelCount},(_,i)=>Math.round(i*top/Math.max(1,levelCount-1)));
   const positions=[],colors=[],p=new T.Vector3(),v=new T.Vector3(),tip=new T.Vector3(),cross=new T.Vector3();
   const left=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3(0,0,1),east=new T.Vector3(1,0,0);
   const enu=new Float64Array(3),point=new Float64Array(3),color=new T.Color();
@@ -187,6 +192,7 @@ function stlGeometry(bytes){
 function showField(view,field,geometry,bedGeometry,description){
   record=view;sample=field;
   mesh.geometry.dispose();mesh.geometry=geometry??new T.BufferGeometry();
+  geometry?.computeBoundingBox();
   seabed.geometry.dispose();seabed.geometry=bedGeometry??new T.BufferGeometry();
   const withGeometry=Boolean(geometry||bedGeometry);
   byId('geometryControl').hidden=!withGeometry;
@@ -335,6 +341,7 @@ async function showWreckTrial(result){
   const coordinates=recordedCoordinates(data);
   const geometry=await wreckMesh(site);
   if(token!==request){geometry.dispose();return;}
+  speedInput.value=incidentSpeedMps;bearingInput.value=bearingTrueDeg;
   showField({coordinates,axes,spacingM,incidentSpeedMps},field,
     geometry,seabedMesh(coordinates,axes),
     `Rumoca GPU trial · ${spacingM} m cells · ${incidentSpeedMps.toFixed(3)} m/s toward ${bearingTrueDeg.toFixed(1)}°T`);
