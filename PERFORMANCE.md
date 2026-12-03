@@ -908,7 +908,7 @@ and `bash scripts/profile-physics-perf.sh build/onrt-preview sailing build/hobie
 
 The following paired replay compares the released Hobie at `e48cd5d` with
 the same Modelica sources rebuilt using the Rumoca changes in
-`compiler/rumoca-array-storage.patch`. Both ran in the same Node process
+[Ocean Web commit `48b0664`](https://github.com/CogniPilot/ocean_web/commit/48b0664). Both ran in the same Node process
 on the 5950X. Runs alternated in ten-step batches, with 200 warm-up steps
 and 600 timed steps per build and preset. Timing includes the output read.
 Wasm bulk-copy counts come from a separate 300-step instrumented replay.

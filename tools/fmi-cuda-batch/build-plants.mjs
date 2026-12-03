@@ -19,11 +19,6 @@ cpSync(join(rumoca,'examples/codegen/cuda-fmi3'),compiler,{recursive:true});
 const independentPackets=residentPackets&&existsSync(join(compiler,'packet.c'));
 const blockCopies=!independentPackets&&(residentPackets||process.env.RUMOCA_CUDA_BLOCK_COPIES==='1');
 const blockKernel=residentPackets?'rmc_fmi3_packet_block_v1':'rmc_fmi3_step_block';
-// Carry Rumoca PR #766 for checkouts that predate the CUDA bulk-copy pass.
-if(!existsSync(join(compiler,'bulk-copy.mjs'))){
-  execFileSync('patch',['--batch','--forward','-p4','-i',join(root,'compiler/rumoca-cuda-bulk-copy.patch')],
-    {cwd:compiler,stdio:'inherit'});
-}
 // These scalar functions in the shipped FMUs are available in CUDA libdevice.
 const math=join(compiler,'freestanding/math.h');
 const mathBindings=readFileSync(math,'utf8');
