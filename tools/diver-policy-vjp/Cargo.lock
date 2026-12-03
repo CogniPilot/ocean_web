@@ -970,7 +970,7 @@ checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
 
 [[package]]
 name = "rumoca-core"
-version = "0.10.4"
+version = "0.11.0"
 dependencies = [
  "indexmap",
  "miette",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "rumoca-eval-solve"
-version = "0.10.4"
+version = "0.11.0"
 dependencies = [
  "faer",
  "indexmap",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "rumoca-ir-solve"
-version = "0.10.4"
+version = "0.11.0"
 dependencies = [
  "bincode",
  "blake3",
