@@ -16,12 +16,18 @@ async function verifyOfflineCopy(archiveUrl){
     await context.route('**/*',route=>new URL(route.request().url()).origin===base.origin?route.continue():route.abort());
     await context.addInitScript(()=>{
       localStorage.setItem('ocean-web-network-v1',JSON.stringify({discoveryRelays:[],stunServers:[]}));
+      globalThis.BroadcastChannel=class extends BroadcastChannel{
+        postMessage(message){
+          if(window.dropTestPoses&&message?.type==='data'&&message.action==='sail-pose')return;
+          return super.postMessage(message);
+        }
+      };
       globalThis.RTCPeerConnection=class extends RTCPeerConnection{
         constructor(config){super({...config,iceTransportPolicy:'relay'});}
       };
     });
     const pages=await Promise.all([context.newPage(),context.newPage()]);
-    const url=new URL('?boat=Hobie16&room=offline-test-'+randomUUID().slice(0,8)+'&join=1&quality=fast',base);
+    const url=new URL('?boat=Hobie16&room=offline-test-'+randomUUID().slice(0,8)+'&join=1&quality=fast&speed=8',base);
     await Promise.all(pages.map(page=>page.goto(url.href)));
     await Promise.all(pages.map(page=>page.waitForFunction(()=>
       document.querySelector('#startupScreen')?.hidden&&Number(document.body.dataset.simTime)>0&&
@@ -29,8 +35,21 @@ async function verifyOfflineCopy(archiveUrl){
     null,{timeout:90000})));
     await Promise.all(pages.map(page=>page.waitForFunction(()=>
       Array.from(document.querySelectorAll('#fleetEntries td:first-child small'))
-        .some(label=>/^Ping (?:<1|\d+) ms$/.test(label.textContent)),null,{timeout:30000})));
-    console.log('The extracted archive ran the Hobie physics and exchanged gameplay over BroadcastChannel with no external requests.');
+        .some(label=>/^Ping (?:<1|\d+) ms\b/.test(label.textContent)),null,{timeout:30000})));
+    const [sender,receiver]=pages;
+    assert(await sender.locator('#simulationSpeed').isDisabled());
+    assert(await receiver.locator('#simulationSpeed').isDisabled());
+    assert.equal(await sender.locator('#simulationSpeed').inputValue(),'8');
+    await receiver.locator('#fleetDiagnostics').evaluate(details=>{details.open=true;});
+    await sender.evaluate(()=>{window.dropTestPoses=true;});
+    await receiver.waitForFunction(()=>/missed receive slots · [1-9]\d* overdue now/.test(
+      document.querySelector('#fleetConnectionDetails').textContent),null,{timeout:15000});
+    await sender.evaluate(()=>{window.dropTestPoses=false;});
+    await receiver.waitForFunction(()=>{
+      const text=document.querySelector('#fleetConnectionDetails').textContent;
+      return /[1-9]\d* missed receive slots/.test(text)&&!text.includes('overdue now');
+    },null,{timeout:15000});
+    console.log('The extracted archive exchanged gameplay over BroadcastChannel without external requests. Ping, the 1× lock, and recovery after missed pose deadlines passed.');
   }finally{await browser.close();}
 }
 

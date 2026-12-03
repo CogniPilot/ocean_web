@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 import numpy as np
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("build", type=Path, help="output directory of build-lattice.sh")
+parser.add_argument("build", type=Path, help="output directory of cargo xtask build-propeller-lattice")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[3]
 sources = args.build / "PropellerFlow/sources"

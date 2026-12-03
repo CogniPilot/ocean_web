@@ -1,6 +1,6 @@
 import {loadInstance} from '../fmi3/instance.mjs';
 
-const links=5,hinges=links+1,faceCount=12,frameStride=12,stateStride=2*hinges*3;
+const links=2,hinges=links+1,faceCount=12,frameStride=12,stateStride=2*hinges*3;
 let physics,loading;
 
 export function sailTelltales(T){
@@ -20,7 +20,10 @@ export function sailTelltales(T){
     mesh.name=name;mesh.frustumCulled=false;mesh.visible=false;parent.add(mesh);
     const point=new T.Vector3(),prior=new T.Vector3(),tangent=new T.Vector3(),width=new T.Vector3(),face=new T.Vector3();
     const frameOffset=index*frameStride,stateOffset=index*stateStride;
+    const positions=state.subarray(stateOffset,stateOffset+3*hinges);
+    let sampled=false;
     function sample(anchor,normal,gravity,pressure){
+      sampled=true;
       face.copy(normal).multiplyScalar(port?1:-1);
       anchor.toArray(frame,frameOffset);
       face.toArray(frame,frameOffset+3);
@@ -28,6 +31,7 @@ export function sailTelltales(T){
       pressure.toArray(frame,frameOffset+9);
     }
     function paint(){
+      if(!sampled)return;
       mesh.visible=true;
       for(let i=0;i<hinges;i++){
         point.fromArray(state,stateOffset+3*i);
@@ -40,7 +44,7 @@ export function sailTelltales(T){
       coords.needsUpdate=true;geometry.computeVertexNormals();
     }
     strips.push({mesh,paint});
-    return {sample};
+    return {sample,mesh,positions,port};
   }
   function draw(time,visible){
     if(!visible||!physics){

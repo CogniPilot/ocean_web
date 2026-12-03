@@ -146,7 +146,7 @@ export async function trainingFleetView(canvas,id){
   const box=new T.Box3(),center=new T.Vector3(),eye=new T.Vector3(),point=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3();
   const pan=new T.Vector3(),target=new T.Vector3();
   const jointPosition=new T.Vector3(),jointAxis=new T.Vector3();
-  let batches=[],capacity=0,from=[],to=[],shown=[],origins=[],time=-1,lastArrival=0,start=0,duration=0;
+  let batches=[],capacity=0,from=[],to=[],shown=[],origins=[],time=-1,lastArrival=0,start=0,duration=0,recorded=false;
   let joints,detail,waves,showJoints=false,showWaves=false;
   let yaw=-1.22,elevation=.38,zoom=1,selected=-1,raf=0,unitsPerPixel=0;
   function reserve(count){
@@ -164,10 +164,12 @@ export async function trainingFleetView(canvas,id){
   }
   function sample(now){
     const a=duration?Math.max(0,Math.min(1,(now-start)/duration)):1;
-    for(let i=0;i<to.length;i++)for(let j=0;j<to[i].length;j++){
-      const delta=to[i][j]-from[i][j];
-      shown[i][j]=from[i][j]+a*(j>=3&&j<=5?Math.atan2(Math.sin(delta),Math.cos(delta)):delta);
-    }
+    to.forEach((row,i)=>{
+      for(let j=0;j<row.length;j++){
+        const delta=row[j]-from[i][j];
+        shown[i][j]=from[i][j]+a*(j>=3&&j<=5?Math.atan2(Math.sin(delta),Math.cos(delta)):delta);
+      }
+    });
     return a<1;
   }
   function schedule(){if(!raf)raf=requestAnimationFrame(draw);}
@@ -234,20 +236,27 @@ export async function trainingFleetView(canvas,id){
   const observer=new ResizeObserver(schedule);observer.observe(canvas);schedule();
   return {frames(data){
     const rows=data?.frames??[],now=performance.now(),stamp=data?.batchSeconds;
-    const reset=rows.length!==to.length||!rows.length||!(stamp>time);
+    const replaying=Boolean(data?.recorded);
+    const reset=rows.length!==to.length||!rows.length||!(stamp>time)||recorded!==replaying;
+    recorded=replaying;
     if(reset){
       origins=rows.map(r=>r.slice(0,2));
       if(selected>=rows.length)selected=-1;
     }
-    const cols=Math.ceil(Math.sqrt(rows.length));
+    // Replay keeps the original lane indices so focus still refers to the same vehicle.
+    const visibleCount=replaying?data.recordedCount:rows.length;
+    const cols=Math.ceil(Math.sqrt(visibleCount));
+    let nextSlot=0;
     sample(now);
     to=rows.map(([x,y,z,h,p,r],i)=>{
       const rig=data.rig?.[i]??(sailing?[pivots[0].rest,pivots[1].rest,-pivots[2].rest]:[]);
-      return [x-origins[i][0]+(i%cols)*2*size.length,
-        y-origins[i][1]+Math.floor(i/cols)*2*size.length,z,h,p,r,...rig];
+      const [originX,originY]=origins[i]??(origins[i]=[x,y]);
+      const slot=replaying?nextSlot++:i;
+      return [x-originX+(slot%cols)*2*size.length,
+        y-originY+Math.floor(slot/cols)*2*size.length,z,h,p,r,...rig];
     });
-    from=(reset?to:shown).map(row=>row.slice());shown=from.map(row=>row.slice());
-    reserve(rows.length);time=stamp;duration=reset?0:Math.min(1000,Math.max(16,now-lastArrival));lastArrival=start=now;schedule();
+    from=to.map((row,i)=>(reset?row:shown[i]??row).slice());shown=from.map(row=>row.slice());
+    reserve(visibleCount);time=stamp;duration=reset?0:Math.min(1000,Math.max(16,now-lastArrival));lastArrival=start=now;schedule();
   },focus(i){selected=i;zoom=1;pan.set(0,0,0);schedule();},magnify,
   overlay(visible){showJoints=sailing&&visible;schedule();},
   waveView(visible){

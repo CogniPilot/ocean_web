@@ -1,0 +1,68 @@
+use crate::{Scratch, copy, node, package, run};
+use std::fs;
+use std::io;
+use std::path::Path;
+
+const STANDALONE: &[&str] = &[
+    "Rdd2Telemetry",
+    "MicroduckCocktail",
+    "HobieTelltales",
+    "CompassTelemetry",
+    "FishHabitat",
+];
+const MODELS: &[&str] = &[
+    "OnrtWake",
+    "OnrTumblehome",
+    "CruiserImagingSonar",
+    "Sailboat",
+    "Hobie16",
+    "HobieFleetPilot",
+    "HobieCoursePrediction",
+    "Rdd2Survey",
+    "AirflowProbe",
+    "CurrentProbe",
+    "HerringGull",
+    "FishSchool",
+    "FeedingGround",
+    "HullWildlife",
+    "SwimmerWake",
+    "SurfaceSpray",
+    "WhaleSpray",
+    "MantaRay",
+    "ScubaDiver",
+    "HarborTraffic",
+    "MantaRayOpenWater",
+    "ScubaDiverOpenWater",
+    "HarborTrafficOpenWater",
+    "HullWake",
+    "WakeSpectrum",
+    "BowWavePatch",
+    "MarineWind",
+    "Regatta",
+    "Wreck.Plant",
+    "Wreck.Navigation",
+    "Wreck.SurveySLAM",
+];
+
+pub fn rebuild() -> io::Result<()> {
+    let stage = Scratch::new("browser-release")?;
+    for class in STANDALONE.iter().chain(MODELS) {
+        let model = class.replace('.', "_");
+        let source = Path::new("build/fmi3").join(class);
+        run(node("scripts/browser-fmi3.mjs")
+            .arg(source.join(&model))
+            .arg(&stage.0))?;
+        if !STANDALONE.contains(class) {
+            let archive = format!("{model}.fmu");
+            copy(&source.join(&archive), &stage.0.join(&archive))?;
+        }
+    }
+    for item in fs::read_dir(&stage.0)? {
+        let item = item?;
+        copy(
+            &item.path(),
+            &Path::new("viewer/fmi3").join(item.file_name()),
+        )?;
+    }
+    package::pages("build/pages".as_ref(), true, false)
+}

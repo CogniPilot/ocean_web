@@ -38,13 +38,14 @@ export function harborHud(signal,role){
   hudMinimize.addEventListener('click',()=>{save('headerExpanded',hudReadouts.hidden);header();},{signal});
   const compassDefault=role==='boat'||role==='drone';
   const audioShortcuts=new Set(['sound','hudMusic']);
-  const pinned=id=>enabled('pin-'+id,!compact&&audioShortcuts.has(id));
+  const pinned=id=>enabled('pin-'+id,audioShortcuts.has(id));
   function placeShortcuts(){
     const actions=byId('hudActions'),bar=byId('hudMore').parentElement;
     for(const id of Object.keys(shortcuts)){
-      if(pinned(id)&&audioShortcuts.has(id))byId('hudAudio').appendChild(byId(id));
+      if(pinned(id)&&audioShortcuts.has(id))byId('showPlayerNames').before(byId(id));
       else if(pinned(id))bar.insertBefore(byId(id),byId('hudMore'));
-      else actions.appendChild(byId(id));
+      else if(id==='mainMenu')actions.prepend(byId(id));
+      else byId('wreckFlowLink').before(byId(id));
     }
   }
   const heading=document.querySelector('body > header');
@@ -130,7 +131,7 @@ export function harborHud(signal,role){
     if(['drone','sub'].includes(byId('controlTarget').value)){
       fields.append(check('First-person attitude and heading',enabled('fpv',true),v=>{save('fpv',v);header();}));
     }
-    const pins=byId('hudShortcuts');pins.replaceChildren();
+    const pins=byId('hudShortcutOptions');pins.replaceChildren();
     for(const [id,label] of Object.entries(shortcuts)){
       pins.append(check(label,pinned(id),value=>{save('pin-'+id,value);placeShortcuts();}));
     }
@@ -159,12 +160,8 @@ export function harborHud(signal,role){
     document.body.dataset.hudCompact=String(compact);
     const actions=pages.menu[1],menuButton=pages.menu[0];
     const secondary=[pages.instruments[0],pages.settings[0]];
-    const playerNames=byId('showPlayerNames');
-    if(compact)actions.prepend(...secondary,playerNames);
-    else{
-      menuButton.before(...secondary);
-      byId('fleetNameplates').before(playerNames);
-    }
+    if(compact)actions.prepend(...secondary);
+    else menuButton.before(...secondary);
     if(compact)quickTrim.append(mainsheet);
     else trimGrid.prepend(mainsheet);
     quickTrim.hidden=trimButton.hidden=!compact;

@@ -132,6 +132,13 @@ async function advance({actors,environment,steps}){
 }
 
 self.onmessage=async({data})=>{
-  try{self.postMessage({frames:await advance(data)});}
+  try{
+    const start=data.profile?performance.now():0;
+    const frames=await advance(data);
+    if(data.profile){
+      const end=performance.now();
+      self.postMessage({frames,profile:{started:performance.timeOrigin+start,ended:performance.timeOrigin+end}});
+    }else self.postMessage({frames});
+  }
   catch(error){self.postMessage({error:error.message});}
 };

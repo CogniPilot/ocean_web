@@ -17,6 +17,7 @@ bash scripts/prepare-sail-membrane.sh
 fetch msl https://github.com/modelica/ModelicaStandardLibrary 8ae3d35c24e519cb2996cab20f3b13daf2b0c50a
 node scripts/bathymetry-grid.mjs
 node scripts/wreck-solids.mjs
+node scripts/bake-fish-collision.mjs
 node scripts/piccard-solids.mjs
 node tools/build-swimmer-hulls.mjs --modelica-only
 if [[ -n ${RUMOCA:-} ]]; then
@@ -44,6 +45,9 @@ status=0
 "$compiler" compile models/Rdd2Telemetry.mo --model Rdd2Telemetry --target fmi3 -o build/fmi3/Rdd2Telemetry || status=1
 "$compiler" compile models/MicroduckCocktail.mo --model MicroduckCocktail "${roots[@]}" --target fmi3 -o build/fmi3/MicroduckCocktail || status=1
 "$compiler" compile viewer/board/HobieTelltales.mo --model HobieTelltales --target fmi3 -o build/fmi3/HobieTelltales || status=1
+for name in CompassTelemetry FishHabitat; do
+  "$compiler" compile "viewer/board/$name.mo" --model "$name" --target fmi3 -o "build/fmi3/$name" || status=1
+done
 for model in OnrtWake OnrTumblehome CruiserImagingSonar Sailboat Hobie16 HobieFleetPilot HobieCoursePrediction Rdd2Survey AirflowProbe CurrentProbe HerringGull FishSchool FeedingGround HullWildlife SwimmerWake SurfaceSpray WhaleSpray MantaRay ScubaDiver HarborTraffic MantaRayOpenWater ScubaDiverOpenWater HarborTrafficOpenWater HullWake WakeSpectrum BowWavePatch MarineWind Regatta Wreck.Plant Wreck.Navigation Wreck.SurveySLAM Wreck.PiccardPositionHold; do
   extra=()
   source=Wreck/package.mo

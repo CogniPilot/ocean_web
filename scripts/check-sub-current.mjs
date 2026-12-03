@@ -1,7 +1,7 @@
 import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {marineSnow} from '../viewer/marine-snow.mjs';
+import {marineSnow,waterParticleLighting} from '../viewer/marine-snow.mjs';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {sampleCurrent} from '../viewer/physics-view.mjs';
 
@@ -24,11 +24,11 @@ console.log('Three 125-point water-current volumes match the ambient velocity us
 const scene=new T.Scene();
 const env=[.21,7,.5,.12];
 for(const mobile of [true,false]){
-  const eye=new T.Vector3(2,4,-9),sediment=marineSnow(T,scene,mobile);
+  const eye=new T.Vector3(2,4,-9),sediment=marineSnow(T,scene,mobile,waterParticleLighting(T));
   sediment.update(0,eye,0,1,probe,env,[0,0,0]);
   const particles=scene.getObjectByName('Suspended sediment');
   const p=particles.geometry.attributes.position.array;
-  assert.equal(p.length,(mobile?750:1500)*3);
+  assert.equal(p.length,(mobile?1250:2500)*3);
   const before=p.slice(),dimensions=125*3,dt=.1;
   for(let start=0;start<p.length;start+=dimensions){
     probe.set('points',before.subarray(start,start+dimensions));
@@ -44,4 +44,4 @@ for(const mobile of [true,false]){
   eye.z=1;sediment.update(.2,eye,0,1,probe,env,[0,0,0]);assert.equal(particles.visible,false);
   sediment.dispose();assert.equal(scene.children.length,0);
 }
-console.log('All 750 mobile and 1,500 desktop tracers follow the Modelica velocity at their depth, freeze on pause and disappear above water.');
+console.log('All 1,250 mobile and 2,500 desktop tracers follow the Modelica velocity at their depth, freeze on pause and disappear above water.');

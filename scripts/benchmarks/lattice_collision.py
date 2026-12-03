@@ -20,11 +20,12 @@ def build_lattice(ctx, fmu, domain):
     if len(calls) != 1:
         raise ValueError("Expected one Rumoca collision function")
     c = (source / "rmc_functions.c").read_text()
-    c = c[
-        c.index("static int rumoca_pure_") : c.index(
-            "static int rumoca_pure_directional_"
-        )
-    ]
+    # Keep the generated support types and primal definitions. Newer exports
+    # forward-declare directional helpers before emitting the primal bodies.
+    c = re.sub(r'^#include "model\.h"\s*', "", c, count=1, flags=re.MULTILINE)
+    directional = re.search(r"^static int rumoca_pure_directional_[^;\n]+\{", c, re.MULTILINE)
+    if directional:
+        c = c[:directional.start()]
     preamble = """
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
 #pragma OPENCL FP_CONTRACT OFF
@@ -36,7 +37,6 @@ def build_lattice(ctx, fmu, domain):
 #define INT64_MIN LONG_MIN
 #define INT64_MAX LONG_MAX
 #define RMC_API static inline
-#define rumoca_real64(v) as_double((ulong)(v))
 #define memcpy(d,s,n) __builtin_memcpy((d),(s),(n))
 #define memset(d,v,n) __builtin_memset((d),(v),(n))
     static inline void memmove_private(void *d, const void *s, size_t n){
@@ -47,6 +47,8 @@ def build_lattice(ctx, fmu, domain):
     }
 #define memmove memmove_private
     """
+    if "static inline double rumoca_real64(" not in c:
+        preamble += "#define rumoca_real64(v) as_double((ulong)(v))\n"
 
     return cl.Program(
         ctx,

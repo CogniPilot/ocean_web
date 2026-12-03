@@ -2,16 +2,17 @@ import {diverTask,diverTrainingView} from './diver-training.mjs';
 import {requestTrainingAdapter} from './diver-training-update.mjs';
 import {trainingChart} from './training-chart.mjs';
 import {trainingPaths} from './model-training-paths.mjs';
+import {trainingPlaybackView} from './training-replay.mjs';
 import {defaultTrainingCpuWorkers,maxTrainingCpuWorkers,trainingDevices,trainingDeviceFor,releaseTrainingDevice} from './training-physics.mjs';
-import {trainingTasks,getTrainingTask,importTrainingCheckpoint,getAppliedPolicy,setAppliedPolicy,
+import {trainingTasks,getTrainingTask,importTrainingCheckpoint,getAppliedPolicy,getAppliedDronePolicy,setAppliedPolicy,
   rememberTrainingPolicy,savedTrainingPolicies} from './live-training-tasks.mjs';
 import {vehicleCatalog} from './vehicle-catalog.mjs';
 
 let openedLinkedTask=false;
 
-export function modelTraining(signal,controlledSwimmer){
+export function modelTraining(signal,controlledSwimmer,updateDronePolicy){
   const element=suffix=>document.getElementById('modelTraining'+suffix);
-  const dialog=element(''),model=element('Task'),init=element('Init'),physics=element('Physics');
+  const dialog=element(''),model=element('Task'),flight=element('Flight'),init=element('Init'),physics=element('Physics');
   const backend=element('Backend'),lanes=element('Lanes'),count=element('Count'),run=element('Run');
   const cpuWorkers=element('CpuWorkers');
   cpuWorkers.max=maxTrainingCpuWorkers();
@@ -24,12 +25,17 @@ export function modelTraining(signal,controlledSwimmer){
   const reward=trainingChart(element('Reward'),new Map([['score','#f9bd7c'],['candidate','#76ddcf']]));
   const speedError=trainingChart(element('Error'),new Map([['speed','#76ddcf']]));
   const refresh=element('Refresh'),local=element('Local');
-  const choices=new Map(),controls=[model,init,physics,backend,lanes,cpuWorkers,load,refresh,saved];
+  const choices=new Map(),controls=[model,flight,init,physics,backend,lanes,cpuWorkers,load,refresh,saved];
   const on=(target,event,fn)=>target.addEventListener(event,fn,{signal});
   const option=(select,value)=>select.querySelector('[value="'+value+'"]');
-  const selected=()=>getTrainingTask(model.value);
+  const selected=()=>getTrainingTask(model.value==='drone'?flight.value:model.value);
   const entries=trainingTasks;
-  model.replaceChildren(...entries.map(task=>new Option(task.label,task.id)));
+  model.replaceChildren(...entries.filter(task=>!task.viewId).map(task=>new Option(task.label,task.id)));
+  function chooseTask(id){
+    const task=getTrainingTask(id);
+    model.value=task.viewId??task.id;
+    if(task.flightMode!==undefined)flight.value=task.id;
+  }
   let swimmer,runBest,runEntry,runName,stopMessage,savedEntries=[];
   let devices={},devicesPending=true,gpuAvailable=false,gpuPending=true;
   const linkedTask=openedLinkedTask?null:new URLSearchParams(location.search).get('training');
@@ -51,7 +57,7 @@ export function modelTraining(signal,controlledSwimmer){
     if(viewSession)return;
     const session=new AbortController();viewSession=session;
     const updateStatus=message=>{if(!session.signal.aborted)viewStatus.textContent=message;};
-    viewport.hidden=false;element('ViewTools').hidden=false;element('DiverTools').hidden=task!==diverTask;
+    viewport.hidden=false;element('ViewTools').hidden=false;
     element('OverlayLabel').hidden=task!==diverTask&&!task.sailing;
     element('WaveLabel').hidden=!task.waveGrid;
     updateStatus('Loading '+task.label+' model…');
@@ -62,7 +68,9 @@ export function modelTraining(signal,controlledSwimmer){
       else {
         const {trainingFleetView}=await import('./training-fleet-view.mjs');
         if(session.signal.aborted)return;
-        view=await trainingFleetView(canvas,task.id);
+        view=await trainingFleetView(canvas,task.viewId??task.id);
+        if(!session.signal.aborted)view=trainingPlaybackView(view,document.getElementById('trainingPlayback'),session.signal,
+          count=>Array.from({length:Math.min(64,count)},(_,i)=>i));
       }
       if(session.signal.aborted){view?.dispose?.();return;}
       fleet=view;fleet.frames(latestFrame);fleet.focus(Number(focus.value));updateStatus('');
@@ -122,14 +130,14 @@ export function modelTraining(signal,controlledSwimmer){
   }
   const selectedPolicy=()=>savedEntries.find(entry=>entry.id===saved.value);
   function showCheckpoint(){
-    const diver=selected()===diverTask,applied=getAppliedPolicy(model.value);
-    const entries=savedTrainingPolicies(model.value);
+    const task=selected(),diver=task===diverTask,applied=getAppliedPolicy(task.id);
+    const entries=savedTrainingPolicies(task.id);
     if(applied&&!entries.some(entry=>JSON.stringify(entry.checkpoint.weights)===JSON.stringify(applied.weights)))
-      entries.push(rememberTrainingPolicy(model.value,applied,'Previously applied policy'));
+      entries.push(rememberTrainingPolicy(task.id,applied,'Previously applied policy'));
     savedEntries=entries;
     saved.replaceChildren(...(entries.length?entries.map(entry=>new Option(entry.name+' · round '+entry.checkpoint.bestRound,entry.id)):
       [new Option('No saved policies','')]));
-    saved.value=entries.some(entry=>entry.id===choices.get(model.value))?choices.get(model.value):entries[0]?.id??'';
+    saved.value=entries.some(entry=>entry.id===choices.get(task.id))?choices.get(task.id):entries[0]?.id??'';
     const checkpoint=selectedPolicy()?.checkpoint;
     saved.disabled=Boolean(worker)||!entries.length;
     option(init,'current').disabled=!checkpoint&&!(diver&&swimmer?.weights());
@@ -147,6 +155,7 @@ export function modelTraining(signal,controlledSwimmer){
   }
   function selectTask(){
     const task=selected();
+    element('FlightLabel').hidden=task.flightMode===undefined;
     swimmer=task===diverTask?controlledSwimmer?.():null;clearPlots();showCheckpoint();
     option(init,'pretrained').disabled=!task.pretrained;
     init.value=selectedPolicy()||swimmer?.weights()?'current':task.pretrained?'pretrained':'scratch';
@@ -241,22 +250,23 @@ export function modelTraining(signal,controlledSwimmer){
     try{start();}catch(error){finish(error.message);}
   });
   on(model,'change',selectTask);
+  on(flight,'change',selectTask);
   on(physics,'change',()=>{preferredPhysics=physics.value;limits();});
   on(backend,'change',()=>{preferredBackend=backend.value;limits();});
   on(lanes,'change',limits);
   on(refresh,'click',()=>{void checkPlant();void checkAdapter();});
   on(focus,'change',()=>{paths.draw();fleet?.focus(Number(focus.value));});
   on(load,'click',()=>file.click());
-  on(saved,'change',()=>{choices.set(model.value,saved.value);showCheckpoint();if(selectedPolicy())init.value='current';});
+  on(saved,'change',()=>{choices.set(selected().id,saved.value);showCheckpoint();if(selectedPolicy())init.value='current';});
   on(file,'change',async()=>{
-    const selectedTask=model.value,sources=Array.from(file.files),errors=[];
+    const selectedTask=selected().id,sources=Array.from(file.files),errors=[];
     file.value='';let count=0;
     for(const source of sources){
       try{
         const checkpoint=importTrainingCheckpoint(JSON.parse(await source.text()),selectedTask);
         if(signal.aborted||worker||!dialog.open)return;
         const entry=rememberTrainingPolicy(checkpoint.task,checkpoint,source.name.replace(/\.json$/i,''));
-        choices.set(checkpoint.task,entry.id);model.value=checkpoint.task;count++;
+        choices.set(checkpoint.task,entry.id);chooseTask(checkpoint.task);count++;
       }catch(error){errors.push(source.name+' · '+error.message);}
     }
     if(count)selectTask();
@@ -265,24 +275,28 @@ export function modelTraining(signal,controlledSwimmer){
   on(save,'click',()=>{
     const {checkpoint}=selectedPolicy();
     const url=URL.createObjectURL(new Blob([JSON.stringify(checkpoint,null,2)],{type:'application/json'}));
-    const link=document.createElement('a');link.href=url;link.download=model.value+'-round-'+checkpoint.bestRound+'.json';
+    const link=document.createElement('a');link.href=url;link.download=checkpoint.task+'-round-'+checkpoint.bestRound+'.json';
     link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
   });
   on(apply,'click',()=>{
     try{
-      const checkpoint=selectedPolicy()?.checkpoint;
-      if(selected()===diverTask){
+      const task=selected(),checkpoint=selectedPolicy()?.checkpoint;
+      if(task===diverTask){
         if(!swimmer?.apply(checkpoint.weights))throw Error('This swimmer is no longer under your control.');
       }
-      setAppliedPolicy(model.value,checkpoint);
+      setAppliedPolicy(task.id,checkpoint);
+      if(task.flightMode!==undefined)updateDronePolicy?.();
       showCheckpoint();
       status.textContent='Simulation policy set · '+selected().label+' · round '+checkpoint.bestRound;
     }catch(error){status.textContent=error.message;}
   });
   on(restore,'click',()=>{
     try{
-      if(selected()===diverTask&&swimmer)swimmer.apply(null);
-      setAppliedPolicy(model.value,null);showCheckpoint();status.textContent='Default simulation policy restored';
+      const task=selected();
+      if(task===diverTask&&swimmer)swimmer.apply(null);
+      setAppliedPolicy(task.id,null);
+      if(task.flightMode!==undefined)updateDronePolicy?.();
+      showCheckpoint();status.textContent='Default simulation policy restored';
     }
     catch(error){status.textContent=error.message;}
   });
@@ -300,7 +314,7 @@ export function modelTraining(signal,controlledSwimmer){
     dialog.showModal();
     if(worker||stopping)return;
     const suggested=vehicleCatalog[vehicle]?.trainingTask??vehicle;
-    if(entries.some(task=>task.id===suggested))model.value=suggested;
+    if(entries.some(task=>task.id===suggested))chooseTask(suggested==='drone'?getAppliedDronePolicy()?.task??suggested:suggested);
     gpuPending=true;selectTask();void checkAdapter();
   }
   if(entries.some(task=>task.id===linkedTask))queueMicrotask(()=>{

@@ -44,7 +44,7 @@ After building the simulator, prepare the standalone FMI component with the same
 "$RUMOCA" compile models/CruiserPropulsion.mo -m CruiserPropulsion \
   --source-root .deps/msl --source-root .deps/rumoca-modelica/modelica --target fmi3 -o build/fmi3/CruiserPropulsion
 mkdir -p build/propulsion-browser
-python3 scripts/browser-fmi3.py build/fmi3/CruiserPropulsion/CruiserPropulsion \
+node scripts/browser-fmi3.mjs build/fmi3/CruiserPropulsion/CruiserPropulsion \
   build/propulsion-browser
 cp viewer/fmi3/instance.mjs build/propulsion-browser/
 node scripts/prepare-world-runtime.mjs build/pages/motorboat \

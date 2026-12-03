@@ -81,6 +81,7 @@ body > footer:has(#vehiclePanel:not([hidden])) .control-toolbar {border-top:1px 
 #hudCustomize label {display:flex;align-items:center;gap:.65em;min-height:32px;cursor:pointer}
 #hudCustomize input {accent-color:#83d4c2;width:16px;height:16px;margin:0}
 #hudActions button,#hudReset {min-height:36px}
+#hudActions a {display:grid;place-items:center;min-height:36px;border:1px solid #659995;border-radius:5px;background:#103540;color:#effdf9;text-decoration:none;padding:7px}
 @media(prefers-reduced-motion:no-preference){
   #vehiclePanel > :is(#vehicleControls,#setup,#hudCustomize,#hudActions):not([hidden]) {animation:hud-drawer-enter 140ms ease-out}
   @keyframes hud-drawer-enter {from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
@@ -98,11 +99,11 @@ body #subPanel:has(details[open],:is(#racePanel,#fleetRoster):not([hidden],[data
   body > footer {bottom:max(6px,env(safe-area-inset-bottom))}
   .control-toolbar .control-row button {min-height:44px;padding:6px 10px}
   body :is(#subPanel,#motorSensors,#animalSensors,aside):has(details[open],:is(#racePanel,#fleetRoster):not([hidden],[data-hud-dismissed=true])) {top:max(calc(var(--hud-header-bottom,54px) + 6px),env(safe-area-inset-top));max-height:min(42dvh,calc(100dvh - var(--panel-height,54px) - var(--hud-header-bottom,54px) - 20px));max-width:calc(100vw - 2 * var(--hud-gutter));width:min(300px,calc(100vw - 2 * var(--hud-gutter)));overflow:auto}
-  #hudCustomize label,#hudActions button,#hudDone,#hudReset {min-height:44px}
+  #hudCustomize label,#hudActions :is(button,a),#hudDone,#hudReset {min-height:44px}
 }
 #hudShortcutSettings {margin:4px 0 14px}
 #hudShortcutSettings summary {cursor:pointer;padding:.35em 0;color:#9fd3c9;font-size:13px;font-weight:650}
-#hudShortcuts {display:grid;grid-template-columns:1fr 1fr;padding-top:4px}
+#hudShortcutOptions {display:grid;grid-template-columns:1fr 1fr;padding-top:4px}
 .control-toolbar {min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin}
 .control-toolbar .control-row {width:max-content}
 body > footer:has(#vehiclePanel[hidden]) .control-toolbar {border-bottom:0}
@@ -137,13 +138,17 @@ body > footer:has(#vehiclePanel[hidden]) .control-toolbar {border-bottom:0}
 #hudMinimize {pointer-events:auto;display:grid;place-items:center;min-width:26px;min-height:32px;padding:0;border:1px solid transparent;background:transparent;color:#a4e4d9;font:15px/1 system-ui,sans-serif}
 #hudMinimize::before {content:"▾"}
 #hudMinimize[aria-expanded=false]::before {content:"▸"}
-#hudAudio {display:flex;gap:2px;pointer-events:auto;flex:none}
-#hudAudio:empty {display:none}
-#hudAudio button {display:grid;place-items:center;min-width:32px;min-height:32px;padding:0;border:1px solid transparent;background:transparent;color:#bed9da;font:19px/1 system-ui,sans-serif}
-#hudMinimize:is(:hover,:focus-visible),#hudAudio button:is(:hover,:focus-visible),#hudAudio button[aria-pressed=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
+#hudShortcuts {display:flex;gap:2px;pointer-events:auto;flex:none}
+#hudShortcuts:not(:has(button:not([hidden]))) {display:none}
+#hudShortcuts button {display:grid;place-items:center;min-width:32px;min-height:32px;padding:0;border:1px solid transparent;background:transparent;color:#bed9da;font:19px/1 system-ui,sans-serif;touch-action:manipulation}
+#hudMinimize:is(:hover,:focus-visible),#hudShortcuts button:is(:hover,:focus-visible),#hudShortcuts button[aria-pressed=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
 #hudActions #hudMusic::after {content:" Radio"}
-#hudAudio #hudMusic[aria-expanded=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
-@media(pointer:coarse){#hudMinimize,#hudAudio button {min-width:44px;min-height:44px}}
+#hudShortcuts #hudMusic[aria-expanded=true] {background:#19434d;border-color:#3b656b;color:#edfff9}
+#showPlayerNames span {position:relative;width:16px;height:16px}
+#showPlayerNames span::before,#showPlayerNames span::after {content:"";position:absolute;left:50%;translate:-50% 0;background:currentColor}
+#showPlayerNames span::before {top:0;width:7px;height:7px;border-radius:50%}
+#showPlayerNames span::after {bottom:0;width:15px;height:8px;border-radius:8px 8px 2px 2px}
+@media(pointer:coarse){#hudMinimize,#hudShortcuts button {min-width:44px;min-height:44px}}
 @media(pointer:coarse){#flightMode,#cutMotors {min-height:44px}}
 
 body:has(#hobieCockpit:not([hidden])) > header {max-width:min(278px,calc(100vw - 2 * var(--hud-gutter)))}
@@ -186,21 +191,20 @@ body[data-hud-compact=true] .control-toolbar {padding:3px}
 body[data-hud-compact=true] .control-toolbar .control-row {min-width:100%}
 body[data-hud-compact=true] .control-toolbar button {flex:1 0 auto;min-height:44px;font-size:13px}
 body[data-hud-compact=true] #hudActions > button {min-height:44px}
-body[data-hud-compact=true] #hudActions #showPlayerNames {position:static;transform:none}
 body[data-hud-compact=true] #sticks {inset-inline:var(--hud-left) var(--hud-right)}
 body[data-hud-compact=true]:has(#vehiclePanel:not([hidden])) :is(#sticks,#hobieCockpit) {visibility:hidden}
 
 body[data-hud-compact=true] #hobieCockpit {
   inset:auto var(--hud-right) calc(var(--hud-bottom) + var(--panel-height,52px) + 6px) var(--hud-left);
-  width:auto;gap:6px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+  width:auto;gap:6px;grid-template-columns:minmax(0,1fr);
 }
 body[data-hud-compact=true] #hobieCockpit #hobieRudderPanel,
 body[data-hud-compact=true] #hobieQuickTrim {position:static;width:auto;min-width:0;padding:4px 8px 0}
 body[data-hud-compact=true] #hobieRudder,body[data-hud-compact=true] #hobieQuickTrim input {height:40px;touch-action:none}
 body[data-hud-compact=true] #hobieQuickTrim .trim-control {column-gap:3px}
-body[data-hud-compact=true] #hobieQuickTrim .trim-stepper {display:block}
-body[data-hud-compact=true] #hobieQuickTrim .trim-stepper button {display:none}
-body[data-hud-compact=true] #hobieTrimButton {min-height:44px;padding-inline:12px}
+body[data-hud-compact=true] :is(#hobieQuickTrim,#hobieRudderPanel) .trim-stepper {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px}
+body[data-hud-compact=true] :is(#hobieQuickTrim,#hobieRudderPanel) .trim-stepper button {display:block;min-height:44px;touch-action:manipulation}
+body[data-hud-compact=true] #hobieTrimButton {min-height:44px;padding-inline:12px;justify-self:end}
 body[data-hud-compact=true] #crewTrim {grid-column:1/-1;padding:5px 8px;max-height:42dvh;overflow:auto;overscroll-behavior:contain}
 body[data-hud-compact=true] #crewTrim:not([open]) {display:none}
 body[data-hud-compact=true] #crewTrim > summary {min-height:44px;padding-top:12px}

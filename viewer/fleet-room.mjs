@@ -1,16 +1,54 @@
 const openRooms=new WeakMap();
 
+function measureTraffic(){
+  const encoder=new TextEncoder(),actions=new Map();
+  let started=performance.now();
+  const routes={webRTC:{sent:0,received:0},local:{sent:0,received:0}};
+  const harborTypes=new Set(['harbor','vessel-frames','hello','ping','pong','steer']);
+  return {
+    record(name,data,route,direction,count=1){
+      if(!count)return;
+      let bytes;
+      try{
+        bytes=ArrayBuffer.isView(data)||data instanceof ArrayBuffer?data.byteLength:
+          encoder.encode(typeof data==='string'?data:JSON.stringify(data)).byteLength;
+      }
+      catch{return;}
+      routes[route][direction]+=bytes*count;
+      let key=name;
+      if(name==='harbor-npcs'){
+        if(harborTypes.has(data?.type))key+=':'+data.type;
+        else if(data instanceof Uint8Array)key+=':school';
+      }
+      let row=actions.get(key);
+      if(!row){row={name:key,sent:0,received:0,sentMessages:0,receivedMessages:0};actions.set(key,row);}
+      row[direction]+=bytes*count;
+      row[direction==='sent'?'sentMessages':'receivedMessages']+=count;
+    },
+    sample(now){
+      const seconds=(now-started)*.001;
+      if(seconds<1)return;
+      const sample={seconds,webRTC:{...routes.webRTC},local:{...routes.local},
+        actions:[...actions.values()].sort((a,b)=>b.sent+b.received-a.sent-a.received)};
+      for(const totals of Object.values(routes))totals.sent=totals.received=0;
+      actions.clear();started=now;
+      return sample;
+    }
+  };
+}
+
 // Keep existing peer links while the WebRTC room rediscovers other sailors.
 export function joinFleetRoom(transport,config,name,callbacks){
   let bus;
   try{bus=new BroadcastChannel('ocean-web/'+config.appId+'/'+name);}catch{}
   const self=transport.selfId,local=new Map(),online=new Map(),actions=new Map(),excluded=new Set();
-  let closed=false,recovery,recoverAt=Infinity,discovery;
+  let closed=false,recovery,recoverAt=Infinity,discovery,bandwidth,poseBackpressureDrops=0;
   // Normal pose traffic is 10 Hz. Leave room for habitat snapshots and
   // reliable updates while bounding gameplay handler work for each peer.
-  function receive(action,data,meta){
+  function receive(name,action,data,meta,route){
     const link=online.get(meta.peerId)??local.get(meta.peerId);
     if(!link||!action?.onMessage)return;
+    bandwidth?.record(name,data,route,'received');
     const now=performance.now();
     link.tokens=Math.min(96,(link.tokens??96)+.18*(now-(link.received??now)));
     link.received=now;
@@ -29,26 +67,44 @@ export function joinFleetRoom(transport,config,name,callbacks){
       const action={
         async send(data,{target}={}){
           if(closed||excluded.has(target))return;
-          if(bus&&(!target?local.size:local.has(target)))post('data',target,name,data);
+          if(bus&&(!target?local.size:local.has(target))){
+            bandwidth?.record(name,data,'local','sent',target?1:local.size);
+            post('data',target,name,data);
+          }
           if(local.has(target))return;
           if(!latest){
-            if(target)await remote.send(data,{target});
-            else if(!local.size)await remote.send(data);
-            else await Promise.all([...online.keys()].filter(id=>!local.has(id)).map(id=>remote.send(data,{target:id})));
+            if(target){
+              if(online.has(target))bandwidth?.record(name,data,'webRTC','sent');
+              await remote.send(data,{target});
+            }else if(!local.size){
+              bandwidth?.record(name,data,'webRTC','sent',online.size);
+              await remote.send(data);
+            }else{
+              const targets=[...online.keys()].filter(id=>!local.has(id));
+              bandwidth?.record(name,data,'webRTC','sent',targets.length);
+              await Promise.all(targets.map(id=>remote.send(data,{target:id})));
+            }
             return;
           }
           // Avoid queuing stale positions or letting a slow peer stall the rest.
           const targets=target?[target]:online.keys();
           await Promise.all([...targets].map(async id=>{
             const link=online.get(id);
-            if(local.has(id)||!link||pending.get(id)===link)return;
+            if(local.has(id)||!link)return;
+            if(pending.get(id)===link){
+              if(name==='sail-pose')poseBackpressureDrops++;
+              return;
+            }
             pending.set(id,link);
-            try{await remote.send(data,{target:id});}
+            try{
+              bandwidth?.record(name,data,'webRTC','sent');
+              await remote.send(data,{target:id});
+            }
             finally{if(pending.get(id)===link)pending.delete(id);}
           }));
         }
       };
-      remote.onMessage=(data,meta)=>{if(!closed)receive(action,data,meta);};
+      remote.onMessage=(data,meta)=>{if(!closed)receive(name,action,data,meta,'webRTC');};
       actions.set(name,action);
       return action;
     },
@@ -73,6 +129,10 @@ export function joinFleetRoom(transport,config,name,callbacks){
       link?.connection?.close();
       if(link||hadLocal)room.onPeerLeave?.(id);
     },
+    measureBandwidth(enabled){
+      if(enabled)bandwidth??=measureTraffic();
+      else bandwidth=undefined;
+    },
     async diagnostics(){
       const seen=new Set([...local.keys(),...online.keys(),...(network.getDiscoveredPeers?.()??[])]);
       const paths=await Promise.all([...seen].filter(id=>!excluded.has(id)&&(local.has(id)||online.has(id))).map(async id=>{
@@ -94,7 +154,8 @@ export function joinFleetRoom(transport,config,name,callbacks){
       }));
       const sockets=transport.getRelaySockets?.()??{};
       const relays=(config.relayConfig?.urls??[]).map(url=>({url,open:sockets[url]?.readyState===1}));
-      return {discovered:[...seen].filter(id=>!excluded.has(id)).length,paths,relays};
+      return {discovered:[...seen].filter(id=>!excluded.has(id)).length,paths,relays,poseBackpressureDrops,
+        bandwidth:bandwidth?.sample(performance.now())};
     },
     leave(){
       if(closed)return;
@@ -159,7 +220,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
         link.seen=performance.now();
         local.set(id,link);
         if(joined)room.onPeerJoin?.(id);
-        if(msg.type==='data')receive(actions.get(msg.action),msg.data,{peerId:id});
+        if(msg.type==='data')receive(msg.action,actions.get(msg.action),msg.data,{peerId:id},'local');
       }
     };
     heartbeat=setInterval(()=>{

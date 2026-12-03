@@ -30,7 +30,7 @@ function expand(names,variables){
 async function handle(request){
   const started=performance.now();
   const profile=request.type==='advance'&&request.profile?{
-    startedAt:performance.timeOrigin+started,calls:0,maxStepMs:0,
+    startedAt:performance.timeOrigin+started,calls:0,maxStepMs:0,fmiCalls:[],
   }:null;
   let layout;
   if(request.type==='open'){
@@ -76,14 +76,14 @@ async function handle(request){
       const module=new URL('../harbor-current.mjs',import.meta.url);
       module.search=new URL(import.meta.url).search;
       try{
-        const {loadHarborCurrent}=await import(module.href),field=await loadHarborCurrent();
-        const pos=session.bind_outputs(JSON.stringify(expand(['sub.position'],variables).elements));
-        const input=session.bind_inputs(JSON.stringify(expand(['mappedCurrent'],variables).elements));
-        const local=new Float64Array(4),mean=local.subarray(1);
-        updateMappedCurrent=()=>{
-          local[0]=Number(field.sample(session.read_bound(pos),mean));
-          session.write_bound(input,local);
-        };
+        const {loadVehicleCurrent,stationSampler}=await import(module.href);
+        const stations=variables.has('stationCurrent')&&variables.has('sub.stationPosition');
+        const sampler=stationSampler(await loadVehicleCurrent(),stations?7:1);
+        const outputs=stations?['sub.position','sub.stationPosition']:['sub.position'];
+        const inputs=stations?['mappedCurrent','stationCurrent']:['mappedCurrent'];
+        const pos=session.bind_outputs(JSON.stringify(expand(outputs,variables).elements));
+        const input=session.bind_inputs(JSON.stringify(expand(inputs,variables).elements));
+        updateMappedCurrent=()=>session.write_bound(input,sampler.sample(session.read_bound(pos)));
       }catch(error){console.warn('Using background water current',error);}
     }
     if(variables.has('scanConstraints')){
@@ -116,8 +116,7 @@ async function handle(request){
         [waveDt*100,['boat.stationGeometry','boat.beamFraction','boat.halfSpacing','boat.sectionVolume','boat.sectionWater','boat.stationX','boat.beamHalf',
           'boat.hydroStationGeometry','boat.hydroSectionVolume','hydroSurfaceProbes','sectionStamp',
           'stripEast','stripNorth','stripZ','stripForce','stripVolume','panelSea',...battenFields],'physics'],
-        [1,['boat.rigCollision'],'physics'],
-        [5,['boat.rigContactCapsules','boat.rigContactVertices','boat.rigContactRates'],'rigContacts'],
+        [5,['boat.rigCollision','boat.rigContactCapsules','boat.rigContactVertices','boat.rigContactRates'],'rigContacts'],
         [1,['boat.rigForce','boat.rigMoment','boat.origin','boat.foilLoad','boat.foilArm'],'loads'],
         [5,['sub.contactMoment','sub.wetTorque','propulsion.propellerCenter','propulsion.rudderCenter','propulsion.propellerForce','propulsion.rudderForce','propulsion.shaftReaction','propulsorLoads','buoyancyLoads'],'loads'],
         [20,['boatWater.tile']],[20,['sensor'],'dvl'],[20,['ping'],'camera'],[windDt*100,['wind.field']]
@@ -154,7 +153,7 @@ async function handle(request){
     };
     hoistOffset=writes.layout.find(field=>field.name==='subHoist')?.offset;
     hoistQOffset=writes.layout.find(field=>field.name==='subHoistQuaternion')?.offset;
-    layout={outputs:reads.layout,inputs:writes.layout,sampled:sampledGroups.map(group=>group.layout)};
+    layout={modelName:index.modelName,outputs:reads.layout,inputs:writes.layout,sampled:sampledGroups.map(group=>group.layout)};
   }else if(request.type==='seedFlight'){
     if(!flightStart||stepCount!==0)throw Error('Flight can only be seeded before it starts');
     Object.assign(flightStart.parameters,request.parameters);
@@ -201,6 +200,8 @@ async function handle(request){
       if(profile){
         const elapsed=performance.now()-start;
         profile.calls++;
+        profile.fmiCalls.push({time:(stepCount+i)*.01,simulatedMs:ticks*10,wallMs:elapsed,
+          sailingClockBoundary:twoTickSailing&&(stepCount+i+ticks)%10===0});
         stepMs+=elapsed;
         if(elapsed>profile.maxStepMs){
           profile.maxStepMs=elapsed;
@@ -210,12 +211,15 @@ async function handle(request){
       }
       i+=ticks;
     }
-    if(profile)profile.phases=[
-      ['Control input',stepsStarted-started],
-      ['Modelica FMI solve¹',stepMs],
-      ...(updateScanContact?[['Wreck mesh contacts',contactMs]]:[]),
-      ...(updateMappedCurrent?[['Mapped water current',currentMs]]:[]),
-    ];
+    if(profile){
+      profile.solveMs=stepMs;
+      profile.phases=[
+        ['Control input',stepsStarted-started],
+        ['Modelica FMI solve¹',stepMs],
+        ...(updateScanContact?[['Wreck mesh contacts',contactMs]]:[]),
+        ...(updateMappedCurrent?[['Mapped water current',currentMs]]:[]),
+      ];
+    }
     stepCount+=request.steps;
   }else if(request.type==='close'){
     session?.free();self.close();return;
@@ -244,10 +248,13 @@ async function handle(request){
     const velocity=bowSnapshot.subarray(speed.offset,speed.offset+speed.count);
     if(bowField||values.some(v=>v!==0)){
       bowField??=await loadInstance('BowWavePatch',breakingBows?{breakingBows:1,length:bowLength,...(singleBow?{singleBow:1}:{})}:{});
+      const fmiStarted=profile?performance.now():0;
       bowField.set('sources',values);bowField.set('relativeSpeed',velocity);
       bowField.advance(.01);
       const [coarse,foam,jets]=breakingBows?
         bowField.getMany(['height','foamCoverage','sprayRelease']):[bowField.get('height')];
+      if(profile)profile.waveFmu={modelName:'BowWavePatch',wallMs:performance.now()-fmiStarted,
+        simulatedMs:sampledGroups[bowFields.index].interval*10};
       bowHeight=Float32Array.from(coarse);
       transfer.push(bowHeight.buffer);
       if(foam){

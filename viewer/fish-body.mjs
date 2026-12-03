@@ -1,15 +1,11 @@
-// Simple torso envelopes fitted in metres to the animated meshes' longitudinal bounds.
-// Each row gives the middle sphere's x offset, spacing to the other centres, and radius.
-const baitBody=[0,.15,.085];
-const reefBodies=[[-.05,.075,.085],[-.025,.055,.060]];
+import {fishCollisionShapes} from './fish-collision-shapes.mjs';
 
 export function baitfishScale(index){
   return .68+.4*Math.abs(Math.sin(index));
 }
 
 export function fishBodyShape(species,scale=1){
-  const dimensions=species==='bait'?baitBody:reefBodies[species];
-  return dimensions.map(value=>value*scale);
+  return fishCollisionShapes[species].map(value=>value*scale);
 }
 
 // Only the main camera enables this layer. Diagnostics stay out of the sensor images.

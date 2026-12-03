@@ -4,7 +4,6 @@ import {calibrateCount} from './training-count.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
 import {getTrainingTask,trainingPolicyShape,validateTrainingCheckpoint,validateWeights} from './live-training-tasks.mjs';
 
-const decisions=6;
 function generator(seed){
   return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return (seed+.5)/4294967296;};
 }
@@ -23,6 +22,7 @@ function observation(model,fields){
 
 async function createStandardRollout({task,request,physics,publish,active}){
   const actor=await openPolicyActor(),sigma=.20;
+  const decisions=task.decisionsPerRollout??6;
   const maximizeThroughput=request.physics==='cuda';
   const outputs=task.optionalOutputs?await physics.resolveOutputs(task.outputs,task.optionalOutputs):task.outputs;
   const draw=generator(request.seed),fixedInputs=await task.fixedInputs?.(),scenarios=await task.prepareScenarios?.();

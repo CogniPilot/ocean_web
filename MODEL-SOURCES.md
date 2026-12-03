@@ -13,6 +13,12 @@ The library's existing SailMembrane has a different batten layout and parameter 
 
 The sailing build generates `build/sail-source/SailMembrane.mo` from the pinned PanelSailMembrane using `scripts/prepare-sail-membrane.sh`. The patch connects the main and jib vortex lattices to the membrane while retaining its fabric, water, and contact solver. The FMU input `sailVortexLattice` selects the existing panel model at 0, the steady coupled lattice at 1, or the experimental convected unsteady wake at 2.
 
+### Hobie 16 mast
+
+`viewer/board/Sailboat.mo` uses a first fore–aft bending mode with effective rigidity of 11,000 N·m², modal mass of 6 kg and damping ratio of 0.22. Those values are modeling assumptions. Wally Myers's tuning guide provides representative settings for the stepped rig. [Hobie University tuning guide](https://hobieclass.com/archive.hobieclass.com/site/hobie/ihca/downloads/hobieu/HobieU.pdf#page=24)
+
+Rahman and colleagues modeled the 26 ft 6 in (8.08 m) mast with a 5 × 3 in (127 × 76.2 mm) section and a 0.13 in (3.30 mm) wall in Figure 1. The finite-element case fixes the base, loads the tang with components `(0, −152, −51)` lbf in the authors' coordinate system, and applies inward track pressure decreasing from 2.5 psi at the base to zero at 312 in. Table A1 reports 7.17 in (182 mm) of maximum total deformation for the 6061 baseline and 6.89 in (175 mm) for the 7075 baseline. This is a numerical comparison under those supports and loads. To compare with Ocean Web, first reproduce the fixed-base case and distinguish its total displacement from the simulator's fore–aft deviation from the tack-to-head chord. [Rahman et al., 2014, Figure 1, pp. 3–4, Table A1](https://doi.org/10.1115/IMECE2014-37228)
+
 ### Piccard electrical load
 
 Piccard uses an assumed six-cell, 10 Ah LiPo pack (22.2 V nominal) and a regulated 16 V thruster bus. The installed thruster model is unconfirmed. The simulation interpolates forward and reverse current separately from the September 2019 Blue Robotics 16 V bollard test over the simulated ±14 N range. The simulated pack resistance (45 mΩ), converter efficiency (94%), hotel load (18 W), pump losses, dry-rotor load and resting voltage curve are estimates. The pack supplies the motors and pumps until its modeled usable charge is exhausted. [Manufacturer’s T200 specifications](https://bluerobotics.com/store/thrusters/t100-t200-thrusters/t200-thruster-r2-rp/) · [Original performance workbook](https://cad.bluerobotics.com/T200-Public-Performance-Data-10-20V-September-2019.xlsx)

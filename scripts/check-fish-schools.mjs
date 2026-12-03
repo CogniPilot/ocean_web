@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
-import {schoolObstacles,protectWater,harborSchools,validSchoolSnapshot,schoolStroke} from '../viewer/fish-schools.mjs';
+import {schoolObstacles,fishWaterBoundary,harborSchools,validSchoolSnapshot,schoolStroke} from '../viewer/fish-schools.mjs';
 import {fishObstacles} from '../viewer/fish-obstacles.mjs';
 import {wreckSites} from '../viewer/red-sea-sites.mjs';
 import {gullEscape} from '../viewer/feeding-harbor.mjs';
 
 const read=async url=>new Response(await readFile(url));
 const fish=await loadInstance('FishSchool',{},read),ground=await loadInstance('FeedingGround',{},read);
+const protectWater=fishWaterBoundary(await loadInstance('FishHabitat',{},read));
 const step=.12,guide=Float64Array.from({length:48},(_,i)=>[1.4*(Math.floor(i/4)%4-1.5)*.47,.46*(Math.floor(i/4)%3-1),-3,0][i%4]);
 const initial=Float64Array.from({length:72},(_,i)=>i%6<3?guide[4*Math.floor(i/6)+i%6]:i%6===3?.53:0);
 const restingMotion=new Float64Array(48);

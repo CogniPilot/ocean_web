@@ -390,7 +390,7 @@ The worker spans and browser timings are concurrent. In the full-world High run,
 
 A warmed V8 stack sample on the full-world High run put 55.3% of samples under Rumoca event updates, 44.3% under scheduled discrete work and 33.6% under the integrator. Derivative evaluations accounted for 25.4% of samples. These figures are inclusive. The ordinary step median was 6.43 ms. The median on 100 ms wave boundaries without the 200 ms background update was 32.72 ms. The median on 200 ms boundaries without the wind event was 58.34 ms, even while the sub camera was idle. Camera activation added work at that boundary. Hardware counter sampling with Linux perf also found a large startup cost. In a process-wide capture beginning at launch, one V8 optimizer routine accounted for 67% of sampled user cycles, and the libc move routine accounted for 6.7%. The process-wide capture includes background compilation and should be interpreted separately from the warmed step profile.
 
-To repeat the headless timing, package the page with `scripts/package-pages.sh build/pages --world` and run `node scripts/profile-world.mjs build/pages/world 500` and `node scripts/profile-world.mjs build/pages/sailing 500`. Add `--low` to omit wake forcing or `--camera` to enable simulated camera and SLAM where the submarine is present. On suitable Linux hosts, prefix the command with `perf stat -e cycles,instructions,cache-misses,task-clock --`. Browser users can use the live status readout or the 15-second Settings test. The next large savings are fewer active vehicle equations and less scheduled wave and sonar work. The measurements give CPU utilization on desktop hardware and do not establish physical handset performance.
+To repeat the headless timing, package the page with `cargo xtask package-pages build/pages --world` and run `node scripts/profile-world.mjs build/pages/world 500` and `node scripts/profile-world.mjs build/pages/sailing 500`. Add `--low` to omit wake forcing or `--camera` to enable simulated camera and SLAM where the submarine is present. On suitable Linux hosts, prefix the command with `perf stat -e cycles,instructions,cache-misses,task-clock --`. Browser users can use the live status readout or the 15-second Settings test. The next large savings are fewer active vehicle equations and less scheduled wave and sonar work. The measurements give CPU utilization on desktop hardware and do not establish physical handset performance.
 
 ### Visible crests from the solved hull wake
 
@@ -644,8 +644,8 @@ The sloop used 0.6% more CPU in the wakes-on capture above. A separate
 32.27 to 20.66 ms. The release includes the sloop archive for that Fast
 improvement. The measured gains leave the 10× target open.
 
-Run `scripts/profile-physics-perf.sh build/pages sailing build/physics-profiles/sailing 900`
-after packaging with `scripts/package-pages.sh build/pages --world`. The script
+Run `cargo xtask profile-physics build/pages sailing build/physics-profiles/sailing 900`
+after packaging with `cargo xtask package-pages build/pages --world`. The script
 writes the binary perf data, symbol report, timings, and numerical replay.
 Use `--no-wakes` for the Fast physics setting and `--banked` for the shark
 maneuver. Set `OCEAN_WASM_LAZY=1` for the sloop Fast capture. Compare
@@ -695,7 +695,7 @@ respectively. The sampled outputs matched exactly in both animal replays.
 These are desktop WebAssembly physics measurements. Phone timings and rendering
 cost are outside these captures.
 
-Run `scripts/profile-physics-perf.sh` against each revision's packaged Pages
+Run `cargo xtask profile-physics` against each revision's packaged Pages
 directory to reproduce the captures. Use `OCEAN_WASM_LAZY=1` for the marine
 runs, `--no-wakes` for Fast, and `--banked` for the shark replay.
 
@@ -729,7 +729,7 @@ from 95.3 to 85.6 ms in Fast and from 95.5 to 85.1 ms with wakes enabled. Mean
 wakes-on throughput varied across runs. Separate pinned Linux perf captures
 measured 13.4% fewer user-space cycles in Fast (800 timed steps) and 19.8%
 fewer with wakes enabled (1,000 timed steps). Run
-`scripts/profile-physics-perf.sh build/pages submarine build/sub-perf 1000`
+`cargo xtask profile-physics build/pages submarine build/sub-perf 1000`
 on each packaged revision, adding `--no-wakes` for Fast.
 
 An eight-second replay that toggled the imager, autopilot, and wakes matched
@@ -901,14 +901,14 @@ matched at all 800 steps on both presets. The release keeps the original
 contact calculation.
 
 To reproduce the uninstrumented profiles from a packaged site, run
-`bash scripts/profile-physics-perf.sh build/onrt-preview sailing build/hobie-high 850`
-and `bash scripts/profile-physics-perf.sh build/onrt-preview sailing build/hobie-low 850 --no-wakes`.
+`cargo xtask profile-physics build/onrt-preview sailing build/hobie-high 850`
+and `cargo xtask profile-physics build/onrt-preview sailing build/hobie-low 850 --no-wakes`.
 
 ### After removing repeated compiler-generated copies
 
 The following paired replay compares the released Hobie at `e48cd5d` with
 the same Modelica sources rebuilt using the Rumoca changes in
-`compiler/rumoca-array-storage.patch`. Both ran in the same Node process
+[Ocean Web commit `48b0664`](https://github.com/CogniPilot/ocean_web/commit/48b0664). Both ran in the same Node process
 on the 5950X. Runs alternated in ten-step batches, with 200 warm-up steps
 and 600 timed steps per build and preset. Timing includes the output read.
 Wasm bulk-copy counts come from a separate 300-step instrumented replay.
@@ -941,7 +941,7 @@ In a second, instrumented 20.11 s run the sailing worker spent 19.64 s on
 CPU and 0.035 s runnable off CPU. Linux `perf stat` counted 65.27 billion
 user cycles. The profiler run advanced at 1.41× while drawing at 30 FPS.
 To profile the same solver without renderer or playback pacing, run
-`bash scripts/profile-physics-perf.sh build/fleet-menu-preview sailing /tmp/hobie-perf 650`.
+`cargo xtask profile-physics build/fleet-menu-preview sailing /tmp/hobie-perf 650`.
 After 200 warmup ticks the mean 10 ms step cost 6.41 ms plus 0.42 ms for
 the bound output read. The median step cost 4.26 ms and the 95th percentile
 cost 18.15 ms. Memory moves accounted for 21.2% of cycle samples, the

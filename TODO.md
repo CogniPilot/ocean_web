@@ -2,6 +2,17 @@
 
 A checked item records the specific result described. Open items include partially implemented requests and identify the remaining check.
 
+## Source builds and dependency ownership · 2026-12-02
+
+- [x] Bake caustic refraction and flux in Modelica with Rumoca. The resulting PNG matches the shipped texture byte for byte.
+- [x] Use a single pinned Nix development shell and Cargo xtask for serving the game, building Pages packages, and producing portable archives.
+- [x] Run a full-tree CI check for Python and shell scripts without a legacy exception list.
+- [ ] Finish migrating the remaining build, asset and benchmark launchers from Bash and Python. Keep their checks and outputs available.
+- [ ] Use clean upstream revisions for Rumoca, its Modelica library, Electrode and Trystero. Retire the remaining patch application and source rewrites after validating the replacement builds.
+- [ ] Build both MicroDuck variants with Modelica inheritance from the reusable Rumoca vehicle models. Keep island geometry and game bindings in Ocean Web. Verify the controller, contact and sensor interfaces.
+- [ ] Replace Piccard's shoreline collision code with Rumoca's shared mesh contact query. Verify the boulder replay using the rebuilt browser FMU and the packaged submarine runtime.
+- [ ] Replace the legacy wreck-flow mesh and solver tooling with Rumoca-generated models. Validate custom inlet currents, nested mesh coverage and deployed current deltas through the gameplay current field.
+
 ## Current work · 2026-11-26
 
 - [ ] Keep reusable Modelica vehicle, animal, controller and fluid equations in modelica_models. Pin their revision, preserve browser FMU interfaces, and identify the remaining world assembly, generated geometry and fixtures in MODEL-SOURCES.md.

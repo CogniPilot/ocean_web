@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {trainLivePolicy} from '../viewer/live-training-worker.mjs';
-import {getTrainingTask,trainingTasks,validateTrainingCheckpoint} from '../viewer/live-training-tasks.mjs';
+import {getTrainingTask,trainingTasks,validateTrainingCheckpoint,importTrainingCheckpoint,
+  getAppliedDronePolicy,getAppliedPolicy,setAppliedPolicy} from '../viewer/live-training-tasks.mjs';
 import {openPolicyActor,createPlayablePolicy} from '../viewer/live-policy-actor.mjs';
+import {openTrainingUpdate} from '../viewer/diver-training-update.mjs';
 
 globalThis.fetch=async url=>new Response(await readFile(url));
 const actor=await openPolicyActor();
@@ -41,6 +43,30 @@ for(const task of tasks){
   assert.throws(()=>validateTrainingCheckpoint(task,{...firstRound,task:'different-task'}));
   assert.throws(()=>validateTrainingCheckpoint(task,{...firstRound,weights:[[null]]}));
   assert.throws(()=>validateTrainingCheckpoint(task,{...firstRound,score:Infinity}));
+  if(task.id==='drone-acro'){
+    const optimizer=await openTrainingUpdate('cpu');
+    const episodes=Array.from({length:4},(_,lane)=>Array.from({length:12},(_,t)=>({
+      features:[1],eps:[t===0?(lane%2?-1:1):0],reward:t===11&&lane%2===0?1:0
+    })));
+    const update=await optimizer.update(episodes,{weights:[[0]],m:[[0]],v:[[0]],step:0},{sigma:.2});
+    assert(Math.abs(update.gradient[0][0]-4*.94**11/(48*.2))<1e-12);
+    optimizer.close();
+    const position=getTrainingTask('drone');
+    const legacy={version:1,task:position.id,bestRound:0,score:0,
+      weights:position.actionNames.map(()=>Array(position.featureNames.length).fill(0))};
+    assert.equal(importTrainingCheckpoint(legacy,task.id).flightMode,0);
+    assert.equal(importTrainingCheckpoint(firstRound,position.id).flightMode,2);
+    assert.throws(()=>importTrainingCheckpoint({...firstRound,flightMode:0},task.id),/flight mode/);
+    setAppliedPolicy(position.id,legacy);
+    assert.equal(getAppliedDronePolicy().flightMode,0);
+    setAppliedPolicy(task.id,firstRound);
+    assert.equal(getAppliedPolicy(position.id),null);
+    assert.equal(getAppliedDronePolicy().flightMode,2);
+    setAppliedPolicy(position.id,null);
+    assert.equal(getAppliedDronePolicy().flightMode,2);
+    setAppliedPolicy(task.id,null);
+    assert.equal(getAppliedDronePolicy(),null);
+  }
   // A singleton must serialize the two noise pairs in the same order as a
   // four-lane batch. The held-out validation scenarios stay independent.
   if(task.id==='gull'){

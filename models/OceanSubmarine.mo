@@ -7,12 +7,13 @@ model OceanSubmarine "Submarine with onboard navigation and a shared sea"
   input Real peerCruisers[9,14](each start=0),peerLiftStates[9,2](each start=0);
   input Real animalTraffic[10,9](each start=0),animalJoints[10,4](each start=0);
   input Real mappedCurrent[4](each start=0) "Coverage and local mean ENU current at Piccard";
+  input Real stationCurrent[6,4](each start=0) "Coverage and ENU mean velocity at six hull stations";
   input Real scanConstraints[8,10](each start=0) "Local scan contacts for Piccard";
   input Real subFlood(start=0) "Trip Piccard power and open the flooded housing";
   output Real subFloodState[4]=sub.floodState;
   input Real subHoist[8](each start=0),subHoistUp[3](start={0,0,1});
   input Real subHoistQuaternion[4](each start=0),subHoistAngularVelocity[3](each start=0);
-  Wreck.Plant sub(mappedCurrent=mappedCurrent,animalTraffic=animalTraffic,animalJoints=animalJoints,flood=subFlood,peerCruisers=peerCruisers,peerLiftStates=peerLiftStates,hoist=subHoist,hoistUp=subHoistUp,hoistQuaternion=subHoistQuaternion,
+  Wreck.Plant sub(mappedCurrent=mappedCurrent,stationCurrent=stationCurrent,animalTraffic=animalTraffic,animalJoints=animalJoints,flood=subFlood,peerCruisers=peerCruisers,peerLiftStates=peerLiftStates,hoist=subHoist,hoistUp=subHoistUp,hoistQuaternion=subHoistQuaternion,
     hoistAngularVelocity=subHoistAngularVelocity,scanConstraints=scanConstraints,seaClockOffset=seaClockOffset,seaState=seaState,windSpeed=windSpeed,windDirection=windBearing,
     sensor=sensor,elevationRanges=elev,navigationUp=estimate[3],navigationUpValid=if estimate[9]>0 then 1 else 0,manual=subManual,pilot=subPilot,manualMode=subMode,attitudePilot=subAttitudePilot,ballastTrim=subBallastTrim,
     hullSurfaceOffset=receiverWater[1],propSurfaceOffset=receiverWater[2:7]);

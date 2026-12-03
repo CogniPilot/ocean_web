@@ -16,7 +16,7 @@ measurements of the nominal wake. The 5512 test model was a 3.048 m bare hull.
 - [Gothenburg workshop database paper, Figure 4 and Table 5](https://www.nmri.go.jp/archives/institutes/fluid_performance_evaluation/cfd_rd/cfdws05/gothenburg2000/PDF/database-paper.pdf)
 - [Longo and Stern experimental uncertainties](https://doi.org/10.5957/jsr.2005.49.1.55)
 
-Run from the repository root with Python 3 and Node.js.
+Run from the repository root with Cargo and Node.js.
 
 ```sh
 data=build/validation/iihr
@@ -25,7 +25,7 @@ wavebem=https://raw.githubusercontent.com/mathLab/WaveBEM/b44b0fb11e47ec3f954d49
 mkdir -p "$data"
 curl -fL "$nmri/data/5415/5415_static.net" -o "$data/5415_static.net"
 curl -fL "$wavebem/experimental-results/dtmb-5415/goteborgExpFr028_5512.csv" -o "$data/profile-Fr028.dat"
-python3 scripts/benchmarks/prepare-iihr-5512.py "$data"
+cargo xtask prepare-iihr-5512 "$data"
 node scripts/benchmarks/iihr-5512-wake.mjs "$data" > "$data/wake-results.jsonl"
 ```
 
@@ -78,7 +78,7 @@ toolchain and pass its directory as the second benchmark argument.
 "$RUMOCA" compile scripts/benchmarks/Iihr5512Bow.mo -m Iihr5512Bow --target fmi3 \
   --source-root viewer/board/BowWavePatch.mo --source-root viewer/board/WakeSpectrum.mo \
   --source-root .deps/msl -o build/iihr-bow-compile
-python3 scripts/browser-fmi3.py build/iihr-bow-compile/Iihr5512Bow build/iihr-bow
+node scripts/browser-fmi3.mjs build/iihr-bow-compile/Iihr5512Bow build/iihr-bow
 cp viewer/fmi3/instance.mjs build/iihr-bow/
 node scripts/benchmarks/iihr-5512-wake.mjs build/validation/iihr build/iihr-bow
 ```
@@ -113,6 +113,12 @@ This comparison covers one steady, bare-hull tow.
 ## ONR Tumblehome free-running tests
 
 IIHR's ONRT model was fitted with twin propellers, twin rudders, and bilge keels.
+
+To regenerate its browser geometry and wetted-section inputs from the workshop
+IGES files, run `cargo xtask prepare-onrt-cad HULL.igs PROPELLER.igs OUT` with
+Gmsh 4.15 on PATH. To use the repository's pinned build, set
+`export GMSH="$(nix build --no-link --print-out-paths .#gmsh)/bin/gmsh"`. The command
+checks the two input revisions before writing any output.
 The Tokyo 2015 archives include measured course keeping at five wave headings:
 000° head, 045° oblique head, 090° beam, 135° quartering, and 180° following.
 The tests use a 3.147 m waterline, 1.11 m/s approach speed, 538 rpm, and regular
@@ -207,9 +213,14 @@ and domain errors. [ITU wave cuts and resistance experiment](https://research.it
 
 The default 3D comparison plays synchronized Rumoca and OpenFOAM startup recordings. Both start in still water, ramp the shaft and inflow over 0.1115 s, and continue through 1.3383 s at J = 0.8. The replay includes 97 tank-frame samples. Turning off Play animation holds the current time. Selecting the reference recording loads the earlier steady rotating-frame OpenFOAM calculation and one recorded Rumoca revolution.
 
-The **Steady operating point** view compares Rumoca's periodically initialized full-speed lattice with steady OpenFOAM MRF at the same blade angle. Pass `--periodic` to `lattice-gpu.py` and export the static result with `export.py --lattice`. Each fixed-point iteration advances the full lattice by one shaft revolution at constant shaft and inlet speeds. Three successive periods must agree within 0.5% in the full population residual (normalized by departure from rest equilibrium), near-wake velocity and mean loads. At J = 0.8 the solve took 17 cycles. Use **Show solver mesh** to inspect the native cells. For OpenFOAM, `export-mesh.py CASE OUTPUT` exports a shaft section and the full edge set at initial phase. Rumoca draws its uniform lattice directly.
+The **Steady operating point** view compares Rumoca's periodically initialized full-speed lattice with steady OpenFOAM MRF at the same blade angle. Pass `--periodic` to `lattice-gpu.py` and export the static result with `export.py --lattice`. Each fixed-point iteration advances the full lattice by one shaft revolution at constant shaft and inlet speeds. Three successive periods must agree within 0.5% in the full population residual (normalized by departure from rest equilibrium), near-wake velocity and mean loads. At J = 0.8 the solve took 17 cycles. Use **Show solver mesh** to inspect the native cells. For OpenFOAM, `cargo xtask export-foam-mesh CASE OUT` exports a shaft section and the full edge set at initial phase. Rumoca draws its uniform lattice directly.
 
-The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, pass a prepared steady-case directory and a new output directory to `onrt-propeller/prepare-transient.py --gpu`, then pass the new directory to `onrt-propeller/run.sh`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. Use `export-transient.py` and `package-recording.py` to create the viewer assets.
+The mesh export and wake comparison use a native VTK reader. With the root flake,
+set `export ONRT_VTK="$(nix build --no-link --print-out-paths .#onrt-vtk)/bin/onrt-vtk"`.
+With a system development installation of VTK, Cargo xtask builds the reader
+through CMake. Use `VTK_DIR` if CMake needs its package configuration location.
+
+The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, use `cargo xtask prepare-transient-propeller STEADY OUT --gpu`, then run `cargo xtask run-propeller OUT`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. Use `export-transient.py` and `node package-recording.mjs` to create the viewer assets.
 
 Rumoca uses its generated blade-normal collision function on a double-precision OpenCL device. Run `lattice-gpu.py` with the unpacked FMU, 16-cell/D mask, normal tensor and output directory. The 589,824-cell GPU run reached the three-period settling criterion in 39.9 s on an RTX 3090, including native frame output. For the first 1,342 steps, CPU and GPU took 114.94 s and 6.57 s between frame writes (17.5×). The maximum difference in either load coefficient was below 5 × 10⁻⁹. Export and browser playback times are separate.
 
@@ -284,9 +295,9 @@ tools=scripts/benchmarks/onrt-propeller
 case_dir=$(realpath -m build/onrt-open-water)
 lattice_dir=$(realpath -m build/onrt-lattice)
 python3 "$tools/prepare.py" /path/to/w2025-geometry.zip "$case_dir"
-bash "$tools/run.sh" "$case_dir"
+cargo xtask run-propeller "$case_dir"
 touch "$case_dir/run.foam"
-bash "$tools/build-lattice.sh" "$lattice_dir"
+cargo xtask build-propeller-lattice "$lattice_dir"
 python3 "$tools/check-kernel.py" "$lattice_dir"
 mkdir -p "$case_dir"/{cad,volume,normal}
 python3 "$tools/rotor-mask.py" "$case_dir/constant/triSurface/propeller.stl" "$case_dir/cad/rotor.mask" --resolution 16
@@ -295,8 +306,8 @@ cp "$case_dir/normal/rotor.mask" "$case_dir/volume/rotor.mask"
 (cd "$case_dir/volume" && OMP_NUM_THREADS=8 "$lattice_dir/lattice" rotor.mask .8 538 4)
 (cd "$case_dir/normal" && OMP_NUM_THREADS=8 "$lattice_dir/lattice" rotor.mask .8 538 4 tensors.bin 24)
 python3 "$tools/audit-setup.py" "$case_dir" "$case_dir/cad/rotor.mask" "$case_dir/volume/rotor.mask" --rotation-run "$case_dir/normal"
-python3 "$tools/check-wake.py" "$case_dir" "$case_dir/normal"
-python3 "$tools/compare-loads.py" /path/to/Open_Water_EFD.dat "$case_dir" "$case_dir/normal"
+cargo xtask check-propeller-wake "$case_dir" "$case_dir/normal"
+cargo xtask compare-propeller-loads /path/to/Open_Water_EFD.dat "$case_dir" "$case_dir/normal"
 python3 "$tools/export.py" "$case_dir" build/propeller-view
 python3 "$tools/export.py" "$case_dir" build/rumoca-view --lattice "$case_dir/normal"
 ```

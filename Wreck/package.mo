@@ -105,6 +105,11 @@ package Wreck
     input Real animalTraffic[10,9](each start=0),animalJoints[10,4](each start=0);
     discrete output Real mantaWrench[6](each start=0,each fixed=true) "Animal contact force and moment on the sub, ENU";
     input Real mappedCurrent[4](each start=0) "Map coverage flag and local CFD mean velocity in ENU m/s";
+    input Real stationCurrent[6,4](each start=0) "Coverage and current ENU at fore, middle and aft port/starboard strip centers";
+    final parameter Real stationArm[6,3]=[frameLength/3,frameBeam/4,0;frameLength/3,-frameBeam/4,0;
+      0,frameBeam/4,0;0,-frameBeam/4,0;-frameLength/3,frameBeam/4,0;-frameLength/3,-frameBeam/4,0];
+    output Real stationPosition[6,3] "Hull station sample positions in ENU metres";
+    output Real differentialLoad[6] "Hull force and moment correction, body frame (N, N m)";
     input Real scanConstraints[8,10](each start=0) "Local two-sided scan contacts supplied by the host spatial index";
     input Real peerCruisers[9,14](each start=0) "Nearby free-contact cruiser poses and twists";
     input Real peerLiftStates[9,2](each start=0) "Per-cruiser lift level and stroke rate, same rows as peerCruisers";
@@ -440,6 +445,10 @@ package Wreck
       *max(0,1-filledFraction)/floodableVolume else 0;
     floodMass=rho*floodableVolume*min(1,max(0,filledFraction));
     ballast=-g*(fore.mass+aft.mass+floodMass)*up;
+    for i in 1:6 loop
+      stationPosition[i,:]=position+transpose(measuredT)*stationArm[i,:];
+    end for;
+    differentialLoad=stationDrag(stationArm,stationCurrent,mappedCurrent,measuredT,rel,rates,wet,drag,piccardLinearDrag);
     rel=velocity-measuredT*current;
     apparentAir=measuredT*({ocean.wind*cos(ocean.bearing),ocean.wind*sin(ocean.bearing),0}-worldVelocity)
       -cross(rates,windageCenter);
@@ -462,7 +471,7 @@ package Wreck
     der(filteredMoment)=(momentTarget+rockContactMoment+peerHullWrench[4:6]+mantaWrench[4:6]-filteredMoment)/0.014;
     contactForce=filteredForce+(if forkSecured then zeros(3) else scanForce);
     contactMoment=filteredMoment+(if forkSecured then zeros(3) else scanMoment);
-    netForce=measuredT*scanForce+windForce+buoy+ballast-dryMass*g*up-cross(body.w_a,addedMass.*rel)-wet*(piccardLinearDrag*rel+drag.*rel.*abs(rel))+transpose(propAxis)*appliedThrust;
+    netForce=differentialLoad[1:3]+measuredT*scanForce+windForce+buoy+ballast-dryMass*g*up-cross(body.w_a,addedMass.*rel)-wet*(piccardLinearDrag*rel+drag.*rel.*abs(rel))+transpose(propAxis)*appliedThrust;
     angularInertia=dryInertia+wet*addedInertia+(fore.mass+aft.mass)*{.04^2,.17^2+.04^2,.17^2}
       +floodMass*{barrelDiameter^2/8,(barrelLength^2+.75*barrelDiameter^2)/12,(barrelLength^2+.75*barrelDiameter^2)/12};
     // In a beam current, a rotating strip sees different local velocities on
@@ -475,7 +484,7 @@ package Wreck
       rotationalResistance[i]=hullResistance[i]+wet*ductCrossflow[i]*abs(body.w_a[i]);
     end for;
     ductWaterMoment=wet*ductRotationMoment(rel,body.w_a,propMount,rho,ductCdA);
-    wetTorque=measuredT*contactMoment+cross(windageCenter,windForce)+trimMoment
+    wetTorque=differentialLoad[4:6]+measuredT*contactMoment+cross(windageCenter,windForce)+trimMoment
       -hullResistance.*body.w_a+ductWaterMoment-cross(rel,addedMass.*rel)+transpose(propMomentArm)*appliedThrust;
     // MSL's body already includes its dry gyroscopic term. Apply Euler's
     // equation with total angular momentum to every external moment once.

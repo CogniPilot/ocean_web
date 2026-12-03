@@ -54,7 +54,7 @@ In a separate Ocean-only sliding test, 36 paired batches of 240 poses measured t
 
 ## Shared Modelica collision
 
-The Collision package owns the reusable primitive queries, witness construction, contact laws, and fixed-scene pair evaluation. The Hobie rig and island obstacle models supply collider geometry, material parameters, and frame transforms. The fitted pontoon shell and Piccard scan still use their own mesh candidate selection. The application builds against the [pinned library backport](compiler/modelica-collision-primitives.patch). The native primitive timings below are from the earlier comparison.
+The Collision package owns the reusable primitive queries, witness construction, contact laws, and fixed-scene pair evaluation. The Hobie rig and island obstacle models supply collider geometry, material parameters, and frame transforms. The fitted pontoon shell and Piccard scan still use their own mesh candidate selection. The application builds against the pinned Rumoca Modelica library. The native primitive timings below are from the earlier comparison.
 
 ## Native engine comparison
 

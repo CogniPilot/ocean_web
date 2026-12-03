@@ -14,13 +14,14 @@ assert.deepEqual(abyssSite,bed.abyss);
 // field. The chart and spawn picker must also work without its site metadata.
 globalThis.harborBed={height:bed.height.bind(bed)};
 const sites=fixedSpawnPoints('sub');
-assert.deepEqual(sites.map(p=>p.id),['yatush','satil','abyss','cave','reef']);
+assert.deepEqual(sites.map(p=>p.id),['yatush','satil','abyss','reef']);
 for(const site of sites){
   const {subStart}=entryPose(site);
   assert.deepEqual(subStart.position,[site.x,site.y,site.z]);
   assert(site.z>harborBed.height(site.x,site.y));
 }
 const diverSites=fixedSpawnPoints('diver');
+assert(!diverSites.some(p=>p.id==='cave'));
 for(const site of sites){
   const diver=diverSites.find(p=>p.id===site.id);
   assert.equal(diver.label,site.label);

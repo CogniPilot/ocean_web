@@ -1,0 +1,7 @@
+0.0625 m: 452133 fluid cells
+0.125 m: 77576 fluid cells
+0.25 m: 20014 fluid cells
+0.5 m: 6662 fluid cells
+1 m: 1917 fluid cells
+2 m: 92 fluid cells
+Maximum adjacent width ratio: 2

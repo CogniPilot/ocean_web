@@ -102,6 +102,7 @@ def run(args):
     quiet = False
     count = 0
     last_window = 0
+    max_steps = round(args.transits * transit)
     kernel.set_scalar_arg_dtypes(
         [None] * 5 + [np.int32] * 3 + [np.float64] * 3 + [np.int32]
     )
@@ -109,7 +110,7 @@ def run(args):
         f"{gpu.name}: {nx}×{ny}×{nz}, {args.spacing:g} m, {np.count_nonzero(walls):,} cells touching solid links",
         flush=True,
     )
-    for step in range(1, round(args.transits * transit) + 1):
+    for step in range(1, max_steps + 1):
         take = step % stride == 0
         ramp = min(1.0, step / (0.25 * transit))
         kernel(
@@ -139,6 +140,8 @@ def run(args):
         peak = max(
             peak, float(np.sqrt(3) * np.linalg.norm(field[..., :3], axis=-1).max())
         )
+        if step % (4 * stride) == 0:
+            print(f"Step {step} / {max_steps}, peak Mach {peak:.3f}", flush=True)
         if step < transit:
             continue
         flux = (field[..., 3] * speed[..., 0]).sum(
@@ -218,7 +221,11 @@ def run(args):
     (directory / "field.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result), flush=True)
     if not quiet or peak > 0.3:
-        raise SystemExit("Recording did not meet requested convergence/Mach criteria")
+        raise SystemExit(
+            "Recording did not converge "
+            f"(RMS change/U {rms}, inlet/outlet mass imbalance {result['inletOutletMassImbalance']:.4f}, "
+            f"peak Mach {peak:.3f})"
+        )
 
 
 if __name__ == "__main__":

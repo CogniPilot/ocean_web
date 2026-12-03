@@ -8,7 +8,7 @@ Build the runner with a C and C++17 toolchain, FMI 3 headers, CUDA driver header
 export CUDA_INCLUDE=/path/to/cuda/include
 export CJSON_ROOT=/path/to/cjson
 export CUDA_DRIVER=/path/to/libcuda.so.1
-tools/fmi-cuda-batch/build.sh /path/to/ScubaDiver/sources /tmp/diver-runner
+cargo xtask build-cuda-runner /path/to/ScubaDiver/sources /tmp/diver-runner
 /tmp/diver-runner/runner /path/to/ScubaDiver.cubin /path/to/runtime/ScubaDiver.json --capabilities
 node tools/fmi-cuda-batch/check.mjs /tmp/diver-runner/runner /path/to/ScubaDiver.cubin /path/to/runtime
 ```
@@ -46,7 +46,7 @@ node tools/fmi-cuda-batch/build-plants.mjs build/cuda-training \
 node tools/serve-training.mjs 18588 http://127.0.0.1:18587 --registry build/cuda-training/registry.json
 ```
 
-Serve the packaged browser viewer separately on the upstream port (18587 in this example) and open the proxy at `http://127.0.0.1:18588/`. The registry maps each FMU name to `runner`, `cubin` and `metadata` paths relative to the JSON file. Use `stackBytes` or `arenaBytes` to override the stack or per-lane scratch arena for a single model. The global arena setting is `RUMOCA_CUDA_ARENA_BYTES`, in multiples of 256 bytes. For the cruiser, the builder preserves the LLVM IR optimization, uses llc O0 and ptxas O1, and registers a 34,816-byte thread stack and an 8 MiB arena for the nested solver and event frames. Device heap reservation uses the state and parameter counts of each compiled model. The sm_86 Hobie 16 kernel requires 24,576 bytes with the tested build. The build replaces the registry after all selected plants pass their device probes. Restart the proxy to load a changed registry.
+Serve the packaged browser viewer separately on the upstream port (18587 in this example) and open the proxy at `http://127.0.0.1:18588/`. The registry maps each FMU name to `runner`, `cubin` and `metadata` paths relative to the JSON file. The builder saves the matching FMI metadata alongside the compiled files. Use `stackBytes` or `arenaBytes` to override the stack or per-lane scratch arena for a single model. The global arena setting is `RUMOCA_CUDA_ARENA_BYTES`, in multiples of 256 bytes. For the cruiser, the builder preserves the LLVM IR optimization, uses llc O0 and ptxas O1, and registers a 34,816-byte thread stack and an 8 MiB arena for the nested solver and event frames. Device heap reservation uses the state and parameter counts of each compiled model. The sm_86 Hobie 16 kernel requires 24,576 bytes with the tested build. The build replaces the registry after all selected plants pass their device probes. Restart the proxy to load a changed registry.
 
 `GET /api/training/capabilities` reports the available plants, their individual device/memory estimates under `byPlant`, and probe failures under `errors`. During an active rollout the service returns last-measured limits with `busy: true` and the list of `activePlants`. Use `GET /api/training/capabilities?plant=Hobie16` to check one plant without waiting for the registry. The trainer checks the selected model when it opens, when the model changes and when the user selects **Refresh devices**. Starting another session checks current capacity for that plant. The UI compares each runner token to the browser FMU before offering CUDA. Shark and whale share the HarborTraffic runner. The original positional command still serves one plant.
 

@@ -19,11 +19,6 @@ cpSync(join(rumoca,'examples/codegen/cuda-fmi3'),compiler,{recursive:true});
 const independentPackets=residentPackets&&existsSync(join(compiler,'packet.c'));
 const blockCopies=!independentPackets&&(residentPackets||process.env.RUMOCA_CUDA_BLOCK_COPIES==='1');
 const blockKernel=residentPackets?'rmc_fmi3_packet_block_v1':'rmc_fmi3_step_block';
-// Carry Rumoca PR #766 for checkouts that predate the CUDA bulk-copy pass.
-if(!existsSync(join(compiler,'bulk-copy.mjs'))){
-  execFileSync('patch',['--batch','--forward','-p4','-i',join(root,'compiler/rumoca-cuda-bulk-copy.patch')],
-    {cwd:compiler,stdio:'inherit'});
-}
 // These scalar functions in the shipped FMUs are available in CUDA libdevice.
 const math=join(compiler,'freestanding/math.h');
 const mathBindings=readFileSync(math,'utf8');
@@ -36,15 +31,18 @@ const env={...process.env,FMI_INCLUDE:process.env.FMI_INCLUDE??join(templates,'f
 const run=(program,args)=>execFileSync(program,args,{stdio:'inherit',env});
 const entries={};
 for(const name of new Set(names)){
-  const metadata=join(runtime,name+'.json');
-  const {token}=JSON.parse(readFileSync(metadata));
+  const browserMetadata=readFileSync(join(runtime,name+'.json'));
+  const {token}=JSON.parse(browserMetadata);
   const dir=join(work,name),source=join(dir,'source'),device=join(dir,'device'),host=join(dir,'host');
+  const metadata=join(dir,'metadata.json');
   mkdirSync(source,{recursive:true});
   const trainingArchive=join(runtime,name+'.training.fmu');
   const archive=existsSync(trainingArchive)?trainingArchive:join(runtime,name+'.fmu');
   run('unzip',['-q',archive,'modelDescription.xml','sources/*','-d',source]);
   const xml=readFileSync(join(source,'modelDescription.xml'),'utf8');
   if(xml.match(/instantiationToken="([^"]+)"/)?.[1]!==token)throw Error('Browser and source archive FMI tokens differ for '+name);
+  // Keep the metadata paired with this runner when the viewer is rebuilt.
+  writeFileSync(metadata,browserMetadata);
   const entry=join(source,'sources/rmc_cuda_step.c.inc');
   if(!existsSync(entry)||(blockCopies&&!readFileSync(entry,'utf8').includes(blockKernel))){
     // Early source archives predate the optional CUDA entry. Supply the same
@@ -83,7 +81,7 @@ for(const name of new Set(names)){
   if(!Array.isArray(defines)){
     throw Error('Unsupported CUDA host ABI for '+name);
   }
-  run('bash',[join(here,'build.sh'),join(source,'sources'),host,...defines]);
+  execFileSync(env.CARGO??'cargo',['xtask','build-cuda-runner',join(source,'sources'),host,...defines],{cwd:root,stdio:'inherit',env});
   const runner=join(host,'runner'),cubin=join(device,'ensemble.cubin');
   const entryConfig={runner:relative(out,runner),cubin:relative(out,cubin),metadata:relative(out,metadata)};
   const workspace=deviceBuild.workspaceBytes;

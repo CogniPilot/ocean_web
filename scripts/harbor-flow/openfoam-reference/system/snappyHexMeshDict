@@ -1,0 +1,37 @@
+FoamFile {version 2.0; format ascii; class dictionary; object snappyHexMeshDict;}
+
+#includeEtc "caseDicts/mesh/generation/snappyHexMeshDict.cfg"
+castellatedMesh true;
+snap true;
+addLayers true;
+geometry { wreck.stl {type triSurfaceMesh; name wreck;} }
+castellatedMeshControls
+{
+  maxLocalCells 1000000; maxGlobalCells 1000000; minRefinementCells 0;
+  nCellsBetweenLevels 3; features (); resolveFeatureAngle 40;
+  refinementSurfaces {
+    wreck { level (3 3); faceZone wreck; faceType baffle; patchInfo {type wall;} }
+  }
+  refinementRegions {wreck {mode distance; levels ((0.65 3) (1.5 2) (3.0 1));}}
+  locationInMesh (-20.137 -9.271 3.142);
+  allowFreeStandingZoneFaces true;
+}
+snapControls
+{
+  nSmoothPatch 3; tolerance 2; nSolveIter 50; nRelaxIter 8;
+  nFeatureSnapIter 10; implicitFeatureSnap true; explicitFeatureSnap false;
+}
+addLayersControls
+{
+  relativeSizes true;
+  layers { "wreck.*" {nSurfaceLayers 3;} }
+  expansionRatio 1.25; finalLayerThickness 0.28; minThickness 0.08;
+  nGrow 1; featureAngle 60; nRelaxIter 5; nSmoothSurfaceNormals 3;
+  nSmoothNormals 5; nSmoothThickness 10; maxFaceThicknessRatio 0.5;
+  maxThicknessToMedialRatio 0.3; minMedialAxisAngle 90; nBufferCellsNoExtrude 1;
+  nLayerIter 40;
+}
+meshQualityControls {
+#includeEtc "caseDicts/mesh/generation/meshQualityDict.cfg"
+}
+mergeTolerance 1e-7;

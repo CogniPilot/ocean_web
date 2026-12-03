@@ -5,6 +5,9 @@ import {extname,resolve,sep} from 'node:path';
 
 const [directory='viewer',port='8074']=process.argv.slice(2);
 const root=resolve(directory);
+const harbor=process.env.OCEAN_HARBOR_XTASK
+  ?(await import('./harbor-flow/recompute.mjs')).localHarborSolver(root,process.env)
+  :null;
 const types={
   '.css':'text/css', '.html':'text/html', '.js':'text/javascript',
   '.json':'application/json', '.mjs':'text/javascript', '.wasm':'application/wasm',
@@ -14,18 +17,25 @@ const types={
   '.webm':'video/webm', '.mp4':'video/mp4',
 };
 const server=createServer(async (request,response)=>{
+  if(harbor&&await harbor.handle(request,response))return;
   if(request.method!=='GET'&&request.method!=='HEAD'){
     response.writeHead(405,{Allow:'GET, HEAD'}).end();
     return;
   }
   let path,file;
   try{
-    const pathname=decodeURIComponent(new URL(request.url,'http://localhost').pathname);
+    const url=new URL(request.url,'http://localhost');
+    const pathname=decodeURIComponent(url.pathname);
+    if(pathname==='/wreck-flow.html'){
+      response.writeHead(308,{Location:'/wreck-volume.html'+url.search}).end();
+      return;
+    }
     path=resolve(root,'.'+pathname);
     if(path!==root&&!path.startsWith(root+sep)){
       response.writeHead(403).end();
       return;
     }
+    path=(await harbor?.asset(pathname))??path;
     file=await stat(path);
     if(file.isDirectory()){
       path=resolve(path,'index.html');

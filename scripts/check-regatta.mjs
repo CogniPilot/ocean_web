@@ -4,10 +4,13 @@ import {readFile} from 'node:fs/promises';
 import {fleetFinishes,lapTable,lapClock,rollingFeedingScore,controlledRace} from '../viewer/lap-board.mjs';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {fleetNumbers} from '../viewer/fleet-numbers.mjs';
-import {raceBuoyFrameSize,raceCourseFrame,raceCourseNotice,raceGateEnds,raceTarget} from '../viewer/regatta.mjs';
+import {raceBuoyFrameSize,raceCourseFrame,raceCourseNotice,raceGateEnds,raceTargetPoint} from '../viewer/regatta.mjs';
+import {compassWaypoint} from '../viewer/compass.mjs';
 import {sailingStart,startGate} from '../viewer/sailing-start.mjs';
 import {courseExamples,courseInputs,describeRaceCourse,formatRaceCourse,parseRaceCourse} from '../viewer/race-course.mjs';
 const read=async url=>new Response(await readFile(url));
+const compass=await loadInstance('CompassTelemetry',{},read);
+const raceTarget=(race,stage,east,north)=>compassWaypoint(compass,[east,north],raceTargetPoint(race,stage));
 for(const angle of [Math.atan2(4,10),Math.PI/2,-2.5]){
   const race=await loadInstance('Regatta',{...startGate,windBearing:angle,utc:299},read);
   const position=label=>[race.get(label+'East'),race.get(label+'North')];

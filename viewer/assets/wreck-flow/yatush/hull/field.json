@@ -1,0 +1,58 @@
+{
+  "format": "wreck-current-v1",
+  "geometry": "dive.glb",
+  "geometrySha256": "aa7e64f54f86d90e107855fd08f5fa4e003df0dcb709696fd617d12b34893184",
+  "trianglesSha256": "eac0f308dae2a2fb53189ddbb63a9e225046e88213d695a76f1ef6800a3baef4",
+  "velocitySha256": "6e241fa046d68dd8a8d39b1dfcd3104fb83db2783e505840f3bd63e40c691c90",
+  "faceSha256": "4ac7d4ce249ddee810d7b5513cc85215647cfcfc13ed520bdb5f276e6408c6a6",
+  "dimensions": [
+    40,
+    15,
+    12
+  ],
+  "firstCenter": [
+    -33.920000076293945,
+    22.205568075180054,
+    -13.45
+  ],
+  "axes": [
+    [
+      1.0,
+      6.123233995736766e-17,
+      0.0
+    ],
+    [
+      -6.123233995736766e-17,
+      1.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "spacingM": 0.5,
+  "velocityScale": 9.156723007576148e-06,
+  "incidentSpeedMps": 0.22,
+  "bearingTrueDeg": 80.0,
+  "kinematicViscosityM2s": 1.1e-06,
+  "smagorinsky": 0.16,
+  "latticeInletSpeed": 0.024,
+  "solver": "Rumoca Modelica regularized BGK D3Q19",
+  "parentSpacingM": 1.0,
+  "fixedGrid": false,
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "timeStepS": 0.05454545454545455,
+  "steps": 14976,
+  "startOfAverageS": 453.81818181818187,
+  "endOfAverageS": 816.8727272727274,
+  "fluidTimeS": 816.8727272727274,
+  "rmsChangeOverInflow": 0.014010716292227639,
+  "inletOutletMassImbalance": null,
+  "fluxM3s": null,
+  "peakMach": 0.06051781758197649,
+  "converged": true,
+  "physicalFloor": true,
+  "physicalSurface": false
+}

@@ -92,7 +92,7 @@ The game defaults to decentralized rooms. The elected host maintains an approxim
 
 The optional legacy lobby and TURN endpoints installed by a Pages operator are enabled per browser with `useLegacyServices` in **Network settings**. An absent or unreachable lobby leaves the deterministic public channels available. For Metered, the optional [credential endpoint](services/metered-turn.mjs) can be deployed with `METERED_WORKSPACE` and a server-side `METERED_CREDENTIAL_API_KEY`. If the Worker cannot reach Metered, it can serve the ICE configuration from a `METERED_ICE_SERVERS` Worker secret. Set `OCEAN_TURN_ENDPOINT` on the Pages repository and redeploy to offer it to browsers that enable legacy services.
 
-Save the `ocean-web-portable` artifact from the Pages workflow to distribute the complete game independently. To package it locally with the standard Pages build dependencies, run `scripts/package-portable.sh`. See [local launch instructions](PORTABLE.md).
+Save the `ocean-web-portable` artifact from the Pages workflow to distribute the complete game independently. To package it locally with the standard Pages build dependencies, run `cargo xtask package-portable`. See [local launch instructions](PORTABLE.md).
 
 The [Multiplayer browsers workflow](.github/workflows/multiplayer.yml) uses Chromium, Firefox, and WebKit. It verifies named room discovery with only one signaling relay reachable, sends binary packets between independent browsers, and checks departure. Its Linux Chromium run checks that direct peers connect without requesting credentials and that peers fall back to TURN/TCP when direct candidates are disabled.
 
@@ -117,14 +117,15 @@ The sailing camera orbits through the surface. **Waterline** straddles it and **
 
 Foil forces use local angular velocity, wave orbital motion, wet span, aspect ratio and induced drag. Hull viscous resistance uses the immersed skin and the ITTC-1957 correlation above the transition Reynolds number. The laminar-to-turbulent transition, form factor and foil coefficients are assumptions. Speed, leeway, turning radius and wave resistance still require validation against measured data for each hull. [ITTC resistance procedure](https://www.ittc.info/media/1575/75-02-02-01.pdf)
 
-The GitHub Pages workflow packages the viewer and generates a browser host from the released LS-WASM archive. To serve that same integrated build locally, run these commands from the repository root with Node.js 22, npm and Git available.
+The GitHub Pages workflow packages the viewer and generates a browser host from the released LS-WASM archive. Use the development shell for the same integrated build locally.
 
 ```sh
+nix develop
 git clone https://github.com/CogniPilot/microduck_web .deps/microduck_web
 git -C .deps/microduck_web checkout f567b8c452d5c759436a568ffad5632dc1046916
 npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
-scripts/package-pages.sh build/pages --world
-./serve.sh
+cargo xtask package-pages build/pages --world
+cargo xtask serve
 ```
 
 On an existing checkout, reuse the pinned microduck_web dependency. Open `http://127.0.0.1:8074/?runtime=world` for the integrated scene. The combined browser worker advances the vehicle plants and samples the submarine navigation sensors.
@@ -132,10 +133,11 @@ On an existing checkout, reuse the pinned microduck_web dependency. Open `http:/
 ## Run
 
 ```sh
-./serve.sh
+nix develop
+cargo xtask serve
 ```
 
-Open **http://127.0.0.1:8074**. The launcher uses Python 3, with a Nix fallback, and serves the packaged viewer when available. The prebuilt simulator requires a WebGL2 browser with WebAssembly. Set `SERVE_DIR=viewer` to serve the legacy split-runtime development viewer.
+Open **http://127.0.0.1:8074**. The launcher serves the packaged viewer when available. If Rust and Node.js are already installed, run the xtask directly. The prebuilt simulator requires a WebGL2 browser with WebAssembly. Use `cargo xtask serve viewer` to serve the split-runtime development viewer.
 
 Select **Sub: Piccard**, then open **Settings → Sub control mode**. Piccard starts in manual **Position hold**. In the WASD layout, W/S commands forward or reverse speed, Q/E or the horizontal arrows command port or starboard speed, and R/F commands rise or dive speed. A/D controls yaw independently. Releasing horizontal or vertical translation captures the corresponding measured position. The controller uses bottom-track DVL velocity, pressure and its current estimate to hold station, banking automatically to produce lateral thrust. **Auto level** commands pitch and roll angles and levels the sub when you release the attitude controls. **Acro** commands body rotation rates. Both attitude modes give the pilot direct heave control.
 
@@ -184,7 +186,7 @@ These are reference instruments. Piccard mounting offsets, water attenuation, bo
 
 `Wreck.SurveySLAM` exports the same Modelica sonar registration, visual feature matching, pressure/DVL/inertial odometry and keyframe loop-closure code used by the survey. Its FMI inputs are measurements. Its outputs include estimated ENU position, heading, roll/pitch, keyframes and accepted loop closures. Scan alignment estimates horizontal displacement and yaw. Depth comes from pressure and leveling from the IMU. Echo elevation remains ambiguous within the vertical sonar fan. The renderer draws the stored echoes as Gaussian splats.
 
-The packaged `viewer/fmi3/Wreck_SurveySLAM.fmu` contains generated FMI 3 C sources. On Linux x86_64 or aarch64, build the shared library for the host with `python3 scripts/build-survey-slam-native.py viewer/fmi3/Wreck_SurveySLAM.fmu build/PiccardSurveySLAM-linux.fmu`. The builder accepts `--headers` for an installed FMI 3 C header directory and `CC` for the native compiler.
+The packaged `viewer/fmi3/Wreck_SurveySLAM.fmu` contains generated FMI 3 C sources. On Linux x86_64 or aarch64, build the shared library for the host with `node scripts/build-survey-slam-native.mjs viewer/fmi3/Wreck_SurveySLAM.fmu build/PiccardSurveySLAM-linux.fmu`. The builder accepts `--headers` for an installed FMI 3 C header directory and `CC` for the native compiler.
 
 Initialize the FMU in a stationary, level cradle with the local X axis aligned with initial heading. Set `initialPosition` in local ENU metres and `pressureDatum` to the local ENU height of the reference water surface. Supply gauge pressure in Pa, specific force in m/s² including +g upright and angular rate in rad/s, both in forward/port/up coordinates. Resample synchronized measurements onto the 0.2 s estimator clock. Supply DVL radial velocities positive along the outward beam for instrument motion, with zero range for an invalid return. Supply 49 slant ranges across the fan in increasing port bearing and a rectified, row-major grayscale frame. Mark missing optical or sonar frames invalid. The hardware host must supply calibrated extrinsics, time alignment, measured density or pressure normalization and initial alignment. Initialize with the first synchronized sensor packet while stationary, then provide one packet per 0.2 s. The estimator retains up to 48 keyframes. Simulation and replay exercise the algorithm; independent wet-test logs are needed to measure field accuracy.
 
@@ -245,7 +247,7 @@ The tail area, inertias, control gains and 35 W positive shaft-work limit are en
 
 ## Fidelity and validation
 
-This is a research prototype with an illustrative current profile, two surveyed wrecks, synthetic harbor bathymetry, and a reduced-order cloth and hydrodynamic model. The same depth-dependent harbor current is applied at the wrecks. Local interior flow has not been calibrated. Site-calibrated currents, resolved breaking waves, sail wrinkling, acoustic multipath, full camera calibration, measured cavitation performance and tether dynamics are future modelling work. The smooth-shaded Quaternius school, ray, dolphin, grass, island and foam are visual scenery. The optical sensor uses its own low-resolution headlamp and attenuation model on the shared structural geometry.
+This is a research prototype with a precomputed harbor current field, two surveyed wrecks, synthetic harbor bathymetry, and a reduced-order cloth and hydrodynamic model. The shared flow grid accounts for the seabed and the wreck collision meshes. Local interior flow has not been calibrated. Site-calibrated currents, resolved breaking waves, sail wrinkling, acoustic multipath, full camera calibration, measured cavitation performance and tether dynamics are future modelling work. The smooth-shaded Quaternius school, ray, dolphin, grass, island and foam are visual scenery. The optical sensor uses its own low-resolution headlamp and attenuation model on the shared structural geometry. [Harbor solver and Wreck Flow CFD](scripts/harbor-flow/README.md)
 
 The waypoint controller is a baseline for later reinforcement-learning experiments. It already exposes observations suited to testing scan timing, retreat decisions and station keeping. No trained policy is included.
 
@@ -260,7 +262,7 @@ node scripts/check-luff.mjs
 node scripts/check-wake-spectrum.mjs
 ```
 
-The source build uses the pinned Rumoca compiler, Modelica Standard Library and Modelica libraries from Rumoca. The [Modelica source inventory](MODEL-SOURCES.md) identifies the owner of each model. Set `RUMOCA` to test a different compiler. With Emscripten and Python 3 on PATH, run `scripts/rebuild-browser.sh` after `./build.sh` to link the generated C to WebAssembly and repackage the site.
+The source build uses the pinned Rumoca compiler, Modelica Standard Library and Modelica libraries from Rumoca. The [Modelica source inventory](MODEL-SOURCES.md) identifies the owner of each model. Set `RUMOCA` to test a different compiler. The development shell supplies Node.js and the WASI C compiler. Run `cargo xtask rebuild-browser` after `./build.sh` to link the generated C to WebAssembly and repackage the site.
 
 The editable geometry and export commands for the [Boston Whaler 190](assets-src/boston-whaler-190/README.md), [Sundancer 320 cockpit](assets-src/sea-ray-sundancer-320-cockpit/README.md), [cruiser windshield](assets-src/cabin-cruiser-windshield/README.md), and [Piccard](assets-src/piccard/README.md) live alongside their CAD and Blender files. The site loads their exported GLBs. The Modelica builds regenerate the whale and shark collision meshes with `node tools/build-swimmer-hulls.mjs --modelica-only`.
 
@@ -331,7 +333,7 @@ centimeters. Use Medium or High to enable wake radiation.
 
 Run `blender -b -P tools/build-vehicle-assets.py` to regenerate the three original textured vehicle shells. The embedded glTF materials carry base color, roughness and metallic response. Dynamic sails, sheets, rudders, thrusters and lights attach to the simulated vehicle frames. Piccard’s working reconstruction measures approximately 0.655 m long, 0.426 m wide and 0.243 m tall. Its 106 mm thruster shrouds are an estimate based on build-log photos and 100 mm-class commercial thrusters. A 100 × 68 mm steel pickup plate bridges the pressure-barrel collars. Paired survey lamps flank the housing. Prototype dimensions, part numbers and mass properties remain unverified. Modelica assumes 18.4 L of total sealed displacement, including internal buoyancy. At 1,025 kg/m³ the 18 kg dry vehicle reaches neutral buoyancy with 0.839 L of water shared between its two 0.8 L trim tanks. Its glTF frame carries the six body-frame mounts and shaft axes from the Modelica plant. The RDD2 uses the upstream drone asset.
 
-Medium and High use a pre-baked sunlight caustic texture, with a cached directional depth map for wreck shadows. Fast and Low skip caustics. Receiver depths use projection along the mean refracted ray. Regenerate the texture with `python3 scripts/bake-caustics.py`. The moving Piccard lamp still uses a live lighting pass.
+Medium and High use a pre-baked sunlight caustic texture, with a cached directional depth map for wreck shadows. Fast and Low skip caustics. Receiver depths use projection along the mean refracted ray. Regenerate the texture with `node scripts/bake-caustics.mjs`. The moving Piccard lamp still uses a live lighting pass.
 
 ### Wildlife cameras
 

@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {once} from 'node:events';
+import {credentialsServer} from '../services/turn-credentials.mjs';
+
+const secret = 'test-turn-secret-long-enough-for-tests';
+const invite = 'test-invitation-long-enough-to-use';
+const origin = 'https://independent-game.example';
+const urls = ['turns:relay.example:443?transport=tcp'];
+let now = 0;
+const server = credentialsServer({secret, invite, origins: [origin], urls, monotonic: () => now});
+server.listen(0, '127.0.0.1');
+try {
+  await once(server, 'listening');
+  const address = 'http://127.0.0.1:' + server.address().port;
+  const get = (path = '/ice/' + invite, value = origin) =>
+    fetch(address + path, {headers: {Origin: value}, signal: AbortSignal.timeout(2000)});
+  const response = await get();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  const {iceServers: [relay]} = await response.json();
+  assert.deepEqual(relay.urls, urls);
+  const seconds = Number(relay.username.split(':')[0]) - Date.now() / 1000;
+  assert(seconds >= 1700 && seconds <= 3600);
+  assert.equal(relay.credential, createHmac('sha1', secret).update(relay.username).digest('base64'));
+  assert.equal((await get('/ice/' + invite, 'https://different.example')).status, 403);
+  assert.equal((await get('/ice/incorrect')).status, 404);
+  for (let i = 0; i < 57; i++) assert.equal((await get()).status, 200);
+  assert.equal((await get()).status, 429);
+  now++;
+  assert.equal((await get()).status, 200);
+} finally {
+  await new Promise(resolve => server.close(resolve));
+}
+console.log('Home TURN invite, CORS, credential HMAC, expiry and rate limit passed.');

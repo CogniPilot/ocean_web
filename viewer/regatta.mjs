@@ -62,7 +62,7 @@ export function raceCourseNotice(race,course){
     labels:course.sequence.slice(0,-1).map(entry=>isCourseGate(entry)?entry.map(shortMark).join('/') : shortMark(entry[0])+entry[1][0])};
 }
 // The line midpoint gives a single course-to-steer reference for an open gate.
-export function raceTarget(race,stage,east,north,course,legNumber){
+export function raceTargetPoint(race,stage,course,legNumber){
   let x,y,label;
   const route=course&&raceRoute(race,course);
   if(route&&stage===2){
@@ -81,9 +81,7 @@ export function raceTarget(race,stage,east,north,course,legNumber){
     [x,y]=raceGateCenter(race);
     label=stage===4?'Finish':'Start';
   }else return null;
-  const de=x-east,dn=y-north,range=Math.hypot(de,dn);
-  if(range<.01 || !Number.isFinite(range))return null;
-  return {label,range,angle:Math.atan2(dn,de),bearing:trueBearing(de,dn)};
+  return {label,x,y};
 }
 function inflatableMark(T){
   const body=new T.Group();
@@ -1211,6 +1209,9 @@ export function raceAudio(T){
     source.start(t,Math.random()*Math.max(0,noise.duration-duration),duration);
   }
   const mixer={get enabled(){return enabled;},get audible(){return enabled&&level>0;},
+    timing(){return {state:audio?.state??'inactive',audible:mixer.audible,
+      baseMs:Number.isFinite(audio?.baseLatency)?audio.baseLatency*1000:undefined,
+      outputMs:Number.isFinite(audio?.outputLatency)?audio.outputLatency*1000:undefined};},
     setEnabled,setVolume,connectCabinRadio,preloadWater,onOutputError:undefined,
     dispose(){
       stopRain();

@@ -95,9 +95,8 @@ jobs:
       - run: npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
       - name: Prepare both releases with the same runtime tooling
         run: |
-          read -ra scenarios <<< "$SCENARIOS"
-          bash scripts/prepare-physics-benchmarks.sh .reference build/base-models "${scenarios[@]}"
-          bash scripts/prepare-physics-benchmarks.sh . build/pr-models "${scenarios[@]}"
+          cargo xtask prepare-physics-benchmarks .reference build/base-models $SCENARIOS
+          cargo xtask prepare-physics-benchmarks . build/pr-models $SCENARIOS
       - name: Verify optimized MicroDuck roller compilation
         if: matrix.suite == 'MicroDuck'
         run: |

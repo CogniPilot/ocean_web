@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {PeerTimeline} from '../viewer/fleet-timeline.mjs';
-import {sailCollisionRank} from '../viewer/sail-contact-data.mjs';
+import {sailCollisionRank,readSailContact,packSailContact,unpackSailContact} from '../viewer/sail-contact-data.mjs';
 
 const read=async url=>new Response(await readFile(url));
 const fields=['east','north','heading','ve','vn','yawRate','heave'];
@@ -77,6 +77,17 @@ const lateral=vmg.map(model=>model.get('peerForce')[1]);
 assert(lateral[0]*lateral[1]<0,'Coincident players receive opposing separating loads');
 assert(vmg.every(model=>model.get('peerContact')[0]>100));
 console.log('Coincident VMG Hobies received separating peer loads.',lateral);
+
+const rig=readSailContact(vmg[0]);
+assert(rig,'The Hobie exports its rig collision geometry');
+const legacyRig=packSailContact(10,rig,false),compactRig=packSailContact(10,rig,true);
+assert.equal(legacyRig.byteLength,1568);
+assert.equal(compactRig.byteLength,786);
+assert.deepEqual(unpackSailContact(legacyRig),{stamp:10000,values:rig});
+const unpacked=unpackSailContact(compactRig);
+assert.equal(unpacked.stamp,10000);
+for(let i=0;i<rig.length;i++)assert(Math.abs(unpacked.values[i]-rig[i])<.00064);
+assert.equal(unpackSailContact(compactRig.subarray(1)),undefined);
 
 // The two origins are 75 cm apart vertically, but the rolled boat's low
 // pontoon overlaps the upright NPC's bow.

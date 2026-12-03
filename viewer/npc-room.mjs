@@ -1,5 +1,5 @@
 import {validLoads} from './wildlife-loads.mjs';
-import {validSchoolSnapshot} from './fish-schools.mjs';
+import {validSchoolSnapshot,packHarborSchool,unpackHarborSchool} from './fish-schools.mjs';
 import {racerFrameSize} from './npc-sailing-frame.mjs';
 import {oceanVehicles,vehicleCatalog} from './vehicle-catalog.mjs';
 import {validSailContact} from './sail-contact-data.mjs';
@@ -217,7 +217,8 @@ export function npcRoom(){
           }
           return a.frame?.length>limit?{...a,frame:a.frame.slice(0,limit)}:a;
         });
-        delivery.push(send({type:'harbor',version:2,hostTransfer:true,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,joined,frame,items:roster,habitat:fishHabitat,sailingRules},id));
+        const message={type:'harbor',version:2,hostTransfer:true,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,joined,frame,items:roster,habitat:fishHabitat,sailingRules};
+        delivery.push(send(m.schoolBinary&&fishHabitat.schoolSnapshot?packHarborSchool(message):message,id));
       }else{
         if(last?.frame)send([joined,...last.frame.slice(0,70)],id);
         send({type:'animals',items:items.filter(a=>!individualSwimmer(a.kind)).map(a=>({...a,frame:a.frame?.slice(0,70)}))},id);
@@ -275,7 +276,7 @@ export function npcRoom(){
     if(owner===self)sync();
   }
   function send(data,target){return channel?.send(data,target?{target}:undefined).catch(()=>{});}
-  function hello(target){send([joined],target);send({type:'hello',version:2,hostTransfer:true,host:appointed,hostRevision,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,joined},target);}
+  function hello(target){send([joined],target);send({type:'hello',version:2,hostTransfer:true,host:appointed,hostRevision,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,schoolBinary:true,joined},target);}
   return {
     vesselFrames,vesselForestays,vesselMastRotations,vesselRigContacts,
     publishVessels(frames){
@@ -296,10 +297,16 @@ export function npcRoom(){
       action.onMessage=(data,{peerId})=>{
         if(action!==channel||!data||excluded.has(peerId))return;
         let m=members.get(peerId);
+        if(data instanceof Uint8Array){
+          if(!m||peerId!==owner)return;
+          data=unpackHarborSchool(data);
+          if(!data)return;
+        }
         if((data.type==='hello'||data.type==='harbor')&&data.version===2&&Number.isSafeInteger(data.joined)&&data.joined>0){
           if(!m){m={joined:data.joined,samples:[]};members.set(peerId,m);elect();hello(peerId);}
           m.version=2;m.schooling=data.schooling===true;m.manta=data.manta===true;m.mantaJoints=data.mantaJoints===true;m.diver=data.diver===true;m.diveComputer=data.diveComputer===true;m.diveMeter=data.diveMeter===true;m.diverJoints=data.diverJoints===true;m.diverLateral=data.diverLateral===true;m.diverAxial=data.diverAxial===true;m.diverVest=data.diverVest===true;m.hostTransfer=data.hostTransfer===true;m.extendedGulls=data.extendedGulls===true;m.gullWater=data.gullWater===true;m.gullSwimMode=data.gullSwimMode===true;m.gullFlightDynamics=data.gullFlightDynamics===true;m.gullPaddleDynamics=data.gullPaddleDynamics===true;m.gullTailDynamics=data.gullTailDynamics===true;m.sharkBank=data.sharkBank===true;m.swimReserve=data.swimReserve===true;m.shapeFrames=data.shapeFrames===true;m.pairedFins=data.pairedFins===true;m.sharkForebody=data.sharkForebody===true;m.expandedFish=data.expandedFish===true;
           if(data.type==='hello'){
+            m.schoolBinary=data.schoolBinary===true;
             receiveHost(data,peerId,m);
             if(owner===self&&excluded.size)send({type:'moderation',ids:[...excluded].slice(-256)},peerId);
             sync(peerId);return;

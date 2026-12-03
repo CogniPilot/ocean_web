@@ -56,7 +56,7 @@ export function harborField(record,velocity,walls){
     for(let axis=0;axis<3;axis++)out[axis]/=total;
     return true;
   }
-  return {sample,incident,key:record.key};
+  return {sample,incident,key:record.key,centers,faces};
 }
 
 async function checked(url,expected){
@@ -72,7 +72,8 @@ async function checked(url,expected){
 }
 
 let loading;
-export function loadHarborCurrent(){
+export function loadHarborCurrent({refresh=false}={}){
+  if(refresh)loading=undefined;
   return loading??=readCurrent().catch(error=>{loading=undefined;throw error;});
 }
 
@@ -88,11 +89,42 @@ async function readCurrent(){
   const dir=new URL(active.field+'/',base);
   const record=JSON.parse(new TextDecoder().decode(await checked(new URL('field.json',dir),active.manifestSha256)));
   if(record.key!==active.field||!record.incident.every((x,i)=>x===active.incident[i]))throw Error('Harbor current selection mismatch');
-  const [bytes,mask]=await Promise.all(['velocity.f32','walls.u8'].map(n=>checked(new URL(n,dir),record.sha256[n])));
+  const catalog=new URL('./assets/wreck-flow/mesh-inspection/harbor.json',import.meta.url);
+  const [bytes,mask,wrecks]=await Promise.all([
+    checked(new URL('velocity.f32',dir),record.sha256['velocity.f32']),
+    checked(new URL('walls.u8',dir),record.sha256['walls.u8']),
+    fetch(catalog).then(r=>r.ok?r.json():null)
+  ]);
   const velocity=new Float32Array(bytes);
   if(new Uint8Array(new Uint16Array([1]).buffer)[0]!==1){
     const little=new DataView(bytes);
     for(let i=0;i<velocity.length;i++)velocity[i]=little.getFloat32(i*4,true);
   }
-  return harborField(record,velocity,new Uint8Array(mask));
+  const field=harborField(record,velocity,new Uint8Array(mask));
+  field.wreckSites=wrecks?.harborField===field.key?wrecks.sites:[];
+  return field;
+}
+
+const fineFields=new WeakMap();
+export async function loadVehicleCurrent(){
+  const harbor=await loadHarborCurrent();
+  if(!harbor.wreckSites?.length)return harbor;
+  if(!fineFields.has(harbor)){
+    const ready=import('./wreck-game-current.mjs').then(({withWrecks})=>withWrecks(harbor,harbor.wreckSites))
+      .catch(error=>{fineFields.delete(harbor);throw error;});
+    fineFields.set(harbor,ready);
+  }
+  return fineFields.get(harbor);
+}
+
+export function stationSampler(field,count){
+  const values=new Float64Array(4*count),point=new Float64Array(3);
+  const vectors=Array.from({length:count},(_,i)=>values.subarray(4*i+1,4*i+4));
+  return {values,sample(positions){
+    for(let i=0;i<count;i++){
+      for(let d=0;d<3;d++)point[d]=positions[3*i+d];
+      values[4*i]=Number(field.sample(point,vectors[i]));
+    }
+    return values;
+  }};
 }

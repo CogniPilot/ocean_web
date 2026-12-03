@@ -1,15 +1,15 @@
 model HobieTelltales "Hinged telltale ribbons driven by local sail pressure"
   input Real frame[12,12] "Anchor, outward unit normal, gravity and aerodynamic pressure per ribbon";
-  input Real prior[12,2,6,3] "Present and prior hinge positions in each sail frame";
+  input Real prior[12,2,3,3] "Present and prior hinge positions in each sail frame";
   input Real clock(unit="s");
   input Real elapsed(unit="s") "Negative on the initial sample";
-  output Real ribbon[12,2,6,3];
+  output Real ribbon[12,2,3,3];
 
   function advanceRibbon
-    input Real previous[2,6,3],anchor[3],face[3],gravity[3],pressure[3],clock,elapsed,phase;
-    output Real next[2,6,3];
+    input Real previous[2,3,3],anchor[3],face[3],gravity[3],pressure[3],clock,elapsed,phase;
+    output Real next[2,3,3];
   protected
-    constant Real segmentLength=.047 "Five segments per ribbon";
+    constant Real segmentLength=.235/2 "Two segments preserve the 23.5 cm ribbon length";
     constant Real massPerArea(unit="kg/m2")=.034 "Light woven ribbon, assumed";
     constant Real exposedAreaRatio=.29 "Effective drag area over fabric area";
     Real air[3],direction[3],correction[3],dt,flutter,penetration,speed;
@@ -26,7 +26,7 @@ model HobieTelltales "Hinged telltale ribbons driven by local sail pressure"
         direction:=air+gravity;
         direction:=direction-min(0,direction*face)*face;
         direction:=direction/max(1e-8,sqrt(direction*direction));
-        for i in 2:6 loop
+        for i in 2:3 loop
           next[1,i,:]:=anchor+(i-1)*segmentLength*direction;
           next[2,i,:]:=next[1,i,:];
         end for;
@@ -35,7 +35,7 @@ model HobieTelltales "Hinged telltale ribbons driven by local sail pressure"
         dt:=elapsed/substeps;
         for step in 1:39 loop
           if step<=substeps then
-            for i in 2:6 loop
+            for i in 2:3 loop
               direction:=(next[1,i,:]-next[2,i,:])*exp(-12*dt);
               next[2,i,:]:=next[1,i,:];
               flutter:=min(75,speed)*(.035+.019*i)*
@@ -43,7 +43,7 @@ model HobieTelltales "Hinged telltale ribbons driven by local sail pressure"
               next[1,i,:]:=next[1,i,:]+direction+dt^2*(gravity+air+flutter*face);
             end for;
             for pass in 1:6 loop
-              for i in 2:6 loop
+              for i in 2:3 loop
                 direction:=next[1,i,:]-next[1,i-1,:];
                 correction:=(1-segmentLength/max(1e-8,sqrt(direction*direction)))*direction;
                 if i>2 then

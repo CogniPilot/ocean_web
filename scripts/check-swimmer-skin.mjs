@@ -1,7 +1,7 @@
 import * as T from '../viewer/vendor/three.module.mjs';
 // Run from a configured build tree after compiling the probe with the same Rumoca used for HarborTraffic.
 // "$RUMOCA" compile scripts/fixtures/swimmer-skin/SkinProbe.mo -m SkinProbe --source-root build/rumoca-world-libs --source-root viewer/board/SwimmerCollision.mo --target fmi3 -o build/swimmer-skin-probe
-// python scripts/browser-fmi3.py build/swimmer-skin-probe/SkinProbe build/swimmer-skin-probe
+// node scripts/browser-fmi3.mjs build/swimmer-skin-probe/SkinProbe build/swimmer-skin-probe
 // cp viewer/fmi3/instance.mjs build/swimmer-skin-probe/ && node scripts/check-swimmer-skin.mjs
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';

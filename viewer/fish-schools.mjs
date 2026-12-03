@@ -82,6 +82,54 @@ export function validSchoolSnapshot(frame){
     (frame.gait===undefined||(typeof frame.gait==='string'&&frame.gait.length===frame.count*fishCount*8/3&&/^[A-Za-z0-9+/]+$/.test(frame.gait)));
 }
 
+const harborHeaderBytes=5,harborWireVersion=1,maxHarborBytes=256*1024;
+const harborEncoder=new TextEncoder(),harborDecoder=new TextDecoder();
+
+// The habitat still uses the same checkpoint after decoding. On capable
+// links, carry the existing packed school data without its base64 expansion.
+export function packHarborSchool(message){
+  const {habitat}=message,{data,motion,gait,time,count}=habitat.schoolSnapshot;
+  try{
+    const fields=[data,motion,gait].filter(value=>value!==undefined).map(value=>atob(value));
+    const metadata=harborEncoder.encode(JSON.stringify({...message,habitat:{...habitat,
+      schoolSnapshot:{time,count,motion:motion!==undefined,gait:gait!==undefined}}}));
+    const bytes=harborHeaderBytes+metadata.length+fields.reduce((sum,field)=>sum+field.length,0);
+    if(bytes>maxHarborBytes)return message;
+    const packet=new Uint8Array(bytes);
+    packet[0]=harborWireVersion;
+    new DataView(packet.buffer).setUint32(1,metadata.length,true);
+    packet.set(metadata,harborHeaderBytes);
+    let offset=harborHeaderBytes+metadata.length;
+    for(const field of fields){
+      for(let i=0;i<field.length;i++)packet[offset+i]=field.charCodeAt(i);
+      offset+=field.length;
+    }
+    return packet;
+  }catch{return message;}
+}
+
+export function unpackHarborSchool(packet){
+  if(packet.length<harborHeaderBytes||packet.length>maxHarborBytes||packet[0]!==harborWireVersion)return;
+  const size=new DataView(packet.buffer,packet.byteOffset,packet.byteLength).getUint32(1,true);
+  let offset=harborHeaderBytes+size;
+  if(offset>packet.length)return;
+  try{
+    const message=JSON.parse(harborDecoder.decode(packet.subarray(harborHeaderBytes,offset)));
+    const school=message?.habitat?.schoolSnapshot;
+    if(message?.type!=='harbor'||!school||!Number.isInteger(school.count)||school.count<6||school.count>32||
+      !Number.isFinite(school.time)||school.time<0||typeof school.motion!=='boolean'||typeof school.gait!=='boolean')return;
+    const count=school.count*fishCount;
+    const sizes={data:count*stride*2,motion:school.motion?count*3*2:0,gait:school.gait?count*2:0};
+    if(offset+sizes.data+sizes.motion+sizes.gait!==packet.length)return;
+    for(const [key,bytes] of Object.entries(sizes)){
+      if(bytes)school[key]=btoa(String.fromCharCode(...packet.subarray(offset,offset+bytes)));
+      else delete school[key];
+      offset+=bytes;
+    }
+    return message;
+  }catch{return;}
+}
+
 function fromFrame(frame){
   const bytes=Uint8Array.from(atob(frame.data),c=>c.charCodeAt(0)),packed=new Int16Array(bytes.buffer);
   return Array.from({length:frame.count},(_,g)=>Float64Array.from(
@@ -126,27 +174,31 @@ export function schoolStroke(packet,i){
   return [(-phase*8/tau%8+8)%8,amplitude,-8*frequency];
 }
 
-function reefGuide(s,time,terrain,coral){
-  const angle=time*s.speed+s.offset,yaw=Math.atan2(1.28*Math.cos(angle),-2.45*Math.sin(angle));
-  const f=Math.cos(yaw),l=Math.sin(yaw),guide=new Float64Array(fishCount*4);
-  for(let j=0;j<s.members.length;j++){
-    const a=s.members[j],lane=a.cross+.11*Math.sin(1.2*time+a.offset);
-    const x=s.cx+2.45*Math.cos(angle)+a.along*f-lane*l;
-    const y=s.cy+1.28*Math.sin(angle)+a.along*l+lane*f;
-    const z=Math.min(-.65,terrain.height(x,y)+(s.rise??0)+a.up+.22*Math.sin(.6*time+a.offset)+.32);
-    const east=terrain.center[0]+x,north=terrain.center[1]+y;
-    const crown=coral?.top(east,north,.28)??-Infinity;
-    guide.set([east,north,Math.max(z,crown+.22),yaw],4*j);
+const orbitMembers=new WeakMap();
+function reefGuide(habitat,s,time,terrain,coral,depths){
+  let members=orbitMembers.get(s);
+  if(!members){
+    members=new Float64Array(fishCount*4);
+    for(const [i,{along,cross,up,offset}] of s.members.entries())members.set([along,cross,up,offset],4*i);
+    orbitMembers.set(s,members);
   }
-  return guide;
+  const [east,north]=terrain.center;
+  habitat.set('orbit',[time,s.cx,s.cy,s.speed,s.offset,east,north,...s.orbit]);
+  habitat.set('members',members);
+  const path=habitat.get('reefPath');
+  for(let j=0;j<s.members.length;j++){
+    const x=path[4*j],y=path[4*j+1],top=coral?.top(east+x,north+y,.28);
+    depths[2*j]=terrain.height(x,y)+(s.rise??0);
+    depths[2*j+1]=Number.isFinite(top)?top+.22:-1e6;
+  }
+  habitat.set('floorHeight',depths);
+  return habitat.get('reefGuide');
 }
 
-function seed(guide,active){
-  const state=new Float64Array(fishCount*stride);
-  for(let i=0;i<fishCount;i++)if(active[i]){
-    const k=4*i;state.set([guide[k],guide[k+1],guide[k+2],.53*Math.cos(guide[k+3]),.53*Math.sin(guide[k+3]),0],stride*i);
-  }
-  return state;
+function seed(habitat,guide,active){
+  habitat.set('guide',guide);
+  habitat.set('active',active);
+  return Float64Array.from(habitat.get('initialState'));
 }
 
 // Hold the body's heading for the synchronous step, as in FishSchool.advanceSchool.
@@ -162,46 +214,72 @@ function sweepBody(sweep,x,y,z,tx,ty,tz,cosYaw,sinYaw,center,span,radius){
   return first;
 }
 
-export function protectWater(old,next,count,sweep,bodies,active,motion){
+export function fishWaterBoundary(habitat){
+  const proposed=new Float64Array(fishCount*stride),prior=proposed.slice(),surface=proposed.slice();
+  const activeMask=new Float64Array(fishCount),radii=activeMask.slice(),blocked=activeMask.slice();
+  const hits=new Float64Array(5*fishCount),headings=new Float64Array(2*fishCount);
 
-  let collisions=0;
-  for(let i=0;i<count;i++){
-    if(active&&!active[i])continue;
-    const k=i*stride,p=old.subarray(k,k+3),q=next.subarray(k,k+3);
-    const center=bodies?.[3*i]??0,span=bodies?.[3*i+1]??0,radius=bodies?.[3*i+2]??.09;
-    const heading=motion?.[4*i+3]>.5?motion[4*i]:Math.atan2(old[k+4],old[k+3]);
-    const cosYaw=Math.cos(heading),sinYaw=Math.sin(heading);
-    const maxZ=-radius-.03;
-    if(q[2]>maxZ){q[2]=maxZ;next[k+5]=Math.min(0,next[k+5]);}
-    const hit=sweepBody(sweep,p[0],p[1],p[2],q[0],q[1],q[2],cosYaw,sinYaw,center,span,radius);
-    if(!hit)continue;
-    collisions++;
-    const dx=q[0]-p[0],dy=q[1]-p[1],dz=q[2]-p[2];
-    const f=Math.max(0,Math.min(1,hit.fraction)-.001);
-    const dot=dx*hit.nx+dy*hit.ny+dz*hit.nz;
-    const offset=.003+(hit.penetration??0);
-    let x=p[0]+f*dx+offset*hit.nx,y=p[1]+f*dy+offset*hit.ny,z=p[2]+f*dz+offset*hit.nz;
-    // Continue tangentially along the wall, after checking the redirected sweep too.
-    const tx=x+(1-f)*(dx-Math.min(0,dot)*hit.nx);
-    const ty=y+(1-f)*(dy-Math.min(0,dot)*hit.ny);
-    const tz=z+(1-f)*(dz-Math.min(0,dot)*hit.nz);
-    if(!sweepBody(sweep,x,y,z,tx,ty,tz,cosYaw,sinYaw,center,span,radius)){x=tx;y=ty;z=tz;}
-    q.set([x,y,z]);
-    const vdot=Math.min(0,next[k+3]*hit.nx+next[k+4]*hit.ny+next[k+5]*hit.nz);
-    next[k+3]-=vdot*hit.nx;next[k+4]-=vdot*hit.ny;next[k+5]-=vdot*hit.nz;
+  function sweepFish(i,from,to,sweep,bodies){
+    const k=i*stride;
+    return sweepBody(sweep,from[k],from[k+1],from[k+2],to[k],to[k+1],to[k+2],
+      headings[2*i],headings[2*i+1],bodies?.[3*i]??0,bodies?.[3*i+1]??0,radii[i]);
   }
-  return collisions;
+
+  return function protectWater(old,next,count,sweep,bodies,active,motion){
+    activeMask.fill(0);
+    proposed.set(next);
+    for(let i=0;i<count;i++){
+      activeMask[i]=active?.[i]??1;
+      radii[i]=bodies?.[3*i+2]??.09;
+    }
+    habitat.set('active',activeMask);
+    habitat.set('radius',radii);
+    habitat.set('proposed',proposed);
+    habitat.get('submerged',surface);
+    next.set(surface.subarray(0,next.length));
+    if(!sweep)return 0;
+
+    let collisions=0;
+    hits.fill(-1);
+    for(let i=0;i<count;i++){
+      if(!activeMask[i])continue;
+      const heading=motion?.[4*i+3]>.5?motion[4*i]:Math.atan2(old[i*stride+4],old[i*stride+3]);
+      headings[2*i]=Math.cos(heading);headings[2*i+1]=Math.sin(heading);
+      const hit=sweepFish(i,old,surface,sweep,bodies);
+      if(!hit)continue;
+      hits.set([hit.fraction,hit.nx,hit.ny,hit.nz,hit.penetration??0],5*i);
+      collisions++;
+    }
+    if(!collisions)return 0;
+
+    prior.set(old);
+    habitat.set('prior',prior);
+    habitat.set('hits',hits);
+    const slide=habitat.get('slide');
+    blocked.fill(0);
+    for(let i=0;i<count;i++)if(hits[5*i]>=0){
+      const k=stride*i;
+      blocked[i]=Number(Boolean(sweepBody(sweep,slide[k],slide[k+1],slide[k+2],slide[k+3],slide[k+4],slide[k+5],
+        headings[2*i],headings[2*i+1],bodies?.[3*i]??0,bodies?.[3*i+1]??0,radii[i])));
+    }
+    habitat.set('blocked',blocked);
+    habitat.get('resolved',surface);
+    next.set(surface.subarray(0,next.length));
+    return collisions;
+  };
 }
 
 export function harborSchools(room,ground,nearbyActors,sweep,sampleMappedCurrent){
-  let solver,loading,nextRetry=0,layout=[],terrain,coral,groups=[],session=-1,clock,checkpoint=-Infinity;
+  let solver,habitat,protectWater,loading,nextRetry=0,layout=[],terrain,coral,groups=[],session=-1,clock,checkpoint=-Infinity;
   let previousPacket,latestPacket,arrival=0,wasHost=false;
-  const display=[],predators=new Float64Array(8);
+  const display=[],predators=new Float64Array(8),reefDepths=new Float64Array(fishCount*2);
   const projection=new Float64Array(72*4),baitStrokes=new Float32Array(72*3).fill(-1);
   const all=Array(fishCount).fill(1);
   function prepare(){
     if(!loading&&performance.now()>=nextRetry){
-      loading=loadInstance('FishSchool',{}).then(m=>{solver=m;})
+      loading=Promise.all([loadInstance('FishSchool',{}),loadInstance('FishHabitat',{})]).then(([school,boundary])=>{
+        solver=school;habitat=boundary;protectWater=fishWaterBoundary(boundary);
+      })
         .catch(error=>{console.warn('Fish schooling unavailable',error);loading=undefined;nextRetry=performance.now()+3000;});
     }
   }
@@ -218,7 +296,7 @@ export function harborSchools(room,ground,nearbyActors,sweep,sampleMappedCurrent
     feeding.set('clock',at);const lanes=feeding.get('migration');
     for(let id=0;id<6+layout.length;id++){
       const reef=id>=6?layout[id-6]:null,count=reef?reef.members.length:12;
-      const guide=reef?reefGuide(reef,at,terrain,coral):lanes.slice(id*48,(id+1)*48);
+      const guide=reef?reefGuide(habitat,reef,at,terrain,coral,reefDepths):lanes.slice(id*48,(id+1)*48);
       const active=reef?all.map((_,i)=>Number(i<count)):all.map((_,i)=>Number(room.habitat.restock[12*id+i]<=at));
       if(!groups[id]){
         const stored=latestPacket?.states[id];
@@ -227,11 +305,11 @@ export function harborSchools(room,ground,nearbyActors,sweep,sampleMappedCurrent
           const shape=reef?fishBodyShape(reef.species,reef.members[i].scale):fishBodyShape('bait',baitfishScale(id*fishCount+i));
           bodies.set(shape,i*3);
         }
-        groups[id]={state:stored??seed(guide,all),before:null,count,bodies,gait:latestPacket?.gait?.[id],motion:articulated?(latestPacket?.motion?.[id]??new Float64Array(fishCount*4)):undefined};
+        groups[id]={state:stored??seed(habitat,guide,all),before:null,count,bodies,gait:latestPacket?.gait?.[id],motion:articulated?(latestPacket?.motion?.[id]??new Float64Array(fishCount*4)):undefined};
       }
       const g=groups[id],last=g.state;
       if(g.active&&active.some((v,i)=>v&&!g.active[i])){
-        const restocked=seed(guide,active);
+        const restocked=seed(habitat,guide,active);
         for(let i=0;i<count;i++)if(active[i]&&!g.active[i]){last.set(restocked.subarray(i*6,i*6+6),i*6);g.motion?.fill(0,4*i,4*i+4);}
       }
       g.active=active;

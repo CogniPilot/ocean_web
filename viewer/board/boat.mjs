@@ -489,7 +489,7 @@ function mergeFittings(T,parent,parts,material){
  return merged;
 }
 
-export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,travelerMounts=defaultTravelerMounts){
+export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,travelerMounts=defaultTravelerMounts,forestayCordAnchor){
  const group=new T.Group();
  let numberCanvas,numberMap,sailNumber;
  if(cat){
@@ -529,7 +529,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  const jibPin=new T.Vector3();
  const stayCables=[],chainplates=[];
  const jibTackZ=.93,jibTackX=2.26-(jibTackZ-.75)*1.82/5.1;
- const cordEye=new T.Vector3(2.43,0,.65);
+ const cordEye=new T.Vector3().fromArray(forestayCordAnchor??[2.43,0,.65]);
+ const bridleStreamerLength=.27;
  const bridlePin=new T.Vector3(2.29,0,.65),jibTackPin=new T.Vector3(jibTackX,0,jibTackZ);
  const bowEyes=[1,-1].map(side=>[2.520,side*(1.02-.004),.2261]);
  let mastGeometry,mastRest,mastRestNormal,mastWeights,mastHeel,gooseneckSlider;
@@ -877,7 +878,7 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
        const t=j/12,twist=1.25*Math.sin(1.5*Math.PI*t);
        const w=.0055*Math.min(1,.45+8*t);
        const fold=.007*t*Math.sin(2*Math.PI*t),hem=.009*t*t*Math.sin(2.5*Math.PI*t);
-       for(const edge of [-1,1])vertices.push(.270*t,fold+w*edge*Math.sin(twist),hem+w*edge*Math.cos(twist));
+       for(const edge of [-1,1])vertices.push(bridleStreamerLength*t,fold+w*edge*Math.sin(twist),hem+w*edge*Math.cos(twist));
        if(j>0){const i=2*j;indices.push(i-2,i-1,i,i-1,i+1,i);}
      }
      ribbon.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
@@ -1186,7 +1187,8 @@ export function sailboatMesh(T,cat=false,keelX=.06,sailPanels,blockStack=.295,tr
  }
  const ribbonGravity=new T.Vector3(),inverse=new T.Quaternion(),anchor=new T.Vector3(),ribbonNormal=new T.Vector3();
  const rightingLead=new T.Vector3(),rightingGrip=new T.Vector3();
- const inspection={sails,bridle:cat?{hub:bridlePin,eyes:bowEyes}:null,travelers:deckCars,
+ const inspection={sails,bridle:cat?{hub:bridlePin,eyes:bowEyes,streamers,streamerLength:bridleStreamerLength}:null,
+   forestayCordAnchor:forestayCordAnchor?cordEye:null,travelers:deckCars,
    rudders:cat?{blades:[rudder,otherRudder],sections:rudderSections}:null,joints:[
    [sails[0].pivot,[0,0,1],'Main rotation'],[sails[0].boomHinge,[0,1,0],'Boom hinge'],
    [sails[1].pivot,[cat?-1.82/5.1:-1.04/2.69,0,1],'Jib rotation'],[rudder,[0,0,1],'Rudder hinge'],

@@ -1,10 +1,9 @@
-import {loadHarborCurrent} from './harbor-current.mjs';
+import {loadVehicleCurrent,stationSampler} from './harbor-current.mjs';
 import {loadInstance} from './fmi3/instance.mjs?api=2';
 
 // The acquisition clock and plant step both use simulation time. Sensor history
 // belongs to this worker so a slow render never skips a navigation update.
-let ready,transferPose,pendingContactPose,field;
-const localFlow=new Float64Array(4),meanVelocity=localFlow.subarray(1);
+let ready,transferPose,pendingContactPose,updateCurrent;
 const initialize=spawn=>Promise.all([
   loadInstance('Wreck_Plant',{manual:1,windSpeed:11,windDirection:.45,...(spawn?{spawnPosition:spawn.position,spawnVelocity:spawn.velocity,spawnHeading:spawn.heading}:{})}),
   loadInstance('Wreck_Navigation',{idleCamera:1,useSonar:0})
@@ -17,7 +16,14 @@ const initialize=spawn=>Promise.all([
       ()=>plant.getMany(['position','orientation']),rows=>plant.set('scanConstraints',rows));
   }
   if(plant.has('mappedCurrent')){
-    try{field=await loadHarborCurrent();}catch(error){console.warn('Using background water current',error);}
+    try{
+      const field=await loadVehicleCurrent(),center=stationSampler(field,1),stations=stationSampler(field,6);
+      const pos=new Float64Array(3),points=new Float64Array(18),hasStations=plant.has('stationCurrent');
+      updateCurrent=()=>{
+        plant.set('mappedCurrent',center.sample(plant.get('position',pos)));
+        if(hasStations)plant.set('stationCurrent',stations.sample(plant.get('stationPosition',points)));
+      };
+    }catch(error){console.warn('Using background water current',error);}
   }
   const pitchLimit=plant.has('pilotPitchLimit')?plant.get('pilotPitchLimit'):Math.PI/4;
   return [plant,nav,updateScanContact,pitchLimit];
@@ -82,10 +88,7 @@ self.onmessage=async({data})=>{
     const previousEstimate=estimate;
     for(let i=0;i<data.steps;i++){
       if(tick%20===0&&(!data.breached||!estimate))acquire(plant,nav,data.acquireSurvey,data.showSonar);
-      if(field){
-        localFlow[0]=Number(field.sample(plant.get('position'),meanVelocity));
-        plant.set('mappedCurrent',localFlow);
-      }
+      updateCurrent?.();
       if(updateScanContact)updateScanContact(pendingContactPose);
       pendingContactPose=undefined;
       plant.advance(.01);tick++;
@@ -93,7 +96,7 @@ self.onmessage=async({data})=>{
     const [survey,position,q,velocity,rpm,cavitation,flow,...currentEnvironment]=plant.getMany(
       ['surveyTelemetry','position','orientation','velocity','propellerRPM','cavitation','current','ocean.tide','ocean.wind','ocean.bearing','ocean.tidalEast']);
     self.postMessage({waypoint:survey[0],waypointCount:survey[1],surveyDone:survey[2]>.5,surveySite:survey[15]??0,
-      thrust:survey.slice(3,9),buoyancy:survey.slice(9,12),contact:survey.slice(12,15),contactMoment:data.inspectLoads?plant.get('contactMoment'):undefined,wetTorque:data.inspectLoads?plant.get('wetTorque'):undefined,mapRows,
+      thrust:survey.slice(3,9),buoyancy:survey.slice(9,12),contact:survey.slice(12,15),contactMoment:data.inspectLoads?plant.get('contactMoment'):undefined,differentialLoad:data.inspectLoads&&plant.has('differentialLoad')?plant.get('differentialLoad'):undefined,wetTorque:data.inspectLoads?plant.get('wetTorque'):undefined,mapRows,
       ...(data.policyObservation?{policyVelocity:velocity,policyYawRate:plant.get('yawRate')}:{}),
       flood:plant.has('floodState')?plant.get('floodState'):undefined,
       battery:plant.has('batteryTelemetry')?plant.get('batteryTelemetry'):undefined,

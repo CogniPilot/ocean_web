@@ -6,11 +6,11 @@ The Rumoca side calls native C generated from the production MultiBodyLie.Math.f
 
 ## Reproduce
 
-The Linux runner needs Node, a C compiler, Rumoca with the FMI 3 target, MuJoCo's native headers and shared library, the Modelica library under .deps/rumoca-modelica/modelica, and the FMI 3 headers under .deps/rumoca-upstream. Set MODELICA_MODELS and FMI_INCLUDE to use other locations. BENCH_CPU optionally pins the executable to a logical CPU.
+The Linux runner needs Cargo, Node, a C compiler, Rumoca with the FMI 3 target, MuJoCo's native headers and shared library, the Modelica library under .deps/rumoca-modelica/modelica, and the FMI 3 headers under .deps/rumoca-upstream. Set MODELICA_MODELS and FMI_INCLUDE to use other locations. BENCH_CPU optionally pins the executable to a logical CPU.
 
 ```sh
 MUJOCO_DIR=/path/to/mujoco CC=gcc RUMOCA=rumoca BENCH_CPU=4 \
-  scripts/benchmarks/diver-dynamics/run.sh /tmp/diver-dynamics
+  cargo xtask check-diver-dynamics /tmp/diver-dynamics
 ```
 
 The runner generates both engines' physical inputs from fixture.mjs, validates 640 acceleration components across 32 deterministic states, warms the solvers, and writes nine paired timing blocks to result.json. Each block visits the same states 100 times in both engines. The first engine alternates between blocks. An acceleration error above 1e-9 aborts before timing.
@@ -46,33 +46,33 @@ For an unmodified baseline after running the project build, create a clean Model
 git -C .deps/rumoca-modelica worktree add --detach /tmp/diver-baseline-models \
   "$(cat compiler/modelica-revision)"
 MODELICA_MODELS=/tmp/diver-baseline-models/modelica MUJOCO_DIR=/path/to/mujoco \
-  scripts/benchmarks/diver-dynamics/run.sh /tmp/diver-baseline
+  cargo xtask check-diver-dynamics /tmp/diver-baseline
 ```
 
 ## Comparing compiler builds on the original Modelica
 
-check-compiler.sh also times the standalone generated Cholesky function. It solves 24 deterministic positive-definite 20-by-20 matrices and checks every solution against a known vector before timing. The runner requires the unmodified Modelica library pinned above, uses a separate compilation cache in each output directory, and then runs the 15-frame diver comparison.
+`cargo xtask check-diver-compiler` also times the standalone generated Cholesky function. It solves 24 deterministic positive-definite 20-by-20 matrices and checks every solution against a known vector before timing. The runner requires the unmodified Modelica library pinned above, uses a separate compilation cache in each output directory, and then runs the 15-frame diver comparison.
 
 ```sh
 MODELICA_MODELS=/tmp/diver-baseline-models/modelica MUJOCO_DIR=/path/to/mujoco \
   RUMOCA=/path/to/first/rumoca CC=gcc BENCH_CPU=4 \
-  scripts/benchmarks/diver-dynamics/check-compiler.sh /tmp/compiler-before
+  cargo xtask check-diver-compiler /tmp/compiler-before
 MODELICA_MODELS=/tmp/diver-baseline-models/modelica MUJOCO_DIR=/path/to/mujoco \
   RUMOCA=/path/to/second/rumoca CC=gcc BENCH_CPU=4 \
-  scripts/benchmarks/diver-dynamics/check-compiler.sh /tmp/compiler-after
+  cargo xtask check-diver-compiler /tmp/compiler-after
 ```
 
 With clean Rumoca PR #755 HEAD 58efc82dd3283856d605013bd934736bacbcc60a (0.11.0), the standalone solve median was 82.59 µs with max solution error 4.00e-15. The diver median was 151.32 µs against MuJoCo at 4.00 µs with max acceleration error 1.28e-13. This compiler uses sizeof for the same 400-double copies at lines 346 and 351 of the reduced generated C.
 
 ## Generalized torque gradients
 
-check-derivatives.sh uses the original solveSPD from CholeskyCopy.mo, fed physical diver mass matrices in MuJoCo generalized coordinates. At each fixed pose and velocity the equation is M a = applied_effort − bias. For a scalar loss sᵀa the torque gradient is M⁻ᵀs. Seeds act on the 14 hinges; all 20 generalized sensitivity components are compared across engines. Independent centered differences perturb each hinge's applied torque in mj_forward.
+`cargo xtask check-diver-derivatives` uses the original solveSPD from CholeskyCopy.mo, fed physical diver mass matrices in MuJoCo generalized coordinates. At each fixed pose and velocity the equation is M a = applied_effort − bias. For a scalar loss sᵀa the torque gradient is M⁻ᵀs. Seeds act on the 14 hinges; all 20 generalized sensitivity components are compared across engines. Independent centered differences perturb each hinge's applied torque in mj_forward.
 
-Run this after check-compiler.sh with the same compiler and output directory.
+Run this after `cargo xtask check-diver-compiler` with the same compiler and output directory.
 
 ```sh
 MUJOCO_DIR=/path/to/mujoco RUMOCA=/path/to/rumoca CC=gcc BENCH_CPU=4 \
-  scripts/benchmarks/diver-dynamics/check-derivatives.sh /tmp/compiler-before
+  cargo xtask check-diver-derivatives /tmp/compiler-before
 ```
 
 Clean PR #755 reproduced all 448 hinge gradients with maximum finite-difference discrepancy 1.43e-10. The largest discrepancy between analytical implementations was 5.33e-15. With 32 sampled postures the native generated Rumoca JVP (primal and tangent together, zero dM) took 267.51 µs median. The actual fmi3GetAdjointDerivative request plus primal read took 5.68 ms. This FMI backend evaluates one analytical direction per input and contracts the resulting columns with the supplied seed. The native MuJoCo comparison took 2.00 µs for a newly factored dense matrix and both linear solves, or 0.73 µs for two solves reusing the factor available after mj_forward. These are fixed-pose torque sensitivities; whole-body state, timestep, fluid and contact Jacobians have separate costs.

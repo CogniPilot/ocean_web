@@ -1,5 +1,4 @@
 import {wreckApproach,wreckSites} from './red-sea-sites.mjs';
-import {abyssCave} from './abyss-cave.mjs';
 import {abyssSite,diverWreckStart} from './harbor-sites.mjs';
 import {sailingStart,startGate,windBearing} from './sailing-start.mjs';
 
@@ -34,7 +33,6 @@ export function fixedSpawnPoints(vehicle){
       const {position:[x,y,z],heading:yaw}=wreckApproach(site);
       return {id:site.id,label:site.name+' approach',x,y,z,yaw};
     }),{id:'abyss',label:'Abyss',x,y,z,yaw},
-      {id:'cave',label:'Abyss cave approach',x:abyssCave.approach[0],y:abyssCave.approach[1],z:abyssCave.approach[2],yaw:abyssCave.heading},
       {id:'reef',label:'Island reef',...(vehicle==='diver'
         // Swim along the southern reef edge, with colonies on the left and open water ahead.
         ?{x:17,y:22.4,z:-4.5,yaw:-8*Math.PI/180}

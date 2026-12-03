@@ -212,6 +212,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 .trim-assists .control-check{min-height:30px;font-size:12px}
 #hobieRudderPanel{padding:5px 10px 4px}
 #hobieRudderPanel label{font-size:12px}
+#hobieRudderPanel .trim-stepper{display:block}
+#hobieRudderPanel .trim-stepper button{display:none}
 #hobieRudder{
   --helm-pressure:#245c7a;appearance:none;display:block;width:100%;height:36px;margin:0;touch-action:none;
   border:0;background:transparent;cursor:ew-resize
@@ -277,23 +279,37 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #vehiclePicker select,#launchFleet{width:100%;min-height:44px}
 #fleetDirectoryStatus,#fleetLaunchStatus{display:block;margin-top:5px}
 #launchFleet{margin-top:14px;background:#9adbd2;color:#102b35;font-weight:650}
-#performanceTimeline{box-sizing:border-box;position:fixed;z-index:12;right:max(10px,env(safe-area-inset-right));bottom:max(58px,env(safe-area-inset-bottom));width:min(390px,calc(100vw - 20px));max-height:calc(100dvh - 72px);overflow:auto;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;overscroll-behavior:contain}
+#performanceTimeline{box-sizing:border-box;position:fixed;z-index:12;right:max(10px,env(safe-area-inset-right));bottom:max(58px,env(safe-area-inset-bottom));width:min(490px,calc(100vw - 20px));max-height:calc(100dvh - 72px);overflow:auto;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;overscroll-behavior:contain}
 #performanceTimeline .performance-heading,#performanceTimeline .performance-scale{display:flex;align-items:center;justify-content:space-between;gap:8px}
-#performanceTimeline h2{font-size:15px;margin:0}
+#performanceTimeline h2{font-size:15px;margin:0;flex:1}
+#performanceTimeline [data-move]{cursor:grab;touch-action:none;padding-inline:9px}
+#performanceTimeline [data-move]:active{cursor:grabbing}
 #performanceTimeline output{display:block;color:#a4e4d9;margin:3px 0 6px;font:11px ui-monospace,monospace}
-#performanceTimeline figure{margin:4px 0}
-#performanceTimeline figcaption{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
-#performanceTimeline figcaption span{font:10px ui-monospace,monospace;color:#88e0cc}
-#performanceTimeline figcaption [data-gpu]{color:#b8a8fe}
-#performanceTimeline figcaption [data-round-trip]{color:#f4bd75}
-#performanceTimeline canvas{display:block;width:100%;height:44px;background:#092331;cursor:crosshair}
-#performanceTimeline .performance-scale{padding-right:36px;color:#a4c9ca;font:10px ui-monospace,monospace}
+#performanceTimeline .frame-budget{padding:6px 0 7px;border-bottom:1px solid #63888e66}
+#performanceTimeline .frame-budget header{display:flex;justify-content:space-between;gap:8px;max-width:none;padding:0}
+#performanceTimeline .frame-budget header span{color:#a4e4d9;font:11px ui-monospace,monospace}
+#performanceTimeline .frame-segments{display:flex;margin:5px 0;height:10px;border-radius:4px;overflow:hidden;background:#092331}
+#performanceTimeline .frame-segments span{display:block;width:var(--share,0%);background:var(--segment)}
+#performanceTimeline .frame-legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:2px 8px}
+#performanceTimeline .frame-legend span{white-space:nowrap;font:10px/1.55 ui-monospace,monospace}
+#performanceTimeline .frame-legend span::before{content:"";display:inline-block;width:6px;height:6px;margin-right:4px;background:var(--segment)}
+#performanceTimeline figure{margin:7px 0}
+#performanceTimeline figcaption strong{font-weight:600;color:#e3efed}
+#performanceTimeline .performance-track-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#performanceTimeline [data-inspect-physics]{padding:3px 7px;font-size:11px}
+#performanceTimeline figure details{margin-top:4px;padding:5px 7px;border:1px solid #63888e66;border-radius:4px}
+#performanceTimeline .performance-metrics{display:flex;gap:3px 10px;flex-wrap:wrap;font:10px/1.5 ui-monospace,monospace;color:#88e0cc}
+#performanceTimeline .performance-metrics .purple{color:#b8a8fe}
+#performanceTimeline .performance-metrics .amber{color:#f4bd75}
+#performanceTimeline .performance-metrics .muted{color:#a4c9ca}
+#performanceTimeline .performance-metrics .blue{color:#89baff}
+#performanceTimeline .performance-facts{color:#a4c9ca;font-size:10px}
+#performanceTimeline canvas{position:static;display:block;width:100%;height:55px;background:#092331;cursor:crosshair;touch-action:pan-y}
+#performanceTimeline .performance-scale{padding-right:42px;color:#a4c9ca;font:10px ui-monospace,monospace}
 #performanceTimeline .performance-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:6px 0}
 #performanceTimeline pre{margin:4px 0;max-height:116px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.4 ui-monospace,monospace;color:#e3efed}
 #performanceTimeline small{font-size:10px;color:#a4c9ca}
-@media(max-width:620px) and (min-height:540px){#performanceTimeline{width:min(295px,calc(100vw - 20px));bottom:max(52px,env(safe-area-inset-bottom))}}
-#showPlayerNames{position:fixed;z-index:8;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);min-height:44px;touch-action:manipulation;border:1px solid #82b7b6;border-radius:6px;background:#103540;color:#effdf9;padding:0 12px;cursor:pointer}
-#showPlayerNames[aria-pressed=true]{background:#24545e}
+@media(max-width:620px) and (min-height:540px){#performanceTimeline{bottom:max(52px,env(safe-area-inset-bottom))}}
 </style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
   <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
     <progress id="startupProgress" max="1" value="0" aria-label="Loading simulator"></progress>
@@ -301,20 +317,28 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   </div>
 </section>
 <canvas id="view" tabindex="0" aria-label="Interactive ocean simulation"></canvas>
-<button type="button" id="showPlayerNames" aria-controls="fleetNameplates" aria-keyshortcuts="Tab" aria-pressed="false" hidden>Players</button>
 <div id="fleetNameplates" aria-hidden="true" hidden></div>
 <output id="loadProbe" hidden style="position:fixed;z-index:5;pointer-events:none;padding:.35em .6em;color:white;background:#092935;border-radius:.3em"></output>
 <output id="stallWarning" role="status" hidden></output>
 <section id="performanceTimeline" class="hud-panel" aria-labelledby="performanceTitle" hidden>
-  <div class="performance-heading"><h2 id="performanceTitle">Performance timeline</h2><button type="button" data-close>Close</button></div>
+  <div class="performance-heading"><button type="button" data-move aria-label="Move performance timeline" title="Drag to move, or use arrow keys. Home restores the default position.">↕</button><h2 id="performanceTitle">Performance timeline</h2><button type="button" data-close>Close</button></div>
   <output aria-live="off"></output>
-  <figure><figcaption>Physics batches <span data-round-trip>Round trip</span><span>Physics pipeline</span></figcaption><canvas data-track="physics" aria-label="Physics work and round trip history"></canvas></figure>
-  <figure><figcaption>Graphics work <span>Draw callback</span><span data-gpu>GPU samples</span></figcaption><canvas data-track="graphics" aria-label="Draw callback and GPU history"></canvas></figure>
-  <figure><figcaption>Rendered updates <span>Frame interval · dashed target</span></figcaption><canvas data-track="cadence" aria-label="Time between rendered update callbacks"></canvas></figure>
+  <section class="frame-budget" aria-label="Selected frame time breakdown">
+    <header><strong>Frame time breakdown</strong><span data-frame-total>Waiting for a completed draw</span></header>
+    <div class="frame-segments" aria-hidden="true"><span data-frame-segment="physics" style="--segment:#f4bd75"></span><span data-frame-segment="npc" style="--segment:#b8a8fe"></span><span data-frame-segment="graphics" style="--segment:#88e0cc"></span><span data-frame-segment="audio" style="--segment:#e79abf"></span><span data-frame-segment="waves" style="--segment:#89baff"></span><span data-frame-segment="network" style="--segment:#ace2a0"></span><span data-frame-segment="hud" style="--segment:#edf4fa"></span><span data-frame-segment="between" style="--segment:#486c80"></span></div>
+    <div class="frame-legend"><span style="--segment:#f4bd75">Physics/input <b data-frame-share="physics">—</b></span><span style="--segment:#b8a8fe">NPCs <b data-frame-share="npc">—</b></span><span style="--segment:#88e0cc">Graphics <b data-frame-share="graphics">—</b></span><span style="--segment:#e79abf">Audio <b data-frame-share="audio">—</b></span><span style="--segment:#89baff">Waves/water <b data-frame-share="waves">—</b></span><span style="--segment:#ace2a0">Network <b data-frame-share="network">—</b></span><span style="--segment:#edf4fa">HUD/other <b data-frame-share="hud">—</b></span><span style="--segment:#486c80">Between draws <b data-frame-share="between">—</b></span></div>
+    <small>Main thread and time between draws. Worker and GPU work can overlap.</small>
+  </section>
+  <figure><figcaption><strong>Frame pacing</strong><div class="performance-metrics"><span>Interval <b data-metric="gapMs">—</b></span><span class="amber">Deadline late <b data-metric="deadlineLateMs">—</b></span><span class="purple">Callback delay <b data-metric="callbackDelayMs">—</b></span><span class="blue">After draw <b data-metric="afterDrawMs">—</b></span></div></figcaption><canvas data-track="cadence" aria-label="Frame pacing line chart with the frame budget in red"></canvas><div class="performance-facts" data-facts="cadence"></div></figure>
+  <figure><figcaption><div class="performance-track-heading"><strong>Physics · per <span data-frame-budget></span> simulated</strong><button type="button" data-inspect-physics aria-controls="performanceSampleDetails" disabled>Inspect latest</button></div><div class="performance-metrics"><span class="blue"><span data-primary-fmu>FMI solve</span> <b data-metric="solveFrameMs">—</b></span><span>Worker <b data-metric="workerFrameMs">—</b></span><span class="amber">Round trip <b data-metric="roundTripFrameMs">—</b></span><span class="purple">Reply delivery <b data-metric="replyFrameMs">—</b></span></div></figcaption><canvas data-track="physics" aria-label="Physics timings per simulated frame. Select a point to inspect the batch."></canvas><div class="performance-facts" data-facts="physics"></div></figure>
+  <figure><figcaption><strong>NPCs</strong><div class="performance-metrics"><span>Hobie worker <b data-metric="workerFrameMs">—</b></span><span class="amber">Hobie round trip <b data-metric="vesselRoundTripFrameMs">—</b></span><span class="blue">Vessel draw prep <b data-metric="sceneMs">—</b></span><span class="purple">Wildlife worker <b data-metric="wildlifeWorkerFrameMs">—</b></span><span class="muted">Wildlife draw prep <b data-metric="wildlifeDrawMs">—</b></span></div></figcaption><canvas data-track="npc" aria-label="NPC vessel and wildlife worker and scene update times"></canvas><div class="performance-facts" data-facts="npc"></div></figure>
+  <figure><figcaption><strong>Graphics and audio</strong><div class="performance-metrics"><span>Draw callback <b data-metric="durationMs">—</b></span><span class="purple"><span data-gpu>GPU samples</span> <b data-metric="gpuMs">—</b></span><span class="amber">Audio updates <b data-metric="audioMs">—</b></span></div></figcaption><canvas data-track="graphics" aria-label="Draw callback, GPU time, and audio update times"></canvas><div class="performance-facts" data-facts="graphics"></div></figure>
+  <figure><figcaption><strong>Water rendering and wave FMU</strong><div class="performance-metrics"><span>Field upload <b data-metric="fieldMs">—</b></span><span class="muted">Foam and caustics <b data-metric="foamMs">—</b></span><span class="blue">Water captures <b data-metric="captureMs">—</b></span><span class="purple"><span data-wave-fmu>Wave FMU</span> <b data-metric="workerFrameMs">—</b></span></div></figcaption><canvas data-track="waves" aria-label="Water rendering times and separate wave FMU time per simulated frame"></canvas><div class="performance-facts" data-facts="waves"></div></figure>
+  <figure><figcaption><strong>Network</strong><div class="performance-metrics"><span>Oldest nearby arrival <b data-metric="poseAgeMs">—</b></span><span class="amber">Highest ping <b data-metric="pingMs">—</b></span></div></figcaption><canvas data-track="network" aria-label="Peer ping and time since last nearby pose arrived"></canvas><div class="performance-facts" data-facts="network"></div></figure>
   <div class="performance-scale"><span>12 s ago</span><span>Latest</span></div>
-  <div class="performance-actions"><label>Inspect <select><option value="cadence">Worst frame gap</option><option value="physics">Most physics work</option><option value="round-trip">Longest physics round trip</option><option value="solve">Slowest FMI call</option><option value="graphics">Slowest draw</option><option value="latest">Latest frame</option></select></label><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>
-  <pre aria-label="Performance sample details"></pre>
-  <small>¹ FMI solve time includes internal collisions. Contact loads show activity at the end of the batch. Frame intervals measure browser callbacks.</small>
+  <div class="performance-actions"><label>Inspect <select><option value="latest">Latest frame</option><option value="cadence">Worst frame gap</option><option value="physics">Most physics work</option><option value="round-trip">Longest physics round trip</option><option value="solve">Slowest FMI call</option><option value="npc">Slowest NPC sample</option><option value="graphics">Slowest draw</option><option value="network">Oldest nearby pose arrival</option></select></label><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>
+  <details id="performanceSampleDetails"><summary>Sample details</summary><pre aria-label="Performance sample details"></pre></details>
+  <small>Dashed lines mark one frame. Worker batch times are scaled to one simulated frame. Network deadlines follow packet cadence. ▲ Above chart scale · Purple ticks mark mainsail crossings.</small>
 </section>
 <svg id="diverMaskRim" aria-hidden="true" hidden viewBox="0 0 1000 600" preserveAspectRatio="none" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none">
   <defs><path id="diverLens" d="M -5,236 Q -2,19 145,7 C 320,-2 680,-2 855,7 Q 1002,19 1005,236 L 1005,385 Q 997,557 922,581 C 831,610 638,611 555,590 C 524,582 523,558 500,557 C 477,558 476,582 445,590 C 362,611 169,610 78,581 Q 3,557 -5,385 Z"/>
@@ -324,7 +348,11 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <use href="#diverLens" fill="none" stroke="#628381" stroke-opacity=".55" stroke-width="2" vector-effect="non-scaling-stroke"/>
 </svg>
 <div id="crtOverlay" aria-hidden="true"><div class="crt-glass"></div></div>
-<canvas id="physicsCanvas" aria-hidden="true" hidden></canvas><div id="fpvVideo" aria-hidden="true" hidden></div><header class="hud-panel"><small>OCEAN_WEB / RUMOCA FMI 3</small><div class="hud-heading"><button id="hudMinimize" type="button" aria-label="Minimize instruments" aria-controls="hudReadouts" aria-expanded="true" title="Minimize instruments"></button><h1>Sailboat</h1><div id="hudAudio" role="group" aria-label="Audio shortcuts"><button id="hudMusic" type="button" aria-label="Radio" aria-controls="musicRadio" aria-expanded="false" title="Open radio"><span aria-hidden="true">♫</span></button></div></div><output id="vesselLoss" role="status" aria-live="polite" hidden></output>
+<canvas id="physicsCanvas" aria-hidden="true" hidden></canvas><div id="fpvVideo" aria-hidden="true" hidden></div><header class="hud-panel"><small>OCEAN_WEB / RUMOCA FMI 3</small><div class="hud-heading"><button id="hudMinimize" type="button" aria-label="Minimize instruments" aria-controls="hudReadouts" aria-expanded="true" title="Minimize instruments"></button><h1>Sailboat</h1>
+<div id="hudShortcuts" role="group" aria-label="Instrument shortcuts">
+  <button id="hudMusic" type="button" aria-label="Radio" aria-controls="musicRadio" aria-expanded="false" title="Open radio"><span aria-hidden="true">♫</span></button>
+  <button id="showPlayerNames" type="button" aria-label="Player and NPC nameplates" aria-controls="fleetNameplates" aria-keyshortcuts="Tab" aria-pressed="false" title="Player and NPC nameplates (Tab)"><span aria-hidden="true"></span></button>
+</div></div><output id="vesselLoss" role="status" aria-live="polite" hidden></output>
 <output id="hudCompactReadout" aria-live="off"></output><div id="hudReadouts"><output id="hudBrief" aria-live="off"></output><output id="readout" aria-live="off">Starting vehicle…</output><output id="hudRaceStatus" aria-live="off">Race · Waiting for start</output><output id="feedingHeat" aria-live="off" hidden></output><output id="subAim" aria-live="off" hidden></output><output id="subBattery" aria-live="off" hidden></output><output id="runStats" aria-live="off">— FPS · —× real time</output><canvas class="race-navigation" id="dial" width="548" height="264" hidden></canvas><output id="droneCovariance" aria-live="off" hidden></output><output id="cruiserIntegrity" hidden></output><div id="cabinControls" hidden><button id="cabinLight" type="button" aria-pressed="false">Cabin light</button> <button id="cabinRadio" type="button" aria-label="Cabin radio" aria-pressed="false">Radio <span id="cabinRadioState" aria-hidden="true">Off</span></button><output id="cabinRadioStatus" aria-live="polite"></output></div></div>
 <details class="hud-panel" id="roomChat" hidden>
 <summary id="roomChatTitle">Room chat</summary>
@@ -340,7 +368,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </details>
 <div id="flightModeLabel" hidden>
   <label for="flightMode">Flight mode</label>
-  <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
+  <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="acro-policy" hidden disabled>Acro position (RL)</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
   <button id="cutMotors" type="button" aria-pressed="false" aria-keyshortcuts="Shift+C">Disarm</button>
   <button id="droneLights" type="button" aria-pressed="false" aria-keyshortcuts="X">Lights</button>
   <output id="flightModeStatus" aria-live="polite"></output>
@@ -508,7 +536,9 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label class="control-check"><input id="physicsHulls" type="checkbox" checked><span>Hull sections</span></label>
 <label class="control-check"><input id="physicsWater" type="checkbox" checked><span>Wave grids</span></label>
 <label class="control-check"><input id="physicsAir" type="checkbox"><span>Airflow</span></label>
-<label class="control-check"><input id="physicsCurrent" type="checkbox"><span>Water current</span></label>
+<label class="control-check"><input id="physicsCurrent" type="checkbox"><span>Water current arrows</span></label>
+<label class="control-check"><input id="physicsStreamlines" type="checkbox"><span>Wreck current streamlines</span></label>
+<output id="streamlineStatus" aria-live="polite"></output>
 <label class="control-select" id="waveLayerControl"><span>Wave layer</span><select id="waveLayer"><option value="auto">Automatic</option><option value="surface">Surface height</option><option value="pontoons">Pontoon water samples</option><option value="near">Local displacement wake</option><option value="wind">Wind sea</option><option value="wake">Shared displacement wake</option><option value="contours">Wake elevation contours</option><option value="all">All fields</option></select></label>
 </div><output id="physicsStatus"></output></div>
 
@@ -581,19 +611,20 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <p id="subKeys" hidden>↑/↓ pitch the bow · ←/→ or A/D yaw · W/S forward/back · Q/E strafe · R/F rise/dive · Release pitch to hold the angle · V view · Z lamp · X sonar map · C DVL rays</p>
 <p id="flightKeys" hidden>RDD2 · W/S forward/back · A/D yaw · Q/E strafe · R/F climb/descend · Z flight mode · X lights · Shift+C arm/disarm</p>
 <p id="sailKeys" data-boat>A/D steer · W eases the sheets · S hauls them in.</p>
-<p>Hold Shift for faster vehicle control or Ctrl for finer control. P pauses or resumes the simulation, V cycles cameras, M opens the map, and Enter opens room chat. Hold Tab in the game view or use Players to show nameplates.</p>
+<p>Hold Shift for faster vehicle control or Ctrl for finer control. P pauses or resumes the simulation, V cycles cameras, M opens the map, and Enter opens room chat. Hold Tab in the game view or use the person icon in the top card to show nameplates.</p>
 <p>External camera · Numpad 8/2 forward/back, 4/6 left/right, 9/3 up/down. Hold Shift to fly faster, drag to look around, and press Home to return to the vehicle.</p>
 <button type="button" id="closeKeyboardHelp">Close shortcuts</button>
 </div></details>
 </div>
 
-<div id="hudActions" hidden><button id="play" type="button" aria-keyshortcuts="P">Pause</button>
+<div id="hudActions" hidden><button type="button" id="mainMenu">Main menu</button>
+<button id="play" type="button" aria-keyshortcuts="P">Pause</button>
 <button id="sound" type="button" aria-label="Mute audio" title="Mute audio" aria-pressed="false"><span aria-hidden="true">🔊</span></button>
 <button type="button" id="resetSimulation" title="Choose a spawn point">Respawn</button>
 <button type="button" id="fleetButton">Invite a friend</button>
 <button id="openChat" type="button" aria-controls="roomChat" aria-keyshortcuts="Enter" hidden>Chat</button>
-<button type="button" id="mainMenu">Main menu</button>
-<button type="button" data-about-ocean aria-haspopup="dialog" aria-controls="aboutOcean">About</button></div>
+<button type="button" data-about-ocean aria-haspopup="dialog" aria-controls="aboutOcean">About</button>
+<a id="wreckFlowLink" href="./wreck-volume.html" target="_blank" rel="noopener">Wreck Flow CFD</a></div>
 <div id="hudCustomize" hidden>
 <button type="button" id="performanceInstrument" aria-controls="performanceTimeline" aria-expanded="false">Performance timeline</button>
 <button type="button" id="openGroundStation" aria-haspopup="dialog" aria-controls="groundStation" hidden>Ground station</button>
@@ -609,7 +640,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   </div>
 </details>
 <fieldset><legend>Readouts</legend><div id="hudWidgets"></div><button type="button" aria-pressed="false" id="showCompass">Navigation compass</button><label class="control-select" data-boat><span>Wind display</span><select id="compassWind"><option value="apparent">Apparent</option><option value="true">True</option></select></label><label data-boat><input type="checkbox" id="compassDetails"> Detailed compass</label></fieldset>
-<fieldset><legend>Panels</legend><div id="hudPanels"></div><button type="button" data-boat id="mastCapture" aria-controls="mastPanel" aria-expanded="false">Mast cameras</button></fieldset><details id="hudShortcutSettings"><summary>Toolbar shortcuts</summary><div id="hudShortcuts"></div></details><button type="button" id="hudReset">Restore defaults</button></div></section></footer><div id="sticks" hidden></div>
+<fieldset><legend>Panels</legend><div id="hudPanels"></div><button type="button" data-boat id="mastCapture" aria-controls="mastPanel" aria-expanded="false">Mast cameras</button></fieldset><details id="hudShortcutSettings"><summary>Toolbar shortcuts</summary><div id="hudShortcutOptions"></div></details><button type="button" id="hudReset">Restore defaults</button></div></section></footer><div id="sticks" hidden></div>
 <section id="hobieCockpit" aria-label="Hobie sailing controls" hidden>
 <details class="hud-panel touch-trim" id="crewTrim" open><summary>Crew &amp; trim</summary>
 <div class="trim-grid">
@@ -627,7 +658,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </details>
 <div class="hud-panel" id="hobieRudderPanel">
 <div class="control-label"><label for="hobieRudder">Rudder</label></div>
-<input id="hobieRudder" type="range" min="-100" max="100" step="1" value="0">
+<div class="trim-stepper"><input id="hobieRudder" type="range" min="-100" max="100" step="1" value="0"></div>
 </div>
 <div id="hobieQuickTrim" class="hud-panel" hidden></div>
 <button id="hobieTrimButton" type="button" aria-controls="crewTrim" aria-expanded="false" hidden>Trim</button>
@@ -651,7 +682,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
     <div class="fleet-zoom"><button type="button" id="modelTrainingZoomIn" aria-label="Zoom in">+</button><button type="button" id="modelTrainingZoomOut" aria-label="Zoom out">−</button></div>
   </div>
   <div id="modelTrainingViewTools" hidden><label>View <select id="modelTrainingFocus"><option value="-1">All instances</option></select></label>
-    <span id="modelTrainingDiverTools" hidden><label>Playback <select id="trainingPlayback"><option value="live">Live</option><option value="replay" disabled>Recorded · 1×</option></select></label></span>
+    <label>Playback <select id="trainingPlayback"><option value="live">Live</option><option value="replay" disabled>Recorded · 1×</option></select></label>
     <label id="modelTrainingOverlayLabel" hidden><input id="trainingOverlay" type="checkbox"> Bodies and joints</label>
     <label id="modelTrainingWaveLabel" hidden><input id="modelTrainingWave" type="checkbox"> Local wave grids</label>
   </div>
@@ -660,6 +691,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <form id="modelTrainingForm">
     <div class="model-fields">
       <label>Model<select id="modelTrainingTask"></select></label>
+      <label id="modelTrainingFlightLabel" hidden>Drone controller<select id="modelTrainingFlight"><option value="drone">Position hold</option><option value="drone-acro">Acro position control</option></select></label>
       <label>Start from<select id="modelTrainingInit"><option value="scratch">Scratch</option><option value="pretrained">Pre-trained policy</option><option value="current">Saved policy</option></select></label>
       <label>Physics<select id="modelTrainingPhysics"><option value="cpu">CPU (WASM)</option><option value="cuda" disabled>GPU (CUDA)</option></select></label>
       <label id="modelTrainingCpuWorkersLabel">CPU workers<input id="modelTrainingCpuWorkers" type="number" min="1" step="1" required></label>
@@ -757,12 +789,13 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </dialog>
 <dialog id="aboutOcean" class="hud-panel" aria-labelledby="aboutOceanTitle">
   <header><h2 id="aboutOceanTitle">About Ocean Web</h2><form method="dialog"><button type="submit" autofocus>Close</button></form></header>
+  <p>Developed by CogniPilot (Purdue University <a href="https://engineering.purdue.edu/PURT" target="_blank" rel="noopener">PURT</a> &amp; NXP)</p>
   <h3>Thank you</h3>
   <ul>
-    <li>Quaternius for the base character models, rigs, and animations used by the diver and marine life. <a href="https://quaternius.com/packs/universalbasecharacters.html" target="_blank" rel="noopener">Character pack</a></li>
-    <li>Olivier Bérubé, Kevin MacLeod, and Bryan Teoh for the radio music, and Brett VanDonsel for guitar on <cite>Maccary Bay</cite>. <a href="./NOTICE" target="_blank" rel="noopener">Track credits and licenses</a></li>
     <li>The University of Iowa’s IIHR Wave Basin team for the measurements used in the ONR Tumblehome wave basin comparison. <a href="https://iihr.uiowa.edu/facilities-and-resources/wave-basin-and-towing-tank" target="_blank" rel="noopener">IIHR Wave Basin</a></li>
     <li>The University of Auckland’s Yacht Research Unit and Twisted Flow Wind Tunnel team for publishing the sail pressure measurements that our comparison uses. <a href="./yru-tunnel.html" target="_blank" rel="noopener">Wind tunnel comparison</a></li>
+    <li>Quaternius for the base character models, rigs, and animations used by the diver and marine life. <a href="https://quaternius.com/packs/universalbasecharacters.html" target="_blank" rel="noopener">Character pack</a></li>
+    <li>Olivier Bérubé, Kevin MacLeod, and Bryan Teoh for the radio music, and Brett VanDonsel for guitar on <cite>Maccary Bay</cite>. <a href="./NOTICE" target="_blank" rel="noopener">Track credits and licenses</a></li>
   </ul>
 </dialog>
 <dialog class="hud-panel" id="entryMap" aria-labelledby="entryMapTitle"><div class="entry-map-header"><h2 id="entryMapTitle">Choose a spawn point</h2><button type="button" id="entryMapBack" autofocus>Back</button></div>

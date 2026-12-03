@@ -1,6 +1,6 @@
 # Diver policy score gradient
 
-From the repository root, run `tools/diver-policy-vjp/build.sh` with Rust, Cargo and Rumoca on PATH. The build uses the project's Rumoca checkout at .deps/rumoca-upstream for the native evaluator. Set RUMOCA to choose the compiler executable. The build compiles DiverPolicyScore.mo, creates build/diver-policy-vjp/diver-policy-vjp and checks all fifteen and twenty actor-weight derivatives for three- and four-action policies against central differences of the compiled scalar score.
+From the repository root, run `cargo xtask build-diver-policy` with Rust, Cargo and Rumoca on PATH. The native evaluator uses the pinned Rumoca checkout at `.deps/rumoca-upstream`. Use a compiler from that same revision, and set `RUMOCA` if it is outside PATH. The build compiles `DiverPolicyScore.mo`, creates `build/diver-policy-vjp/diver-policy-vjp` and checks all fifteen and twenty actor-weight derivatives for three- and four-action policies against central differences of the compiled scalar score.
 
 Send one JSON object per line to the persistent process. Each feature row holds five policy observations, each perturbation row holds one independent standard-normal draw per action dimension, and each advantage belongs to the corresponding sample. Sigma is the positive scalar exploration standard deviation before tanh. Gradients are averaged over the batch; rows correspond to actions and columns to observation features. For example, sending
 
@@ -31,7 +31,7 @@ Run these commands from the repository root with Node, Rumoca, Rust/Cargo, a WAS
 
 ```sh
 node tools/diver-policy-vjp/build-controller.mjs
-tools/diver-policy-vjp/build.sh
+cargo xtask build-diver-policy
 node scripts/train-diver-swim.mjs train build/diver-swim-candidate.json
 node scripts/train-diver-swim.mjs evaluate build/diver-swim-candidate.json
 ```
@@ -70,7 +70,7 @@ On the Ryzen 9 5950X, 64 initialized swimmers used 30.125 MiB of linear memory f
 
 ### Local CUDA physics
 
-Use the same generated numeric FMI 3 co-simulation component for the CUDA module, the native runner and the browser metadata. In the Rumoca checkout with the CUDA FMI entry, compile an extracted source FMU using `node examples/codegen/cuda-fmi3/build.mjs EXTRACTED_FMU DEVICE_BUILD`. Configure the LLVM and CUDA tool locations described in that example. In Ocean Web, build the generic runner using `CUDA_INCLUDE=… CJSON_ROOT=… tools/fmi-cuda-batch/build.sh EXTRACTED_FMU/sources RUNNER_BUILD`.
+Use the same generated numeric FMI 3 co-simulation component for the CUDA module, the native runner and the browser metadata. In the Rumoca checkout with the CUDA FMI entry, compile an extracted source FMU using `node examples/codegen/cuda-fmi3/build.mjs EXTRACTED_FMU DEVICE_BUILD`. Configure the LLVM and CUDA tool locations described in that example. With `CUDA_INCLUDE` and `CJSON_ROOT` set, run `cargo xtask build-cuda-runner EXTRACTED_FMU/sources RUNNER_BUILD` from Ocean Web.
 
 With the normal viewer already served locally, start the same-origin training endpoint and verify it against the browser FMU.
 
