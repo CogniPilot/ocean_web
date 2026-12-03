@@ -1,0 +1,124 @@
+mod browser;
+mod package;
+
+use std::env;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn main() -> ExitCode {
+    if let Err(error) = run_task() {
+        eprintln!("xtask: {error}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+fn run_task() -> io::Result<()> {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    env::set_current_dir(repository)?;
+    let args: Vec<_> = env::args().skip(1).collect();
+    let words: Vec<_> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["serve", args @ ..] if args.len() <= 2 => serve(args),
+        ["package-pages"] => package::pages("build/pages".as_ref(), false, false),
+        ["package-pages", "--world"] => package::pages("build/pages".as_ref(), true, false),
+        ["package-pages", out] => package::pages(out.as_ref(), false, false),
+        ["package-pages", out, "--world"] => package::pages(out.as_ref(), true, false),
+        ["package-portable", args @ ..] if args.len() <= 2 => {
+            let archive = args
+                .first()
+                .copied()
+                .unwrap_or("build/ocean-web-portable.tar.gz");
+            package::portable(archive.as_ref(), args.get(1).map(Path::new))
+        }
+        ["rebuild-browser"] => browser::rebuild(),
+        [] | ["help" | "--help" | "-h"] => {
+            println!(
+                "cargo xtask serve [DIR] [PORT]\n\
+                 cargo xtask package-pages [DIR] [--world]\n\
+                 cargo xtask package-portable [ARCHIVE] [SITE]\n\
+                 cargo xtask rebuild-browser"
+            );
+            Ok(())
+        }
+        _ => Err(io::Error::other(
+            "Unknown command or arguments. Run cargo xtask help.",
+        )),
+    }
+}
+
+fn serve(args: &[&str]) -> io::Result<()> {
+    let directory = args
+        .first()
+        .map(|path| (*path).into())
+        .or_else(|| env::var_os("SERVE_DIR").filter(|path| !path.is_empty()))
+        .unwrap_or_else(|| {
+            if Path::new("build/pages/flight/manifest.json").is_file() {
+                "build/pages".into()
+            } else {
+                "viewer".into()
+            }
+        });
+    let port = args
+        .get(1)
+        .map(|port| (*port).into())
+        .or_else(|| env::var_os("PORT").filter(|port| !port.is_empty()))
+        .unwrap_or_else(|| "8074".into());
+    run(Command::new("node")
+        .arg("scripts/serve-viewer.mjs")
+        .arg(directory)
+        .arg(port))
+}
+
+fn run(command: &mut Command) -> io::Result<()> {
+    let status = command
+        .status()
+        .map_err(|error| io::Error::other(format!("{command:?}: {error}")))?;
+    if !status.success() {
+        return Err(io::Error::other(format!("{command:?}: {status}")));
+    }
+    Ok(())
+}
+
+fn node(script: &str) -> Command {
+    let mut command = Command::new("node");
+    command.arg(script);
+    command
+}
+
+fn copy(source: &Path, destination: &Path) -> io::Result<()> {
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(source, destination).map(|_| ()).map_err(|error| {
+        io::Error::other(format!(
+            "Copy {} to {}: {error}",
+            source.display(),
+            destination.display()
+        ))
+    })
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> io::Result<Self> {
+        fs::create_dir_all("build")?;
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos();
+        let path = Path::new("build").join(format!("{name}-{}-{nanos}", std::process::id()));
+        fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}

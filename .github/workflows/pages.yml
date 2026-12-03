@@ -35,8 +35,8 @@ jobs:
           git apply "$GITHUB_WORKSPACE/patches/electrode-web-embedded.patch"
           npm ci
           npm run build
-      - run: scripts/package-pages.sh build/pages --world
-      - run: scripts/package-portable.sh build/ocean-web-portable.tar.gz build/pages
+      - run: cargo xtask package-pages build/pages --world
+      - run: cargo xtask package-portable build/ocean-web-portable.tar.gz build/pages
       - uses: actions/upload-artifact@v4
         with:
           name: ocean-web-portable

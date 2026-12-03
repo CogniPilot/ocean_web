@@ -390,7 +390,7 @@ The worker spans and browser timings are concurrent. In the full-world High run,
 
 A warmed V8 stack sample on the full-world High run put 55.3% of samples under Rumoca event updates, 44.3% under scheduled discrete work and 33.6% under the integrator. Derivative evaluations accounted for 25.4% of samples. These figures are inclusive. The ordinary step median was 6.43 ms. The median on 100 ms wave boundaries without the 200 ms background update was 32.72 ms. The median on 200 ms boundaries without the wind event was 58.34 ms, even while the sub camera was idle. Camera activation added work at that boundary. Hardware counter sampling with Linux perf also found a large startup cost. In a process-wide capture beginning at launch, one V8 optimizer routine accounted for 67% of sampled user cycles, and the libc move routine accounted for 6.7%. The process-wide capture includes background compilation and should be interpreted separately from the warmed step profile.
 
-To repeat the headless timing, package the page with `scripts/package-pages.sh build/pages --world` and run `node scripts/profile-world.mjs build/pages/world 500` and `node scripts/profile-world.mjs build/pages/sailing 500`. Add `--low` to omit wake forcing or `--camera` to enable simulated camera and SLAM where the submarine is present. On suitable Linux hosts, prefix the command with `perf stat -e cycles,instructions,cache-misses,task-clock --`. Browser users can use the live status readout or the 15-second Settings test. The next large savings are fewer active vehicle equations and less scheduled wave and sonar work. The measurements give CPU utilization on desktop hardware and do not establish physical handset performance.
+To repeat the headless timing, package the page with `cargo xtask package-pages build/pages --world` and run `node scripts/profile-world.mjs build/pages/world 500` and `node scripts/profile-world.mjs build/pages/sailing 500`. Add `--low` to omit wake forcing or `--camera` to enable simulated camera and SLAM where the submarine is present. On suitable Linux hosts, prefix the command with `perf stat -e cycles,instructions,cache-misses,task-clock --`. Browser users can use the live status readout or the 15-second Settings test. The next large savings are fewer active vehicle equations and less scheduled wave and sonar work. The measurements give CPU utilization on desktop hardware and do not establish physical handset performance.
 
 ### Visible crests from the solved hull wake
 
@@ -645,7 +645,7 @@ The sloop used 0.6% more CPU in the wakes-on capture above. A separate
 improvement. The measured gains leave the 10× target open.
 
 Run `scripts/profile-physics-perf.sh build/pages sailing build/physics-profiles/sailing 900`
-after packaging with `scripts/package-pages.sh build/pages --world`. The script
+after packaging with `cargo xtask package-pages build/pages --world`. The script
 writes the binary perf data, symbol report, timings, and numerical replay.
 Use `--no-wakes` for the Fast physics setting and `--banked` for the shark
 maneuver. Set `OCEAN_WASM_LAZY=1` for the sloop Fast capture. Compare

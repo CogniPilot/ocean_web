@@ -92,7 +92,7 @@ The game defaults to decentralized rooms. The elected host maintains an approxim
 
 The optional legacy lobby and TURN endpoints installed by a Pages operator are enabled per browser with `useLegacyServices` in **Network settings**. An absent or unreachable lobby leaves the deterministic public channels available. For Metered, the optional [credential endpoint](services/metered-turn.mjs) can be deployed with `METERED_WORKSPACE` and a server-side `METERED_CREDENTIAL_API_KEY`. If the Worker cannot reach Metered, it can serve the ICE configuration from a `METERED_ICE_SERVERS` Worker secret. Set `OCEAN_TURN_ENDPOINT` on the Pages repository and redeploy to offer it to browsers that enable legacy services.
 
-Save the `ocean-web-portable` artifact from the Pages workflow to distribute the complete game independently. To package it locally with the standard Pages build dependencies, run `scripts/package-portable.sh`. See [local launch instructions](PORTABLE.md).
+Save the `ocean-web-portable` artifact from the Pages workflow to distribute the complete game independently. To package it locally with the standard Pages build dependencies, run `cargo xtask package-portable`. See [local launch instructions](PORTABLE.md).
 
 The [Multiplayer browsers workflow](.github/workflows/multiplayer.yml) uses Chromium, Firefox, and WebKit. It verifies named room discovery with only one signaling relay reachable, sends binary packets between independent browsers, and checks departure. Its Linux Chromium run checks that direct peers connect without requesting credentials and that peers fall back to TURN/TCP when direct candidates are disabled.
 
@@ -123,8 +123,8 @@ The GitHub Pages workflow packages the viewer and generates a browser host from 
 git clone https://github.com/CogniPilot/microduck_web .deps/microduck_web
 git -C .deps/microduck_web checkout f567b8c452d5c759436a568ffad5632dc1046916
 npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
-scripts/package-pages.sh build/pages --world
-./serve.sh
+cargo xtask package-pages build/pages --world
+cargo xtask serve
 ```
 
 On an existing checkout, reuse the pinned microduck_web dependency. Open `http://127.0.0.1:8074/?runtime=world` for the integrated scene. The combined browser worker advances the vehicle plants and samples the submarine navigation sensors.
@@ -132,10 +132,11 @@ On an existing checkout, reuse the pinned microduck_web dependency. Open `http:/
 ## Run
 
 ```sh
-./serve.sh
+nix develop
+cargo xtask serve
 ```
 
-Open **http://127.0.0.1:8074**. The launcher uses Node.js, with a Nix fallback, and serves the packaged viewer when available. The prebuilt simulator requires a WebGL2 browser with WebAssembly. Set `SERVE_DIR=viewer` to serve the legacy split-runtime development viewer.
+Open **http://127.0.0.1:8074**. The launcher serves the packaged viewer when available. If Rust and Node.js are already installed, run the xtask directly. The prebuilt simulator requires a WebGL2 browser with WebAssembly. Use `cargo xtask serve viewer` to serve the split-runtime development viewer.
 
 Select **Sub: Piccard**, then open **Settings → Sub control mode**. Piccard starts in manual **Position hold**. In the WASD layout, W/S commands forward or reverse speed, Q/E or the horizontal arrows command port or starboard speed, and R/F commands rise or dive speed. A/D controls yaw independently. Releasing horizontal or vertical translation captures the corresponding measured position. The controller uses bottom-track DVL velocity, pressure and its current estimate to hold station, banking automatically to produce lateral thrust. **Auto level** commands pitch and roll angles and levels the sub when you release the attitude controls. **Acro** commands body rotation rates. Both attitude modes give the pilot direct heave control.
 
@@ -260,7 +261,7 @@ node scripts/check-luff.mjs
 node scripts/check-wake-spectrum.mjs
 ```
 
-The source build uses the pinned Rumoca compiler, Modelica Standard Library and Modelica libraries from Rumoca. The [Modelica source inventory](MODEL-SOURCES.md) identifies the owner of each model. Set `RUMOCA` to test a different compiler. With Node.js and a WASI C compiler on PATH, run `scripts/rebuild-browser.sh` after `./build.sh` to link the generated C to WebAssembly and repackage the site.
+The source build uses the pinned Rumoca compiler, Modelica Standard Library and Modelica libraries from Rumoca. The [Modelica source inventory](MODEL-SOURCES.md) identifies the owner of each model. Set `RUMOCA` to test a different compiler. The development shell supplies Node.js and the WASI C compiler. Run `cargo xtask rebuild-browser` after `./build.sh` to link the generated C to WebAssembly and repackage the site.
 
 The editable geometry and export commands for the [Boston Whaler 190](assets-src/boston-whaler-190/README.md), [Sundancer 320 cockpit](assets-src/sea-ray-sundancer-320-cockpit/README.md), [cruiser windshield](assets-src/cabin-cruiser-windshield/README.md), and [Piccard](assets-src/piccard/README.md) live alongside their CAD and Blender files. The site loads their exported GLBs. The Modelica builds regenerate the whale and shark collision meshes with `node tools/build-swimmer-hulls.mjs --modelica-only`.
 
