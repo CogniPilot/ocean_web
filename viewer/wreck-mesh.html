@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yatush mesh comparison · Ocean Web</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1b24;color:#e5f0f0;font:15px system-ui,sans-serif}main{max-width:1720px;margin:auto;padding:clamp(8px,2vw,28px)}a{color:#96ded1}h1{font:normal clamp(26px,4vw,40px) Georgia,serif;margin:.35em 0}
+fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;border:0;padding:8px 0 14px}label{display:flex;align-items:center;gap:6px}input[type=range]{width:clamp(110px,20vw,340px)}input{accent-color:#85d7c2}
+select{padding:5px;color:inherit;background:#183944;border:1px solid #5f8289;font:inherit}.plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(6px,1vw,16px)}
+figure{margin:0;min-width:0}h2{font-size:clamp(15px,1.6vw,21px);margin:0 0 6px}canvas{display:block;width:100%;height:clamp(210px,36vw,540px);background:#142f39}figcaption{font-size:clamp(12px,1.25vw,15px);margin-top:9px;line-height:1.4}output{font-variant-numeric:tabular-nums}#legend{color:#b7ced0;margin:.7em 0}.wall{color:#ffa7c1}.survey{color:#ffc16d}.fluid{color:#69c3bf}
+</style></head><body><main>
+<a href="./wreck-flow.html">Current settings and recorded flow</a>
+<h1>Yatush mesh comparison</h1>
+<fieldset aria-label="Shared section controls">
+<label>Height <input id="height" type="range" min="0" max="63" value="39" step="1"> <output id="heightValue"></output></label>
+<label>Region <select id="region"><option value="hull">Whole hull</option><option value="door">Cabin entrance</option></select></label>
+<label>Modelica stage <select id="stage"><option value="initial">Before snapping</option></select></label>
+<label><input type="checkbox" id="walls" checked> Survey outline</label>
+</fieldset>
+<div class="plots">
+<figure><h2>Modelica</h2><canvas id="section" aria-label="Modelica mesh section"></canvas><figcaption><output id="status" role="status">Loading mesh…</output></figcaption></figure>
+<figure><h2>OpenFOAM</h2><canvas id="reference" aria-label="OpenFOAM mesh at the same height and scale"></canvas><figcaption><output id="referenceStatus">Loading reference…</output></figcaption></figure>
+</div>
+<p id="legend"><span class="fluid">Teal · fluid cell edges</span> &nbsp; <span class="wall">Pink · snapped wall</span> &nbsp; <span class="survey">Gold · cleaned hull triangles</span></p>
+</main><script type="module" src="./wreck-mesh.mjs"></script></body></html>

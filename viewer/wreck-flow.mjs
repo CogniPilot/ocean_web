@@ -26,6 +26,10 @@ const sun=new T.DirectionalLight(0xffede1,2.2);
 sun.position.set(7,-4,12);scene.add(sun);
 const arrows=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({vertexColors:true}));
 scene.add(arrows);
+const sliceColors=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({
+  vertexColors:true,side:T.DoubleSide,transparent:true,opacity:.72,depthWrite:false,
+}));
+scene.add(sliceColors);
 const streamlines=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({
   vertexColors:true,transparent:true,opacity:.85,depthWrite:false,
 }));
@@ -67,13 +71,17 @@ function resetCamera(){
 }
 installOrbit(canvas,camera,offset,()=>distance,(x,y)=>{
   azimuth+=x*.006;elevation=T.MathUtils.clamp(elevation+y*.005,-1.45,1.45);
-},factor=>{distance=T.MathUtils.clamp(distance*factor,extent*.12,extent*12);},draw);
+},factor=>{distance=T.MathUtils.clamp(distance*factor,.15,extent*12);},draw);
 new ResizeObserver(()=>{
   const {clientWidth:w,clientHeight:h}=canvas;
   if(!w||!h)return;
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();draw();
 }).observe(canvas.parentElement);
 byId('reset').onclick=resetCamera;
+byId('focusSlice').onclick=()=>{
+  offset.copy(sliceOrientation().center).sub(target);
+  distance=Math.max(.5,Math.min(3,extent));draw();
+};
 byId('showGeometry').onchange=()=>{
   mesh.visible=byId('showGeometry').checked;
   seabed.visible=mesh.visible&&siteSelect.value!=='recording';draw();
@@ -103,8 +111,9 @@ function speedScale(){
 function updateLegends(){
   if(!record)return;
   const vorticity=mode.value==='vorticity';
-  byId('speedScale').hidden=!(streamlines.visible||(arrows.visible&&!vorticity));
-  byId('vorticityScale').hidden=!(arrows.visible&&vorticity);
+  const fieldVisible=arrows.visible||sliceColors.visible;
+  byId('speedScale').hidden=!(streamlines.visible||(fieldVisible&&!vorticity));
+  byId('vorticityScale').hidden=!(fieldVisible&&vorticity);
   byId('lowerScale').textContent=velocityMode.value==='delta'?'Δ 0 m/s':'0 m/s';
   byId('upperScale').textContent='≥ '+speedScale().toFixed(2)+' m/s';
 }
@@ -128,7 +137,7 @@ function sliceOrientation(){
   const rise=new T.Vector3(Math.sin(theta)*Math.cos(tilt),Math.cos(theta)*Math.cos(tilt),Math.sin(tilt));
   return {center,across,rise,normal:new T.Vector3().crossVectors(across,rise)};
 }
-function slicePoints({axes,coordinates,spacingM},orientation){
+function slicePoints({axes,coordinates,spacingM},orientation,limit,cellStride=1){
   const {center,across,rise}=orientation,u=[],v=[];
   const bounds=coordinates.map(a=>[a[0],a.at(-1)]);
   const corner=new T.Vector3(),world=new Float64Array(3);
@@ -137,7 +146,7 @@ function slicePoints({axes,coordinates,spacingM},orientation){
     u.push(corner.dot(across));v.push(corner.dot(rise));
   }
   const u0=Math.min(...u),u1=Math.max(...u),v0=Math.min(...v),v1=Math.max(...v);
-  const pitch=Math.max(spacingM,(u1-u0)/48,(v1-v0)/48),points=[];
+  const pitch=Math.max(cellStride*spacingM,(u1-u0)/limit,(v1-v0)/limit),points=[];
   for(let j=v0+pitch/2;j<=v1;j+=pitch)for(let i=u0+pitch/2;i<=u1;i+=pitch){
     corner.copy(center).addScaledVector(across,i).addScaledVector(rise,j);
     const isInside=axes.every((axis,index)=>{
@@ -146,7 +155,7 @@ function slicePoints({axes,coordinates,spacingM},orientation){
     });
     if(isInside)points.push(corner.clone());
   }
-  return points;
+  return {points,pitch};
 }
 function drawVectors(){
   if(!record)return;
@@ -156,10 +165,12 @@ function drawVectors(){
   const {axes,spacingM}=record;
   const maxSpeed=speedScale();
   const orientation=sliceOrientation();
+  const density=byId('arrowDensity').valueAsNumber;
   const maxVorticity=Math.max(.01,maxSpeed/(6*spacingM));
   byId('curlLower').textContent='CW −'+maxVorticity.toFixed(2)+' s⁻¹';
   byId('curlUpper').textContent='CCW +'+maxVorticity.toFixed(2)+' s⁻¹';
   arrows.visible=byId('showArrows').checked;
+  sliceColors.visible=slice&&byId('showSliceColors').checked;
   updateLegends();
   slicePlane.setFromNormalAndCoplanarPoint(orientation.normal.clone().negate(),orientation.center);
   mesh.material.clippingPlanes=slice?[slicePlane]:[];
@@ -174,12 +185,19 @@ function drawVectors(){
   byId('probe').textContent=inBounds&&displayVelocity(center,probe)?
     `${quantity} ${Math.hypot(...probe).toFixed(3)} m/s · E ${probe[0].toFixed(3)} · N ${probe[1].toFixed(3)} · Up ${probe[2].toFixed(3)} m/s`:
     'Slice center is outside the displayed field.';
-  if(!arrows.visible){drawCellGrid();draw();return;}
+  if(vortex&&inBounds){
+    const curl=sample.vorticity(center,normal);
+    byId('probe').textContent+=Number.isFinite(curl)?
+      ' · Normal vorticity '+curl.toFixed(3)+' s⁻¹':' · Vorticity unavailable at a wall or field edge';
+  }
+  if(!arrows.visible&&!sliceColors.visible){drawCellGrid();draw();return;}
   const hullTop=mesh.geometry.boundingBox?.max.z;
   const positions=[],colors=[],p=new T.Vector3(),v=new T.Vector3(),tip=new T.Vector3(),cross=new T.Vector3();
   const left=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3(0,0,1),east=new T.Vector3(1,0,0);
   const enu=new Float64Array(3),point=new Float64Array(3),color=new T.Color();
   const neutral=new T.Color(0x8ca0a2),clockwise=new T.Color(0x55afff),counterclockwise=new T.Color(0xff895d);
+  const tiles=[],tileColors=[];
+  const setCurlColor=curl=>color.copy(neutral).lerp(curl<0?clockwise:counterclockwise,Math.min(1,Math.abs(curl)/maxVorticity));
   const segment=(from,to)=>{
     positions.push(from.x,from.y,from.z,to.x,to.y,to.z);
     colors.push(color.r,color.g,color.b,color.r,color.g,color.b);
@@ -192,7 +210,7 @@ function drawVectors(){
     if(vortex){
       const curl=sample.vorticity(point,normal);
       if(!Number.isFinite(curl))return;
-      color.copy(neutral).lerp(curl<0?clockwise:counterclockwise,Math.min(1,Math.abs(curl)/maxVorticity));
+      setCurlColor(curl);
     }else colorAt(speed,maxSpeed,color);
     v.divideScalar(speed);
     const length=span*Math.min(1,Math.max(.12,speed/maxSpeed));
@@ -203,35 +221,64 @@ function drawVectors(){
     segment(p,tip);segment(tip,left);segment(tip,right);
   };
   const blocks=record.blocks??[record];
+  const cellCount=block=>block.coordinates.reduce((count,axis)=>count*axis.length,1);
+  const cells=blocks.reduce((sum,block)=>sum+cellCount(block),0);
+  const stride=Math.max(1,Math.ceil(Math.cbrt(cells/[180,600,2500,10000,40000][density])));
   for(const [index,block] of blocks.entries()){
     const children=blocks.slice(index+1);
     const visible=()=>!children.some(child=>pointInBlock(child,p));
     const {coordinates:[xs,ys,zs],axes,spacingM}=block;
     if(slice){
-      for(const position of slicePoints(block,orientation)){
-        p.copy(position);
-        if(visible())arrow(spacingM*.87);
+      if(sliceColors.visible){
+        const {points,pitch}=slicePoints(block,orientation,100);
+        for(const position of points){
+          p.copy(position);
+          if(!visible()||!displayVelocity(p.toArray(point),enu))continue;
+          if(vortex){
+            const curl=sample.vorticity(point,normal);
+            if(!Number.isFinite(curl))continue;
+            setCurlColor(curl);
+          }else colorAt(Math.hypot(...enu),maxSpeed,color);
+          for(const [u,v] of tileCorners){
+            tip.copy(p).addScaledVector(orientation.across,u*pitch).addScaledVector(orientation.rise,v*pitch);
+            tiles.push(tip.x,tip.y,tip.z);tileColors.push(color.r,color.g,color.b);
+          }
+        }
+      }
+      if(arrows.visible){
+        const {points,pitch}=slicePoints(block,orientation,100,stride);
+        for(const position of points){
+          p.copy(position);
+          if(visible())arrow(pitch*.87);
+        }
       }
     }else{
-      const stepX=Math.max(1,Math.ceil(xs.length/14)),stepY=Math.max(1,Math.ceil(ys.length/14));
       const top=siteSelect.value!=='recording'&&Number.isFinite(hullTop)?
         Math.max(0,zs.findLastIndex(z=>z<=hullTop+2*spacingM)):zs.length-1;
-      const count=Math.min(top+1,5);
-      const levels=Array.from({length:count},(_,i)=>Math.round(i*top/Math.max(1,count-1)));
-      for(const k of levels)for(let j=0;j<ys.length;j+=stepY)for(let i=0;i<xs.length;i+=stepX){
+      for(let k=0;k<=top;k+=stride)for(let j=0;j<ys.length;j+=stride)for(let i=0;i<xs.length;i+=stride){
         p.fromArray(worldPoint(axes,[xs[i],ys[j],zs[k]],point));
-        if(visible())arrow(Math.min(stepX,stepY)*spacingM*.87);
+        if(visible())arrow(stride*spacingM*.87);
       }
     }
   }
   const geometry=new T.BufferGeometry();
+  sliceColors.geometry.dispose();sliceColors.geometry=new T.BufferGeometry();
+  sliceColors.geometry.setAttribute('position',new T.Float32BufferAttribute(tiles,3));
+  sliceColors.geometry.setAttribute('color',new T.Float32BufferAttribute(tileColors,3));
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   arrows.geometry.dispose();arrows.geometry=geometry;drawCellGrid();draw();
 }
-mode.onchange=byId('showArrows').onchange=drawVectors;
+const tileCorners=[[-.48,-.48],[.48,-.48],[.48,.48],[-.48,-.48],[.48,.48],[-.48,.48]];
+mode.onchange=byId('showArrows').onchange=byId('showSliceColors').onchange=drawVectors;
+const densityInput=byId('arrowDensity');
+densityInput.oninput=()=>{
+  byId('arrowDensityValue').textContent=['Sparse','Low','Medium','High','Dense'][densityInput.valueAsNumber];
+  if(densityFrame===undefined)densityFrame=requestAnimationFrame(()=>{densityFrame=undefined;drawVectors();refreshParticles();});
+};
+byId('arrowDensityValue').textContent='Medium';
 velocityMode.onchange=()=>{drawStreamlines();drawVectors();};
-let sliceFrame;
+let sliceFrame,densityFrame;
 function updateSliceLabels(){
   for(const [i,input] of sliceInputs.entries())showValue(input,i<3?' m':i===3?'°T':'°',i<3?2:0);
 }
@@ -338,45 +385,58 @@ function gridLines({axes,faces},slice,drawLine){
   }
 }
 
-const particleCapacity=120,particlePositions=new Float32Array(particleCapacity*3);
+const pathBudgets=[32,72,144,224,320];
+const particleCapacity=pathBudgets.at(-1),particlePositions=new Float32Array(particleCapacity*3);
 const particleGeometry=new T.BufferGeometry();
 const particleVertices=new T.BufferAttribute(particlePositions,3).setUsage(T.DynamicDrawUsage);
 particleGeometry.setAttribute('position',particleVertices);
 const particles=new T.Points(particleGeometry,new T.PointsMaterial({color:0xaee9ff,size:.14,depthWrite:false}));
 particles.frustumCulled=false;particles.visible=false;scene.add(particles);
-let paths=[],traceStep=1,particleFrame;
+let paths=[],particleFrame;
 
 function simulatePaths(){
   paths=[];
   if(!record||(!byId('showParticles').checked&&!byId('showStreamlines').checked)||
      !(record.incidentSpeedMps>1e-5))return;
-  const {coordinates,axes,spacingM,incidentSpeedMps}=record;
+  const {coordinates,axes,incidentSpeedMps}=record;
   const lo=coordinates.map(a=>a[0]),hi=coordinates.map(a=>a.at(-1));
-  const span=hi.map((end,i)=>end-lo[i]),p=new Float64Array(3),v=new Float64Array(3);
+  const p=new Float64Array(3),v=new Float64Array(3),seed=new T.Vector3();
   const mid=new Float64Array(3),next=new Float64Array(3);
-  traceStep=spacingM*.17/incidentSpeedMps;
   const inView=point=>axes.every((axis,i)=>{
     const value=axis[0]*point[0]+axis[1]*point[1]+axis[2]*point[2];
     return value>=lo[i]&&value<=hi[i];
   });
   const spread=(i,f)=>(i*f)%1;
-  for(let i=1;i<=particleCapacity;i++){
-    worldPoint(axes,[lo[0]+span[0]*spread(i,.754877666),lo[1]+span[1]*spread(i,.569840291),
-      lo[2]+span[2]*spread(i,.43804631)],p);
-    const points=[],velocities=[];
-    // Sample the recorded velocities once to build the visible tracer paths.
-    const steps=spacingM<=.1?360:140;
-    for(let j=0;j<steps&&inView(p)&&sample(p,v);j++){
-      if(Math.hypot(v[0],v[1],v[2])<1e-5)break;
-      points.push(p[0],p[1],p[2]);
-      velocities.push(v[0],v[1],v[2]);
-      for(let axis=0;axis<3;axis++)mid[axis]=p[axis]+.5*v[axis]*traceStep;
-      if((sample.openSegment&&!sample.openSegment(p,mid))||!sample(mid,v))break;
-      for(let axis=0;axis<3;axis++)next[axis]=p[axis]+v[axis]*traceStep;
-      if(sample.openSegment&&!sample.openSegment(p,next))break;
-      p.set(next);
+  const blocks=record.blocks??[record];
+  const sizes=blocks.map(block=>block.coordinates.reduce((count,axis)=>count*axis.length,1));
+  const total=sizes.reduce((a,b)=>a+b,0),budget=pathBudgets[densityInput.valueAsNumber];
+  const fractions=[.754877666,.569840291,.43804631];
+  let cumulative=0;
+  for(const [index,block] of blocks.entries()){
+    cumulative+=sizes[index];
+    const target=Math.round(budget*cumulative/total);
+    const traceStep=block.spacingM*.17/incidentSpeedMps;
+    const children=blocks.slice(index+1);
+    for(let i=1,tries=4*(target-paths.length);i<=tries&&paths.length<target;i++){
+      const local=block.coordinates.map((axis,d)=>axis[Math.floor(spread(i,fractions[d])*axis.length)]);
+      worldPoint(block.axes,local,p);
+      seed.fromArray(p);
+      if(children.some(child=>pointInBlock(child,seed)))continue;
+      const points=[],velocities=[];
+      // Sample the recorded velocities once to build the visible tracer paths.
+      const steps=block.spacingM<=.1?360:140;
+      for(let j=0;j<steps&&inView(p)&&sample(p,v);j++){
+        if(Math.hypot(v[0],v[1],v[2])<1e-5)break;
+        points.push(p[0],p[1],p[2]);
+        velocities.push(v[0],v[1],v[2]);
+        for(let axis=0;axis<3;axis++)mid[axis]=p[axis]+.5*v[axis]*traceStep;
+        if((sample.openSegment&&!sample.openSegment(p,mid))||!sample(mid,v))break;
+        for(let axis=0;axis<3;axis++)next[axis]=p[axis]+v[axis]*traceStep;
+        if(sample.openSegment&&!sample.openSegment(p,next))break;
+        p.set(next);
+      }
+      if(points.length>=9)paths.push({points:Float32Array.from(points),velocities:Float32Array.from(velocities),traceStep});
     }
-    if(points.length>=9)paths.push({points:Float32Array.from(points),velocities:Float32Array.from(velocities)});
   }
 }
 
@@ -406,7 +466,7 @@ function drawStreamlines(){
 function animateParticles(at){
   particleFrame=undefined;
   if(!paths.length||!byId('showParticles').checked||document.hidden){particles.visible=false;draw();return;}
-  for(const [i,{points:path}] of paths.entries()){
+  for(const [i,{points:path,traceStep}] of paths.entries()){
     const cycle=path.length/3-1;
     const time=(at*.012/traceStep+i*19.13)%cycle,step=Math.floor(time),blend=time-step;
     for(let axis=0;axis<3;axis++){
@@ -543,7 +603,7 @@ async function showSelection({refreshCurrent=false}={}){
   updateTrialControls();
   if(siteSelect.value==='recording'){
     if(offline)offline();
-    else{controls.hidden=true;arrows.visible=mesh.visible=seabed.visible=false;record=undefined;refreshParticles();
+    else{controls.hidden=true;arrows.visible=mesh.visible=seabed.visible=sliceColors.visible=cellGrid.visible=false;record=undefined;refreshParticles();
       setStatus('Choose the three files from an offline CFD recording.');}
     return;
   }
@@ -624,8 +684,10 @@ function updateTrialControls(){
   pick.hidden=siteSelect.value==='recording';
   passageStatus.hidden=true;
   toggleTrial.hidden=!trialShowing&&!currentTrial();
+  byId('inspectPassage').hidden=!currentTrial()?.levels.some(grid=>grid.name==='passage');
   toggleTrial.textContent=trialShowing?'Show simulator current':'Show recorded CFD';
 }
+byId('inspectPassage').onclick=()=>showWreckTrial(currentTrial(),'passage').catch(error=>setStatus(error.message,true));
 pick.onclick=async()=>{
   const site=wreckSites.find(site=>site.id===siteSelect.value);
   const token=request;
@@ -707,8 +769,10 @@ async function showWreckTrial(result,level=result.levels.length>1?'composite':re
   if(composite&&!trialShowing)byId('showGrid').checked=true;
   const waterLabel=seawater?` · ν ${seawater.kinematicViscosityM2S.toExponential(3)} m²/s`:'';
   const gridLabel=composite?'Nested grids':spacingM+' m cells';
+  const mean=Number.isFinite(data.startOfAverageS)&&Number.isFinite(data.endOfAverageS)
+    ?' · Mean over '+data.startOfAverageS.toFixed(1)+'–'+data.endOfAverageS.toFixed(1)+' s':'';
   showField(view,composite?combinedSampler(layers):field,geometry,seabedMesh(view.coordinates,axes),
-    `Recorded CFD · ${gridLabel} · ${incidentSpeedMps.toFixed(3)} m/s toward ${bearingTrueDeg.toFixed(1)}°T${waterLabel}`);
+    `Recorded CFD · ${gridLabel} · ${incidentSpeedMps.toFixed(3)} m/s toward ${bearingTrueDeg.toFixed(1)}°T${mean}${waterLabel}`);
   trialShowing=true;updateTrialControls();
   exportDelta.hidden=false;
   const options=[...result.levels].reverse().map(grid=>new Option(grid.label,grid.name));
@@ -718,6 +782,7 @@ async function showWreckTrial(result,level=result.levels.length>1?'composite':re
   byId('levelControl').hidden=result.levels.length<2;
   if(level==='passage'){
     mode.value='vorticity';
+    distance=Math.max(.5,extent*.85);
     drawVectors();
   }
   setStatus(site.name+' · Recorded CFD');
@@ -775,6 +840,10 @@ async function loadTrials(){
     if(!response.ok)throw Error('Could not load recorded CFD index.');
     trials=await response.json();
     updateTrialControls();
+    const passage=new URLSearchParams(location.search).get('passage');
+    if(passage&&passage===siteSelect.value&&trials[passage]?.levels.some(grid=>grid.name==='passage')){
+      await showWreckTrial(trials[passage],'passage');
+    }
   }catch(error){setStatus(error.message,true);}
 }
 void showSelection();
@@ -788,13 +857,10 @@ let followedSolve,solverPoll;
 function showSolveProgress(job){
   clearTimeout(solverPoll);
   const running=job.phase==='running';
-  recomputeCurrent.disabled=running;
-  currentInputs.forEach(input=>{input.disabled=running;});
+  recomputeCurrent.disabled=false;
+  recomputeCurrent.textContent=running?'Queue harbor current':'Recompute harbor current';
   currentProgress.hidden=!running;
   if(running){
-    const [speed,bearing]=currentInputs;
-    speed.value=job.speed;bearing.value=job.bearing;
-    showValue(speed,' m/s',2);showValue(bearing,'°T',0);
     followedSolve=job.id;
     if(job.sweeps){
       currentProgress.max=job.sweepLimit;
@@ -804,6 +870,8 @@ function showSolveProgress(job){
       currentProgress.removeAttribute('value');
       currentSolveStatus.textContent='Preparing the local harbor solve…';
     }
+    currentSolveStatus.textContent+=' · Solving '+job.speed+' m/s toward '+job.bearing+'°T';
+    if(job.next)currentSolveStatus.textContent+=' · Queued '+job.next.speed+' m/s toward '+job.next.bearing+'°T';
     solverPoll=setTimeout(checkLocalSolver,1000);
     return;
   }
@@ -812,13 +880,13 @@ function showSolveProgress(job){
     currentSolveStatus.textContent=job.error;
   }else if(job.phase==='complete'){
     currentSolveStatus.textContent=job.reused?'Saved current loaded.':'Simulator current updated.';
-    if(followedSolve===job.id){
+    if(followedSolve){
       followedSolve=undefined;
       if(siteSelect.value==='recording')siteSelect.value=wreckSites[0].id;
       void showSelection({refreshCurrent:true});
     }
   }else{
-    currentSolveStatus.textContent='Recompute the simulator field with the local harbor solver.';
+    currentSolveStatus.textContent='Recomputes the harbor grid. The fine passage is a saved recording.';
   }
 }
 
@@ -847,7 +915,7 @@ recomputeCurrent.onclick=async()=>{
     const response=await fetch(solveURL,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({speed,bearing})});
     const job=await response.json();
-    if(!response.ok&&response.status!==409)throw Error(job.error);
+    if(!response.ok)throw Error(job.error??'The solver is busy. Try again when the current solve finishes.');
     followedSolve=job.id;
     showSolveProgress(job);
   }catch(error){

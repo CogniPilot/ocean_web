@@ -35,8 +35,10 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <aside>
 <label>Wreck <select id="site"></select></label>
 <button id="toggleTrial" type="button" hidden>Show recorded CFD</button>
-<details>
-<summary>Current settings</summary>
+<button id="inspectPassage" type="button" hidden>Inspect recorded passage</button>
+<a href="./wreck-mesh.html?region=door">Inspect the new Yatush mesh</a>
+<details open>
+<summary>Harbor current settings</summary>
 <fieldset class="sliders">
 <label>Speed <output id="currentSpeedValue"></output><input id="currentSpeed" type="range" min="0" max="3.5" step="0.01" value="0.22"></label>
 <label>True bearing <output id="currentBearingValue"></output><input id="currentBearing" type="range" min="0" max="359" step="1" value="80"></label>
@@ -65,6 +67,8 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <label>Azimuth <output id="sliceAzimuthValue"></output><input id="sliceAzimuth" type="range" min="0" max="359" step="1" value="0"></label>
 <label>Elevation <output id="sliceTiltValue"></output><input id="sliceTilt" type="range" min="-90" max="90" step="1" value="0"></label>
 <button id="pickPassage" type="button" hidden>Pick slice center</button>
+<button id="focusSlice" type="button">Zoom to slice center</button>
+<label><span><input id="showSliceColors" type="checkbox" checked> Color slice samples</span></label>
 <output id="passageStatus" hidden></output>
 <output id="probe"></output>
 </fieldset>
@@ -73,6 +77,7 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <label id="gridControl" hidden><span><input id="showGrid" type="checkbox"> CFD cell grid</span></label>
 <output id="gridLegend" hidden></output>
 <label><span><input id="showArrows" type="checkbox" checked> Velocity arrows</span></label>
+<label>Flow display density <output id="arrowDensityValue"></output><input id="arrowDensity" type="range" min="0" max="4" step="1" value="2"></label>
 <label><span><input id="showStreamlines" type="checkbox"> Total-flow streamlines</span></label>
 <label><span><input id="showParticles" type="checkbox" checked> Flow particles · 12× playback</span></label>
 <div id="speedScale" aria-label="Velocity magnitude color scale">
@@ -84,7 +89,7 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <div class="scale"><span id="curlLower"></span><span id="curlUpper"></span></div>
 </div>
 <button id="reset" type="button">Reset camera</button>
-<p>Drag to orbit. Scroll or pinch to zoom.</p>
+<p>Drag to orbit. Scroll or pinch to zoom. Right-drag to pan.</p>
 </fieldset>
 </aside>
 </main>

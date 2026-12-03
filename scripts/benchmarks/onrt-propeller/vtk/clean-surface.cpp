@@ -8,6 +8,7 @@
 #include <vtkSTLReader.h>
 #include <vtkSTLWriter.h>
 #include <vtkStaticCellLocator.h>
+#include <vtkWindowedSincPolyDataFilter.h>
 
 #include <algorithm>
 #include <atomic>
@@ -80,7 +81,12 @@ int main(int argc, char **argv) {
                             vtkIdType face;
                             int subId;
                             locator->FindClosestPoint(point,nearest,cell,face,subId,squared);
-                            distance[(static_cast<size_t>(k)*size[1]+j)*size[0]+i]=static_cast<float>(std::sqrt(squared)-radius);
+                            const double signedDistance = std::sqrt(squared) - radius;
+                            // Avoid nearly coincident vertices when the isosurface grazes a
+                            // voxel corner. Preserve its sign and bound the perturbation.
+                            const double regularized = std::copysign(
+                                std::max(std::abs(signedDistance), pitch * 0.025), signedDistance);
+                            distance[(static_cast<size_t>(k)*size[1]+j)*size[0]+i]=static_cast<float>(regularized);
                         }
                     }
                 });
@@ -92,12 +98,23 @@ int main(int argc, char **argv) {
         envelope->SetValue(0,0);
         envelope->ComputeNormalsOff();
         envelope->ComputeScalarsOff();
+        // A wall envelope can enclose isolated air pockets. The exterior water
+        // and every passage open to it share the outer connected surface.
+        vtkNew<vtkPolyDataConnectivityFilter> wetSurface;
+        wetSurface->SetInputConnection(envelope->GetOutputPort());
+        wetSurface->SetExtractionModeToLargestRegion();
         vtkNew<vtkCleanPolyData> cleaned;
-        cleaned->SetInputConnection(envelope->GetOutputPort());
+        cleaned->SetInputConnection(wetSurface->GetOutputPort());
         cleaned->ConvertPolysToLinesOff();
         cleaned->ConvertLinesToPointsOff();
         cleaned->Update();
-        auto *wall=cleaned->GetOutput();
+        vtkNew<vtkWindowedSincPolyDataFilter> smooth;
+        smooth->SetInputConnection(cleaned->GetOutputPort());
+        smooth->SetNumberOfIterations(12);
+        smooth->SetPassBand(0.12);
+        smooth->NormalizeCoordinatesOn();
+        smooth->Update();
+        auto *wall=smooth->GetOutput();
         if (!wall->GetNumberOfPolys()) throw std::runtime_error("No wall surface could be reconstructed");
         vtkNew<vtkSTLWriter> writer;
         writer->SetInputData(wall);

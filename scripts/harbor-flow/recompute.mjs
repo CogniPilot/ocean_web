@@ -46,6 +46,7 @@ export function localHarborSolver(siteRoot,environment){
         active.phase='failed';
         active.error=failure??'The local harbor solver stopped before publishing a field.';
       }
+      if(active.next)start(active.next.speed,active.next.bearing);
     });
   }
 
@@ -64,8 +65,6 @@ export function localHarborSolver(siteRoot,environment){
         json(response,403,{error:'Start the solve from the local Ocean Web page.'});
       }else if(request.headers['content-type']?.split(';')[0].trim()!=='application/json'){
         json(response,415,{error:'Expected a JSON request.'});
-      }else if(job.phase==='running'){
-        json(response,409,job);
       }else{
         let settings;
         try{
@@ -88,7 +87,9 @@ export function localHarborSolver(siteRoot,environment){
            !Number.isFinite(bearing)||bearing<0||bearing>=360){
           json(response,400,{error:'Use 0–3.5 m/s and a true bearing from 0° to 359°.'});
         }else if(job.phase==='running'){
-          json(response,409,job);
+          // Keep one pending inlet condition while the active field is being solved.
+          job.next=(job.speed===speed&&job.bearing===bearing)?undefined:{speed,bearing};
+          json(response,202,job);
         }else{
           start(speed,bearing);
           json(response,202,job);
