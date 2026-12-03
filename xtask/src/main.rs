@@ -1,5 +1,6 @@
 mod benchmark;
 mod browser;
+mod harbor;
 mod package;
 mod profile;
 mod propeller;
@@ -43,6 +44,11 @@ fn run_task() -> io::Result<()> {
             benchmark::prepare(Path::new(root), Path::new(output), scenarios)
         }
         ["build-propeller-lattice", output] => benchmark::lattice(Path::new(output)),
+        ["harbor-mesh", args @ ..] if args.len() <= 1 => harbor::mesh(Path::new(
+            args.first()
+                .copied()
+                .unwrap_or("build/harbor-flow/grid.json"),
+        )),
         ["compare-propeller-loads", efd, foam, lattice, flags @ ..]
             if flags.is_empty() || flags == &["--json"] =>
         {
@@ -67,6 +73,7 @@ fn run_task() -> io::Result<()> {
                  cargo xtask profile-physics [SITE] [ROLE] [OUT] [TICKS] [FLAGS...]\n\
                  cargo xtask prepare-physics-benchmarks SOURCE OUT [ROLE...]\n\
                  cargo xtask build-propeller-lattice OUT\n\
+                 cargo xtask harbor-mesh [OUT]\n\
                  cargo xtask compare-propeller-loads EFD FOAM LATTICE [--json]\n\
                  cargo xtask prepare-transient-propeller STEADY OUT [--gpu]"
             );
