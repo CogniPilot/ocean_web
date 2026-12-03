@@ -12,6 +12,7 @@ mod profile;
 mod propeller;
 mod repository;
 mod upscaler;
+mod wreck_surface;
 
 use std::env;
 use std::fs;
@@ -35,6 +36,18 @@ fn run_task() -> io::Result<()> {
     let words: Vec<_> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["check-no-scripts"] => repository::check_no_scripts(),
+        [
+            "clean-wreck-surface",
+            source,
+            output,
+            spacing,
+            half_thickness,
+        ] => wreck_surface::clean(
+            Path::new(source),
+            Path::new(output),
+            spacing,
+            half_thickness,
+        ),
         ["prepare-iihr-5512", data] => iihr::prepare(Path::new(data)),
         ["prepare-onrt-cad", hull, propeller, output] => {
             onrt_cad::prepare(Path::new(hull), Path::new(propeller), Path::new(output))
@@ -46,7 +59,8 @@ fn run_task() -> io::Result<()> {
             onrt_vtk::check_wake(Path::new(case), Path::new(lattice))
         }
         ["train-neural-upscaler", flags @ ..] => upscaler::train(flags),
-        ["serve", args @ ..] if args.len() <= 2 => serve(args),
+        ["serve", args @ .., "--harbor"] if args.len() <= 2 => serve(args, true),
+        ["serve", args @ ..] if args.len() <= 2 => serve(args, false),
         ["package-pages"] => package::pages("build/pages".as_ref(), false, false),
         ["package-pages", "--world"] => package::pages("build/pages".as_ref(), true, false),
         ["package-pages", out] => package::pages(out.as_ref(), false, false),
@@ -110,12 +124,13 @@ fn run_task() -> io::Result<()> {
         [] | ["help" | "--help" | "-h"] => {
             println!(
                 "cargo xtask check-no-scripts\n\
+                 cargo xtask clean-wreck-surface SURFACE.json OUT SPACING HALF_THICKNESS\n\
                  cargo xtask prepare-iihr-5512 DATA\n\
                  cargo xtask prepare-onrt-cad HULL.igs PROPELLER.igs OUT\n\
                  cargo xtask export-foam-mesh CASE OUT\n\
                  cargo xtask check-propeller-wake CASE LATTICE\n\
                  cargo xtask train-neural-upscaler [--steps N] [--output FILE]\n\
-                 cargo xtask serve [DIR] [PORT]\n\
+                 cargo xtask serve [DIR] [PORT] [--harbor]\n\
                  cargo xtask package-pages [DIR] [--world]\n\
                  cargo xtask package-portable [ARCHIVE] [SITE]\n\
                  cargo xtask rebuild-browser\n\
@@ -144,7 +159,7 @@ fn run_task() -> io::Result<()> {
     }
 }
 
-fn serve(args: &[&str]) -> io::Result<()> {
+fn serve(args: &[&str], harbor: bool) -> io::Result<()> {
     let directory = args
         .first()
         .map(|path| (*path).into())
@@ -161,10 +176,28 @@ fn serve(args: &[&str]) -> io::Result<()> {
         .map(|port| (*port).into())
         .or_else(|| env::var_os("PORT").filter(|port| !port.is_empty()))
         .unwrap_or_else(|| "8074".into());
-    run(Command::new("node")
-        .arg("scripts/serve-viewer.mjs")
-        .arg(directory)
-        .arg(port))
+    let mut server = node("scripts/serve-viewer.mjs");
+    server.arg(directory).arg(port);
+    if harbor {
+        for (name, path) in [
+            ("OCEAN_HARBOR_GRID", "build/harbor-flow/grid.json"),
+            (
+                "OCEAN_HARBOR_FMU",
+                "build/harbor-flow/HarborCurrentSolver.fmu",
+            ),
+        ] {
+            let path = env::var_os(name).unwrap_or_else(|| path.into());
+            let resolved = Path::new(&path).canonicalize().map_err(|error| {
+                io::Error::other(format!(
+                    "Set {name} to an existing file. {}: {error}",
+                    Path::new(&path).display()
+                ))
+            })?;
+            server.env(name, resolved);
+        }
+        server.env("OCEAN_HARBOR_XTASK", env::current_exe()?);
+    }
+    run(&mut server)
 }
 
 fn run(command: &mut Command) -> io::Result<()> {

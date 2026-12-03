@@ -201,6 +201,10 @@ fn helper() -> io::Result<PathBuf> {
     if let Some(path) = env::var_os("ONRT_VTK") {
         return Ok(path.into());
     }
+    tool("onrt-vtk")
+}
+
+pub(crate) fn tool(name: &str) -> io::Result<PathBuf> {
     let cmake = env::var_os("CMAKE").unwrap_or_else(|| "cmake".into());
     fs::create_dir_all(BUILD)?;
     let lock = File::options()
@@ -220,7 +224,7 @@ fn helper() -> io::Result<PathBuf> {
         .args(["--build", BUILD, "--config", "Release"])
         .stdout(Stdio::from(io::stderr())))?;
     Path::new(BUILD)
-        .join(format!("onrt-vtk{}", env::consts::EXE_SUFFIX))
+        .join(format!("{name}{}", env::consts::EXE_SUFFIX))
         .canonicalize()
 }
 

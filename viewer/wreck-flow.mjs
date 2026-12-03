@@ -27,7 +27,7 @@ sun.position.set(7,-4,12);scene.add(sun);
 const arrows=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({vertexColors:true}));
 scene.add(arrows);
 const streamlines=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({
-  color:0xc9ffff,transparent:true,opacity:.62,depthWrite:false,
+  vertexColors:true,transparent:true,opacity:.85,depthWrite:false,
 }));
 const cellGrid=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({
   vertexColors:true,transparent:true,opacity:.35,depthWrite:false,
@@ -97,6 +97,17 @@ function colorAt(speed,max,color){
   const position=T.MathUtils.clamp(speed/max,0,1)*3,i=Math.min(2,Math.floor(position));
   return color.copy(palette[i]).lerp(palette[i+1],position-i);
 }
+function speedScale(){
+  return 1.5*Math.max(.01,record.incidentSpeedMps??1);
+}
+function updateLegends(){
+  if(!record)return;
+  const vorticity=mode.value==='vorticity';
+  byId('speedScale').hidden=!(streamlines.visible||(arrows.visible&&!vorticity));
+  byId('vorticityScale').hidden=!(arrows.visible&&vorticity);
+  byId('lowerScale').textContent=velocityMode.value==='delta'?'Δ 0 m/s':'0 m/s';
+  byId('upperScale').textContent='≥ '+speedScale().toFixed(2)+' m/s';
+}
 function incidentVector(speed,bearing){
   const angle=T.MathUtils.degToRad(bearing);
   return [speed*Math.sin(angle),speed*Math.cos(angle),0];
@@ -142,13 +153,14 @@ function drawVectors(){
   const slice=mode.value!=='volume';
   const vortex=mode.value==='vorticity';
   byId('sliceControl').hidden=!slice;
-  const {axes,spacingM,incidentSpeedMps}=record;
-  const maxSpeed=1.5*Math.max(.01,incidentSpeedMps??1);
+  const {axes,spacingM}=record;
+  const maxSpeed=speedScale();
   const orientation=sliceOrientation();
   const maxVorticity=Math.max(.01,maxSpeed/(6*spacingM));
-  byId('lowerScale').textContent=vortex?'CW −'+maxVorticity.toFixed(2)+' s⁻¹':'0 m/s';
-  byId('upperScale').textContent=vortex?'CCW +'+maxVorticity.toFixed(2)+' s⁻¹':'≥ '+maxSpeed.toFixed(2)+' m/s';
-  byId('legend').style.background=vortex?'linear-gradient(90deg,#55afff,#8ca0a2,#ff895d)':'';
+  byId('curlLower').textContent='CW −'+maxVorticity.toFixed(2)+' s⁻¹';
+  byId('curlUpper').textContent='CCW +'+maxVorticity.toFixed(2)+' s⁻¹';
+  arrows.visible=byId('showArrows').checked;
+  updateLegends();
   slicePlane.setFromNormalAndCoplanarPoint(orientation.normal.clone().negate(),orientation.center);
   mesh.material.clippingPlanes=slice?[slicePlane]:[];
   streamlines.material.clippingPlanes=slice?[slicePlane]:[];
@@ -162,6 +174,7 @@ function drawVectors(){
   byId('probe').textContent=inBounds&&displayVelocity(center,probe)?
     `${quantity} ${Math.hypot(...probe).toFixed(3)} m/s · E ${probe[0].toFixed(3)} · N ${probe[1].toFixed(3)} · Up ${probe[2].toFixed(3)} m/s`:
     'Slice center is outside the displayed field.';
+  if(!arrows.visible){drawCellGrid();draw();return;}
   const hullTop=mesh.geometry.boundingBox?.max.z;
   const positions=[],colors=[],p=new T.Vector3(),v=new T.Vector3(),tip=new T.Vector3(),cross=new T.Vector3();
   const left=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3(0,0,1),east=new T.Vector3(1,0,0);
@@ -216,7 +229,8 @@ function drawVectors(){
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   arrows.geometry.dispose();arrows.geometry=geometry;drawCellGrid();draw();
 }
-mode.onchange=velocityMode.onchange=drawVectors;
+mode.onchange=byId('showArrows').onchange=drawVectors;
+velocityMode.onchange=()=>{drawStreamlines();drawVectors();};
 let sliceFrame;
 function updateSliceLabels(){
   for(const [i,input] of sliceInputs.entries())showValue(input,i<3?' m':i===3?'°T':'°',i<3?2:0);
@@ -349,19 +363,20 @@ function simulatePaths(){
   for(let i=1;i<=particleCapacity;i++){
     worldPoint(axes,[lo[0]+span[0]*spread(i,.754877666),lo[1]+span[1]*spread(i,.569840291),
       lo[2]+span[2]*spread(i,.43804631)],p);
-    const points=[];
+    const points=[],velocities=[];
     // Sample the recorded velocities once to build the visible tracer paths.
     const steps=spacingM<=.1?360:140;
     for(let j=0;j<steps&&inView(p)&&sample(p,v);j++){
       if(Math.hypot(v[0],v[1],v[2])<1e-5)break;
       points.push(p[0],p[1],p[2]);
+      velocities.push(v[0],v[1],v[2]);
       for(let axis=0;axis<3;axis++)mid[axis]=p[axis]+.5*v[axis]*traceStep;
       if((sample.openSegment&&!sample.openSegment(p,mid))||!sample(mid,v))break;
       for(let axis=0;axis<3;axis++)next[axis]=p[axis]+v[axis]*traceStep;
       if(sample.openSegment&&!sample.openSegment(p,next))break;
       p.set(next);
     }
-    if(points.length>=9)paths.push(Float32Array.from(points));
+    if(points.length>=9)paths.push({points:Float32Array.from(points),velocities:Float32Array.from(velocities)});
   }
 }
 
@@ -369,18 +384,29 @@ function drawStreamlines(){
   streamlines.visible=byId('showStreamlines').checked&&paths.length>0;
   streamlines.geometry.dispose();
   streamlines.geometry=new T.BufferGeometry();
+  updateLegends();
   if(!streamlines.visible)return;
-  const lines=[];
-  for(const path of paths)for(let i=3;i<path.length;i+=3){
-    for(let k=i-3;k<i+3;k++)lines.push(path[k]);
+  const lines=[],colors=[],color=new T.Color(),max=speedScale();
+  const [east,north,up]=velocityMode.value==='delta'?record.incident:[0,0,0];
+  for(const {points,velocities} of paths){
+    for(let i=0;i<points.length;i+=3){
+      const speed=Math.hypot(velocities[i]-east,velocities[i+1]-north,velocities[i+2]-up);
+      colorAt(speed,max,color);
+      const repeats=i===0||i===points.length-3?1:2;
+      for(let j=0;j<repeats;j++){
+        lines.push(points[i],points[i+1],points[i+2]);
+        colors.push(color.r,color.g,color.b);
+      }
+    }
   }
   streamlines.geometry.setAttribute('position',new T.Float32BufferAttribute(lines,3));
+  streamlines.geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
 }
 
 function animateParticles(at){
   particleFrame=undefined;
   if(!paths.length||!byId('showParticles').checked||document.hidden){particles.visible=false;draw();return;}
-  for(const [i,path] of paths.entries()){
+  for(const [i,{points:path}] of paths.entries()){
     const cycle=path.length/3-1;
     const time=(at*.012/traceStep+i*19.13)%cycle,step=Math.floor(time),blend=time-step;
     for(let axis=0;axis<3;axis++){
@@ -509,7 +535,7 @@ function seabedMesh(coordinates,axes=worldAxes){
   return geometry;
 }
 
-async function showSelection(){
+async function showSelection({refreshCurrent=false}={}){
   const token=++request;
   trialShowing=false;
   exportDelta.hidden=true;
@@ -524,7 +550,7 @@ async function showSelection(){
   const site=wreckSites.find(value=>value.id===siteSelect.value);
   setStatus('Loading '+site.name+' current…');
   try{
-    const [field,geometry]=await Promise.all([loadHarborCurrent(),wreckMesh(site)]);
+    const [field,geometry]=await Promise.all([loadHarborCurrent({refresh:refreshCurrent}),wreckMesh(site)]);
     if(token!==request){geometry.dispose();return;}
     const xSpan=site.halfLength+9,ySpan=site.halfBeam+12;
     const bottom=bed.height(site.east,site.north);
@@ -536,7 +562,6 @@ async function showSelection(){
     const spacingM=Math.min(...coordinates.flatMap(axis=>axis.slice(1).map((value,i)=>value-axis[i])));
     const [east,north,up]=field.incident,speed=Math.hypot(east,north,up);
     const bearing=(Math.atan2(east,north)*180/Math.PI+360)%360;
-    arrows.visible=true;
     const incident=speed?' · '+speed.toFixed(3)+' m/s toward '+bearing.toFixed(1)+'°T':' · Calm';
     const description=(field.key?'Precomputed harbor field':'Calm water')+incident+
       (field.key?' · '+coordinates.map(axis=>axis.length).join(' × ')+' cells shown':'');
@@ -580,7 +605,6 @@ byId('recording').onchange=async event=>{
     const inlet=Number.isFinite(incidentSpeedMps)&&Number.isFinite(bearingTrueDeg)?
       ' · '+incidentSpeedMps.toFixed(2)+' m/s toward '+bearingTrueDeg.toFixed(0)+'°T':'';
     offline=()=>{
-      arrows.visible=true;
       showField(latticeView(next),field,bytes?stlGeometry(bytes):null,null,
         'Offline CFD · '+d.join(' × ')+' cells · '+dx+' m spacing'+inlet);
       setStatus((next.geometry??'Recording')+' · Converged');
@@ -755,3 +779,81 @@ async function loadTrials(){
 }
 void showSelection();
 void loadTrials();
+
+const solveURL=new URL('./api/wreck-current',import.meta.url);
+const recomputeCurrent=byId('recomputeCurrent'),currentProgress=byId('currentProgress');
+const currentSolveStatus=byId('currentSolveStatus');
+let followedSolve,solverPoll;
+
+function showSolveProgress(job){
+  clearTimeout(solverPoll);
+  const running=job.phase==='running';
+  recomputeCurrent.disabled=running;
+  currentInputs.forEach(input=>{input.disabled=running;});
+  currentProgress.hidden=!running;
+  if(running){
+    const [speed,bearing]=currentInputs;
+    speed.value=job.speed;bearing.value=job.bearing;
+    showValue(speed,' m/s',2);showValue(bearing,'°T',0);
+    followedSolve=job.id;
+    if(job.sweeps){
+      currentProgress.max=job.sweepLimit;
+      currentProgress.value=job.sweeps;
+      currentSolveStatus.textContent=`${job.sweeps} sweeps · ${job.elapsed.toFixed(0)} s · change ${job.relativeUpdate.toExponential(2)}`;
+    }else{
+      currentProgress.removeAttribute('value');
+      currentSolveStatus.textContent='Preparing the local harbor solve…';
+    }
+    solverPoll=setTimeout(checkLocalSolver,1000);
+    return;
+  }
+  if(job.phase==='failed'){
+    followedSolve=undefined;
+    currentSolveStatus.textContent=job.error;
+  }else if(job.phase==='complete'){
+    currentSolveStatus.textContent=job.reused?'Saved current loaded.':'Simulator current updated.';
+    if(followedSolve===job.id){
+      followedSolve=undefined;
+      if(siteSelect.value==='recording')siteSelect.value=wreckSites[0].id;
+      void showSelection({refreshCurrent:true});
+    }
+  }else{
+    currentSolveStatus.textContent='Recompute the simulator field with the local harbor solver.';
+  }
+}
+
+async function checkLocalSolver(){
+  try{
+    const response=await fetch(solveURL,{cache:'no-store'});
+    if(!response.ok)throw Error('Solver unavailable');
+    const job=await response.json();
+    recomputeCurrent.hidden=false;
+    showSolveProgress(job);
+  }catch{
+    if(followedSolve){
+      currentSolveStatus.textContent='Waiting for the local solver…';
+      solverPoll=setTimeout(checkLocalSolver,2000);
+    }else{
+      recomputeCurrent.hidden=true;
+      currentSolveStatus.textContent='Recomputation is available when the local harbor solver is enabled.';
+    }
+  }
+}
+
+recomputeCurrent.onclick=async()=>{
+  recomputeCurrent.disabled=true;
+  try{
+    const [speed,bearing]=currentInputs.map(input=>input.valueAsNumber);
+    const response=await fetch(solveURL,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({speed,bearing})});
+    const job=await response.json();
+    if(!response.ok&&response.status!==409)throw Error(job.error);
+    followedSolve=job.id;
+    showSolveProgress(job);
+  }catch(error){
+    recomputeCurrent.disabled=false;
+    currentSolveStatus.textContent=error.message;
+  }
+};
+if(['127.0.0.1','localhost'].includes(location.hostname))void checkLocalSolver();
+else currentSolveStatus.textContent='Recomputation is available when the local harbor solver is enabled.';

@@ -22,6 +22,7 @@ canvas[data-picking=true]{cursor:crosshair}
 summary{cursor:pointer}
 p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#ffa98d}
 #legend{height:8px;border-radius:3px;background:linear-gradient(90deg,#2055a9,#20ddd0,#ffde67,#ef5b4d)}
+#curlLegend{height:8px;border-radius:3px;background:linear-gradient(90deg,#55afff,#8ca0a2,#ff895d)}
 .scale{display:flex;justify-content:space-between;gap:5px;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 @media(max-width:720px){main{height:auto;min-height:100dvh;grid-template-columns:1fr;grid-template-rows:auto minmax(52dvh,1fr) auto}aside{padding:12px;overflow:visible}}
@@ -39,7 +40,9 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <fieldset class="sliders">
 <label>Speed <output id="currentSpeedValue"></output><input id="currentSpeed" type="range" min="0" max="3.5" step="0.01" value="0.22"></label>
 <label>True bearing <output id="currentBearingValue"></output><input id="currentBearing" type="range" min="0" max="359" step="1" value="80"></label>
-<p>Inputs for a new solve. This preview displays recorded fields.</p>
+<button id="recomputeCurrent" type="button" hidden>Recompute simulator current</button>
+<progress id="currentProgress" aria-label="Harbor solver sweeps" hidden></progress>
+<output id="currentSolveStatus" role="status">Checking for a local solver…</output>
 </fieldset>
 </details>
 <details>
@@ -69,10 +72,17 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <label id="wireControl" hidden><span><input id="showWire" type="checkbox"> Survey wireframe</span></label>
 <label id="gridControl" hidden><span><input id="showGrid" type="checkbox"> CFD cell grid</span></label>
 <output id="gridLegend" hidden></output>
+<label><span><input id="showArrows" type="checkbox" checked> Velocity arrows</span></label>
 <label><span><input id="showStreamlines" type="checkbox"> Total-flow streamlines</span></label>
 <label><span><input id="showParticles" type="checkbox" checked> Flow particles · 12× playback</span></label>
-<div id="legend" aria-label="Velocity magnitude color scale"></div>
+<div id="speedScale" aria-label="Velocity magnitude color scale">
+<div id="legend"></div>
 <div class="scale"><span id="lowerScale">0 m/s</span><span id="upperScale"></span></div>
+</div>
+<div id="vorticityScale" aria-label="Vorticity color scale" hidden>
+<div id="curlLegend"></div>
+<div class="scale"><span id="curlLower"></span><span id="curlUpper"></span></div>
+</div>
 <button id="reset" type="button">Reset camera</button>
 <p>Drag to orbit. Scroll or pinch to zoom.</p>
 </fieldset>

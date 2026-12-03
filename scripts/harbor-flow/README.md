@@ -18,7 +18,17 @@ Open **Menu → Wreck Flow CFD** to see the published current at Yatush or Satil
 
 In a velocity or vorticity slice, set an east, north and up center, then set the azimuth and elevation. Elevation tilts the plane from horizontal and positive tilt rises toward the azimuth. The probe reports the velocity at the center. Independent switches show the surveyed triangles, CFD cells and total-flow streamlines.
 
-**Current settings** exposes speed and true bearing as inputs for a new solve. The displayed recording lists its own solved conditions.
+To start a new simulator current in the browser, launch the local preview with
+`cargo xtask serve build/pages 8074 --harbor` after generating the grid and FMU
+above. Open **Current settings**, set the speed and true bearing the water flows
+toward, and choose **Recompute simulator current**. The progress display tracks
+solver sweeps. A successful solve activates the new field for the local server
+and the inspector loads it immediately. Reload the game to load that field in an
+existing simulation. Static hosting can play recordings and the published
+simulator field.
+
+The button runs the legacy graded harbor solver. The separate wreck recordings
+show their own solved conditions.
 
 When a recording has multiple levels, **All nested grids** displays them together. Each block uses its own spacing and color. A finer block takes precedence within its bounds. Individual levels are available for close inspection.
 

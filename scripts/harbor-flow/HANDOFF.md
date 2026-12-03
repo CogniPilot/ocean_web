@@ -1,0 +1,51 @@
+# Wreck Flow CFD handoff
+
+The inspector has a velocity-arrow toggle and color-coded streamlines. Streamlines trace total flow and share the selected velocity or freestream-delta color scale. Build the Pages preview to replay the published simulator field and any available wreck recordings. See the [harbor-current instructions](README.md) for the build and recording catalog.
+
+## Recompute the simulator field
+
+After building the site, harbor grid and native FMU, run:
+
+~~~sh
+cargo xtask serve build/pages 8074 --harbor
+~~~
+
+**Current settings → Recompute simulator current** runs the existing graded harbor FMU and shows sweep progress. The server keeps the last converged result active until a replacement is ready. Results are written under the ignored build directory for that server. The page reloads the field after convergence. The game picks up the new field on reload. A local run at 0.22 m/s toward 080° converged in 528 sweeps (621.6 seconds), with a relative update of 9.967e-5 and divergence of 2.998e-10 per second. Hull-fitted CFD remains pending.
+
+## Clean the source geometry
+
+The raw Yatush collision surface had 194 disconnected parts and 849 self-intersections in OpenFOAM's surface check. Two reference snappyHexMesh v2412 cases placed finer cells against the hull using the input as a thin, two-sided baffle. Both made 31,556 cells. The shared-point baffle failed three strict mesh checks (11 skew faces, 622 low-determinant cells, 1,687 concave cells). The split baffle failed two (695 low-determinant cells, 1,395 concave cells). The final stage retained zero wall layers in both cases. [OpenFOAM snappyHexMesh reference](https://doc.openfoam.com/2606/tools/pre-processing/mesh/generation/snappyhexmesh/)
+
+The cleanup tool below generates an indexed Y-up GLB and an ENU STL suitable for the OpenFOAM reference. It removes detached components before reconstructing a thin closed envelope around the connected source triangles. The envelope thickens the source by the supplied half-thickness, so check that door gaps and flooded compartments survive the cleanup. The original collision and display GLBs provide geometry and clearance references.
+
+~~~sh
+export CLEAN_CFD_SURFACE="$(nix build --no-link --print-out-paths .#onrt-vtk)/bin/clean-cfd-surface"
+cargo xtask clean-wreck-surface viewer/assets/red-sea/yatush/collision.json build/wreck-cfd/yatush 0.05 0.06
+cargo xtask clean-wreck-surface viewer/assets/red-sea/satil/collision.json build/wreck-cfd/satil 0.075 0.08
+~~~
+
+OpenFOAM reported two faces per edge on both reconstructed surfaces. Yatush still had 14 components and 102 reported self-intersections. Satil had 42 components and 112 reported self-intersections. The known Yatush cabin route's six centerline segments had zero surface crossings. Full hull-envelope clearance and flooded-volume connectivity remain to be checked. The generated `wall.glb` files are candidates and can be regenerated with the commands above. The game continues to load the original assets.
+
+## Reproduce the reference mesh checks
+
+The [OpenFOAM reference inputs](openfoam-reference/) include the exact raw Yatush surface used in both trials, shifted down 0.12 m in up coordinates, and both mesh configurations. With OpenFOAM v2412 on PATH, run the following from the repo root. For the split run use a fresh case directory and replace `system/snappyHexMeshDict` with `snappyHexMeshDict.split` before `blockMesh`.
+
+~~~sh
+mkdir -p build/wreck-reference/constant/triSurface
+cp -R scripts/harbor-flow/openfoam-reference/system build/wreck-reference/
+gzip -dc scripts/harbor-flow/openfoam-reference/yatush-input.stl.gz > build/wreck-reference/constant/triSurface/wreck.stl
+cd build/wreck-reference
+surfaceCheck -checkSelfIntersection constant/triSurface/wreck.stl
+blockMesh
+snappyHexMesh -overwrite
+checkMesh -allTopology -allGeometry
+~~~
+
+Run `surfaceCheck -checkSelfIntersection wall.stl` on each regenerated candidate. The [Rumoca probes](openfoam-reference/probes/) reproduce the shared mesher and distance-grid compile issues. Put the raw STL next to the mesh probe as `yatush.stl` and compile the probes with the configured Rumoca Modelica library and MSL source roots.
+
+## Next work
+
+1. Resolve the remaining detached reconstructed shells and intersections without closing flooded passages. Verify passage connectivity and compare the known Yatush cabin route with the clearance in its mesh report. Check sensitivity to spacing and wall thickness before selecting the shipping CFD GLBs.
+2. Build the reusable hull-following volume mesh in Rumoca's Modelica Meshing package. Refine at wall features and narrow gaps, snap the cells, then grow wall-normal layers locally with limits from opposing surfaces. Coarsen outside the wreck and keep a downstream domain long enough for wake development. Validate layer coverage, cell volumes, skewness and fluid-region connectivity. The existing shared `ExternalFlowMesh` path fails in Rumoca at `mesh.nFaces` in `writePolyMesh`. An isolated distance-grid test fails explicit shape proof for the three output dimensions. Fix those upstream or introduce an equivalent shape-explicit interface in the shared library.
+3. Build an OpenFOAM reference using the same cleaned geometry, seabed, seawater properties, boundary conditions and drive. Start with a flooded compartment with a measurable recirculation region, then run both wrecks on at least three mesh resolutions. Compare passage flux, velocity probe traces, recirculation location and strength, and inlet/outlet mass balance. Use a transient run and compare spectra or time statistics for claims about vortex shedding.
+4. Feed the validated fitted volume mesh into a solver that supports its cell topology and publish the validated signed velocity delta for the game. The existing Cartesian D3Q19 recording format cannot use an arbitrary body-fitted mesh directly. Keep the local legacy solve button operational during the cutover.
