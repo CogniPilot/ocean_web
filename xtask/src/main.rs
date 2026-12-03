@@ -1,3 +1,4 @@
+mod benchmark;
 mod browser;
 mod package;
 mod profile;
@@ -37,13 +38,19 @@ fn run_task() -> io::Result<()> {
         }
         ["rebuild-browser"] => browser::rebuild(),
         ["profile-physics", args @ ..] => profile::physics(args),
+        ["prepare-physics-benchmarks", root, output, scenarios @ ..] => {
+            benchmark::prepare(Path::new(root), Path::new(output), scenarios)
+        }
+        ["build-propeller-lattice", output] => benchmark::lattice(Path::new(output)),
         [] | ["help" | "--help" | "-h"] => {
             println!(
                 "cargo xtask serve [DIR] [PORT]\n\
                  cargo xtask package-pages [DIR] [--world]\n\
                  cargo xtask package-portable [ARCHIVE] [SITE]\n\
                  cargo xtask rebuild-browser\n\
-                 cargo xtask profile-physics [SITE] [ROLE] [OUT] [TICKS] [FLAGS...]"
+                 cargo xtask profile-physics [SITE] [ROLE] [OUT] [TICKS] [FLAGS...]\n\
+                 cargo xtask prepare-physics-benchmarks SOURCE OUT [ROLE...]\n\
+                 cargo xtask build-propeller-lattice OUT"
             );
             Ok(())
         }

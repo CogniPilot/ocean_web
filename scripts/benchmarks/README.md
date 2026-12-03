@@ -286,7 +286,7 @@ lattice_dir=$(realpath -m build/onrt-lattice)
 python3 "$tools/prepare.py" /path/to/w2025-geometry.zip "$case_dir"
 bash "$tools/run.sh" "$case_dir"
 touch "$case_dir/run.foam"
-bash "$tools/build-lattice.sh" "$lattice_dir"
+cargo xtask build-propeller-lattice "$lattice_dir"
 python3 "$tools/check-kernel.py" "$lattice_dir"
 mkdir -p "$case_dir"/{cad,volume,normal}
 python3 "$tools/rotor-mask.py" "$case_dir/constant/triSurface/propeller.stl" "$case_dir/cad/rotor.mask" --resolution 16

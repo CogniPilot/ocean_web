@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const SITE_FILES: &str = include_str!("pages-files.txt");
-const WORLD_MODELS: &[(&str, &str)] = &[
+pub(crate) const WORLD_MODELS: &[(&str, &str)] = &[
     ("world", "OceanWorld"),
     ("sailing", "OceanSailing"),
     ("sloop", "OceanSloop"),
@@ -89,7 +89,7 @@ fn world_runtimes(out: &Path) -> io::Result<()> {
         .arg(motorboat.join("collision-mesh.json")))
 }
 
-fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
+pub(crate) fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
     fs::create_dir_all(destination)?;
     for item in fs::read_dir(source)? {
         let item = item?;
