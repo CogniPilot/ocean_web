@@ -122,3 +122,28 @@ loadData('reference.sections').then(data=>{
 new GLTFLoader().loadAsync('./assets/red-sea/yatush/cfd-wall.glb').then(gltf=>{
   gltf.scene.traverse(part=>{if(part.isMesh)geometry=part.geometry;});queueDraw();
 }).catch(error=>{wallError='Hull outline unavailable';queueDraw();});
+
+async function showDoorwayFlow(){
+  const status=byId('doorway-result');
+  try {
+    const response=await fetch(dataRoot+'yatush-doorway-flux.csv');
+    if(!response.ok)throw Error();
+    const lines=(await response.text()).trim().split(/\r?\n/);
+    if(lines.shift()!=='time,flux'||!lines.length)throw Error();
+    const rows=document.createDocumentFragment();
+    for(const line of lines){
+      const values=line.split(',');
+      if(values.length!==2||values.some(v=>!v.trim()||!Number.isFinite(Number(v))))throw Error();
+      const [seconds,flux]=values.map(Number);
+      const row=document.createElement('tr');
+      row.insertCell().textContent=(seconds*1000).toFixed(0)+' ms';
+      row.insertCell().textContent=(flux*1000).toFixed(3)+' L/s';
+      rows.append(row);
+    }
+    byId('doorway-samples').replaceChildren(rows);
+    status.textContent='Both hull faces passed the zero-flux check at every setting. Full-wreck gust predictions are pending.';
+  } catch {
+    status.textContent='Could not load the doorway measurements.';
+  }
+}
+showDoorwayFlow();

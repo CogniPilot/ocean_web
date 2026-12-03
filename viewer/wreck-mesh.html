@@ -21,4 +21,11 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:clamp
 <figure><h2>OpenFOAM</h2><canvas id="reference" aria-label="OpenFOAM mesh at the same height and scale"></canvas><figcaption><output id="referenceStatus">Loading reference…</output></figcaption></figure>
 </div>
 <p id="legend"><span class="fluid">Teal · fluid cell edges</span> &nbsp; <span class="wall">Pink · mesh wall</span> &nbsp; <span class="survey">Gold · cleaned hull triangles</span></p>
+<section id="doorway-flow" aria-labelledby="doorway-heading">
+<h2 id="doorway-heading">Doorway flow check</h2>
+<p>Two snapped cells at the Yatush cabin entrance. At each inlet setting Rumoca takes one startup step and measures flow through their shared face.</p>
+<table aria-label="Doorway probe results"><thead><tr><th>Sample time</th><th>Measured passage flow</th></tr></thead><tbody id="doorway-samples"></tbody></table>
+<p id="doorway-result" role="status">Loading measurements…</p>
+<a href="./assets/wreck-flow/mesh-inspection/yatush-doorway-flux.csv" download>Download simulation output (CSV)</a>
+</section>
 </main><script type="module" src="./wreck-mesh.mjs"></script></body></html>
