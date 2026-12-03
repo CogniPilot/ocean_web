@@ -1,0 +1,1 @@
+{"profile":"fmi3-co-simulation","token":"aac2667a-6f7d-465e-96bd-79479c4d7108","variables":{"time":[0,"Float64",1],"nx":[1,"Int64",1],"ny":[2,"Int64",1],"nz":[3,"Int64",1],"n":[4,"Int64",1],"x":[5,"Float64",37],"y":[6,"Float64",15],"z":[7,"Float64",9],"prior":[8,"Float64",16128],"fanRpm":[9,"Float64",1],"wire":[10,"Float64",8],"dt":[11,"Float64",1],"field":[12,"Float64",16128]}}

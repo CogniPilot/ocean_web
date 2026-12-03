@@ -1,7 +1,7 @@
 // FreeCAD model coordinates in mm to tunnel coordinates in m (+X downwind, +Z up).
 export function tunnelPoint([aft,up,transverse],yaw=19){
   const angle=yaw*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);
-  return [(aft*c-transverse*s)/1000,-(aft*s+transverse*c)/1000,.6+up/1000];
+  return [(aft*c-transverse*s)/1000,(aft*s+transverse*c)/1000,.6+up/1000];
 }
 
 export function paperPanels(surfaces,key,yaw=19){

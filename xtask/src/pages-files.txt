@@ -110,6 +110,10 @@ fmi3/HobieCoursePrediction.fmu
 fmi3/HobieCoursePrediction.json
 fmi3/HobieCoursePrediction.mjs
 fmi3/HobieCoursePrediction.wasm
+fmi3/HobieRacePlanner.fmu
+fmi3/HobieRacePlanner.json
+fmi3/HobieRacePlanner.mjs
+fmi3/HobieRacePlanner.wasm
 fmi3/HobieFleetPilot.fmu
 fmi3/HobieFleetPilot.json
 fmi3/HobieFleetPilot.mjs
@@ -376,6 +380,10 @@ wreck-current-worker.mjs
 wreck-field-bytes.mjs
 wreck-game-current.mjs
 wreck-current-lines.mjs
+yru-flow-layers.mjs
+yru-vanes.mjs
+yru-room.mjs
+yru-room-worker.mjs
 yru-paper.mjs
 yru-paper-chart.mjs
 yru-paper-geometry.mjs

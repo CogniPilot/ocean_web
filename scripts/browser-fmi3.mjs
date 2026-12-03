@@ -1,6 +1,7 @@
 import {execFileSync} from 'node:child_process';
-import {mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {sourceDescription} from './fmi-source-description.mjs';
 
 const [source, destination, ...flags] = process.argv.slice(2);
@@ -21,12 +22,25 @@ const symbols = ['current_instance', 'select_instance', 'release_instance',
 if (microduck) symbols.push('set_boolean', 'read_boolean', 'free_current_instance');
 const sources = (await readdir(c)).filter(name => name.endsWith('.c')).sort().map(name => join(c, name));
 const wasm = modelName + '.wasm';
-execFileSync(process.env.WASI_CC ?? 'wasm32-unknown-wasi-clang', [
+const compiler = process.env.WASI_CC ?? 'wasm32-unknown-wasi-clang';
+// Rumoca emits large unrolled accessors for the room volume. Optimize the numerical kernels separately.
+const scratch = modelName === 'TunnelRoom' ? await mkdtemp(join(tmpdir(), 'room-reactor-')) : undefined;
+try {
+  if (scratch) {
+    const index = sources.indexOf(join(c, 'model.c'));
+    const object = join(scratch, 'bindings.o');
+    execFileSync(compiler, ['-O0', '-I' + headers, '-I' + c, '-c', sources[index], '-o', object], {stdio: 'inherit'});
+    sources[index] = object;
+  }
+  execFileSync(compiler, [
   ...(process.env.WASM_LD ? ['-fuse-ld=' + process.env.WASM_LD] : []),
   optimization, '-mexec-model=reactor', `-Wl,-z,stack-size=${spectral ? 8388608 : 4194304}`,
   ...symbols.map(name => '-Wl,--export=' + name), '-I' + headers, '-I' + c, ...sources,
   'scripts/browser-fmi3.c', '-o', join(destination, wasm),
-], {stdio: 'inherit'});
+  ], {stdio: 'inherit'});
+} finally {
+  if (scratch) await rm(scratch, {recursive:true, force:true});
+}
 const imports = WebAssembly.Module.imports(new WebAssembly.Module(await readFile(join(destination, wasm))));
 const supported = new Set(['fd_close', 'fd_seek', 'fd_write', 'proc_exit']);
 if (imports.some(({module, name}) => module !== 'wasi_snapshot_preview1' || !supported.has(name))) {

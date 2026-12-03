@@ -3,6 +3,8 @@ import {GLTFLoader} from './vendor/gltf-loader.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 import {createPaperView} from './yru-paper.mjs';
 import {installTunnelControls} from './yru-tunnel-controls.mjs';
+import {installTwistVanes} from './yru-vanes.mjs';
+import {roomView} from './yru-room.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
 import {createAerodynamicsView,createAerodynamicsSlice} from './aerodynamics-view.mjs';
 
@@ -26,7 +28,7 @@ key.shadow.bias=-.00013;
 key.shadow.normalBias=.008;
 scene.add(key);
 const rig=new T.Group(),rotors=[];facility.add(rig);
-const legacyRig=[];
+const legacyRig=[],fixture=new T.Group();rig.add(fixture);
 const groups={roof:[],stations:[],vanes:[],'approach-wall':[]};
 async function loadFacility(){
   const {scene:model}=await new GLTFLoader().loadAsync('./assets/yru-tunnel/yru-tunnel.glb');
@@ -39,6 +41,7 @@ async function loadFacility(){
       mesh.material[field].anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     }
   });
+  rig.rotation.y=0;
   facility.add(model);
   const parts=[];
   model.traverse(mesh=>{if(mesh.isMesh)parts.push(mesh);});
@@ -54,16 +57,19 @@ async function loadFacility(){
       const nearest=rotors.reduce((a,b)=>a.position.distanceToSquared(center)<b.position.distanceToSquared(center)?a:b);
       nearest.attach(mesh);
     }
-    if(['sails','stations','fixture'].includes(mesh.userData.tunnelGroup))rig.attach(mesh);
+    if(['sails','stations','fixture'].includes(mesh.userData.tunnelGroup))fixture.attach(mesh);
   }
-  rig.rotation.y=(19-Number(el('rig-yaw').value))*Math.PI/180;
+  fixture.scale.z=-1;
+  rig.rotation.y=(Number(el('rig-yaw').value)-19)*Math.PI/180;
   el('facility-status').hidden=true;visibility();
 }
 
-const paper=createPaperView(T,el,rig,facility,draw);
+const vanes=installTwistVanes(facility,el,()=>{visibility();paper.recompute();});
+const room=roomView(facility,el,draw,vanes.settings);
+const paper=createPaperView(T,el,rig,facility,draw,vanes.settings);
 const center=new T.Vector3(),offset=new T.Vector3();
 const views={
-  experiment:{center:[-.12,1.58,0],theta:.28,phi:1.49,distance:5.8},
+  experiment:{center:[-.12,1.58,0],theta:.38,phi:1.41,distance:5.8},
   tubing:{center:[-.16,.47,.02],theta:1.12,phi:1.28,distance:2.8},
   jet:{center:[-.8,1.36,0],theta:1.08,phi:1.38,distance:12},
   vanes:{center:[-3.82,1.56,0],theta:1.47,phi:1.52,distance:9},
@@ -98,15 +104,16 @@ function visibility(){
   const choice=el('view').value;
   for(const mesh of groups.roof)mesh.visible=el('roof').checked&&!['conditioner','plan'].includes(choice);
   for(const mesh of groups.stations)mesh.visible=el('stations').checked;
-  for(const mesh of legacyRig)mesh.visible=choice==='tubing'&&(mesh.userData.tunnelGroup==='sails'||el('stations').checked);
+  for(const mesh of legacyRig)mesh.visible=choice==='tubing'&&mesh.name.includes('_PVC_')&&el('stations').checked;
   paper.view(choice);
-  for(const mesh of groups.vanes)mesh.visible=el('vanes').checked||choice==='vanes';
+  for(const mesh of groups.vanes)mesh.visible=false;
+  vanes.update();
   for(const mesh of groups['approach-wall'])mesh.visible=choice!=='conditioner';
   el('pressure-facility-details').hidden=!['experiment','tubing'].includes(choice);
   el('fans-details').hidden=choice!=='fans';
   el('conditioner-details').hidden=choice!=='conditioner';
   el('roof-control').hidden=['conditioner','plan'].includes(choice);
-  el('vane-control').hidden=choice==='vanes';
+  el('vane-control').hidden=false;el('operating-controls').hidden=choice==='flow';
   draw();
 }
 installOrbit(canvas,camera,offset,()=>orbit.radius,(dx,dy)=>{
@@ -114,12 +121,15 @@ installOrbit(canvas,camera,offset,()=>orbit.radius,(dx,dy)=>{
 },ratio=>{orbit.radius=T.MathUtils.clamp(orbit.radius*ratio,1.8,52);},draw);
 el('view').addEventListener('change',setView);
 for(const id of ['roof','stations','vanes'])el(id).addEventListener('change',visibility);
+el('vanes').addEventListener('change',paper.recompute);
 const query=new URLSearchParams(location.search);
 if(Object.hasOwn(views,query.get('view'))&&query.get('view')!=='cfd')el('view').value=query.get('view');
 if([...el('flow-method').options].some(option=>option.value===query.get('method')))el('flow-method').value=query.get('method');
 if([...el('slice-field').options].some(option=>option.value===query.get('slice')))el('slice-field').value=query.get('slice');
+if(el('view').value==='vanes')el('vanes').checked=true;
+el('view').addEventListener('change',()=>{if(el('view').value==='vanes'){el('vanes').checked=true;visibility();paper.recompute();}});
 window.addEventListener('resize',draw);setView();
-installTunnelControls({el,rig,rotors,draw,visibility,loadInstance,onOperatingPoint:paper.operatingPoint}).catch(error=>{
+installTunnelControls({el,rig,rotors,draw,visibility,loadInstance,onOperatingPoint:paper.operatingPoint,onRpm:room}).catch(error=>{
   el('operating-error').textContent='Tunnel operating point unavailable · '+error.message;
 });
 loadFacility().catch(error=>{el('facility-status').textContent=`Could not load tunnel model. ${error.message}`;});

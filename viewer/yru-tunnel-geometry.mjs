@@ -93,5 +93,15 @@ export function yruFacilityParts(){
       parts.push({name:`${sail.name} PVC pressure line ${run+1}`,path:path.map(fixture),radius:.0011,finish:'pvc',group:'stations'});
     }
   }
+  // Four bolted steel legs carry the underside of the test plate on the rotary base.
+  const base=.004, underside=t.plateTop-t.plateThickness, shoe=.014,rail=.055;
+  for(const y of [-.76,.76]){
+    box('Platform bearer',fixture([0,y,underside-rail/2]),[1.86,.075,rail],'edge',-t.yaw);
+    for(const x of [-.77,.77]){
+      box('Platform foot',fixture([x,y,base+shoe/2]),[.17,.17,shoe],'manifold',-t.yaw);
+      const bottom=base+shoe,top=underside-rail;
+      box('Platform leg',fixture([x,y,(bottom+top)/2]),[.068,.068,top-bottom],'edge',-t.yaw);
+    }
+  }
   return parts;
 }

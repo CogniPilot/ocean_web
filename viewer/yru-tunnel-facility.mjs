@@ -151,6 +151,19 @@ function buildConditioner(t,join,{box,tube,surface}){
       tube('Expansion plenum timber stringer',[back,side*3.22,a],[join,side*(half+.04),b],.045,'wood','approach-wall');
     }
   }
+  // Close the fan end of the transition around the two outlet openings.
+  for(const cy of [-1.72,1.72]){
+    const points=[],triangles=[],r=1.59;
+    for(let i=0;i<=64;i++){
+      const a=2*Math.PI*i/64,c=Math.cos(a),s=Math.sin(a);
+      const frameY=c>=0?(cy<0?-cy:3.19-cy):(cy<0?3.19+cy:cy);
+      const frameZ=s>=0?3.18-hubHeight:hubHeight+.24;
+      const reach=Math.min(frameY/Math.max(1e-8,Math.abs(c)),frameZ/Math.max(1e-8,Math.abs(s)));
+      points.push([back,cy+r*c,hubHeight+r*s],[back,cy+reach*c,hubHeight+reach*s]);
+      if(i)triangles.push([2*i-2,2*i-1,2*i],[2*i,2*i-1,2*i+1]);
+    }
+    surface('Fan outlet bulkhead',points,triangles,'wall','approach-wall');
+  }
   face('Expansion plenum floor',[[back,-3.19,-.24],[back,3.19,-.24],[join,half,0],[join,-half,0]],'wall','shell');
   face('Expansion plenum ceiling',[[back,-3.19,3.18],[back,3.19,3.18],[join,half,t.height],[join,-half,t.height]],'wall','roof');
 

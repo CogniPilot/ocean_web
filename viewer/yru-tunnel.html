@@ -22,27 +22,47 @@
     figure{margin:0}figcaption{font-size:.8rem}figure svg{width:100%;display:block}
     footer{display:flex;flex-wrap:wrap;gap:.5rem .9rem;margin-top:.8rem}
     @media(max-width:650px){aside{top:auto;bottom:.5rem;left:.5rem;width:calc(100% - 1rem);max-height:42dvh}}
-  </style>
+  #chart-panel{left:auto;right:.75rem;width:min(34vw,34rem);padding:.65rem;max-height:96dvh}
+    #chart-panel header{display:flex;align-items:center;gap:.4rem}#chart-panel header strong{margin-right:auto}
+    #chart-panel button{font-size:.8rem;padding:.1rem .45rem}
+    #chart-picks,#chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem}
+    #chart-picks label{display:inline-flex;align-items:center;margin:0;font-size:.78rem}
+    #chart-grid figure{border-top:1px solid #48606e}#chart-grid svg{height:min(13.5dvh,8.1rem)}
+    #chart-panel small{font-size:.73rem}
+    @media(max-width:850px){#chart-panel{top:.5rem;bottom:auto;width:min(50vw,24rem);max-height:52dvh}#chart-grid svg{height:7.3dvh}#chart-picks{font-size:.68rem}#chart-panel figcaption{font-size:.67rem}aside:not(#chart-panel){top:auto;bottom:.5rem;max-height:42dvh}}
+    </style>
 </head>
 <body>
   <canvas id="canvas" tabindex="0" aria-label="View of the wind tunnel pressure experiment"></canvas>
   <aside>
     <h1>Twisted Flow Wind Tunnel</h1>
     <p>University of Auckland · AC33 upwind pressure test</p>
+          <fieldset id="operating-controls" disabled><legend>Tunnel operating point</legend>
+      <label><input id="fan-mode" type="checkbox"> Drive inflow with fans</label>
+      <label id="imposed-control">Wind speed <input id="imposed-speed" type="range" min="0" max="15" step="any" value="7.2843"> <output id="jet-speed"></output></label>
+      <label>Platform angle <input id="rig-yaw" type="range" min="-180" max="180" step="1" value="19"> <output id="rig-angle">19°</output></label>
+      <label><input id="fan-audio" type="checkbox" checked> Fan sound</label>
+      <output id="live-tunnel" role="status"></output>
+      <small>Open-tunnel reference · 8 m/s at 720 motor rpm. Rotor motion is shown at ⅒ speed.</small>
+      <button type="button" id="paper-preset">AC33 paper conditions</button></fieldset>
     <section id="paper-controls">
       <label>Paper condition <select id="paper-case" disabled></select></label>
       <small id="paper-angles"></small>
       <a href="https://www.pure.ed.ac.uk/ws/files/14072963/Viola_etal_2014CAF.pdf#page=9" target="_blank" rel="noopener">Sail positions · Biancolini, Viola &amp; Riotte, §2.1</a>
-      <label><input id="paper-streams" type="checkbox" checked> Live steady VLM streamlines</label>
+      <label><input id="paper-streams" type="checkbox" checked> Streamlines</label>
+      <label><input id="air-particles" type="checkbox" checked> Flow particles</label>
+      <label>Trace density <select id="air-density"><option value="1">Sparse</option><option value="2" selected>Balanced</option><option value="3">Dense</option></select></label>
+      <label><input id="air-wake" type="checkbox"> Startup wake · UVLM</label>
+      <div id="wake-control" hidden><button id="wake-play" type="button">Play wake</button>
+      <label>Wake frame <input id="wake-frame" type="range" min="0" max="11" value="0"></label><output id="wake-time"></output></div>
+      <label>Flow section <select id="air-section"><option value="">Off</option><option value="speed">Air speed</option><option value="curl">Vorticity magnitude</option></select></label>
+      <div id="air-plane" hidden>
+      <label>Azimuth <input id="air-az" type="range" min="-180" max="180" value="0"><output></output></label>
+      <label>Elevation <input id="air-el" type="range" min="-90" max="90" value="0"><output></output></label>
+      <label>Plane offset <input id="air-offset" type="range" min="-3" max="4" step=".05" value=".3"><output></output></label>
+      <output id="air-legend"></output></div>
       <small id="paper-status" role="status">Loading AC33 experiment…</small>
-      <details open><summary>Section pressure coefficients</summary>
-        <label>Sail <select id="paper-sail"><option>Genoa</option><option>Mainsail</option></select>
-        </label><label>Section <select id="paper-section"></select></label>
-        <svg id="paper-chart" viewBox="0 0 360 180" role="img" aria-label="Pressure coefficient versus chord for the selected trim and section" style="width:100%"></svg>
-        <small>Blue · leeward. Orange · windward. Points · measured. Solid lines · live VLM. Dashed lines · published VLM.</small>
-        <small id="paper-source"></small>
-        <a id="paper-figure" target="_blank" rel="noopener">Measured pressure figure</a> · <a href="https://www.pure.ed.ac.uk/ws/portalfiles/portal/14078555/Viola_etal_2011IJSCT.pdf#page=11" target="_blank" rel="noopener">Published G3M2 VLM</a> · <a href="https://web.archive.org/web/20120625020943id_/http://www.ignazioviola.com/ignazio_maria_viola/home_files/Viola_et_al-IJSCT2010.xlsx">Original measurements (.xlsx)</a>
-      </details>
+
     </section>
     <label>View <select id="view"><option value="experiment">Pressure test</option><option value="tubing">Pressure tubing</option><option value="jet">Open jet</option><option value="vanes">Turning vanes</option><option value="fans">Twin fans</option><option value="conditioner">Flow straightener</option><option value="plan">Full tunnel</option><option value="flow">Other solver recordings</option></select></label>
     <section id="flow-controls" hidden>
@@ -63,19 +83,15 @@
     </section>
     <small>Drag to orbit. Right-drag to pan. Scroll to zoom.</small>
     <section id="facility-controls">
-      <fieldset id="operating-controls" disabled><legend>Tunnel operating point</legend>
-      <label><input id="fan-mode" type="checkbox"> Drive inflow with fans</label>
-      <label id="imposed-control">Imposed inlet speed <input id="imposed-speed" type="range" min="0" max="15" step="any" value="7.2843"> <output id="jet-speed"></output></label>
-      <label id="fan-control" hidden>Twin fan speed <input id="fan-speed" type="range" min="0" max="100" step="1" value="53"> <output id="fan-setting"></output></label>
-      <label>Rig yaw <input id="rig-yaw" type="range" min="-45" max="45" step="1" value="19"> <output id="rig-angle">19°</output></label>
-      <output id="live-tunnel" role="status"></output>
-      <small>Uniform-flow estimate. Fan mode scales bulk speed from the reported 50 km/h maximum. Rotor motion is shown in slow motion.</small>
-      <button type="button" id="paper-preset">AC33 paper conditions</button></fieldset>
+
       <small id="operating-error" role="status"></small>
       <small id="facility-status" role="status">Loading tunnel model…</small>
       <label id="roof-control"><input id="roof" type="checkbox" checked> Show ceiling</label>
       <label><input id="stations" type="checkbox" checked> Show pressure stations and tubing</label>
-      <label id="vane-control"><input id="vanes" type="checkbox"> Show turning vanes</label>
+      <label id="vane-control"><input id="vanes" type="checkbox"> Install turning vanes</label>
+      <details><summary>Twist wire positions</summary><p>Trailing-edge travel by height</p><div id="wire-controls"></div><button id="wire-reset">Center all wires</button></details>
+      <label><input id="room-mesh" type="checkbox"> Room CFD cell mesh</label>
+      <label><input id="room-field" type="checkbox" checked> Fan-driven room velocity</label><small id="room-status"></small>
       <dl><dt>Open jet</dt><dd>7 × 3.5 m</dd></dl>
       <div id="pressure-facility-details">
       <dl><dt>Test plate</dt><dd>2.44 × 2.44 m</dd><dt>Test plate elevation</dt><dd>0.60 m</dd><dt>Reference dynamic pressure</dt><dd>32.5 ± 1 Pa</dd><dt>Reference station</dt><dd>13.8 m upstream at sail-head height</dd><dt>Free-stream turbulence</dt><dd>3% nominal</dd></dl>
@@ -101,6 +117,13 @@
     </details>
     <footer><a href="./">Ocean Web</a><a href="./assets/yru-tunnel/ac33-sails.FCStd" download>FreeCAD sail shapes</a><a href="./assets/yru-tunnel/yru-tunnel.glb" download>Tunnel layout GLB</a><a href="https://www.blur.se/2012/02/05/twisted-flow-wind-tunnel-in-auckland/">Facility photos</a><a href="https://www.pure.ed.ac.uk/ws/portalfiles/portal/14078555/Viola_etal_2011IJSCT.pdf#page=7">Published pressure plots</a><a href="https://www.research.ed.ac.uk/en/publications/upwind-sail-aerodynamics-a-rans-numerical-investigation-validated/">RANS study</a></footer>
   </aside>
+  <aside id="chart-panel" aria-label="Pressure by sail and section">
+    <header><strong>Section pressures</strong><button id="charts-all">All</button><button id="charts-none">None</button></header>
+    <div id="chart-picks"></div><div id="chart-grid"></div>
+    <small>Blue · leeward　 Orange · windward<br>Points · measured　 Lines · live VLM　 Dashes · published</small>
+    <details><summary>Pressure sources</summary><small id="paper-source"></small>
+        <a id="paper-figure" target="_blank" rel="noopener">Measured pressure figure</a> · <a href="https://www.pure.ed.ac.uk/ws/portalfiles/portal/14078555/Viola_etal_2011IJSCT.pdf#page=11" target="_blank" rel="noopener">Published G3M2 VLM</a> · <a href="https://web.archive.org/web/20120625020943id_/http://www.ignazioviola.com/ignazio_maria_viola/home_files/Viola_et_al-IJSCT2010.xlsx">Original measurements (.xlsx)</a>
+      </details></aside>
   <script type="module" src="./yru-tunnel.mjs"></script>
   <script type="module" src="./yru-pressure-plot.mjs"></script>
 </body>

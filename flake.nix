@@ -2,9 +2,13 @@
   description = "Ocean Web development tools";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/0ad6f47ea4fe188f4bc8f0380f93ae8523337c6c";
+  inputs.rumoca-library = {
+    url = "github:CogniPilot/rumoca/cc58f5896adef5c5c9b404b4d522d288bb4fef47";
+    flake = false;
+  };
 
   outputs =
-    { nixpkgs, ... }:
+    { nixpkgs, rumoca-library, ... }:
     let
       systems = [
         "x86_64-linux"
@@ -50,6 +54,8 @@
             ];
             WASI_CC = "${wasi}/bin/${wasi.targetPrefix}clang";
             WASM_LD = "${lld}/bin/wasm-ld";
+            RUMOCA_LIBRARY = "${rumoca-library}/modelica";
+            MODELICAPATH = "${rumoca-library}/modelica";
           };
         }
       );

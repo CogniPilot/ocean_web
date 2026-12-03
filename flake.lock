@@ -18,7 +18,25 @@
     },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "rumoca-library": "rumoca-library"
+      }
+    },
+    "rumoca-library": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796305577,
+        "narHash": "sha256-OrdXVxRf0XY76vI9hnSlBDe8xebtJmeCIEvtruIvwjw=",
+        "owner": "CogniPilot",
+        "repo": "rumoca",
+        "rev": "cc58f5896adef5c5c9b404b4d522d288bb4fef47",
+        "type": "github"
+      },
+      "original": {
+        "owner": "CogniPilot",
+        "repo": "rumoca",
+        "rev": "cc58f5896adef5c5c9b404b4d522d288bb4fef47",
+        "type": "github"
       }
     }
   },
