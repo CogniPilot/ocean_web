@@ -1,5 +1,6 @@
 model YatushDoorwayProbe "Continuity check on two neighbouring cells cut from the snapped cabin mesh"
   function check
+    input Real prescribed;
     output Real passageFlux;
   protected
     // Original one-based volume cell IDs 246832 and 246831. Coordinates in survey ENU metres.
@@ -22,15 +23,15 @@ model YatushDoorwayProbe "Continuity check on two neighbouring cells cut from th
     Integer iterations;
   algorithm
     area:=Meshing.Flow.geometry(2,owner,neighbour,first,corners,points);
-    patchVelocity[3,:]:=-1e-4*area[3,:]/(area[3,:]*area[3,:]);
-    patchVelocity[4,:]:=1e-4*area[1,:]/(area[1,:]*area[1,:]);
+    patchVelocity[3,:]:=-prescribed*area[3,:]/(area[3,:]*area[3,:]);
+    patchVelocity[4,:]:=prescribed*area[1,:]/(area[1,:]*area[1,:]);
     (u,q,residual,cfl,iterations):=Meshing.Flow.fixedBoundaryFlow(2,owner,neighbour,first,corners,
       points,patch,{true,false,false,false},patchVelocity,1.1e-6,zeros(3),0.001,1e-12,1,20,1,2,8);
     for f in 1:11 loop
       assert(patch[f]<>1 or q[f]==0,"Water crossed a stationary wall");
     end for;
     passageFlux:=abs(q[2]);
-    assert(abs(passageFlux-1e-4)<1e-12 and residual<1e-12,"Unbalanced doorway submesh flux");
+    assert(abs(passageFlux-prescribed)<1e-12 and residual<1e-12,"Unbalanced doorway submesh flux");
   end check;
-  output Real flux=check();
+  output Real flux=check(1e-4*(1+time));
 end YatushDoorwayProbe;

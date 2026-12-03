@@ -70,7 +70,7 @@ The viewer uses recorded velocities only where a flow field is available. Use **
 
 Use the Yatush cleanup command above. It writes `wall.mat` with one untransformed ENU corner per row in matrix P alongside the GLB and STL. The regenerated input contains 517,860 triangles. Use an empty output directory for each run.
 
-Load MSL, the upstream Meshing package and `YatushMesh.mo`. Call `YatushMesh.writeSectionData("wall.mat","section.mat",517860)` at initialization. The full recipe currently runs in OpenModelica as an offline validation tool. Rumoca's FMI compiler still fails on record-dependent array sizes such as `mesh.nCells`.
+Load MSL, the upstream Meshing package and `YatushMesh.mo`. Call `YatushMesh.writeSectionData("wall.mat","section.mat",517860)` at initialization. The archived full mesh was generated in OpenModelica for offline validation. See the fitted-volume flow results below for the Rumoca compiler status.
 
 The 2 m base and five halvings yield 6.25 cm cells at the wall. The two-cell-width finest band follows surveyed triangles including cabin partitions. The pre-snap and snapped displays share the same cells, faces and physical slice height. Generate the two compressed archives with these commands from the repository root, substituting your case directory for CASE:
 
@@ -91,9 +91,9 @@ The mesh recipe also writes `section.mat.volume`, containing the points, face lo
 The local doorway probe uses the actual face loops and vertices of cells 246832 and 246831. It prescribes balanced flux on two cut faces, advances one explicit transport step, and checks the connecting flux, cellwise balance and both stationary wall faces. Run from the Ocean Web root with the upstream Meshing checkout available:
 
 ~~~sh
-rumoca sim scripts/harbor-flow/YatushDoorwayProbe.mo -m YatushDoorwayProbe --source-root /path/to/rumoca/modelica/Meshing --t-end 0.01 --dt 0.01 -o doorway.csv
+rumoca sim scripts/harbor-flow/YatushDoorwayProbe.mo -m YatushDoorwayProbe --source-root /path/to/rumoca/modelica/Meshing --t-end 0.02 --dt 0.01 -o doorway.csv
 ~~~
 
-Rumoca evaluates this fixed-input probe at compile time. The through-flow is 0.0001 m³/s and the two wall fluxes are exactly zero. Reversing the flux assertion makes the regression fail. This is a conservation check on cut cells with manufactured inflow.
+On the Rumoca branch `fix/native-record-function-shapes`, one simulation produces passage fluxes of 0.100, 0.101 and 0.102 L/s at 0, 10 and 20 ms. At each sample the Modelica function runs a fresh startup step at the specified inflow. Both hull faces must have exactly zero normal flux and the continuity residual must stay below 1e-12 m³/s. This checks conservation on the two cut cells. Measuring doorway gusts requires advancing the full field through time.
 
-`YatushFlow.run("section.mat.volume","velocity.mat",speed,bearing,nu,dt,steps)` is the full-volume case. Bearing is the current's direction of travel in degrees from true north. On the tested Rumoca build the saved-mesh entry point stops during flattening at the record-dependent `mesh.nCells` output dimension (EF023). A separate probe with time-dependent inflow reached Solve IR and failed its pure-call interface contract (EL005). Full-volume runtime, WebGPU throughput and time-resolved gusts are unverified. The visualizer continues to identify the existing recordings separately.
+`YatushFlow.run("section.mat.volume","velocity.mat",speed,bearing,nu,dt,steps)` is the full-volume case. Bearing is the direction of travel in degrees from true north. The standard Rumoca path gets through flattening and stops in checked DAE construction (ED019). The runtime archive reader returns a mesh whose cell count sizes the velocity buffer. The compiler needs a shape contract between archive loading and the solver before it can allocate that buffer. The 558,394-cell transient, browser execution and WebGPU throughput remain unverified. The visualizer labels the earlier recordings separately.
