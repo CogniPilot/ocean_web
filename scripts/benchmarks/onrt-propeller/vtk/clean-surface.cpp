@@ -4,7 +4,6 @@
 #include <vtkImageData.h>
 #include <vtkNew.h>
 #include <vtkPolyData.h>
-#include <vtkPolyDataConnectivityFilter.h>
 #include <vtkSTLReader.h>
 #include <vtkSTLWriter.h>
 #include <vtkStaticCellLocator.h>
@@ -28,22 +27,8 @@ int main(int argc, char **argv) {
         reader->SetFileName(argv[1]);
         reader->Update();
         if (!reader->GetOutput()->GetNumberOfCells()) throw std::runtime_error("Empty input surface");
-        vtkNew<vtkCleanPolyData> weld;
-        weld->SetInputConnection(reader->GetOutputPort());
-        weld->ToleranceIsAbsoluteOn();
-        weld->SetAbsoluteTolerance(pitch * 0.1);
-        weld->ConvertPolysToLinesOff();
-        weld->ConvertLinesToPointsOff();
-        vtkNew<vtkPolyDataConnectivityFilter> connected;
-        connected->SetInputConnection(weld->GetOutputPort());
-        connected->SetExtractionModeToLargestRegion();
-        vtkNew<vtkCleanPolyData> surface;
-        surface->SetInputConnection(connected->GetOutputPort());
-        surface->Update();
-        auto *hull = surface->GetOutput();
-        if (!hull->GetNumberOfPolys()) throw std::runtime_error("No connected hull faces");
-        std::cerr << "Connected hull: " << hull->GetNumberOfPolys()
-                  << " of " << reader->GetOutput()->GetNumberOfPolys() << " triangles\n";
+        auto *hull = reader->GetOutput();
+        std::cerr << "Source surface: " << hull->GetNumberOfPolys() << " triangles\n";
 
         const auto *bounds = hull->GetBounds();
         const auto margin = radius + 2.173 * pitch;
@@ -68,6 +53,8 @@ int main(int argc, char **argv) {
         locator->SetDataSet(hull);
         locator->BuildLocator();
 
+        // The smallest distance magnitude stored, and the value given to filled and removed nodes.
+        const float snap=static_cast<float>(pitch*0.025);
         std::atomic<int> slice{0};
         {
             std::vector<std::jthread> workers;
@@ -85,7 +72,7 @@ int main(int argc, char **argv) {
                             // Avoid nearly coincident vertices when the isosurface grazes a
                             // voxel corner. Preserve its sign and bound the perturbation.
                             const double regularized = std::copysign(
-                                std::max(std::abs(signedDistance), pitch * 0.025), signedDistance);
+                                std::max<double>(std::abs(signedDistance), snap), signedDistance);
                             distance[(static_cast<size_t>(k)*size[1]+j)*size[0]+i]=static_cast<float>(regularized);
                         }
                     }
@@ -93,18 +80,101 @@ int main(int argc, char **argv) {
             }
         }
 
+        // Water is what a flood fill from the domain boundary reaches. Everything else is hull.
+        const int nx=size[0], ny=size[1], nz=size[2];
+        const auto index=[&](int i,int j,int k){return (static_cast<size_t>(k)*ny+j)*nx+i;};
+        struct Region { size_t nodes=0; double centre[3]={0,0,0}; int low[3], high[3]; };
+        const auto measure=[&](Region &region,size_t n){
+            const int at[3]={static_cast<int>(n%nx),static_cast<int>(n/nx%ny),static_cast<int>(n/nx/ny)};
+            for(int axis=0;axis<3;axis++){
+                if(!region.nodes||at[axis]<region.low[axis]) region.low[axis]=at[axis];
+                if(!region.nodes||at[axis]>region.high[axis]) region.high[axis]=at[axis];
+                region.centre[axis]+=at[axis];
+            }
+            region.nodes++;
+        };
+        const auto describe=[&](const char *label,const Region &region){
+            std::cerr<<label<<": "<<region.nodes*pitch*pitch*pitch<<" m3, size";
+            for(int axis=0;axis<3;axis++) std::cerr<<' '<<(region.high[axis]-region.low[axis]+1)*pitch;
+            std::cerr<<" m, centre";
+            for(int axis=0;axis<3;axis++) std::cerr<<' '<<lower[axis]+pitch*region.centre[axis]/region.nodes;
+            std::cerr<<" m\n";
+        };
+        // Water and hull each join through voxel faces only. That does not guarantee a single
+        // closed boundary where they meet at a diagonal, so check-wreck-surface verifies the wall.
+        constexpr int open_water=0, pocket=1, first_piece=2;
+        std::vector<int> label(voxels,-1);
+        std::vector<size_t> stack;
+        const auto spread=[&](int mark,bool wet,Region *region){
+            while(!stack.empty()){
+                const size_t n=stack.back();
+                stack.pop_back();
+                if(region) measure(*region,n);
+                const int at[3]={static_cast<int>(n%nx),static_cast<int>(n/nx%ny),static_cast<int>(n/nx/ny)};
+                for(int axis=0;axis<3;axis++)for(int step=-1;step<=1;step+=2){
+                    int next[3]={at[0],at[1],at[2]};
+                    next[axis]+=step;
+                    if(next[axis]<0||next[axis]>=size[axis]) continue;
+                    const size_t m=index(next[0],next[1],next[2]);
+                    if(label[m]<0&&(distance[m]>0)==wet){label[m]=mark;stack.push_back(m);}
+                }
+            }
+        };
+        for(int k=0;k<nz;k++)for(int j=0;j<ny;j++)for(int i=0;i<nx;i++){
+            if(i&&j&&k&&i<nx-1&&j<ny-1&&k<nz-1) continue;
+            const size_t n=index(i,j,k);
+            if(distance[n]<=0) throw std::runtime_error("The hull reaches the edge of the voxel domain");
+            label[n]=open_water;
+            stack.push_back(n);
+        }
+        spread(open_water,true,nullptr);
+
+        // Water the flood cannot reach is sealed inside the thickened hull. Fill it and report it,
+        // so a flooded compartment closed by the wall thickness shows up here.
+        std::vector<Region> pockets;
+        for(size_t n=0;n<voxels;n++){
+            if(label[n]>=0||distance[n]<=0) continue;
+            label[n]=pocket;
+            stack.push_back(n);
+            spread(pocket,true,&pockets.emplace_back());
+        }
+        for(size_t n=0;n<voxels;n++) if(label[n]==pocket){distance[n]=-snap;label[n]=-1;}
+        const auto volume=[&](const std::vector<Region> &regions){
+            size_t nodes=0;
+            for(const auto &region:regions) nodes+=region.nodes;
+            return nodes*pitch*pitch*pitch;
+        };
+        const auto larger=[](const Region &a,const Region &b){return a.nodes>b.nodes;};
+        std::sort(pockets.begin(),pockets.end(),larger);
+        std::cerr<<"Sealed water filled: "<<pockets.size()<<" pockets, "<<volume(pockets)<<" m3\n";
+        for(size_t n=0;n<pockets.size()&&n<8;n++) describe("  pocket",pockets[n]);
+
+        // Keep the largest hull piece. Pieces that reach it through no voxel face become water.
+        std::vector<Region> pieces;
+        size_t largest=0;
+        for(size_t n=0;n<voxels;n++){
+            if(label[n]>=0) continue;
+            label[n]=first_piece+static_cast<int>(pieces.size());
+            stack.push_back(n);
+            spread(label[n],false,&pieces.emplace_back());
+            if(pieces.back().nodes>pieces[largest].nodes) largest=pieces.size()-1;
+        }
+        if(pieces.empty()) throw std::runtime_error("No hull volume at this spacing");
+        const int kept=first_piece+static_cast<int>(largest);
+        for(size_t n=0;n<voxels;n++) if(label[n]>=first_piece&&label[n]!=kept) distance[n]=snap;
+        std::sort(pieces.begin(),pieces.end(),larger);
+        describe("Hull",pieces[0]);
+        pieces.erase(pieces.begin());
+        std::cerr<<"Detached pieces removed: "<<pieces.size()<<", "<<volume(pieces)<<" m3\n";
+        for(size_t n=0;n<pieces.size()&&n<8;n++) describe("  piece",pieces[n]);
+
         vtkNew<vtkFlyingEdges3D> envelope;
         envelope->SetInputData(field);
         envelope->SetValue(0,0);
         envelope->ComputeNormalsOff();
         envelope->ComputeScalarsOff();
-        // A wall envelope can enclose isolated air pockets. The exterior water
-        // and every passage open to it share the outer connected surface.
-        vtkNew<vtkPolyDataConnectivityFilter> wetSurface;
-        wetSurface->SetInputConnection(envelope->GetOutputPort());
-        wetSurface->SetExtractionModeToLargestRegion();
         vtkNew<vtkCleanPolyData> cleaned;
-        cleaned->SetInputConnection(wetSurface->GetOutputPort());
+        cleaned->SetInputConnection(envelope->GetOutputPort());
         cleaned->ConvertPolysToLinesOff();
         cleaned->ConvertLinesToPointsOff();
         cleaned->Update();
