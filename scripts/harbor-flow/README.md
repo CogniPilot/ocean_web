@@ -2,44 +2,31 @@
 
 The default field uses an eastward inlet of 0.20 m/s and a northward inlet of 0.04 m/s. The native FMI 3 co-simulation FMU solves the static harbor offline. Browsers load one immutable, checksum-verified velocity field. Selecting calm water requires only an updated descriptor.
 
-## Build and publish
+## Inspect the field
 
-From the repository root, use Python 3.11+, Node, a C99 compiler, OpenModelica with its simulation build tools, and the Rumoca Modelica library prepared by `scripts/prepare-modelica-library.sh`. The default paths for MSL and FMI C headers use the project's .deps layout.
+Open **Menu → Wreck Flow CFD** to see the published current at Yatush or Satil. The viewer can also open converged CFD recordings. A static deployment can put a recording catalog at `assets/wreck-flow/trial-index.json` to expose saved runs directly in the viewer.
 
-```sh
-python3 scripts/harbor-flow/mesh.py
-python3 scripts/harbor-flow/build.py build/harbor-flow/HarborCurrentSolver.fmu
-python3 scripts/harbor-flow/publish.py --east .20 --north .04
-```
+In a velocity or vorticity slice, set an east, north and up center, then set the azimuth and elevation. Elevation tilts the plane from horizontal and positive tilt rises toward the azimuth. The probe reports the velocity at the center. Independent switches show the surveyed triangles, CFD cells and total-flow streamlines.
 
-Use `--output /path/to/served/assets/harbor-current` on the publisher to deploy directly to a server. The FMU is native Linux for the architecture of the build machine. The mesh and published field are platform-independent. To select a different condition or restore calm water, run one of these commands. A cached input combination skips the solve.
+**Current settings** exposes speed and true bearing as inputs for a new solve. The displayed recording lists its own solved conditions.
 
-```sh
-python3 scripts/harbor-flow/publish.py --speed .3 --bearing 80
-python3 scripts/harbor-flow/publish.py --east 0 --north 0
-```
+When a recording has multiple levels, **All nested grids** displays them together. Each block uses its own spacing and color. A finer block takes precedence within its bounds. Individual levels are available for close inspection.
 
-Open **Menu → Wreck Flow CFD** to inspect the published currents at Yatush and Satil. The viewer loads the simulator's field and collision mesh automatically. Choose a speed and true bearing under **Recalculate current** to run a solver with live progress.
+**Freestream delta** displays the computed velocity minus the incident current. **Download map delta** exports the signed ENU difference for each recorded grid together with its mesh, wall links and incident velocity. The exported format is `harbor-wreck-delta-v1`. The simulation currently loads the published harbor field. The exported patches are ready for the Modelica current-field integration.
+
+## Modelica replacement
+
+`models/WreckFlow/WreckFlowPhysics.mo` defines the numerical kernels in Ocean Web. It uses the generic Rumoca Modelica D3Q19 operator. The local models define the fixed ENU blocks, plate intersections, velocity boundaries, seawater properties and blending for this map. Rumoca can compile the cell to FMI 3.
 
 ```sh
-OCEAN_HARBOR_SOLVER=1 SERVE_DIR=build/pages ./serve.sh
+rumoca compile models/WreckFlow/WreckFlowPhysics.mo -m WreckFlowPhysics.Cell \
+  --source-root .deps/rumoca-modelica/modelica --source-root .deps/msl \
+  --target fmi3 -o build/wreck-flow-cell
 ```
 
-Use the actual path to your packaged viewer for `SERVE_DIR`. The harbor solver uses the grid and native FMU built above. It keeps the current field available during the solve and publishes a replacement only after convergence. Reload simulator tabs to adopt the new field. The local API binds to loopback. Static distributions can inspect the published field and import recordings.
+The block layout reserves a hull length on each side for wake development. The finest block uses 10 cm cells. Real passages must be present as open geometry in the survey. The seawater model uses the reference-pressure density and viscosity correlations in equations 8, 22 and 23. A representative Gulf of Eilat condition is 24 °C and 41 g/kg. Site conditions depend on depth and season. [Seawater correlations](https://doi.org/10.5004/dwt.2010.1079) · [Gulf of Eilat measurements](https://doi.org/10.1029/2005JC003373)
 
-For **Rumoca GPU trial**, compile the PropellerFlow operator using the [wreck solver instructions](../benchmarks/wreck-current/README.md) and set `OCEAN_WRECK_PYTHON` to the Python executable with NumPy, trimesh and PyOpenCL. A double-precision OpenCL GPU is required. Both modes can be enabled together.
-
-```sh
-OCEAN_WRECK_PYTHON=/path/to/venv/bin/python OCEAN_HARBOR_SOLVER=1 SERVE_DIR=build/pages ./serve.sh
-```
-
-The trial uses a 1 m grid around the selected wreck's collision mesh and a flat floor at its surveyed placement depth. It runs as a background job on the local GPU and visualizes the converged result in the viewer. The published harbor field stays active in the simulator. The coarse grid resolves broad flow features. Use the offline solver with finer spacing to examine narrow openings.
-
-For a solver run without publication, use the native FMI runner. One iteration advances one unit of the FMU's pseudo-time clock. The runner writes diagnostics and publishes velocity.f32 only on convergence.
-
-```sh
-python3 scripts/harbor-flow/run.py build/harbor-flow/HarborCurrentSolver.fmu build/harbor-flow/grid.json .2 .04 /tmp/harbor-solution --verbose
-```
+The web viewer serves recorded fields while the Rumoca volume solver and browser dispatch are being integrated. Recorded fields describe mean flow. A time-varying result would be needed to show vortex shedding.
 
 ## Geometry and numerics
 

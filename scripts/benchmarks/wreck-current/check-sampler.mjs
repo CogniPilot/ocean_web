@@ -31,6 +31,17 @@ const free = prepareWreckCurrent(grid, velocities, new Uint8Array(8), tag);
 assert(free([0.75, 0.5, 0.5], out));
 assert.equal(out[0], 0.5);
 
+const vortexGrid={...grid,dimensions:[3,3,3]};
+const vortexVelocities=new Int16Array(81),vortexWalls=new Uint8Array(27);
+for(let cell=0;cell<27;cell++){
+  vortexVelocities[3*cell]=-10*(Math.floor(cell/3)%3-1);
+  vortexVelocities[3*cell+1]=10*(cell%3-1);
+}
+const vortex=prepareWreckCurrent(vortexGrid,vortexVelocities,vortexWalls,tag);
+assert.equal(vortex.verticalVorticity([1,1,1]),2,'Solid-body rotation has twice the angular speed as vorticity');
+vortexWalls[13]=2;
+assert(Number.isNaN(vortex.verticalVorticity([1,1,1])),'A wall blocks the vorticity stencil');
+
 if (process.argv[2]) {
   const url = pathToFileURL(resolve(process.argv[2], 'field.json'));
   const record = JSON.parse(await readFile(url, 'utf8'));

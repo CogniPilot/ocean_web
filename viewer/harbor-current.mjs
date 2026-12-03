@@ -56,7 +56,7 @@ export function harborField(record,velocity,walls){
     for(let axis=0;axis<3;axis++)out[axis]/=total;
     return true;
   }
-  return {sample,incident,key:record.key,centers};
+  return {sample,incident,key:record.key,centers,faces};
 }
 
 async function checked(url,expected){

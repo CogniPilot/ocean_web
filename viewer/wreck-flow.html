@@ -13,10 +13,12 @@ h1{font:normal 23px Georgia,serif;margin:0}a{color:#9ae2d1}
 canvas{position:absolute;width:100%;height:100%;display:block;touch-action:none}
 aside{padding:16px;display:flex;gap:12px;flex-direction:column;overflow:auto;background:#102b36}
 aside>*{flex-shrink:0}
-label{display:grid;gap:5px}fieldset{margin:0;padding:0;border:0;display:grid;gap:12px}
+label{display:grid;gap:5px}fieldset{margin:0;padding:0;border:0;display:grid;gap:12px;min-width:0}
 select,input[type=number],input::file-selector-button,button{font:inherit;color:inherit;background:#173c48;border:1px solid #548282;border-radius:4px;padding:7px;min-width:0}
 button{cursor:pointer}input[type=range]{width:100%;accent-color:#8cddcb}
-.current-inputs{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0}
+.sliders label{display:grid;grid-template-columns:1fr auto;align-items:baseline}
+.sliders input{grid-column:1/-1;margin:0}
+canvas[data-picking=true]{cursor:crosshair}
 summary{cursor:pointer}
 p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#ffa98d}
 #legend{height:8px;border-radius:3px;background:linear-gradient(90deg,#2055a9,#20ddd0,#ffde67,#ef5b4d)}
@@ -31,21 +33,14 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <section id="scene" aria-label="3D wreck flow viewer"><canvas id="view" tabindex="0" aria-label="Velocity vectors in the recorded flow field"></canvas></section>
 <aside>
 <label>Wreck <select id="site"></select></label>
+<button id="toggleTrial" type="button" hidden>Show recorded CFD</button>
 <details>
-<summary>Recalculate current</summary>
-<form id="solve">
-<label>Solver <select id="solver">
-<option value="rumoca">Rumoca GPU trial</option>
-<option value="harbor">Publish harbor current</option>
-</select></label>
-<div class="current-inputs">
-<label>Speed (m/s) <input id="speed" type="number" min="0" step="any" required></label>
-<label>Flow toward (°T) <input id="bearing" type="number" step="any" required></label>
-</div>
-<button id="recalculate" disabled>Recalculate</button>
-<button id="toggleTrial" type="button" hidden>Show Rumoca result</button>
-<p id="solverStatus" role="status"></p>
-</form>
+<summary>Current settings</summary>
+<fieldset class="sliders">
+<label>Speed <output id="currentSpeedValue"></output><input id="currentSpeed" type="range" min="0" max="3.5" step="0.01" value="0.22"></label>
+<label>True bearing <output id="currentBearingValue"></output><input id="currentBearing" type="range" min="0" max="359" step="1" value="80"></label>
+<p>Inputs for a new solve. This preview displays recorded fields.</p>
+</fieldset>
 </details>
 <details>
 <summary>Open offline CFD recording</summary>
@@ -56,12 +51,28 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <output id="status" role="status">Loading harbor current…</output>
 <fieldset id="controls" hidden>
 <output id="metadata"></output>
-<label>View <select id="mode"><option value="volume">Velocity volume</option><option value="slice">Depth slice</option></select></label>
-<label id="sliceControl" hidden>Elevation <output id="elevation"></output><input id="depth" type="range" min="0" value="0"></label>
+<label id="levelControl" hidden>Grid <select id="level"></select></label>
+<label>Velocity <select id="velocityMode"><option value="absolute">Total velocity</option><option value="delta">Freestream delta</option></select></label>
+<button id="exportDelta" type="button" hidden>Download map delta</button>
+<label>View <select id="mode"><option value="volume">Velocity volume</option><option value="slice">Velocity slice</option><option value="vorticity" disabled>Vorticity slice</option></select></label>
+<fieldset id="sliceControl" class="sliders" hidden>
+<label>Center east <output id="sliceEastValue"></output><input id="sliceEast" type="range" min="0" max="1" step="any"></label>
+<label>Center north <output id="sliceNorthValue"></output><input id="sliceNorth" type="range" min="0" max="1" step="any"></label>
+<label>Center up <output id="sliceUpValue"></output><input id="sliceUp" type="range" min="0" max="1" step="any"></label>
+<label>Azimuth <output id="sliceAzimuthValue"></output><input id="sliceAzimuth" type="range" min="0" max="359" step="1" value="0"></label>
+<label>Elevation <output id="sliceTiltValue"></output><input id="sliceTilt" type="range" min="-90" max="90" step="1" value="0"></label>
+<button id="pickPassage" type="button" hidden>Pick slice center</button>
+<output id="passageStatus" hidden></output>
+<output id="probe"></output>
+</fieldset>
 <label id="geometryControl" hidden><span><input id="showGeometry" type="checkbox" checked> Show geometry</span></label>
+<label id="wireControl" hidden><span><input id="showWire" type="checkbox"> Survey wireframe</span></label>
+<label id="gridControl" hidden><span><input id="showGrid" type="checkbox"> CFD cell grid</span></label>
+<output id="gridLegend" hidden></output>
+<label><span><input id="showStreamlines" type="checkbox"> Total-flow streamlines</span></label>
 <label><span><input id="showParticles" type="checkbox" checked> Flow particles · 12× playback</span></label>
 <div id="legend" aria-label="Velocity magnitude color scale"></div>
-<div class="scale"><span>0 m/s</span><span id="upperScale"></span></div>
+<div class="scale"><span id="lowerScale">0 m/s</span><span id="upperScale"></span></div>
 <button id="reset" type="button">Reset camera</button>
 <p>Drag to orbit. Scroll or pinch to zoom.</p>
 </fieldset>

@@ -17,7 +17,9 @@ export function prepareWreckCurrent(record, velocities, walls, geometrySha256) {
   const [nx, ny] = dimensions;
   const stride = [1, nx, nx*ny], base = new Int32Array(3), f = new Float64Array(3);
   const indices = new Uint32Array(8);
-  return function sample(position, out) {
+  const cell = new Int32Array(3), direction = new Int32Array(3);
+  const crossing = new Float64Array(3), interval = new Float64Array(3);
+  function sample(position, out) {
     for (let i=0; i<3; ++i) {
       const a=axes[i];
       const t=(a[0]*position[0]+a[1]*position[1]+a[2]*position[2]-firstCenter[i])/spacingM;
@@ -60,7 +62,51 @@ export function prepareWreckCurrent(record, velocities, walls, geometrySha256) {
     }
     for (let k=0;k<3;k++) out[k]*=velocityScale/sum;
     return true;
+  }
+  sample.vorticity=function(position,normal){
+    const cell=axes.map((axis,i)=>Math.round((axis[0]*position[0]+axis[1]*position[1]+axis[2]*position[2]-
+      firstCenter[i])/spacingM));
+    if(cell.some((index,axis)=>index<0||index>=dimensions[axis]))return NaN;
+    const center=cell[0]+nx*(cell[1]+ny*cell[2]);
+    function change(along,projected){
+      const lower=3*(center-stride[along]),upper=3*(center+stride[along]);
+      return axes[projected].reduce((sum,component,k)=>sum+component*(velocities[upper+k]-velocities[lower+k]),0);
+    }
+    let curl=0;
+    for(let axis=0;axis<3;axis++){
+      const projection=axes[axis].reduce((sum,value,d)=>sum+value*normal[d],0);
+      if(Math.abs(projection)<1e-8)continue;
+      const a=(axis+1)%3,b=(axis+2)%3;
+      if([a,b].some(d=>cell[d]===0||cell[d]===dimensions[d]-1||walls[center]&(3<<(2*d))))return NaN;
+      curl+=projection*(change(a,b)-change(b,a));
+    }
+    return curl*velocityScale/(2*spacingM);
   };
+  sample.verticalVorticity=position=>sample.vorticity(position,[0,0,1]);
+  sample.openSegment=function(from,to){
+    for(let axis=0;axis<3;axis++){
+      const a=axes[axis];
+      const start=(a[0]*from[0]+a[1]*from[1]+a[2]*from[2]-firstCenter[axis])/spacingM+.5;
+      const end=(a[0]*to[0]+a[1]*to[1]+a[2]*to[2]-firstCenter[axis])/spacingM+.5;
+      if(start<0||start>=dimensions[axis]||end<0||end>=dimensions[axis])return false;
+      cell[axis]=Math.floor(start);
+      direction[axis]=Math.sign(end-start);
+      interval[axis]=1/Math.abs(end-start);
+      crossing[axis]=direction[axis]===0?Infinity:
+        (direction[axis]>0?cell[axis]+1-start:start-cell[axis])*interval[axis];
+    }
+    let index=cell[0]+nx*(cell[1]+ny*cell[2]);
+    for(;;){
+      const axis=crossing[0]<=crossing[1]&&crossing[0]<=crossing[2]?0:crossing[1]<=crossing[2]?1:2;
+      if(crossing[axis]>1)return true;
+      const side=2*axis+Number(direction[axis]>0);
+      const next=index+direction[axis]*stride[axis];
+      if((walls[index]&(1<<side))||(walls[next]&(1<<(side^1))))return false;
+      index=next;
+      crossing[axis]+=interval[axis];
+    }
+  };
+  return sample;
 }
 
 // sha256Hex is supplied by the same runtime module which verifies the worker's FMU.
