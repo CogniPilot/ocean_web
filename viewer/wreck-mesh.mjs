@@ -3,9 +3,12 @@ import {GLTFLoader} from './vendor/gltf-loader.mjs';
 const byId=id=>document.getElementById(id);
 const height=byId('height'),region=byId('region'),stage=byId('stage'),walls=byId('walls');
 const dataRoot='./assets/wreck-flow/mesh-inspection/',pitch=.125,lower=[-12,-6,-1];
-const sections=new Map(),planes=new Map();
-let leaves,geometry,pending=false,lastZ,outline=[],wallError='';
-if(new URLSearchParams(location.search).get('region')==='door')region.value='door';
+const sections=new Map(),planes=new Map(),requests=new Map(),sectionErrors=new Map();
+let geometry,pending=false,lastZ,outline=[],wallError='';
+const query=new URLSearchParams(location.search);
+if(query.get('region')==='door')region.value='door';
+if(query.has('height')&&Number.isFinite(Number(query.get('height'))))
+  height.valueAsNumber=Math.round((Number(query.get('height'))-lower[2])/pitch-.5);
 function queueDraw(){
   if(pending)return;
   pending=true;
@@ -26,7 +29,7 @@ function planeFor(name,k){
     const stream=new Blob([archive.slice(lo,hi)]).stream().pipeThrough(new DecompressionStream('gzip'));
     new Response(stream).arrayBuffer().then(bytes=>{
       planes.set(key,new Int16Array(bytes));queueDraw();
-    }).catch(()=>{byId(name==='reference'?'referenceStatus':'status').textContent='Could not decode the selected mesh section.';});
+    }).catch(()=>{sectionErrors.set(key,'Could not decode this mesh section.');queueDraw();});
   }
   return planes.get(key);
 }
@@ -50,22 +53,13 @@ function paint(canvas,name,k){
   const [cx,cy,spanX,spanY]=region.value==='door'?[-.43,-1.5,5,5]:[0,0,23,11];
   const scale=Math.min(w/spanX,h/spanY);
   ctx.setTransform(dpr*scale,0,0,-dpr*scale,dpr*(w/2-cx*scale),dpr*(h/2+cy*scale));
-  if(name==='initial'&&leaves){
-    ctx.lineWidth=.7/scale;ctx.strokeStyle='#69c3bf';ctx.beginPath();
-    for(let i=0;i<leaves.length;i+=4){
-      const s=leaves[i+3],first=leaves[i+2];
-      if(first<=k&&k<first+s)ctx.rect(lower[0]+leaves[i]*pitch,lower[1]+leaves[i+1]*pitch,s*pitch,s*pitch);
+  const plane=planeFor(name,k);
+  if(plane)for(const wall of [0,1]){
+    ctx.beginPath();
+    for(let i=0;i<plane.length;i+=5)if(plane[i+4]===wall){
+      ctx.moveTo(plane[i]/1000,plane[i+1]/1000);ctx.lineTo(plane[i+2]/1000,plane[i+3]/1000);
     }
-    ctx.stroke();
-  }else{
-    const plane=planeFor(name,k);
-    if(plane)for(const wall of [0,1]){
-      ctx.beginPath();
-      for(let i=0;i<plane.length;i+=5)if(plane[i+4]===wall){
-        ctx.moveTo(plane[i]/1000,plane[i+1]/1000);ctx.lineTo(plane[i+2]/1000,plane[i+3]/1000);
-      }
-      ctx.strokeStyle=wall?'#ffa7c1':'#69c3bf';ctx.lineWidth=(wall?2.3:.7)/scale;ctx.stroke();
-    }
+    ctx.strokeStyle=wall?'#ffa7c1':'#69c3bf';ctx.lineWidth=(wall?2.3:.7)/scale;ctx.stroke();
   }
   if(walls.checked){
     ctx.beginPath();
@@ -73,21 +67,51 @@ function paint(canvas,name,k){
     ctx.lineWidth=1.1/scale;ctx.strokeStyle='#ffc16d';ctx.stroke();
   }
 }
-const captions={initial:'93,109 cells · 12.5 cm finest · Before wall snapping.'};
+let total='';
+function loadStage(name){
+  if(requests.has(name))return;
+  requests.set(name,'Loading mesh…');
+  loadData('yatush-'+name+'.sections').then(data=>{
+    sections.set(name,data);
+    requests.set(name,name==='snapped'?'After wall snapping.':'Before wall snapping.');
+    queueDraw();
+  }).catch(error=>{requests.set(name,error.message);queueDraw();});
+}
 function draw(){
   const k=height.valueAsNumber,z=lower[2]+(k+.5)*pitch;
   byId('heightValue').textContent=z.toFixed(3)+' m';
   if(walls.checked)surveySection(z);
+  loadStage(stage.value);
   paint(byId('section'),stage.value,k);paint(byId('reference'),'reference',k);
-  if(leaves)byId('status').textContent=captions[stage.value]+(wallError?' · '+wallError:'');
+  const key=stage.value+'/'+k;
+  const message=sectionErrors.get(key)??(planes.has(key)&&!planes.get(key)?'Loading section…':requests.get(stage.value));
+  byId('status').textContent=total+message+(wallError?' · '+wallError:'');
+  if(sectionErrors.has('reference/'+k))byId('referenceStatus').textContent=sectionErrors.get('reference/'+k);
 }
 for(const input of [region,height,stage,walls])input.addEventListener('input',queueDraw);
 const observer=new ResizeObserver(queueDraw);
 observer.observe(byId('section'));observer.observe(byId('reference'));
-loadData('yatush-leaves.u8').then(data=>{leaves=new Uint8Array(data);queueDraw();}).catch(error=>{byId('status').textContent=error.message;});
+loadData('yatush-sizes.txt').then(data=>{
+  const rows=new TextDecoder().decode(data).trim().split(/\r?\n/).map(line=>{
+    const match=line.match(/^([\d.]+) m: (\d+) fluid cells$/);
+    if(!match)throw Error('Invalid mesh size record');
+    return {size:Number(match[1]),count:Number(match[2])};
+  }).sort((a,b)=>b.size-a.size);
+  total=rows.reduce((sum,row)=>sum+row.count,0).toLocaleString('en-US')+' fluid cells · ';
+  for(const tag of ['th','td']){
+    const tr=document.createElement('tr');
+    for(const row of rows){
+      const cell=document.createElement(tag);
+      cell.textContent=tag==='th'?row.size+' m':row.count.toLocaleString('en-US');
+      tr.append(cell);
+    }
+    byId('sizes').append(tr);
+  }
+  queueDraw();
+}).catch(error=>{byId('sizeNote').textContent=error.message;});
 loadData('reference.sections').then(data=>{
   sections.set('reference',data);
-  byId('referenceStatus').textContent='527,566 cells · 6.25 cm finest setting. Failed skewness, determinant and concavity checks.';
+  byId('referenceStatus').textContent='527,566 cells · 6.25 cm finest setting. Snapping bends nearby cell faces. The reference failed three mesh-quality checks.';
   queueDraw();
 }).catch(error=>{byId('referenceStatus').textContent=error.message;});
 new GLTFLoader().loadAsync('./assets/red-sea/yatush/cfd-wall.glb').then(gltf=>{

@@ -51,8 +51,32 @@ pub fn clean(source: &Path, output: &Path, spacing: &str, half_thickness: &str) 
         .arg(half_thickness))?;
     let repaired = fs::read(&wall)?;
     fs::write(&glb, glb_from_stl(&repaired)?)?;
+    let matrix = stage.0.join("wall.mat");
+    write_enu_matrix(&matrix, &repaired)?;
+    fs::rename(matrix, output.join("wall.mat"))?;
     fs::rename(wall, output.join("wall.stl"))?;
     fs::rename(glb, output.join("wall.glb"))
+}
+
+/// Modelica reads each ENU corner as a row of the column-major MAT v4 matrix P.
+fn write_enu_matrix(path: &Path, stl: &[u8]) -> io::Result<()> {
+    use std::io::{BufWriter, Write};
+    let faces = (stl.len() - 84) / 50;
+    let rows = i32::try_from(3 * faces).map_err(io::Error::other)?;
+    let mut file = BufWriter::new(fs::File::create(path)?);
+    for word in [0_i32, rows, 3, 0, 2] {
+        file.write_all(&word.to_le_bytes())?;
+    }
+    file.write_all(b"P\0")?;
+    for axis in 0..3 {
+        for triangle in stl[84..].chunks_exact(50) {
+            for vertex in triangle[12..48].chunks_exact(12) {
+                let bytes = vertex[4 * axis..4 * axis + 4].try_into().unwrap();
+                file.write_all(&f64::from(f32::from_le_bytes(bytes)).to_le_bytes())?;
+            }
+        }
+    }
+    file.flush()
 }
 
 fn glb_from_stl(stl: &[u8]) -> io::Result<Vec<u8>> {

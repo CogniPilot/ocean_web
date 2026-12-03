@@ -24,22 +24,28 @@ function cutFace(vertices,wall){
     }
   }
 }
-if(kind==='modelica'){
-  const file=readFileSync(input),m={};
-  for(let offset=0;offset<file.length;){
-    const rows=file.readInt32LE(offset+4),cols=file.readInt32LE(offset+8),nameLength=file.readInt32LE(offset+16);
-    if(file.readInt32LE(offset)!==0||file.readInt32LE(offset+12)!==0)throw Error('Expected real MAT v4 double matrices');
-    const name=file.toString('ascii',offset+20,offset+19+nameLength);
-    offset+=20+nameLength;
-    const data=new Float64Array(rows*cols);
-    for(let i=0;i<data.length;i++)data[i]=file.readDoubleLE(offset+i*8);
-    m[name]=data;offset+=data.byteLength;
-  }
-  const {points,first,corners,patch}=m,count=points.length/3;
+function readMatrix(path,name){
+  const bytes=readFileSync(path),rows=bytes.readInt32LE(4),cols=bytes.readInt32LE(8);
+  const nameLength=bytes.readInt32LE(16),start=20+nameLength;
+  if(bytes.readInt32LE(0)!==0 || bytes.readInt32LE(12)!==0 ||
+     bytes.toString('ascii',20,start-1)!==name || start+8*rows*cols!==bytes.length)
+    throw Error('Invalid MAT v4 matrix '+path);
+  const values=new Float64Array(rows*cols);
+  for(let i=0;i<values.length;i++)values[i]=bytes.readDoubleLE(start+i*8);
+  return values;
+}
+if(kind==='modelica'||kind==='modelica-original'){
+  const points=readMatrix(kind==='modelica'?input:input+'.original','points');
+  const first=readMatrix(input+'.first','first'),corners=readMatrix(input+'.corners','corners');
+  const patch=readMatrix(input+'.patch','patch'),count=points.length/3;
+  if(!Number.isInteger(count)||first.length!==patch.length+1||first[0]!==1||first.at(-1)!==corners.length+1)
+    throw Error('Incomplete Modelica face connectivity');
   for(let f=0;f<patch.length;f++){
     const face=[];
     for(let j=first[f]-1;j<first[f+1]-1;j++){
-      const i=corners[j]-1;face.push([points[i],points[i+count],points[i+2*count]]);
+      const i=corners[j]-1;
+      if(i<0 || i>=count)throw Error('Face points outside mesh');
+      face.push([points[i],points[i+count],points[i+2*count]]);
     }
     cutFace(face,patch[f]===7);
   }

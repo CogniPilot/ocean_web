@@ -24,7 +24,7 @@ cargo xtask clean-wreck-surface viewer/assets/red-sea/yatush/collision.json buil
 cargo xtask clean-wreck-surface viewer/assets/red-sea/satil/collision.json build/wreck-cfd/satil 0.075 0.08
 ~~~
 
-OpenFOAM reported two faces per edge on both reconstructed surfaces. Yatush still had 14 components and 102 reported self-intersections. Satil had 42 components and 112 reported self-intersections. The known Yatush cabin route's six centerline segments had zero surface crossings. Full hull-envelope clearance and flooded-volume connectivity remain to be checked. The generated `wall.glb` files are candidates and can be regenerated with the commands above. The game continues to load the original assets.
+On the first cleanup pass, OpenFOAM reported two faces per edge on both reconstructed surfaces. Yatush had 14 components and 102 reported self-intersections. Satil had 42 components and 112 reported self-intersections. The known Yatush cabin route's six centerline segments had zero surface crossings. The later clearance and surface checks are reported below. The game continues to load the original assets.
 
 ## Reproduce the reference mesh checks
 
@@ -43,7 +43,7 @@ checkMesh -allTopology -allGeometry
 
 Run `surfaceCheck -checkSelfIntersection wall.stl` on each regenerated candidate. The [Rumoca probes](openfoam-reference/probes/) reproduce the shared mesher and distance-grid compile issues. Put the raw STL next to the mesh probe as `yatush.stl` and compile the probes with the configured Rumoca Modelica library and MSL source roots.
 
-## Next work
+## Initial validation plan
 
 1. Resolve the remaining detached reconstructed shells and intersections without closing flooded passages. Verify passage connectivity and compare the known Yatush cabin route with the clearance in its mesh report. Check sensitivity to spacing and wall thickness before selecting the shipping CFD GLBs.
 2. Build the reusable hull-following volume mesh in Rumoca's Modelica Meshing package. Refine at wall features and narrow gaps, snap the cells, then grow wall-normal layers locally with limits from opposing surfaces. Coarsen outside the wreck and keep a downstream domain long enough for wake development. Validate layer coverage, cell volumes, skewness and fluid-region connectivity. The existing shared `ExternalFlowMesh` path fails in Rumoca at `mesh.nFaces` in `writePolyMesh`. An isolated distance-grid test fails explicit shape proof for the three output dimensions. Fix those upstream or introduce an equivalent shape-explicit interface in the shared library.
@@ -65,3 +65,21 @@ The regenerated CFD surfaces are shipped as `assets/red-sea/{yatush,satil}/cfd-w
 The adaptive sizing and face topology are implemented in [Rumoca's Modelica Meshing package](https://github.com/CogniPilot/rumoca/pull/866). See the [method review](https://github.com/CogniPilot/rumoca/blob/feat/surface-gap-refinement/docs/modelica/meshing-for-fluid-passages.md). The coarse comparison used 93,109 pre-snap fluid cells and a 12.5 cm finest interval. The map-specific [YatushMesh](YatushMesh.mo) recipe requests a 2 m base with five halvings to 6.25 cm. It moves wall vertices, checks closure, positive volumes and face pyramids, and exports the resulting face loops for visualization. The property checks precede writing the final section archive. A separate attempt to grow a continuous prism layer on all 517,860 Yatush input triangles stopped because a common outward extrusion direction could not be found at the requested angular margin.
 
 The viewer uses recorded velocities only where a flow field is available. Use **Harbor current settings** to edit inflow speed and true bearing. The local harbor solver accepts one queued setting while a run is active. Strong gusts in the doorway still require a time-resolved volume solution and grid/time-step convergence.
+
+## Reproduce the current Yatush section comparison
+
+Use the Yatush cleanup command above. It writes `wall.mat` with one untransformed ENU corner per row in matrix P alongside the GLB and STL. The regenerated input contains 517,860 triangles. Use an empty output directory for each run.
+
+Load MSL, the upstream Meshing package and `YatushMesh.mo`. Call `YatushMesh.writeSectionData("wall.mat","section.mat",517860)` at initialization. The full recipe currently runs in OpenModelica as an offline validation tool. Rumoca's FMI compiler still fails on record-dependent array sizes such as `mesh.nCells`.
+
+The 2 m base and five halvings yield 6.25 cm cells at the wall. The four-cell-width padding follows surveyed triangles including cabin partitions. The pre-snap and snapped displays share the same cells, faces and physical slice height. Generate the two compressed archives with these commands from the repository root, substituting your case directory for CASE:
+
+~~~sh
+node scripts/harbor-flow/pack-mesh-sections.mjs modelica CASE/section.mat viewer/assets/wreck-flow/mesh-inspection/yatush-snapped.sections
+node scripts/harbor-flow/pack-mesh-sections.mjs modelica-original CASE/section.mat viewer/assets/wreck-flow/mesh-inspection/yatush-original.sections
+cp CASE/sizes.txt viewer/assets/wreck-flow/mesh-inspection/yatush-sizes.txt
+~~~
+
+OpenFOAM used surface snapping and disabled prism-layer insertion. The reference reported three highly skew faces, one cell with low determinant, and 21,955 concave cells. These are whole-volume counts. A kink in a particular slice does not establish where a flagged cell lies.
+
+The four-width Yatush run produced 744,055 cells. All 177,318 wall faces had a nominal unsnapped span no larger than 6.25 cm along any grid axis. Snapping moved 177,222 vertices by up to 3.75 cm. The signed-volume, closure and face-pyramid checks passed, with a minimum volume of 4.16064e-6 m³. The full mesh took 288 seconds within the Modelica simulation on the build machine. Both displayed stages have 64 sections. The generated sections and size table ship with the viewer.

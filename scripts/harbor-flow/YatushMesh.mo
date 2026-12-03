@@ -16,13 +16,12 @@ package YatushMesh "Inspect the fluid mesh generated from the cleaned Yatush sur
     Real moved[:,3],original[:,3],volumes[:],d,maxMove=0;
     // Grid sizing is dyadic. Count only the lower corner of each fluid leaf.
     Integer movedCount=0,leafCounts[levels+1]=fill(0,levels+1),s;
-    Boolean ok;
   algorithm
     for f in 1:n loop
       for v in 1:3 loop triangles[f,v,:]:=p[3*(f-1)+v,:]; end for;
     end for;
     (ids,stride,cells):=Meshing.classifyAndRefine(lower,upper,base,levels,triangles,
-      smoothSurfaceLevel=levels,captureThinSolids=true,cellsAcrossGap=5);
+      smoothSurfaceLevel=levels,captureThinSolids=true,cellsAcrossGap=5,finestWallBand=4);
     for k in 1:shape[3] loop
       for j in 1:shape[2] loop
         for i in 1:shape[1] loop
@@ -53,11 +52,11 @@ package YatushMesh "Inspect the fluid mesh generated from the cleaned Yatush sur
     mesh.points:=moved;
     Modelica.Utilities.Streams.print("Checking signed volumes and face pyramids.");
     volumes:=Meshing.cellVolumes(mesh,true);
-    ok:=Modelica.Utilities.Streams.writeRealMatrix(outputFile,"points",moved);
-    ok:=ok and Modelica.Utilities.Streams.writeRealMatrix(outputFile,"first",matrix(mesh.first),append=true);
-    ok:=ok and Modelica.Utilities.Streams.writeRealMatrix(outputFile,"corners",matrix(mesh.corners),append=true);
-    ok:=ok and Modelica.Utilities.Streams.writeRealMatrix(outputFile,"patch",matrix(mesh.patch),append=true);
-    assert(ok,"Could not write volume mesh for section inspection");
+    assert(Modelica.Utilities.Streams.writeRealMatrix(outputFile,"points",moved),"Could not write moved points");
+    assert(Modelica.Utilities.Streams.writeRealMatrix(outputFile+".original","points",original),"Could not write original points");
+    assert(Modelica.Utilities.Streams.writeRealMatrix(outputFile+".first","first",matrix(mesh.first)),"Could not write first");
+    assert(Modelica.Utilities.Streams.writeRealMatrix(outputFile+".corners","corners",matrix(mesh.corners)),"Could not write corners");
+    assert(Modelica.Utilities.Streams.writeRealMatrix(outputFile+".patch","patch",matrix(mesh.patch)),"Could not write patch");
     Modelica.Utilities.Streams.print(String(cells)+" cells; "+String(movedCount)+" moved vertices; maximum displacement "+String(maxMove)+" m; minimum volume "+String(min(volumes))+" m3");
   end writeSectionData;
 end YatushMesh;
