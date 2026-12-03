@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmiModelDescription
+  fmiVersion="3.0"
+  modelName="StartupResponse"
+  generationTool="Rumoca"
+  instantiationToken="acad2a76-acdf-43b8-81fe-468d84146936">
+
+  <ModelExchange modelIdentifier="Rumoca_acad2a76_acdf_43b8_81fe_468d84146936" canGetAndSetFMUState="true" providesDirectionalDerivatives="true" providesAdjointDerivatives="true"/>
+
+  <CoSimulation modelIdentifier="Rumoca_acad2a76_acdf_43b8_81fe_468d84146936" canHandleVariableCommunicationStepSize="true" canGetAndSetFMUState="true" providesDirectionalDerivatives="true" providesAdjointDerivatives="true"/>
+  <UnitDefinitions>
+    <Unit name="s">
+      <BaseUnit s="1"/>
+    </Unit>
+  </UnitDefinitions>
+  <LogCategories>
+    <Category name="error" description="Failures of the generated kernel"/>
+
+    <Category name="projection" description="Algebraic projection sites whose fallback rate exceeds the reporting threshold"/>
+
+    <Category name="event" description="State events of a sliding mode applied at the scan coordinate"/>
+  </LogCategories>
+  <ModelVariables>
+    <Float64 name="time" valueReference="0" causality="independent" variability="continuous" unit="s"/>
+    <Float64 name="speed" valueReference="1" causality="input" variability="continuous" start="0.0">
+    </Float64>
+    <Float64 name="bearing" valueReference="2" causality="input" variability="continuous" start="0.0" description="Direction of travel clockwise from north">
+    </Float64>
+    <Float64 name="eastResponse" valueReference="3" causality="input" variability="continuous" start="0.0">
+      <Dimension start="6"/>
+    </Float64>
+    <Float64 name="northResponse" valueReference="4" causality="input" variability="continuous" start="0.0" description="Velocity and curl for unit inflows">
+      <Dimension start="6"/>
+    </Float64>
+    <Float64 name="field" valueReference="5" causality="output" variability="continuous" initial="calculated">
+      <Dimension start="6"/>
+    </Float64>
+  </ModelVariables>
+  <ModelStructure>
+    <Output valueReference="5"/>
+    <InitialUnknown valueReference="5"/>
+  </ModelStructure>
+</fmiModelDescription>

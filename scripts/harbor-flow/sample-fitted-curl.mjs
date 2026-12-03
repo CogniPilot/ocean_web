@@ -1,7 +1,7 @@
 // Offline FMI import. The least-squares velocity gradient is evaluated in Modelica.
 import {readFileSync} from 'node:fs';
 import {WASI} from 'node:wasi';
-export async function evaluateCellCurl({count,offset,incident,owner,other,centres,V,wasmPath,xmlPath}){
+export async function evaluateCellCurl({count,offset,incident,owner,other,centres,V,wasmPath,xmlPath,components=false}){
   const wasi=new WASI({version:'preview1'});
   const {instance}=await WebAssembly.instantiate(readFileSync(wasmPath),wasi.getImportObject());
   wasi.initialize(instance);
@@ -26,7 +26,7 @@ export async function evaluateCellCurl({count,offset,incident,owner,other,centre
   state[75+4]=1;state[75+6]=-1;
   if(!evaluate()||Math.hypot(values[0],values[1],values[2]-2)>1e-10)throw Error('Rigid rotation check failed: '+values);
   state.fill(0);if(evaluate())throw Error('Singular stencil accepted');
-  const samples=new Float32Array(count);let valid=0;
+  const samples=new Float32Array(components?3*count:count);let valid=0;
   for(let c=0;c<count;c++){
     let row=0;
     function insert(n){
@@ -39,8 +39,11 @@ export async function evaluateCellCurl({count,offset,incident,owner,other,centre
       if(n>=0){if(row===25)throw Error('Stencil exceeds compiled extent in cell '+c);insert(n);}
     }
     while(row<25)insert(c);
-    if(evaluate()){samples[c]=Math.hypot(...values);if(!Number.isFinite(samples[c]))throw Error('Invalid curl in cell '+c);valid++;}
-    else samples[c]=NaN;
+    if(evaluate()){
+      if(!values.every(Number.isFinite))throw Error('Invalid curl in cell '+c);
+      if(components)samples.set(values,3*c);else samples[c]=Math.hypot(...values);
+      valid++;
+    }else if(components)samples.fill(NaN,3*c,3*c+3);else samples[c]=NaN;
   }
   f.fmi3FreeInstance(model);console.log(valid+' full-rank stencils of '+count);
   return samples;

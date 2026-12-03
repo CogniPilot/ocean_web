@@ -3,9 +3,12 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
 import {matrices} from './read-volume-mat.mjs';
+import {cellTracer} from '../../viewer/wreck-trace-cells.mjs';
 import {join} from 'node:path';
-import {cabinPassage,nearCabinRoute} from '../../viewer/wreck-cabin-route.mjs';
-const [meshPath,fieldPath,directory,task,wasmPath,xmlPath]=process.argv.slice(2);
+import {cabinPassage,satilRoute,nearCabinRoute} from '../../viewer/wreck-cabin-route.mjs';
+const args=process.argv.slice(2),site=args.includes('--satil')?'satil':'yatush';
+const [meshPath,fieldPath,directory,task,wasmPath,xmlPath]=args.filter(a=>a!=='--satil');
+const passageRoute=site==='satil'?satilRoute.slice(1,-1):cabinPassage;
 const mesh=matrices(meshPath),field=matrices(fieldPath).get('velocity');
 const F=mesh.get('faces'),P=mesh.get('points'),K=mesh.get('corners'),count=field.rows;
 const V=new Float64Array(count*3),centres=new Float64Array(count*3),weights=new Uint32Array(count);
@@ -35,68 +38,29 @@ for(let c=0;c<count;c++)for(let d=0;d<3;d++){
   centres[3*c+d]/=weights[c];V[3*c+d]=field.at(c,d);
 }
 function position(c){return centres.slice(c*3,c*3+3);}
-function sub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
-function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
-function dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
-function triangleTime(pos,v,a,b,c){
-  const edge=sub(b,a),side=sub(c,a),h=cross(v,side),det=dot(edge,h);
-  if(Math.abs(det)<1e-15)return Infinity;
-  const s=sub(pos,a),u=dot(s,h)/det;if(u < -1e-8||u>1+1e-8)return Infinity;
-  const q=cross(s,edge),w=dot(v,q)/det;if(w < -1e-8||u+w>1+1e-8)return Infinity;
-  const t=dot(side,q)/det;
-  return t>1e-8?t:Infinity;
-}
-const faceCache=new Map();
-function faceGeometry(f){
-  let geom=faceCache.get(f);
-  if(!geom){
-    const vertices=[],mid=[0,0,0],area=[0,0,0],n=first[f+1]-first[f];
-    for(let j=first[f];j<first[f+1];j++){
-      const p=points.subarray(3*corner[j],3*corner[j]+3);vertices.push(p);
-      for(let d=0;d<3;d++)mid[d]+=p[d]/n;
-    }
-    for(let j=0;j<n;j++){const a=cross(sub(vertices[j],mid),sub(vertices[(j+1)%n],mid));for(let d=0;d<3;d++)area[d]+=a[d];}
-    geom={mid,area,vertices};faceCache.set(f,geom);
-  }
-  return geom;
-}
-function trace(seed,direction){
-  const path=[],pos=position(seed);
-  let c=seed,entry=-1;
-  for(let step=0;step<420;step++){
-    const v=[direction*V[3*c],direction*V[3*c+1],direction*V[3*c+2]];
-    if(dot(v,v)<1e-10)break;
-    path.push([pos[0],pos[1],pos[2],c]);
-    let exit=-1,t=Infinity;
-    for(let j=offset[c];j<offset[c+1];j++){
-      const f=incident[j],{mid,area,vertices}=faceGeometry(f);
-      const outward=dot(area,v)*(owner[f]===c?1:-1);
-      if(f===entry){if(outward>0)return path;continue;}
-      if(outward<=0)continue;
-      for(let k=0;k<vertices.length;k++){
-        const hit=triangleTime(pos,v,mid,vertices[k],vertices[(k+1)%vertices.length]);
-        if(hit<t){exit=f;t=hit;}
-      }
-    }
-    if(exit<0)break;
-    for(let d=0;d<3;d++)pos[d]+=t*v[d];
-    const dest=owner[exit]===c?other[exit]:owner[exit];
-    if(dest<0||step===419){path.push([pos[0],pos[1],pos[2],c]);break;}
-    c=dest;entry=exit;
-  }
-  return path;
-}
+const trace=cellTracer({first,corner,points,owner,other,offset,incident,V,position});
 function packPaths(){
   const bins=new Map();
   for(let c=0;c<count;c++){
     const [x,y,z]=centres.subarray(c*3,c*3+3);
     const near=Math.abs(x+.43)<2.3&&Math.abs(y+1.5)<2.3&&Math.abs(z-1.56)<1.6;
-    const passage=nearCabinRoute(x,y,z,cabinPassage,.85);
+    const passage=nearCabinRoute(x,y,z,passageRoute,.85);
     let spacing=near ? .3 : 1.4;
-    if(passage)spacing=nearCabinRoute(x,y,z,cabinPassage,.45) ? .14 : .20;
+    if(passage)spacing=nearCabinRoute(x,y,z,passageRoute,.45) ? .14 : .20;
     const key=[spacing,Math.floor(x/spacing),Math.floor(y/spacing),Math.floor(z/spacing)].join('/');
     const score=((Math.imul(c,0x45d9f3b)^(c>>>12))>>>0);
     if(!bins.has(key)||score<bins.get(key).score)bins.set(key,{c,score});
+  }
+  if(task==='seeds'){
+    // Retain full-precision start positions even in thin snapped wall cells.
+    const seeds=[...bins.values()].sort((a,b)=>a.score-b.score);
+    const bytes=Buffer.alloc(seeds.length*16);
+    seeds.forEach(({c},i)=>{
+      bytes.writeUInt32LE(c,16*i);
+      for(let d=0;d<3;d++)bytes.writeFloatLE(centres[3*c+d],16*i+4+4*d);
+    });
+    writeFileSync(join(directory,site+'-seeds.bin.gz'),gzipSync(bytes));
+    return;
   }
   const parts=[];
   for(const {c} of bins.values()){
@@ -117,12 +81,20 @@ function packPaths(){
     });
     parts.push(buf);
   }
-  writeFileSync(join(directory,'yatush-streamlines.bin.gz'),gzipSync(Buffer.concat(parts)));
+  writeFileSync(join(directory,site+'-streamlines.bin.gz'),gzipSync(Buffer.concat(parts)));
   console.log(parts.length+' traces');
 }
-if(task==='paths')packPaths();
-else if(task==='curl'){
+if(task==='paths'||task==='seeds')packPaths();
+else if(['curl','east','north'].includes(task)){
   const {evaluateCellCurl}=await import('./sample-fitted-curl.mjs');
-  const samples=await evaluateCellCurl({count,offset,incident,owner,other,centres,V,wasmPath,xmlPath});
-  writeFileSync(join(directory,'yatush-curl.f32.gz'),gzipSync(Buffer.from(samples.buffer)));
+  const samples=await evaluateCellCurl({count,offset,incident,owner,other,centres,V,wasmPath,xmlPath,components:task!=='curl'});
+  if(task==='curl')writeFileSync(join(directory,site+'-curl.f32.gz'),gzipSync(Buffer.from(samples.buffer)));
+  else {
+    const basis=new Float32Array(6*count);
+    for(let c=0;c<count;c++){
+      basis.set(V.subarray(3*c,3*c+3),6*c);
+      basis.set(samples.subarray(3*c,3*c+3),6*c+3);
+    }
+    writeFileSync(join(directory,site+'-'+task+'.f32.gz'),gzipSync(Buffer.from(basis.buffer)));
+  }
 }else throw Error('Expected paths or curl');

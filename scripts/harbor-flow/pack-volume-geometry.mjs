@@ -3,7 +3,7 @@ import {writeFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
 import {join} from 'node:path';
 import {matrices} from './read-volume-mat.mjs';
-const [file,out]=process.argv.slice(2),mesh=matrices(file);
+const [file,out,site="yatush"]=process.argv.slice(2),mesh=matrices(file);
 const p=mesh.get('points'),f=mesh.get('faces'),k=mesh.get('corners'),cells=mesh.get('header').at(0,4);
 const xyz=new Float32Array(3*p.rows),first=new Uint32Array(f.rows+1),owner=new Uint32Array(f.rows),other=new Uint32Array(f.rows);
 const corners=Uint32Array.from({length:k.rows},(_,i)=>k.at(i)-1);
@@ -28,6 +28,6 @@ for(let i=0;i<f.rows;i++)if(f.at(i,3)===5){
 function pack(name,arrays){writeFileSync(join(out,name),gzipSync(Buffer.concat(arrays.map(a=>Buffer.from(a.buffer)))));}
 // Store successive connectivity differences. The worker reverses this in place.
 for(const a of [first,owner,other,corners])for(let i=a.length-1;i>0;i--)a[i]-=a[i-1];
-pack('yatush-face-deltas.bin.gz',[Uint32Array.of(p.rows,f.rows,k.rows,cells),xyz,first,owner,other,corners]);
-pack('yatush-bed.f32.gz',[Float32Array.from(seabed)]);
-writeFileSync(join(out,'yatush-domain.json'),JSON.stringify({cells,bedFaces,bedElevationRangeM:[bedMin,bedMax]})+'\n');
+pack(site+'-face-deltas.bin.gz',[Uint32Array.of(p.rows,f.rows,k.rows,cells),xyz,first,owner,other,corners]);
+pack(site+'-bed.f32.gz',[Float32Array.from(seabed)]);
+writeFileSync(join(out,site+'-domain.json'),JSON.stringify({cells,bedFaces,bedElevationRangeM:[bedMin,bedMax]})+'\n');

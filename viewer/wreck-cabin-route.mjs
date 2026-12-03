@@ -16,3 +16,11 @@ export function nearCabinRoute(x,y,z,route,radius){
     return (x-a[0]-t*dx)**2+(y-a[1]-t*dy)**2+(z-a[2]-t*dz)**2<=radius*radius;
   });
 }
+
+// Satil survey ENU. Approach the aft deck, descend through the deck opening,
+// traverse the superstructure and emerge beside the forward deck.
+export const satilRoute=[
+  [-24,0,5.8],[-10,0,5.2],[-8.4,0,3],[-7,0,4.6],[-3.6,0,4.6],[-3.6,0,3.4],
+  [-1,0,3.2],[2,0,3.4],[2,0,4.6],[4,0,5.8],[6,0,4],[9,.2,3.6],
+  [9.8,.2,3.6],[9.8,.2,4.6],[9.8,.8,5.2],[9.8,1.6,5.2],[11,3.8,4.8],[15,5,5.2],
+];

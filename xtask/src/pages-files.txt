@@ -371,6 +371,10 @@ wreck-cabin-route.mjs
 wreck-tour.mjs
 wreck-volume-section.mjs
 wreck-section-worker.mjs
+wreck-cell-mesh.mjs
+wreck-trace-cells.mjs
+wreck-current-worker.mjs
+wreck-field-bytes.mjs
 yru-pressure-plot.mjs
 yru-tunnel-facility.mjs
 yru-tunnel-geometry.mjs

@@ -1,21 +1,5 @@
-// Cut fitted polygon faces in a worker. Incident wet cells share the same cut
-// edges, including across mesh refinement boundaries. Solid space has no cells.
+import {loadCellMesh} from './wreck-cell-mesh.mjs';
 let mesh;
-async function load(){
-  const response=await fetch('./assets/wreck-flow/mesh-inspection/yatush-face-deltas.bin.gz');
-  if(!response.ok)throw Error('Section mesh unavailable');
-  const raw=await response.blob();
-  const magic=new Uint8Array(await raw.slice(0,2).arrayBuffer());
-  const b=magic[0]===31&&magic[1]===139?await new Response(raw.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():await raw.arrayBuffer();
-  const [np,nf,nk,nc]=new Uint32Array(b,0,4);
-  if(b.byteLength!==4*(5+3*np+3*nf+nk))throw Error('Incomplete section mesh');
-  let word=4;
-  function take(type,n){const a=new type(b,4*word,n);word+=n;return a;}
-  const mesh={xyz:take(Float32Array,3*np),first:take(Uint32Array,nf+1),owner:take(Uint32Array,nf),
-    other:take(Uint32Array,nf),corner:take(Uint32Array,nk),dist:new Float64Array(np),cells:nc};
-  for(const a of [mesh.first,mesh.owner,mesh.other,mesh.corner])for(let i=1;i<a.length;i++)a[i]+=a[i-1];
-  return mesh;
-}
 export function section(mesh,normal,height){
   const {xyz,first,owner,other,corner,dist}=mesh;
   for(let p=0;p<dist.length;p++)dist[p]=normal[0]*xyz[3*p]+normal[1]*xyz[3*p+1]+normal[2]*xyz[3*p+2]-height;
@@ -58,7 +42,7 @@ export function section(mesh,normal,height){
 }
 self.onmessage=async({data})=>{
   try{
-    mesh??=load();
+    mesh??=loadCellMesh(data.site).then(m=>({...m,dist:new Float64Array(m.xyz.length/3)}));
     const {positions,ids}=section(await mesh,data.normal,data.height);
     self.postMessage({positions,ids,key:data.key},[positions.buffer,ids.buffer]);
   }catch(error){mesh=null;self.postMessage({error:error.message,key:data.key});}

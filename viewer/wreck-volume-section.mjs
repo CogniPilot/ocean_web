@@ -1,6 +1,6 @@
 import T from './vendor/three-browser.mjs';
 
-export function sectionLayer(scene,onReady){
+export function sectionLayer(scene,onReady,site){
   const surface=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true}));
   surface.visible=false;scene.add(surface);
   let worker,busy=false,wanted=null,received='',sample=null,paintKey='';
@@ -22,7 +22,7 @@ export function sectionLayer(scene,onReady){
     set(normal,height,active){
       if(!active){wanted=null;surface.visible=false;return null;}
       const key=[...normal,height].join('/');
-      wanted={key,normal,height};request();surface.visible=received===key&&!sample?.error;
+      wanted={key,normal,height,site};request();surface.visible=received===key&&!sample?.error;
       return received===key?sample:null;
     },
     paint(sample,key,paint,planes){

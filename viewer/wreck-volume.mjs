@@ -1,20 +1,37 @@
 import T from './vendor/three-browser.mjs';
-import {loadWreckHull,hullMaterials,setHullOpacity} from './wreck-hull.mjs';
+import {loadWreckHull,hullMaterials,wreckRenderer} from './wreck-hull.mjs';
 import {wreckSites,releaseWreck} from './red-sea-sites.mjs';
 import {createTracers,fieldBytes,readTraces} from './wreck-volume-traces.mjs';
 import {sectionLayer} from './wreck-volume-section.mjs';
-import {cabinPassage,sternRoute} from './wreck-cabin-route.mjs';
+import {satilRoute,sternRoute} from './wreck-cabin-route.mjs';
 import {cabinTour} from './wreck-tour.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
 
 const el=id=>document.getElementById(id);
 const canvas=el('volume'),status=el('status'),focus=el('focus'),mode=el('mode');
+const siteSelect=el('site'),query=new URLSearchParams(location.search);
+const site=wreckSites.find(s=>s.id===query.get('wreck'))??wreckSites.find(s=>s.id==='yatush');
+for(const s of wreckSites)siteSelect.add(new Option(s.name,s.id));
+siteSelect.value=site.id;
+const isYatush=site.id==='yatush',route=isYatush?sternRoute:satilRoute,passage=route.slice(1,-1);
+siteSelect.onchange=()=>{query.set('wreck',siteSelect.value);location.search=query.toString();};
+document.querySelector('h1').textContent=site.name+' 3D startup flow';
+document.title=site.name+' 3D flow · Ocean Web';
+canvas.setAttribute('aria-label','Orbit '+site.name+' and inspect its currents');
+el('method').textContent=(isYatush?'Hull-fitted mesh. ':'Graded harbor grid. ')+
+  'Initial pressure projection for a steady inlet. Transient wake and gust development are outside this field.';
+if(!isYatush){
+  document.querySelector('header a').href='./wreck-volume.html?wreck=satil&view=slice';
+  document.querySelector('aside>a').href='./wreck-flow.html?wreck=satil';
+  document.querySelector('aside>a').textContent='Harbor current recording';
+}
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(40,1,.035,250);
 scene.background=new T.Color(0x0d2632);
 camera.up.set(0,0,1);
 const renderer=new T.WebGLRenderer({canvas,antialias:true});
 renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));
 renderer.localClippingEnabled=true;
+const renderWreck=wreckRenderer(renderer);
 scene.add(new T.HemisphereLight(0xe1f3ff,0x6f8d91,2));
 const light=new T.DirectionalLight(0xfff3de,2.4);
 light.position.set(-3,-5,9);scene.add(light);
@@ -23,19 +40,19 @@ const arrows=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({
 scene.add(arrows);
 const tracers=createTracers(scene);
 let paths=[],curl,extraError='';
-const section=sectionLayer(scene,schedule);
+const section=sectionLayer(scene,schedule,site.id);
 const cabinHalf=new T.Vector3(2.3,2.3,1.6);
 let bedMesh,routeRegion,tour,touring=false,playing=false,travel=0,domain,spinRange=[.001,1];
-const doorway=new T.Vector3(-.4284,-.6427,3.4202),hull=new T.Vector3(0,0,1.8);
+const doorway=new T.Vector3(...(isYatush?[-.4284,-.6427,3.4202]:[-3.6,0,3.4])),hull=new T.Vector3(0,0,site.height*.37);
 const origin=()=>focus.value==='door'?doorway:hull;
-let distance=30,yaw=-1.06,pitch=.46,data,wreck,wallError='',scheduled=false,visibleCells=[];
+let distance=site.halfLength*3.6,yaw=-1.06,pitch=.46,data,wreck,wallError='',scheduled=false,visibleCells=[];
 const offset=new T.Vector3(),target=new T.Vector3();
 function draw(){
-  if(touring){tour.pose(camera,travel);renderer.render(scene,camera);return;}
+  if(touring){tour.pose(camera,travel);renderWreck(scene,camera,wreck,el('transparency').valueAsNumber/100);return;}
   target.copy(origin()).add(offset);
   const r=distance*Math.cos(pitch);
   camera.position.set(r*Math.cos(yaw),r*Math.sin(yaw),distance*Math.sin(pitch)).add(target);
-  camera.lookAt(target);renderer.render(scene,camera);
+  camera.lookAt(target);renderWreck(scene,camera,wreck,el('transparency').valueAsNumber/100);
 }
 function exitTour(){
   touring=false;playing=false;el('tourControls').hidden=true;el('tour').textContent='Sub fly-through';
@@ -55,10 +72,10 @@ function enterTour(){
 el('tour').onclick=()=>{if(touring){reset();schedule();}else enterTour();};
 el('playTour').onclick=()=>{if(travel>=tour.length)travel=0;playing=!playing;tourUI();animate();draw();};
 el('travel').oninput=()=>{travel=el('travel').valueAsNumber*tour.length/1000;playing=false;tourUI();draw();};
-function reset(){exitTour();distance=focus.value==='door'?4.5:34;yaw=-1.06;pitch=.46;offset.set(0,0,0);draw();}
+function reset(){exitTour();distance=focus.value==='door'?4.5:site.halfLength*3.6;yaw=-1.06;pitch=.46;offset.set(0,0,0);draw();}
 installOrbit(canvas,camera,offset,()=>distance,(dx,dy)=>{
   yaw+=dx*.006;pitch=T.MathUtils.clamp(pitch+dy*.005,-1.5,1.5);
-},factor=>{distance=T.MathUtils.clamp(distance*factor,.16,85);},draw);
+},factor=>{distance=T.MathUtils.clamp(distance*factor,.16,site.halfLength*10);},draw);
 new ResizeObserver(()=>{
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if(w&&h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();draw();}
@@ -71,7 +88,7 @@ function cellPriority(cell){
   return (bits^(bits>>>16))>>>0;
 }
 const spinColors=[0x294683,0x997ac2,0xf4ab72,0xff574d].map(c=>new T.Color(c));
-let colorQuantity='speed',rangeKey='';
+let colorQuantity='speed',rangeKey='',revision=0,speedScale=.5;
 function updateSpinRange(cells){
   if(!curl||colorQuantity!=='curl')return;
   const values=[];
@@ -86,7 +103,7 @@ function paintCell(cell,color){
   if(!Number.isFinite(value))return color.setHex(0x78898f);
   const ramp=spin?spinColors:colors,mix=spin?
     (spinRange[1]>spinRange[0]&&value>0?3*T.MathUtils.clamp(Math.log(value/spinRange[0])/Math.log(spinRange[1]/spinRange[0]),0,1):0):
-    Math.min(3,value*6),k=Math.min(2,Math.floor(mix));
+    Math.min(3,3*value/speedScale),k=Math.min(2,Math.floor(mix));
   return color.copy(ramp[k]).lerp(ramp[k+1],mix-k);
 }
 const normal=new T.Vector3(),plane=new T.Plane();
@@ -163,7 +180,7 @@ function refresh(){
     if(!speed)continue;
     dir.divideScalar(speed);
     paintCell(i/6,color);
-    const length=spacing*(.24+.52*Math.min(1,speed/.5));
+    const length=spacing*(.24+.52*Math.min(1,speed/speedScale));
     base.set(data[i]/1000,data[i+1]/1000,data[i+2]/1000).addScaledVector(dir,-length/2);
     tip.copy(base).addScaledVector(dir,length);
     wing.set(0,0,1);
@@ -194,13 +211,13 @@ function refresh(){
     }
   }
   clip.push(...regionPlanes);
-  section.paint(slice,[colorQuantity,...spinRange].join('/'),paintCell,regionPlanes);
+  section.paint(slice,[revision,colorQuantity,...spinRange].join('/'),paintCell,regionPlanes);
   const pathCount=tracers.setPaths(paths,{near,planes:clip,budget:Number(el('lineCount').value),
     paint:paintCell,showLines:el('streams').checked,showParticles:el('particles').checked});
   const spin=el('quantity').value==='curl';
   el('legendTitle').textContent=spin?'Vorticity magnitude':'Water speed';
   el('low').textContent=spin?'≤'+spinRange[0].toPrecision(2):'0';
-  el('upper').textContent=spin?'≥'+spinRange[1].toPrecision(2)+' s⁻¹':'≥0.5 m/s';el('curlNote').hidden=!spin;
+  el('upper').textContent=spin?'≥'+spinRange[1].toPrecision(2)+' s⁻¹':'≥'+speedScale.toPrecision(2)+' m/s';el('curlNote').hidden=!spin;
   el('ramp').classList.toggle('spin',spin);
   status.textContent=(data.length/6).toLocaleString('en-US')+' solved cells · '+visibleCells.length.toLocaleString('en-US')+' arrows available · '+pathCount+' flow paths.'+wallError+extraError;
   animate();
@@ -226,7 +243,7 @@ for(const id of ['quantity','arrows','streams','particles','mode','density','lin
 el('mode').addEventListener('change',()=>{if(touring)reset();});
 el('transparency').oninput=()=>{
   const value=el('transparency').valueAsNumber;el('opacityValue').textContent=value+'%';
-  setHullOpacity(wallMaterials,1-value/100);draw();
+  draw();
 };
 el('bed').onchange=()=>{if(bedMesh)bedMesh.visible=el('bed').checked;draw();};
 el('wall').onchange=()=>{if(wreck)wreck.visible=el('wall').checked;draw();};
@@ -251,36 +268,66 @@ canvas.addEventListener('pointerup',e=>{
 });
 async function loadVolume(){
   const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error('Unavailable '+url);return r.json();};
-  const [unpacked,metadata]=await Promise.all([fieldBytes('yatush-velocity.i16.gz'),
-    json('./assets/wreck-flow/mesh-inspection/yatush-domain.json')]);
-  domain=metadata;tour=cabinTour(sternRoute);
-  const bounds=new T.Box3().setFromPoints(sternRoute.map(p=>new T.Vector3(...p))).expandByScalar(.85);
+  const [unpacked,metadata]=await Promise.all([fieldBytes(site.id+'-velocity.i16.gz'),
+    json('./assets/wreck-flow/mesh-inspection/'+site.id+'-domain.json')]);
+  domain=metadata;tour=cabinTour(route);
+  const bounds=new T.Box3().setFromPoints(route.map(p=>new T.Vector3(...p))).expandByScalar(.85);
   routeRegion={center:bounds.getCenter(new T.Vector3()),half:bounds.getSize(new T.Vector3()).multiplyScalar(.5)};
   el('tour').disabled=false;
-  if(unpacked.byteLength!==domain.cells*12)throw Error('Incomplete Yatush velocity volume.');
+  if(unpacked.byteLength!==domain.cells*12)throw Error('Incomplete wreck velocity volume.');
   data=new Int16Array(unpacked);if(query.get("tour")==="cabin")enterTour();schedule();
   await Promise.all([
-    fieldBytes('yatush-bed.f32.gz').then(b=>{
+    fieldBytes(site.id+'-bed.f32.gz').then(b=>{
       const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(b),3));
-      g.computeVertexNormals();bedMesh=new T.Mesh(g,new T.MeshStandardMaterial({color:0x665f4b,side:T.DoubleSide,roughness:1}));
+      g.computeVertexNormals();
+      const offset=new T.Vector3(site.east,site.north,harborBed.height(site.east,site.north)-site.burial);
+      bedMesh=new T.Mesh(g,wreckSeabedMaterial(T,schedule,offset));
       bedMesh.visible=el('bed').checked;scene.add(bedMesh);schedule();
     }),
-    fieldBytes('yatush-streamlines.bin.gz').then(b=>{paths=readTraces(b,data,cabinPassage);schedule();}),
-    fieldBytes('yatush-curl.f32.gz').then(b=>{
+    fieldBytes(site.id+'-streamlines.bin.gz').then(b=>{paths=readTraces(b,data,passage);schedule();}),
+    fieldBytes(site.id+'-curl.f32.gz').then(b=>{
       if(b.byteLength!==4*data.length/6)throw Error('Incomplete vorticity field.');
       curl=new Float32Array(b);el('quantity').options[1].disabled=false;if(query.get('color')==='curl')el('quantity').value='curl';schedule();
     }),
   ]).catch(e=>{extraError=' '+e.message;schedule();});
 }
-const siteSelect=el('site'),query=new URLSearchParams(location.search);
-const site=wreckSites.find(s=>s.id===query.get('wreck'))??wreckSites.find(s=>s.id==='yatush');
-for(const s of wreckSites)siteSelect.add(new Option(s.name,s.id));
-siteSelect.value=site.id;
-function harborView(id){return './wreck-flow.html?view=3d&wreck='+encodeURIComponent(id);}
-siteSelect.onchange=()=>{
-  const url=harborView(siteSelect.value);siteSelect.value=site.id;location.assign(url);
+const compute=el('compute'),progress=el('progress'),currentStatus=el('computeStatus');
+let currentWorker,applied='0.22 m/s toward 80° true';
+for(const id of ['speed','bearing'])el(id).oninput=()=>{
+  el('speedValue').textContent=el('speed').valueAsNumber.toFixed(2)+' m/s';
+  el('bearingValue').textContent=el('bearing').value+'° true';
 };
-
+compute.onclick=()=>{
+  const started=performance.now(),speed=el('speed').valueAsNumber,bearing=el('bearing').valueAsNumber;
+  compute.disabled=true;progress.hidden=false;progress.removeAttribute('value');
+  currentStatus.textContent='Preparing flow for '+site.name+'…';
+  function fail(message){
+    currentWorker?.terminate();currentWorker=null;compute.disabled=false;progress.hidden=true;
+    currentStatus.textContent='Recompute failed. '+message+' Showing '+applied+'.';
+  }
+  try{
+    currentWorker??=new Worker(new URL('./wreck-current-worker.mjs',import.meta.url),{type:'module'});
+    currentWorker.onerror=e=>fail(e.message);
+    currentWorker.onmessage=({data:result})=>{
+      if(result.error){fail(result.error);return;}
+      if(result.stage){progress.value=result.percent;currentStatus.textContent=result.stage;return;}
+      try{
+        if(result.V.length!==domain.cells*3||result.curl.length!==domain.cells)throw Error('Incomplete field');
+        const next=new Float32Array(data);
+        for(let c=0;c<domain.cells;c++)for(let d=0;d<3;d++)next[6*c+3+d]=1000*result.V[3*c+d];
+        const nextPaths=readTraces(result.traces,next,passage);
+        data=next;paths=nextPaths;curl=result.curl;rangeKey='';revision++;speedScale=Math.max(.05,speed*2.25);
+        el('quantity').options[1].disabled=false;el('probe').textContent='Click or tap an arrow to read its east, north and up velocity.';
+        applied=speed.toFixed(2)+' m/s toward '+bearing+'° true';
+        refresh();progress.value=100;
+        currentStatus.textContent='Showing '+applied+'. Recomputed in '+((performance.now()-started)/1000).toFixed(1)+' s.';
+        compute.disabled=false;
+      }catch(error){fail(error.message);}
+    };
+    currentWorker.postMessage({site:site.id,speed,bearing});
+  }catch(error){fail(error.message);}
+};
+window.addEventListener('pagehide',()=>{currentWorker?.terminate();currentWorker=null;compute.disabled=!data;progress.hidden=true;});
 let hullRequest=0;
 async function showHull(){
   const request=++hullRequest;
@@ -289,7 +336,6 @@ async function showHull(){
     if(request!==hullRequest){releaseWreck(next);return;}
     if(wreck){scene.remove(wreck);releaseWreck(wreck);}
     wreck=next;wallMaterials=hullMaterials(wreck);
-    setHullOpacity(wallMaterials,1-el('transparency').valueAsNumber/100);
     wreck.visible=el('wall').checked;scene.add(wreck);wallError='';schedule();
   }catch(error){
     if(request===hullRequest){wallError=' Hull surface unavailable. '+error.message;schedule();}
@@ -297,8 +343,9 @@ async function showHull(){
 }
 el('hullSurface').onchange=showHull;
 if(query.get('focus')==='door'){focus.value='door';focus.onchange();}
+if(query.get('view')==='cut'){mode.value='cut';el('azimuth').value='0';el('elevation').value='0';el('depth').value='-1.75';}
 if(query.get('view')==='slice'){mode.value='slice';el('depth').value='0';el('streams').checked=false;el('particles').checked=false;}
-if(site.fittedFlow){
+{
   void showHull();
-  loadVolume().catch(error=>{status.dataset.error='true';status.textContent=error.message;});
-}else location.replace(harborView(site.id));
+  loadVolume().then(()=>{el('compute').disabled=!data;}).catch(error=>{status.dataset.error='true';status.textContent=error.message;});
+}

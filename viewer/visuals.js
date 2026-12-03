@@ -51,19 +51,31 @@ function diveSurfaces(T){
    dispose(){disposed=true;for(const [texture] of files)texture.dispose();}
  };
 }
+// Both CFD inspectors place the game's sediment textures at the same harbor coordinates.
+function wreckSeabedMaterial(T,onReady,offset=new T.Vector3()){
+ const maps=diveSurfaces(T);
+ const illumination={sunStrength:{value:0},causticShift:{value:new T.Vector2()},
+   wreckFlux:{value:null},wreckDepth:{value:null},wreckProjection:{value:new T.Matrix4()},
+   waterRay:{value:new T.Vector3(0,0,-1)}};
+ const material=harborTerrainMaterial(T,illumination,
+   {sand:maps.sand.albedo,height:maps.sand.relief,ready:{value:0}},{value:0},maps,offset);
+ material.vertexColors=false;material.side=T.DoubleSide;
+ maps.load().then(onReady);
+ return material;
+}
 // One world-space material spans the deep survey, datum strip and beach.
-function harborTerrainMaterial(T,illumination,terrainTextures,tide,dive){
+function harborTerrainMaterial(T,illumination,terrainTextures,tide,dive,mapOffset=new T.Vector3()){
  const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.86});
  m.onBeforeCompile=s=>{
    Object.assign(s.uniforms,illumination,{
-     sandMap:{value:dive.sand.albedo},sandSurface:{value:dive.sand.relief},
+     terrainOffset:{value:mapOffset},sandMap:{value:dive.sand.albedo},sandSurface:{value:dive.sand.relief},
      rubbleMap:{value:dive.rubble.albedo},rubbleSurface:{value:dive.rubble.relief},
      basinCenter:{value:new T.Vector2(harborBed.abyss.east,harborBed.abyss.north)},
      beachSand:{value:terrainTextures.sand},beachHeight:{value:terrainTextures.height},
      sandMapsReady:terrainTextures.ready,seaLevel:tide
    });
-   s.vertexShader='varying vec3 location;\n'+s.vertexShader.replace('#include <worldpos_vertex>',
-     '#include <worldpos_vertex>\nlocation=(modelMatrix*vec4(transformed,1.)).xyz;');
+   s.vertexShader='uniform vec3 terrainOffset; varying vec3 location;\n'+s.vertexShader.replace('#include <worldpos_vertex>',
+     '#include <worldpos_vertex>\nlocation=(modelMatrix*vec4(transformed,1.)).xyz+terrainOffset;');
    s.fragmentShader=`varying vec3 location;
      uniform sampler2D sandMap,sandSurface,rubbleMap,rubbleSurface,beachSand,beachHeight,wreckFlux,wreckDepth;
      uniform vec2 basinCenter,causticShift;uniform float sandMapsReady,seaLevel,sunStrength;

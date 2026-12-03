@@ -1,12 +1,12 @@
 import T from './vendor/three-browser.mjs';
 import {flowParticleMaterial} from './wreck-particle-material.mjs';
-import {loadWreckHull,hullMaterials,setHullOpacity} from './wreck-hull.mjs';
+import {loadWreckHull,hullMaterials,wreckRenderer} from './wreck-hull.mjs';
 import {sha256Hex} from './vendor/sha256.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
 import {loadWreckCurrent} from './wreck-current.mjs';
 import {loadHarborCurrent} from './harbor-current.mjs';
 import {releaseWreck,wreckSites} from './red-sea-sites.mjs';
-import './bathymetry.js';
+
 
 const bed=globalThis.harborBed;
 const byId=id=>document.getElementById(id);
@@ -18,11 +18,17 @@ siteSelect.append(new Option('Offline recording','recording'));
 const query=new URLSearchParams(location.search);
 const initialSite=wreckSites.find(site=>site.id===query.get('wreck'))??wreckSites[0];
 siteSelect.value=initialSite.id;
+if(query.get('view')==='3d'&&query.get('wreck')!=='recording'){
+  const target=new URL('./wreck-volume.html',location.href);
+  target.searchParams.set('wreck',initialSite.id);
+  location.replace(target);
+}
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.04,2000);
 scene.background=new T.Color(0x081a23);
 const renderer=new T.WebGLRenderer({canvas,antialias:true});
 renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));
 renderer.localClippingEnabled=true;
+const renderWreck=wreckRenderer(renderer);
 renderer.setClearColor(0x081a23);
 camera.up.set(0,0,1);
 scene.add(new T.HemisphereLight(0xcaf4ff,0x63818a,2.1));
@@ -57,7 +63,7 @@ for(const [index,input] of currentInputs.entries()){
 }
 const selectionMarker=new T.Mesh(new T.SphereGeometry(.15,12,8),new T.MeshBasicMaterial({color:0x70f8dc,depthTest:false}));
 selectionMarker.visible=false;selectionMarker.renderOrder=2;scene.add(selectionMarker);
-const seabed=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:0x31464a,side:T.DoubleSide}));
+const seabed=new T.Mesh(new T.BufferGeometry(),wreckSeabedMaterial(T,draw));
 seabed.visible=false;scene.add(seabed);
 let azimuth=-.85,elevation=.58,distance=30,extent=18,record,sample,request=0,offline,trialShowing=false;
 const palette=[0x2055a9,0x20ddd0,0xffde67,0xef5b4d].map(hex=>new T.Color(hex));
@@ -66,7 +72,7 @@ function draw(){
   const level=distance*Math.cos(elevation);
   const focus=target.clone().add(offset);
   camera.position.set(level*Math.cos(azimuth),level*Math.sin(azimuth),distance*Math.sin(elevation)).add(focus);
-  camera.lookAt(focus);renderer.render(scene,camera);
+  camera.lookAt(focus);renderWreck(scene,camera,mesh,byId('transparency').valueAsNumber/100);
 }
 function resetCamera(){
   azimuth=-.85;elevation=.58;distance=extent*1.5;offset.set(0,0,0);draw();
@@ -95,7 +101,6 @@ byId('showWire').onchange=()=>{
 function updateHullOpacity(){
   const value=byId('transparency').valueAsNumber;
   byId('opacityValue').textContent=value+'%';
-  setHullOpacity(materials,1-value/100);
 }
 byId('transparency').oninput=()=>{updateHullOpacity();draw();};
 byId('showGrid').onchange=()=>{drawCellGrid();draw();};
@@ -600,9 +605,9 @@ async function showSelection({refreshCurrent=false}={}){
 }
 siteSelect.onchange=()=>{
   const site=wreckSites.find(s=>s.id===siteSelect.value);
-  if(query.get('view')==='3d'&&site?.fittedFlow){
+  if(query.get('view')==='3d'&&site){
     siteSelect.value=initialSite.id;
-    location.assign('./'+site.fittedFlow+'?wreck='+encodeURIComponent(site.id));return;
+    location.assign('./wreck-volume.html?wreck='+encodeURIComponent(site.id));return;
   }
   const url=new URL(location.href);
   if(site)url.searchParams.set('wreck',site.id);else url.searchParams.delete('wreck');
@@ -659,6 +664,8 @@ function updateTrialControls(){
     document.title=title+' · Ocean Web';
   }
   byId('fittedLinks').hidden=!site?.fittedFlow;
+  byId('volumeLink').hidden=!site;
+  if(site)byId('volumeLink').href='./wreck-volume.html?wreck='+site.id;
   pick.hidden=!site;
   passageStatus.hidden=true;
   toggleTrial.hidden=!trialShowing&&!currentTrial();
