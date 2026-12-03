@@ -71,7 +71,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
   end angularVelocity;
 
   function reaction "One compliant force and moment from a surface gap and a shared contact point"
-    input Collision.ContactPoint point;
+    input Robotics.Collision.ContactPoint point;
     input Real relativeOrigin[3],velocityA[3],velocityB[3],spinA[3],spinB[3],stepSize;
     input Integer groupA,groupB;
     output Real wrench[6],peak;
@@ -83,7 +83,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
     damping:=if groupA>=4 and groupB>=4 then 45 elseif max(groupA,groupB)>=4 then 100
       elseif groupA==3 or groupB==3 then 150 else 300;
     friction:=if max(groupA,groupB)>=4 then .11 else .23;
-    (wrench,peak):=Collision.predictedLinearContact(point,relativeOrigin,velocityA,velocityB,spinA,spinB,stepSize,
+    (wrench,peak):=Robotics.Collision.predictedLinearContact(point,relativeOrigin,velocityA,velocityB,spinA,spinB,stepSize,
       stiffness,damping,friction,.2,.075,.10,.012);
   end reaction;
 
@@ -93,7 +93,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
   algorithm
     bounds:=zeros(28,6);
     for i in 1:28 loop
-      bounds[i,:]:=Collision.capsuleAabb(caps[i,:]);
+      bounds[i,:]:=Robotics.Collision.capsuleAabb(caps[i,:]);
     end for;
   end capsuleBounds;
 
@@ -103,7 +103,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
   algorithm
     bounds:=zeros(84,6);normal:=zeros(84,3);
     for i in 1:84 loop
-      normal[i,:]:=Collision.triangleUnitNormal(triangles[i,:,:]);
+      normal[i,:]:=Robotics.Collision.triangleUnitNormal(triangles[i,:,:]);
       for axis in 1:3 loop
         bounds[i,axis]:=min(triangles[i,:,axis])-clothRadius;
         bounds[i,axis+3]:=max(triangles[i,:,axis])+clothRadius;
@@ -129,7 +129,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
     Real centreA[3],centreB[3],radiusA,radiusB;
     Integer groupA,groupB,triangleA,triangleB,groups[112];
     Boolean isCapsuleA,isCapsuleB,validA[112],validB[112];
-    Collision.ContactPoint contact;
+    Robotics.Collision.ContactPoint contact;
   algorithm
     (sailsA,normalA):=triangleBounds(meshA);(sailsB,normalB):=triangleBounds(meshB);
     boundsA:=cat(1,capsuleBounds(capsA),sailsA);
@@ -154,7 +154,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
     for i in 1:112 loop
       if validA[i] then
         boundsLeft:=boundsA[i,:]+{-sweep,-sweep,-sweep,sweep,sweep,sweep};
-        if Collision.aabbOverlap(boundsLeft[1:3],boundsLeft[4:6],overallB[1:3],overallB[4:6]) then
+        if Robotics.Collision.aabbOverlap(boundsLeft[1:3],boundsLeft[4:6],overallB[1:3],overallB[4:6]) then
           isCapsuleA:=i<=28;triangleA:=max(1,i-28);groupA:=groups[i];
           for j in 1:112 loop
             if validB[j] and boundsLeft[1]<=boundsB[j,4] and boundsLeft[4]>=boundsB[j,1]
@@ -167,28 +167,28 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
                 else (meshB[triangleB,1,:]+meshB[triangleB,2,:]+meshB[triangleB,3,:])/3;
               centerDifference:=centreA-centreB;
               if isCapsuleA and isCapsuleB then
-                contact:=Collision.capsuleEndpoints(capsA[i,:],capsB[j,:]);
+                contact:=Robotics.Collision.capsuleEndpoints(capsA[i,:],capsB[j,:]);
                 if abs(contact.gap+capsA[i,7]+capsB[j,7])<1e-8 then
-                  axis:=Collision.coincidentContactNormal(contact.n,centerDifference,-relativeOrigin,relativeVelocity);
+                  axis:=Robotics.Collision.coincidentContactNormal(contact.n,centerDifference,-relativeOrigin,relativeVelocity);
                   centreA:=contact.armA+capsA[i,7]*contact.n;
                   centreB:=contact.armB-capsB[j,7]*contact.n;
-                  contact:=Collision.ContactPoint(contact.gap,axis,centreA-capsA[i,7]*axis,centreB+capsB[j,7]*axis);
+                  contact:=Robotics.Collision.ContactPoint(contact.gap,axis,centreA-capsA[i,7]*axis,centreB+capsB[j,7]*axis);
                 end if;
               else
                 radiusA:=if isCapsuleA then capsA[i,7] else clothRadius;
                 radiusB:=if isCapsuleB then capsB[j,7] else clothRadius;
                 if isCapsuleA then
                   axis:=normalB[triangleB,:];
-                  witness:=Collision.closestSegmentTriangle(capsA[i,1:3],capsA[i,4:6],meshB[triangleB,:,:],axis);
+                  witness:=Robotics.Collision.closestSegmentTriangle(capsA[i,1:3],capsA[i,4:6],meshB[triangleB,:,:],axis);
                 elseif isCapsuleB then
                   axis:=normalA[triangleA,:];
-                  witness:=Collision.closestSegmentTriangle(capsB[j,1:3],capsB[j,4:6],meshA[triangleA,:,:],axis);
+                  witness:=Robotics.Collision.closestSegmentTriangle(capsB[j,1:3],capsB[j,4:6],meshA[triangleA,:,:],axis);
                   witness:={witness[2,:],witness[1,:]};
                 else
-                  axis:=Collision.canonicalAxis(normalA[triangleA,:])+Collision.canonicalAxis(normalB[triangleB,:]);
-                  witness:=Collision.closestTriangleTriangle(meshA[triangleA,:,:],meshB[triangleB,:,:],normalA[triangleA,:],normalB[triangleB,:]);
+                  axis:=Robotics.Collision.canonicalAxis(normalA[triangleA,:])+Robotics.Collision.canonicalAxis(normalB[triangleB,:]);
+                  witness:=Robotics.Collision.closestTriangleTriangle(meshA[triangleA,:,:],meshB[triangleB,:,:],normalA[triangleA,:],normalB[triangleB,:]);
                 end if;
-                contact:=Collision.roundedWitnessContact(witness,radiusA,radiusB,axis,centerDifference,-relativeOrigin,relativeVelocity);
+                contact:=Robotics.Collision.roundedWitnessContact(witness,radiusA,radiusB,axis,centerDifference,-relativeOrigin,relativeVelocity);
               end if;
               if contact.gap<sweep+1e-8 then
                 (candidate,score):=reaction(contact,relativeOrigin,velocityA,velocityB,spinA,spinB,stepSize,groupA,groupB);
@@ -212,7 +212,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
   function shapeAgainstPontoon "Rounded segment or sail triangle against the fitted triangular hull shell"
     input Real shape[3,3],radius,sweep;
     input Boolean cloth;
-    output Collision.ContactPoint contact;
+    output Robotics.Collision.ContactPoint contact;
   protected
     final parameter Real vertices[96,3]=Shore.pontoonVertices();
     final parameter Integer faces[188,3]=Shore.pontoonFaces();
@@ -221,12 +221,12 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
     Real faceX[3],margin;
     Integer first,last;
   algorithm
-    contact:=Collision.ContactPoint(1e3,{0,0,1},zeros(3),zeros(3));
+    contact:=Robotics.Collision.ContactPoint(1e3,{0,0,1},zeros(3),zeros(3));
     margin:=radius+sweep+1e-8;
     low:={min(shape[:,1]),min(shape[:,2]),min(shape[:,3])}-fill(margin,3);
     high:={max(shape[:,1]),max(shape[:,2]),max(shape[:,3])}+fill(margin,3);
-    if not Collision.aabbOverlap(low,high,{-2.52,-.185,-.37},{2.52,.185,.231}) then return;end if;
-    shapeNormal:=if cloth then Collision.triangleUnitNormal(shape) else zeros(3);
+    if not Robotics.Collision.aabbOverlap(low,high,{-2.52,-.185,-.37},{2.52,.185,.231}) then return;end if;
+    shapeNormal:=if cloth then Robotics.Collision.triangleUnitNormal(shape) else zeros(3);
     if cloth and shapeNormal*shapeNormal<.5 then return;end if;
     // Signed samples detect a shape whose axis or cloth is already inside the shell.
     for i in 1:(if cloth then 4 else 3) loop
@@ -234,7 +234,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
         else (shape[1,:]+shape[2,:]+shape[3,:])/3;
       gap:=Shore.pontoonGap(probe,vertices,margin,faces,true);
       if gap[1]-radius<contact.gap then
-        contact:=Collision.ContactPoint(gap[1]-radius,gap[2:4],
+        contact:=Robotics.Collision.ContactPoint(gap[1]-radius,gap[2:4],
           probe-radius*gap[2:4],probe-gap[1]*gap[2:4]);
       end if;
     end for;
@@ -252,16 +252,16 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
       if face>176 or (face>16*(first-1) and face<=16*last) then
         faceX:={vertices[faces[face,1],1],vertices[faces[face,2],1],vertices[faces[face,3],1]};
         hullFace:={vertices[faces[face,1],:],vertices[faces[face,2],:],vertices[faces[face,3],:]};
-        if Collision.aabbOverlap(low,high,{min(faceX),min(hullFace[:,2]),min(hullFace[:,3])},
+        if Robotics.Collision.aabbOverlap(low,high,{min(faceX),min(hullFace[:,2]),min(hullFace[:,3])},
            {max(faceX),max(hullFace[:,2]),max(hullFace[:,3])}) then
-          hullNormal:=Collision.triangleUnitNormal(hullFace);
-          witness:=if cloth then Collision.closestTriangleTriangle(shape,hullFace,shapeNormal,hullNormal)
-            else Collision.closestSegmentTriangle(shape[1,:],shape[2,:],hullFace,hullNormal);
+          hullNormal:=Robotics.Collision.triangleUnitNormal(hullFace);
+          witness:=if cloth then Robotics.Collision.closestTriangleTriangle(shape,hullFace,shapeNormal,hullNormal)
+            else Robotics.Collision.closestSegmentTriangle(shape[1,:],shape[2,:],hullFace,hullNormal);
           delta:=witness[1,:]-witness[2,:];distance2:=delta*delta;
           if distance2<nearest2 and hullNormal*hullNormal>.5 then
             distance:=sqrt(distance2);nearest2:=distance2;
             if distance>1e-8 and delta*hullNormal>0 then hullNormal:=delta/distance;end if;
-            contact:=Collision.ContactPoint(distance-radius,hullNormal,
+            contact:=Robotics.Collision.ContactPoint(distance-radius,hullNormal,
               witness[1,:]-radius*hullNormal,witness[2,:]);
           end if;
         end if;
@@ -279,7 +279,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
     Real chosen[5,6],scores[5],candidate[6];
     Integer group,triangle;
     Boolean cloth;
-    Collision.ContactPoint localContact,contact;
+    Robotics.Collision.ContactPoint localContact,contact;
   algorithm
     relativeOrigin:=hullOrigin-rigOrigin;
     relativeVelocity:=rigVelocity-hullVelocity;
@@ -296,7 +296,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
         margin:=radius+sweep+1e-8;
         low:={min(shape[:,1]),min(shape[:,2]),min(shape[:,3])}-fill(margin,3);
         high:={max(shape[:,1]),max(shape[:,2]),max(shape[:,3])}+fill(margin,3);
-        if Collision.aabbOverlap(low,high,hullCentre-extent,hullCentre+extent) then
+        if Robotics.Collision.aabbOverlap(low,high,hullCentre-extent,hullCentre+extent) then
           group:=if not cloth then groupOfCapsule(i) elseif triangle<=54 then 4 else 5;
           for point in 1:3 loop localShape[point,:]:=transpose(hullAxes)*(shape[point,:]-hullOrigin);end for;
           for pontoon in 1:2 loop
@@ -304,7 +304,7 @@ package SailRigContact "Three-dimensional compliant contact between two Hobie sa
             localContact:=shapeAgainstPontoon({localShape[1,:]-offset,localShape[2,:]-offset,
               localShape[3,:]-offset},radius,sweep,cloth);
             if localContact.gap<sweep+1e-8 then
-              contact:=Collision.ContactPoint(localContact.gap,hullAxes*localContact.n,
+              contact:=Robotics.Collision.ContactPoint(localContact.gap,hullAxes*localContact.n,
                 relativeOrigin+hullAxes*(localContact.armA+offset),relativeOrigin+hullAxes*(localContact.armB+offset));
               (candidate,score):=reaction(contact,relativeOrigin,rigVelocity,hullVelocity,rigSpin,hullSpin,stepSize,group,1);
               if score>scores[group] then scores[group]:=score;chosen[group,:]:=candidate;end if;

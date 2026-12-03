@@ -57,10 +57,10 @@ protected
     Real velocity[3](each start=0,each fixed=true);
     Real angles[3](each start=0,each fixed=true);
     Real spin[3](each start=0,each fixed=true);
-    Collision.ContactPoint contact;
+    Robotics.Collision.ContactPoint contact;
     Real force[3];
   equation
-    contact=Collision.planeSphere({0,0,floor},{0,0,1},position,zeros(3),radius);
+    contact=Robotics.Collision.planeSphere({0,0,floor},{0,0,1},position,zeros(3),radius);
     force=if released then contactForce(contact,velocity,if umbrella then 22 else 64,1.8,.45,1e-5) else zeros(3);
     der(position)=if released then velocity else zeros(3);
     der(velocity)=if released then force/mass-{0,0,gravity}-(if umbrella then 4 else .16)*velocity else zeros(3);
@@ -93,8 +93,8 @@ protected
   end rotation;
 
   function contactForce "Glass material response at a witness point from the Collision library"
-    import MultiBodyLie.Contact.contactSoftplus;
-    input Collision.ContactPoint point;
+    import Robotics.MultiBodyLie.Contact.contactSoftplus;
+    input Robotics.Collision.ContactPoint point;
     input Real velocity[3];
     input Real stiffness;
     input Real damping;
@@ -129,13 +129,13 @@ protected
   protected
     Real arm[3];
     Real f[3];
-    Collision.ContactPoint contact;
+    Robotics.Collision.ContactPoint contact;
   algorithm
     wrench:=zeros(6);
     for which in 1:2 loop
       for i in 1:8 loop
         arm:=R*((if which==1 then foot[i,1:3] else lip[i,:])-{0,0,centreHeight});
-        contact:=Collision.planeSphere({0,0,floor},{0,0,1},centre,arm,if which==1 then foot[i,4] else 0);
+        contact:=Robotics.Collision.planeSphere({0,0,floor},{0,0,1},centre,arm,if which==1 then foot[i,4] else 0);
         f:=contactForce(contact,velocity+cross(omega,contact.armA),stiffness,2.2,.50,1e-5);
         wrench:=wrench+cat(1,f,cross(contact.armA,f));
       end for;
@@ -160,8 +160,8 @@ protected
     Real load;
     Real strongest;
     Real force[3];
-    Collision.ContactPoint candidate;
-    Collision.ContactPoint point;
+    Robotics.Collision.ContactPoint candidate;
+    Robotics.Collision.ContactPoint point;
   algorithm
     wrench:=zeros(6);
     strongest:=0;
@@ -171,24 +171,24 @@ protected
         offset:=spheres[i,1:3]-centre;
         if offset*offset < (.15+radius)^2 then
           level:=offset*basis[:,3]+centreHeight;
-          point:=Collision.ContactPoint(gap=.002,n=zeros(3),armA=zeros(3),armB=zeros(3));
+          point:=Robotics.Collision.ContactPoint(gap=.002,n=zeros(3),armA=zeros(3),armB=zeros(3));
           for c in 1:3 loop
             if abs(level-capsules[c,3])<capsules[c,1]+capsules[c,2]+radius+.001 then
-              candidate:=Collision.sphereCapsule(spheres[i,1:3],zeros(3),radius,centre,
+              candidate:=Robotics.Collision.sphereCapsule(spheres[i,1:3],zeros(3),radius,centre,
                 (capsules[c,3]-centreHeight)*basis[:,3],basis[:,3],capsules[c,2],capsules[c,1]);
               if candidate.gap<point.gap then point:=candidate; end if;
             end if;
           end for;
           if abs(level-foot[1,3])<radius+foot[1,4]+.001 then
             for c in 1:8 loop
-              candidate:=Collision.sphereSphere(spheres[i,1:3],zeros(3),radius,centre,
+              candidate:=Robotics.Collision.sphereSphere(spheres[i,1:3],zeros(3),radius,centre,
                 basis*(foot[c,1:3]-{0,0,centreHeight}),foot[c,4]);
               if candidate.gap<point.gap then point:=candidate; end if;
             end for;
           end if;
           if point.gap<.001 then
             arm:=point.armB+.5*point.gap*point.n;
-            force:=contactForce(Collision.flipped(point),velocity+cross(omega,arm)-spheres[i,5:7],410,.85,.18,2e-5);
+            force:=contactForce(Robotics.Collision.flipped(point),velocity+cross(omega,arm)-spheres[i,5:7],410,.85,.18,2e-5);
             load:=force*force;
             // Several nearby samples can cover the same sole or body panel.
             if load>strongest then

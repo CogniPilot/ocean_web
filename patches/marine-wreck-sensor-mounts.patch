@@ -1,7 +1,7 @@
-diff --git a/Marine/Wreck/ImagingSonar.mo b/Marine/Wreck/ImagingSonar.mo
+diff --git a/modelica/Robotics/Marine/Wreck/ImagingSonar.mo b/modelica/Robotics/Marine/Wreck/ImagingSonar.mo
 index 079a101..94cb016 100644
---- a/Marine/Wreck/ImagingSonar.mo
-+++ b/Marine/Wreck/ImagingSonar.mo
+--- a/modelica/Robotics/Marine/Wreck/ImagingSonar.mo
++++ b/modelica/Robotics/Marine/Wreck/ImagingSonar.mo
 @@ -17,6 +17,7 @@ package ImagingSonar "Forward imaging sonar, bearing and two-way travel-time bin
    function formEcho "Convert slant ranges in metres to packed intensities and a navigation profile"
      input Real t,pos[3],T[3,3];
@@ -19,10 +19,10 @@ index 079a101..94cb016 100644
      for b in 1:bearings loop
        ranges:=samples[b,:];
        power:=zeros(bins);
-diff --git a/Marine/Wreck/Perception.mo b/Marine/Wreck/Perception.mo
+diff --git a/modelica/Robotics/Marine/Wreck/Perception.mo b/modelica/Robotics/Marine/Wreck/Perception.mo
 index f2cde46..7f40db8 100644
---- a/Marine/Wreck/Perception.mo
-+++ b/Marine/Wreck/Perception.mo
+--- a/modelica/Robotics/Marine/Wreck/Perception.mo
++++ b/modelica/Robotics/Marine/Wreck/Perception.mo
 @@ -90,12 +90,13 @@ package Perception "Acoustic/optical acquisition and pressure- and gravity-aided
    function instruments
      input Real t,pos[3],T[3,3],v[3],rates[3],accel[3],pressure,depth[rays],d[rays,3];

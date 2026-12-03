@@ -1,2 +1,2 @@
 within Wreck;
-function steepTiltMoment = Marine.Wreck.steepTiltMoment;
+function steepTiltMoment = Robotics.Marine.Wreck.steepTiltMoment;

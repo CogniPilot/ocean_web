@@ -174,6 +174,9 @@ def assemble(site, rollers=False):
     files = sorted(sources.glob("*.mo"))
     files.append(site / "fmu-sources/MicroduckWholeSystem.mo")
     parts = {f.stem: re.sub(r"^within;\s*", "", f.read_text(), flags=re.MULTILINE) for f in files}
+    # The pinned browser plant includes its own MultiBodyLie package, but uses shared LieGroups.
+    parts = {name: re.sub(r"(?<![\w.])LieGroups\.", "Robotics.LieGroups.", source)
+             for name, source in parts.items()}
     contact = parts["GroundContact"]
     contact = substitute(contact, "  MultiBodyLie.Interfaces.Frame_a frame_a;", """  input Real groundHeight=0;
   input Real selfWrench[6]=zeros(6);

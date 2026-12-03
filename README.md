@@ -260,7 +260,7 @@ node scripts/check-luff.mjs
 node scripts/check-wake-spectrum.mjs
 ```
 
-The source build uses the pinned Rumoca compiler, Modelica Standard Library and CogniPilot modelica_models. The [Modelica source inventory](MODEL-SOURCES.md) identifies the owner of each model. Set `RUMOCA` to test a different compiler. With Emscripten and Python 3 on PATH, run `scripts/rebuild-browser.sh` after `./build.sh` to link the generated C to WebAssembly and repackage the site.
+The source build uses the pinned Rumoca compiler, Modelica Standard Library and Modelica libraries from Rumoca. The [Modelica source inventory](MODEL-SOURCES.md) identifies the owner of each model. Set `RUMOCA` to test a different compiler. With Emscripten and Python 3 on PATH, run `scripts/rebuild-browser.sh` after `./build.sh` to link the generated C to WebAssembly and repackage the site.
 
 The editable geometry and export commands for the [Boston Whaler 190](assets-src/boston-whaler-190/README.md), [Sundancer 320 cockpit](assets-src/sea-ray-sundancer-320-cockpit/README.md), [cruiser windshield](assets-src/cabin-cruiser-windshield/README.md), and [Piccard](assets-src/piccard/README.md) live alongside their CAD and Blender files. The site loads their exported GLBs. The Modelica builds regenerate the whale and shark collision meshes with `node tools/build-swimmer-hulls.mjs --modelica-only`.
 
@@ -274,7 +274,7 @@ The editable geometry and export commands for the [Boston Whaler 190](assets-src
 * Finite-depth orbital motion and pressure. [USACE Automated Coastal Engineering System Technical Reference](https://usace.contentdm.oclc.org/digital/api/collection/p266001coll1/id/2320/download)
 * Depth-specific current data. [NOAA current predictions FAQ](https://tidesandcurrents.noaa.gov/noaacurrents/faq.html)
 * Acoustic navigation sensor reference. [Water Linked DVL A50 datasheet](https://waterlinked.com/datasheets/dvl-a50)
-* Modelica rigid-body dynamics, vision and SLAM algorithms. [CogniPilot modelica_models](https://github.com/CogniPilot/modelica_models)
+* Modelica rigid-body dynamics, vision and SLAM algorithms. [Rumoca Modelica libraries](https://github.com/CogniPilot/rumoca/tree/main/modelica)
 * Browser runtime and architecture references. [Rumoca](https://github.com/CogniPilot/rumoca), [slam_web](https://github.com/CogniPilot/slam_web), [microduck_web](https://github.com/CogniPilot/microduck_web)
 
 Original code, shaders and original assets are released under the [Apache License 2.0](LICENSE). Third-party code, models, and audio retain their individual terms. The optional soundtrack features Olivier Bérubé and Kevin MacLeod. [Distribution notices](viewer/licenses/NOTICE.txt)

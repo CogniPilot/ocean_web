@@ -10,7 +10,7 @@ package DiverTree "Free torso and bilateral limbs of the fitted diver"
     // In the fitted mesh the tips sit 93.65 mm below the heel and 12 mm outboard.
     constant Real reach=.591,drop=.09365,outboard=.012;
   algorithm
-    mount:=sole*MultiBodyLie.Math.axisRotation({-1,0,0},cant);
+    mount:=sole*Robotics.MultiBodyLie.Math.axisRotation({-1,0,0},cant);
     axes[:,1]:=mount*{-reach,side*outboard,drop}/sqrt(reach^2+drop^2+outboard^2);
     axes[:,2]:=mount[:,2];
     axes[:,3]:=mount*{drop,0,reach}/sqrt(reach^2+drop^2);
@@ -64,7 +64,7 @@ package DiverTree "Free torso and bilateral limbs of the fitted diver"
       j:=9*(side-1);signSide:=if side==1 then 1 else -1;
       mount[j+1,:,:]:=rig;mount[j+7,:,:]:=rig;
       // The sole is perpendicular to the shin at anatomical neutral.
-      mount[j+6,:,:]:=MultiBodyLie.Math.axisRotation({0,1,0},-1.5707963267948966);
+      mount[j+6,:,:]:=Robotics.MultiBodyLie.Math.axisRotation({0,1,0},-1.5707963267948966);
       offset[j+1,:]:=rig*{hipSocket[1],signSide*hipSocket[2],hipSocket[3]};
       axis[j+1,:]:={0,0,-1};axis[j+2,:]:={0,1,0};axis[j+3,:]:={-1,0,0};
       axis[j+4,:]:={0,1,0};axis[j+5,:]:={0,1,0};axis[j+6,:]:={-1,0,0};
@@ -88,7 +88,7 @@ package DiverTree "Free torso and bilateral limbs of the fitted diver"
       a:=parent[i];j:=i-1;
       outboard:=R[a,:,:]*mount[j,:,:];worldAxis[i,:]:=outboard*axis[j,:];
       r:=R[a,:,:]*offset[j,:];p[i,:]:=p[a,:]+r;v[i,:]:=v[a,:]+cross(w[a,:],r);
-      R[i,:,:]:=outboard*MultiBodyLie.Math.axisRotation(axis[j,:],qTree[j]);
+      R[i,:,:]:=outboard*Robotics.MultiBodyLie.Math.axisRotation(axis[j,:],qTree[j]);
       w[i,:]:=w[a,:]+worldAxis[i,:]*vTree[j];
     end for;
     wet:=zeros(19);wetMass:=zeros(19);
@@ -124,7 +124,7 @@ package DiverTree "Free torso and bilateral limbs of the fitted diver"
       added:=(17/88)*mass[i]*wet[b]/max(1e-8,wetMass[b]);
       inertia:=diagonal(principal[i,:]);
       if i==1 then inertia:=rig*inertia*transpose(rig);end if;
-      moi[b,:,:]:=MultiBodyLie.Math.spatialInertia(mass[i]+added,com[b,:],inertia);
+      moi[b,:,:]:=Robotics.MultiBodyLie.Math.spatialInertia(mass[i]+added,com[b,:],inertia);
     end for;
     if collisionEnabled and hit[4]>0 and witness[1]<.5 then
       b:=physical[max(1,min(15,integer(hitLink)))];
@@ -149,7 +149,7 @@ package DiverTree "Free torso and bilateral limbs of the fitted diver"
     load[1:3]:=load[1:3]+transpose(rotation)*dw[1,:];load[4:6]:=load[4:6]+transpose(rotation)*df[1,:];
     result[35:37]:=rotation*load[4:6];result[38:40]:=load[1:3];
     speed:=cat(1,omega,transpose(rotation)*velocity,vTree);
-    (matrix,bias,acc):=MultiBodyLie.Math.floatingTreeDynamics(parent,offset,mount,axis,qTree,speed,moi,armature,zeros(3),load);
+    (matrix,bias,acc):=Robotics.MultiBodyLie.Math.floatingTreeDynamics(parent,offset,mount,axis,qTree,speed,moi,armature,zeros(3),load);
     if collisionEnabled and hit[4]>0 and witness[1]>.5 then
       // The swept mesh nominates a point before impact. Re-evaluate it on
       // the actual link each 5 ms, including motion of the opposing surface.
@@ -170,7 +170,7 @@ package DiverTree "Free torso and bilateral limbs of the fitted diver"
             j:=parent[j];
           end if;
         end for;
-        unitAccel:=MultiBodyLie.Math.solveSPD(matrix,normalJac);
+        unitAccel:=Robotics.MultiBodyLie.Math.solveSPD(matrix,normalJac);
         inverseMass:=normalJac*unitAccel;
         // Backward-Euler normal compliance at the held acceleration step.
         // J M^-1 J' gives a grazing flipper its own effective contact mass.

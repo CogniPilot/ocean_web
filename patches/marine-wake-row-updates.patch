@@ -1,5 +1,5 @@
---- a/Marine/Environment/WakeSpectrum.mo
-+++ b/Marine/Environment/WakeSpectrum.mo
+--- a/modelica/Robotics/Marine/Environment/WakeSpectrum.mo
++++ b/modelica/Robotics/Marine/Environment/WakeSpectrum.mo
 @@ -271,6 +271,7 @@
      Real rowR[n],rowI[n],windR[n],windI[n],sourceR[n],sourceI[n],dx,kx,ky,k,omega,c,s,atten,along,across,ex,ny,a,b,amplitude,phase,slope;
      Integer mx,my,wetStrips,oppositeRow,opposite[n];

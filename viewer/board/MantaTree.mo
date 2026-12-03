@@ -8,7 +8,7 @@ package MantaTree "Floating trunk and independent lateral pectoral hinges"
     Real inertia[3,6,6],mount[2,3,3],matrix[8,8],bias[8],a[8],v[3];
   algorithm
     for b in 1:3 loop
-      inertia[b,:,:]:=MultiBodyLie.Math.spatialInertia(properties[b,1],properties[b,2:4],diagonal(properties[b,5:7]));
+      inertia[b,:,:]:=Robotics.MultiBodyLie.Math.spatialInertia(properties[b,1],properties[b,2:4],diagonal(properties[b,5:7]));
     end for;
     // Existing transverse and normal entrained-water estimates, expressed
     // in body axes. Airborne pitches and rolls use physical segment inertia.
@@ -18,7 +18,7 @@ package MantaTree "Floating trunk and independent lateral pectoral hinges"
     end for;
     mount[1,:,:]:=identity(3);mount[2,:,:]:=identity(3);
     v:=transpose(rotation)*velocity;
-    (matrix,bias,a):=MultiBodyLie.Math.floatingTreeDynamics({0,1,1},[0,.48,0;0,-.48,0],mount,
+    (matrix,bias,a):=Robotics.MultiBodyLie.Math.floatingTreeDynamics({0,1,1},[0,.48,0;0,-.48,0],mount,
       [1,0,0;-1,0,0],angle,cat(1,omega,v,rate),inertia,{.1,.1},zeros(3),cat(1,moment,force,hingeLoad));
     acceleration:=cat(1,a[1:3],rotation*(a[4:6]+cross(omega,v)),a[7:8]);
   end solve;

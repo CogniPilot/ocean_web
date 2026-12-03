@@ -1,1 +1,1 @@
-package SailingTactics = Marine.Sailing.SailingTactics;
+package SailingTactics = Robotics.Marine.Sailing.SailingTactics;

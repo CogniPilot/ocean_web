@@ -6,7 +6,7 @@ The Rumoca side calls native C generated from the production MultiBodyLie.Math.f
 
 ## Reproduce
 
-The Linux runner needs Node, a C compiler, Rumoca with the FMI 3 target, MuJoCo's native headers and shared library, the Modelica library under .deps/marine-models, and the FMI 3 headers under .deps/rumoca-upstream. Set MODELICA_MODELS and FMI_INCLUDE to use other locations. BENCH_CPU optionally pins the executable to a logical CPU.
+The Linux runner needs Node, a C compiler, Rumoca with the FMI 3 target, MuJoCo's native headers and shared library, the Modelica library under .deps/rumoca-modelica/modelica, and the FMI 3 headers under .deps/rumoca-upstream. Set MODELICA_MODELS and FMI_INCLUDE to use other locations. BENCH_CPU optionally pins the executable to a logical CPU.
 
 ```sh
 MUJOCO_DIR=/path/to/mujoco CC=gcc RUMOCA=rumoca BENCH_CPU=4 \
@@ -43,9 +43,9 @@ The Ocean Web build applies compiler/modelica-column-cholesky.patch to its pinne
 For an unmodified baseline after running the project build, create a clean Modelica checkout and set MODELICA_MODELS explicitly.
 
 ```sh
-git -C .deps/marine-models worktree add --detach /tmp/diver-baseline-models \
-  54509b833bbd47153e4c9739c1ab5210c455157b
-MODELICA_MODELS=/tmp/diver-baseline-models MUJOCO_DIR=/path/to/mujoco \
+git -C .deps/rumoca-modelica worktree add --detach /tmp/diver-baseline-models \
+  "$(cat compiler/modelica-revision)"
+MODELICA_MODELS=/tmp/diver-baseline-models/modelica MUJOCO_DIR=/path/to/mujoco \
   scripts/benchmarks/diver-dynamics/run.sh /tmp/diver-baseline
 ```
 
@@ -54,10 +54,10 @@ MODELICA_MODELS=/tmp/diver-baseline-models MUJOCO_DIR=/path/to/mujoco \
 check-compiler.sh also times the standalone generated Cholesky function. It solves 24 deterministic positive-definite 20-by-20 matrices and checks every solution against a known vector before timing. The runner requires the unmodified Modelica library pinned above, uses a separate compilation cache in each output directory, and then runs the 15-frame diver comparison.
 
 ```sh
-MODELICA_MODELS=/tmp/diver-baseline-models MUJOCO_DIR=/path/to/mujoco \
+MODELICA_MODELS=/tmp/diver-baseline-models/modelica MUJOCO_DIR=/path/to/mujoco \
   RUMOCA=/path/to/first/rumoca CC=gcc BENCH_CPU=4 \
   scripts/benchmarks/diver-dynamics/check-compiler.sh /tmp/compiler-before
-MODELICA_MODELS=/tmp/diver-baseline-models MUJOCO_DIR=/path/to/mujoco \
+MODELICA_MODELS=/tmp/diver-baseline-models/modelica MUJOCO_DIR=/path/to/mujoco \
   RUMOCA=/path/to/second/rumoca CC=gcc BENCH_CPU=4 \
   scripts/benchmarks/diver-dynamics/check-compiler.sh /tmp/compiler-after
 ```

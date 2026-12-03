@@ -1,6 +1,6 @@
 package MicroduckRoller "Passive Pollen inline skate wheels for the island MicroDuck"
   model Wheel
-    import MB=MultiBodyLie;
+    import MB=MultiBodyLie; // Match the package bundled with the MicroDuck plant.
     parameter Real axlePosition[3] "Axle centre in the ankle frame, m";
     parameter Real axleRotation=0 "Fixed rotation about the ankle Y axis, degrees";
     parameter Real radius=0.015 "Measured radius of the Pollen tire mesh, m";

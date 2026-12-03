@@ -8,7 +8,7 @@ Use a pinned Rumoca compiler and the project’s Modelica environment. The GPU j
 
 ```sh
 rumoca compile scripts/benchmarks/onrt-propeller/PropellerFlow.mo \
-  -m PropellerFlow --source-root .deps/marine-models --source-root .deps/msl \
+  -m PropellerFlow --source-root .deps/rumoca-modelica/modelica --source-root .deps/msl \
   --target fmi3 -o build/wreck-operator
 
 python scripts/benchmarks/wreck-current/solve.py \

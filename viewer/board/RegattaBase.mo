@@ -1,7 +1,13 @@
 partial model RegattaBase "Five-minute fleet starts and an equilateral triangular course"
   final parameter Integer buoyCapacity=8,legCapacity=32;
-  input Real courseBuoyCount=0,courseLayout[buoyCapacity+1,2]=zeros(buoyCapacity+1,2);
-  input Real courseLength=0,courseRoute[legCapacity,3]=zeros(legCapacity,3),courseFinish[2]={1,buoyCapacity+1};
+  input Real courseBuoyCount=0;
+  input Real courseLayout[buoyCapacity+1,2]=zeros(buoyCapacity+1,2)
+    "East and north in metres, with the start pin first and the committee boat in the last slot";
+  input Real courseLength=0;
+  input Real courseRoute[legCapacity,3]=zeros(legCapacity,3)
+    "Leg kind (1 port, -1 starboard, 2 gate) followed by one or two one-based mark indices";
+  input Real courseFinish[2]={1,buoyCapacity+1}
+    "One-based finish-line indices in port-to-starboard crossing order";
   input Real utc "Unix seconds from the browser clock";
   input Real finishAllowed=1 "Zero while the racer owes a turn penalty";
   input Real raceStart=0 "UTC of a host-scheduled start, zero for the regular UTC cycle";
@@ -129,8 +135,8 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
     constant Real radius=1.34,height=1.75,draft=.10,slope=radius/(2*height),scale=1/sqrt(1+slope^2);
     constant Real faces[4,3]=[0,scale,slope*scale;sqrt(3.0)/2*scale,-.5*scale,slope*scale;
       -sqrt(3.0)/2*scale,-.5*scale,slope*scale;0,0,-1];
-    .Collision.Material inflatable(k=6500,d=.55,mu=.18,eps=.0003,v_eps=.06);
-    .Collision.ContactPoint point;
+    .Robotics.Collision.Material inflatable(k=6500,d=.55,mu=.18,eps=.0003,v_eps=.06);
+    .Robotics.Collision.ContactPoint point;
     Real boatAxes[3,3],markAxes[3,3],local[3],arm[3],p[3],bestArm[3],n[3];
     Real boatCenterX,boatCenterY,margin;
     Real gap,best,x,y,z,alpha,width,v[3],w[3],omega[3],f[3],m[3],fb[3],mb[3];
@@ -187,8 +193,8 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
         end for;
         if best<0 then
           n:=transpose(markAxes)*faces[bestFace,:];
-          point:=.Collision.ContactPoint(gap=best,n=n,armA=bestArm,armB=delta+bestArm-best*n);
-          (f,m,fb,mb):=.Collision.pairWrenches(point,v,w,markVelocity,omega,inflatable);
+          point:=.Robotics.Collision.ContactPoint(gap=best,n=n,armA=bestArm,armB=delta+bestArm-best*n);
+          (f,m,fb,mb):=.Robotics.Collision.pairWrenches(point,v,w,markVelocity,omega,inflatable);
           load:=load+cat(1,f,m,fb,mb);
         end if;
       end for;
@@ -210,7 +216,7 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   end markContacts;
   input Real landingReaction[6] "Drone contact wrench on launch, world ENU";
   output Real deckState[12] "Origin ENU, yaw/roll/bow-up pitch, linear and angular velocity ENU";
-  function elevationAt = Marine.Environment.elevationAt;
+  function elevationAt = Robotics.Marine.Environment.elevationAt;
   function localWaveElevation "Sample the incident sea plus the hull wave within a smooth radial window"
     input Real total[:,:],hull[:,:],point[2],drift[2],center[2],period;
     output Real elevation;

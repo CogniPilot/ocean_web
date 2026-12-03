@@ -1,7 +1,7 @@
 --- a/SailMembrane.mo
 +++ b/SailMembrane.mo
 @@ -1,5 +1,6 @@
--within Marine.Sailing;
+-within Robotics.Marine.Sailing;
 -model PanelSailMembrane "Three-dimensional tensioned sailcloth in a boom-fixed frame"
 +// SPDX-License-Identifier: Apache-2.0
 +// Derived from CogniPilot modelica_models Marine.Sailing.PanelSailMembrane.
@@ -249,7 +249,7 @@
    when sample(0,stepSize) then
      if hasForestay then
 -      (contactLoad,forestayReaction)=stayPanelContact(forestay,pre(vertex));
-+      (contactLoad,forestayReaction)=Marine.Sailing.stayPanelContact(forestay,pre(vertex));
++      (contactLoad,forestayReaction)=Robotics.Marine.Sailing.stayPanelContact(forestay,pre(vertex));
      else
        contactLoad=zeros(n,3);forestayReaction=zeros(3,3);
      end if;

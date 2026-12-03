@@ -1,4 +1,4 @@
-// Adapted from Marine.Wildlife.HerringGull (CogniPilot modelica_models,
+// Adapted from Robotics.Marine.Wildlife.HerringGull (CogniPilot modelica_models,
 // Apache-2.0). The flight controller and flotation use the original parameters.
 // The articulated wing and leg kinetics and strip velocities are specific to this rig.
 model HerringGull "Flap-gliding herring gull with paired wing strips and a trimming tail"
@@ -51,9 +51,9 @@ model HerringGull "Flap-gliding herring gull with paired wing strips and a trimm
     products:=wingCrossMoments();
     mount:={identity(3) for i in 1:8};
     for k in 1:2 loop
-      mount[2*k-1,:,:]:=MultiBodyLie.Math.axisRotation({0,0,3-2*k},shoulderSweep)*
-        MultiBodyLie.Math.axisRotation({0,2*k-3,0},incidence);
-      mount[2*k,:,:]:=MultiBodyLie.Math.axisRotation({0,0,3-2*k},wristSweep);
+      mount[2*k-1,:,:]:=Robotics.MultiBodyLie.Math.axisRotation({0,0,3-2*k},shoulderSweep)*
+        Robotics.MultiBodyLie.Math.axisRotation({0,2*k-3,0},incidence);
+      mount[2*k,:,:]:=Robotics.MultiBodyLie.Math.axisRotation({0,0,3-2*k},wristSweep);
     end for;
     for i in 1:7 loop
       inertia:=diagonal(properties[i,5:7]);
@@ -62,12 +62,12 @@ model HerringGull "Flap-gliding herring gull with paired wing strips and a trimm
         inertia[1,3]:=products[i-1,2];inertia[3,1]:=inertia[1,3];
         inertia[2,3]:=products[i-1,3];inertia[3,2]:=inertia[2,3];
       end if;
-      spatialMass[i,:,:]:=MultiBodyLie.Math.spatialInertia(properties[i,1],properties[i,2:4],inertia);
+      spatialMass[i,:,:]:=Robotics.MultiBodyLie.Math.spatialInertia(properties[i,1],properties[i,2:4],inertia);
     end for;
     spatialMass[8,:,:]:=zeros(6,6);
     tail:=fanProperties(spread);
-    spatialMass[9,:,:]:=MultiBodyLie.Math.spatialInertia(tail[1],tail[2:4],diagonal(tail[5:7]));
-    (H,bias,accel):=MultiBodyLie.Math.floatingTreeDynamics(parent,jointOrigin,
+    spatialMass[9,:,:]:=Robotics.MultiBodyLie.Math.spatialInertia(tail[1],tail[2:4],diagonal(tail[5:7]));
+    (H,bias,accel):=Robotics.MultiBodyLie.Math.floatingTreeDynamics(parent,jointOrigin,
       mount,hingeAxis,q,speed,spatialMass,
       {.0011,.00038,.0011,.00038,.00010+.00085*footWet[1],.00010+.00085*footWet[2],.00060,.00040},zeros(3),effort);
   end jointDynamics;
@@ -147,9 +147,9 @@ model HerringGull "Flap-gliding herring gull with paired wing strips and a trimm
     Real body[3,3],leg[3,3],web[3,3],anklePoint[3],r[3],hub[3],tip[3],n[3],u[3],f[3],moment[3],hinge[3];
     Real wet,drag,normalFlow,area;
   algorithm
-    body:=MultiBodyLie.Math.axisRotation({0,1,0},-pitch)*MultiBodyLie.Math.axisRotation({1,0,0},-bank);
-    leg:=body*MultiBodyLie.Math.axisRotation({0,1,0},hip);
-    web:=leg*MultiBodyLie.Math.axisRotation({0,1,0},ankle);
+    body:=Robotics.MultiBodyLie.Math.axisRotation({0,1,0},-pitch)*Robotics.MultiBodyLie.Math.axisRotation({1,0,0},-bank);
+    leg:=body*Robotics.MultiBodyLie.Math.axisRotation({0,1,0},hip);
+    web:=leg*Robotics.MultiBodyLie.Math.axisRotation({0,1,0},ankle);
     hub:=body*{-.096,side*.042,-.050};
     hinge:=body*{0,1,0};
     anklePoint:=leg*{-.077,0,-.073};

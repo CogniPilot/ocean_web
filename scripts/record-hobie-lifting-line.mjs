@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 
 const [compiler,library,msl]=process.argv.slice(2);
-assert(compiler&&library&&msl,'Pass the compiler, modelica_models checkout, and MSL source root');
+assert(compiler&&library&&msl,'Pass the compiler, the Rumoca modelica directory, and the MSL source root');
 const directory=mkdtempSync(join(tmpdir(),'hobie-lifting-line-'));
 const replay=new URL('../viewer/assets/yru-tunnel/hobie-flow.json',import.meta.url);
 const {cases}=JSON.parse(readFileSync(replay,'utf8'));
@@ -27,14 +27,14 @@ for(const [index,[name,methods]] of entries.entries()){
   }
   assert.equal(sections.length,14);
   const suffix=index+1;
-  equations.push(`  (force${suffix},gamma${suffix})=Marine.Sailing.SailLiftingLine.solve(
+  equations.push(`  (force${suffix},gamma${suffix})=Robotics.Marine.Sailing.SailLiftingLine.solve(
     ${format(sections)},${format(velocities)},${format(air)},fill(2*Modelica.Constants.pi,14),fill(0.0,14));`);
   captured.push({name,sails,air,sections,sectionSail,suffix});
 }
 const model=join(directory,'HobieLiftingLine.mo'),csv=join(directory,'result.csv');
 const fields=captured.map(({suffix})=>`  output Real force${suffix}[14,3],gamma${suffix}[14];`);
 writeFileSync(model,`model HobieLiftingLine\n${fields.join('\n')}\nequation\n${equations.join('\n')}\nend HobieLiftingLine;\n`);
-execFileSync(resolve(compiler),['sim',model,'--source-root',resolve(library,'Marine'),
+execFileSync(resolve(compiler),['sim',model,'--source-root',resolve(library),
   '--source-root',resolve(msl),'--t-end','0.01','--dt','0.01','-o',csv],{stdio:'inherit'});
 const [header,row]=readFileSync(csv,'utf8').trim().split('\n');
 const names=header.match(/"[^"]+"|[^,]+/g).map(value=>value.replaceAll('"',''));

@@ -8,7 +8,7 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 sdk=${MUJOCO_DIR:?Set MUJOCO_DIR to native SDK with include/mujoco and libmujoco.so}
 sdk=$(cd "$sdk" && pwd)
-modelica=${MODELICA_MODELS:-"$root/.deps/marine-models"}
+modelica=${MODELICA_MODELS:-"$root/.deps/rumoca-modelica/modelica"}
 fmi_headers=${FMI_INCLUDE:-"$root/.deps/rumoca-upstream/crates/rumoca-phase-codegen/src/templates/fmi-ls-wasm/fmi3-headers"}
 lib=$(find "$sdk" -maxdepth 2 \( -type f -o -type l \) -name 'libmujoco.so*' | sort -V | head -n 1)
 if [[ -z "$lib" ]]; then echo "Native libmujoco.so missing from $sdk" >&2; exit 1; fi

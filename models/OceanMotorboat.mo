@@ -167,7 +167,7 @@ model OceanMotorboat "2025 Sea Ray Sundancer 320 with twin sterndrives"
   output Real engineIdleTime=powerplant.idleTime;
   output Real starterRemaining=powerplant.starterRemaining "Starter time left [s]";
   final parameter Real fuelCapacity=598,fuelCenter[3]={-1.42,0,-.27};
-  Marine.Powerboats.EngineFuelSystem powerplant(capacity=fuelCapacity,tankCenter=fuelCenter,idleFuelRate=6,fullFuelRate=182,
+  Robotics.Marine.Powerboats.EngineFuelSystem powerplant(capacity=fuelCapacity,tankCenter=fuelCenter,idleFuelRate=6,fullFuelRate=182,
     engineOffAfter=engineOffAfter,engineCrankTime=engineCrankTime,throttleLever=throttleLever);
   output Real fuelState[6]=powerplant.fuelState,engineRunning=powerplant.engineRunning;
   output Real inertiaState[7]={wetMass,rollInertia,pitchInertia,34000,floatX,0,0};
@@ -259,7 +259,7 @@ equation
   sternLiftWrench=cat(1,hoistState[7:9]+hoistState[10:12],
     cross(tipArm,hoistState[7:9])+cross(cradleArm,hoistState[10:12]));
   when sample(0,.02) then
-    peerHullWrench=Wreck.peerHullLoad(cat(1,{1},focus,LieGroups.SO3.Quat.from_DCM(liftRotation),
+    peerHullWrench=Wreck.peerHullLoad(cat(1,{1},focus,Robotics.LieGroups.SO3.Quat.from_DCM(liftRotation),
       {der(east),der(north),vertical},liftOmega),peerSubs,false,sternLiftState);
   end when;
   deckLoad=droneLandingLoad+sternLiftWrench+liftWaterWrench+race.racerLoad+peerHullWrench;

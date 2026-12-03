@@ -1,5 +1,5 @@
---- a/Marine/Sailing/PanelSailMembrane.mo
-+++ b/Marine/Sailing/PanelSailMembrane.mo
+--- a/modelica/Robotics/Marine/Sailing/PanelSailMembrane.mo
++++ b/modelica/Robotics/Marine/Sailing/PanelSailMembrane.mo
 @@ -230,6 +230,7 @@
      Real panelWind[3],wire[3],wireStart[3],wireEnd[3],offset[3],denom,along,edge,penetration,loadY,totalInv,direction;
      Real wireMinX,wireMaxX,wireMinZ,wireMaxZ,wireMinSide;

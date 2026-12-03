@@ -1,6 +1,6 @@
 within Wreck;
 package SharkContact "Contact between articulated triangle meshes and harbor geometry"
-  import Collision = .Collision;
+  import Collision = .Robotics.Collision;
   function floorPatch "Deepest point of a convex body over the footprint of one terrain triangle"
     input Real a[3],b[3],c[3],points[48,3];
     input Integer count,first,last,faces[92,3];

@@ -1,2 +1,2 @@
 within Wreck;
-block PiccardStationController = Marine.Wreck.PiccardStationController;
+block PiccardStationController = Robotics.Marine.Wreck.PiccardStationController;
