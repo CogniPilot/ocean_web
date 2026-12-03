@@ -6,6 +6,8 @@ const dataRoot='./assets/wreck-flow/mesh-inspection/',pitch=.125,lower=[-12,-6,-
 const sections=new Map(),planes=new Map(),requests=new Map(),sectionErrors=new Map();
 let geometry,pending=false,lastZ,outline=[],wallError='';
 const query=new URLSearchParams(location.search);
+const display=byId('display');
+if(query.get('view')==='flow')display.value='flow';
 if(['hull','door','outer'].includes(query.get('region')))region.value=query.get('region');
 if(query.has('height')&&Number.isFinite(Number(query.get('height'))))
   height.valueAsNumber=Math.round((Number(query.get('height'))-lower[2])/pitch-.5);
@@ -47,6 +49,54 @@ function surveySection(z){
     }
   }
 }
+const speedStops=[[86,166,240],[81,224,186],[248,216,106],[255,120,79]];
+const palette=Array.from({length:64},(_,i)=>{
+  const t=i/63*3,k=Math.min(2,Math.floor(t));
+  return 'rgb('+speedStops[k].map((v,d)=>Math.round(v+(speedStops[k+1][d]-v)*(t-k))).join(',')+')';
+});
+function paintVelocity(ctx,plane,cx,cy,w,h,scale){
+  const every=byId('spacing').value==='all';
+  const gap=Number(byId('spacing').value)||0;
+  // Random priority independent of face enumeration. A candidate must clear
+  // its neighbours in every surrounding bucket, including across bucket edges.
+  const priority=Array.from({length:128},()=>[]),occupied=new Map();
+  for(let i=0;i<plane.length;i+=6){
+    const x=plane[i]/1000,y=plane[i+1]/1000;
+    if(Math.abs(x-cx)*scale>w/2||Math.abs(y-cy)*scale>h/2)continue;
+    let hash=Math.imul(plane[i],73856093)^Math.imul(plane[i+1],19349663);
+    hash=Math.imul(hash^(hash>>>16),0x45d9f3b);
+    priority[(hash^(hash>>>16))&127].push(i);
+  }
+  for(const bucket of priority)for(const i of bucket){
+    const x=plane[i]/1000,y=plane[i+1]/1000;
+    if(!every){
+      const px=x*scale,py=y*scale,bx=Math.floor(px/gap),by=Math.floor(py/gap);
+      let nearby=false;
+      for(let dx=-1;dx<=1&&!nearby;dx++)for(let dy=-1;dy<=1&&!nearby;dy++){
+        const other=occupied.get((bx+dx)+','+(by+dy));
+        nearby=other?.some(p=>(px-p[0])**2+(py-p[1])**2<gap**2)??false;
+      }
+      if(nearby)continue;
+      const key=bx+','+by;
+      if(!occupied.has(key))occupied.set(key,[]);
+      occupied.get(key).push([px,py]);
+    }
+    const east=plane[i+2],north=plane[i+3],speed=Math.hypot(east,north,plane[i+4]);
+    const color=palette[Math.min(63,Math.round(speed*63/500))];
+    const horizontal=Math.hypot(east,north);
+    ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1.35/scale;ctx.beginPath();
+    if(horizontal<1){
+      ctx.arc(x,y,1.25/scale,0,2*Math.PI);ctx.fill();continue;
+    }
+    const dx=east/horizontal/scale,dy=north/horizontal/scale;
+    const nominal=6+9*Math.min(1,horizontal/500);
+    const len=every?Math.min(nominal,Math.max(1,.85*scale*plane[i+5]/1000)):Math.min(nominal,gap*.87);
+    const head=Math.min(3,len*.35),ex=x+.5*len*dx,ey=y+.5*len*dy;
+    ctx.moveTo(x-.5*len*dx,y-.5*len*dy);ctx.lineTo(ex,ey);
+    ctx.lineTo(ex-head*dx+head*.58*dy,ey-head*dy-head*.58*dx);
+    ctx.moveTo(ex,ey);ctx.lineTo(ex-head*dx-head*.58*dy,ey-head*dy+head*.58*dx);ctx.stroke();
+  }
+}
 function paint(canvas,name,k){
   const ctx=canvas.getContext('2d'),w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio);
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
@@ -55,7 +105,11 @@ function paint(canvas,name,k){
   const scale=Math.min(w/spanX,h/spanY);
   ctx.setTransform(dpr*scale,0,0,-dpr*scale,dpr*(w/2-cx*scale),dpr*(h/2+cy*scale));
   const plane=planeFor(name,k);
+  const flow=display.value==='flow';
+  const velocity=flow&&planeFor('velocity',k);
+  if(velocity)paintVelocity(ctx,velocity,cx,cy,w,h,scale);
   if(plane)for(const wall of [0,1]){
+    if(flow&&!wall&&!byId('edges').checked)continue;
     ctx.beginPath();
     for(let i=0;i<plane.length;i+=5)if(plane[i+4]===wall){
       ctx.moveTo(plane[i]/1000,plane[i+1]/1000);ctx.lineTo(plane[i+2]/1000,plane[i+3]/1000);
@@ -82,14 +136,29 @@ function draw(){
   const k=height.valueAsNumber,z=lower[2]+(k+.5)*pitch;
   byId('heightValue').textContent=z.toFixed(3)+' m';
   if(walls.checked)surveySection(z);
-  loadStage(stage.value);
-  paint(byId('section'),stage.value,k);paint(byId('reference'),'reference',k);
-  const key=stage.value+'/'+k;
-  const message=sectionErrors.get(key)??(planes.has(key)&&!planes.get(key)?'Loading section…':requests.get(stage.value));
-  byId('status').textContent=total+message+(wallError?' · '+wallError:'');
+  const flow=display.value==='flow',name=flow?'snapped':stage.value;
+  document.body.classList.toggle('flow',flow);
+  byId('spacingControl').hidden=byId('edgesControl').hidden=byId('flowLegend').hidden=byId('flowNote').hidden=!flow;
+  byId('modelicaTitle').textContent=flow?'Fitted-mesh velocity':'Modelica';
+  document.querySelector('h1').textContent=flow?'Yatush startup flow':'Yatush mesh comparison';
+  if(flow&&!requests.has('velocity')){
+    requests.set('velocity','Loading velocity…');
+    loadData('yatush-vectors.sections').then(data=>{
+      sections.set('velocity',data);requests.set('velocity','');queueDraw();
+    }).catch(error=>{requests.set('velocity',error.message);queueDraw();});
+  }
+  loadStage(name);
+  paint(byId('section'),name,k);
+  if(!flow)paint(byId('reference'),'reference',k);
+  const key=name+'/'+k;
+  const message=sectionErrors.get(key)??(planes.has(key)&&!planes.get(key)?'Loading section…':requests.get(name));
+  const samples=flow&&planes.get('velocity/'+k);
+  const flowStatus=flow?(sectionErrors.get('velocity/'+k)??(samples?
+    (samples.length/6).toLocaleString('en-US')+' intersected fluid cells on this slice.':requests.get('velocity')||'Loading velocity slice…')):message;
+  byId('status').textContent=total+flowStatus+(wallError?' · '+wallError:'');
   if(sectionErrors.has('reference/'+k))byId('referenceStatus').textContent=sectionErrors.get('reference/'+k);
 }
-for(const input of [region,height,stage,walls])input.addEventListener('input',queueDraw);
+for(const input of [region,height,stage,walls,display,byId('edges'),byId('spacing')])input.addEventListener('input',queueDraw);
 const observer=new ResizeObserver(queueDraw);
 observer.observe(byId('section'));observer.observe(byId('reference'));
 loadData('yatush-sizes.txt').then(data=>{

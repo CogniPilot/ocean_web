@@ -362,6 +362,9 @@ wreck-flow.html
 wreck-flow.mjs
 wreck-mesh.html
 wreck-mesh.mjs
+wreck-volume.html
+wreck-volume.mjs
+wreck-volume-traces.mjs
 yru-pressure-plot.mjs
 yru-tunnel-facility.mjs
 yru-tunnel-geometry.mjs

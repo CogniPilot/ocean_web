@@ -97,3 +97,26 @@ rumoca sim scripts/harbor-flow/YatushDoorwayProbe.mo -m YatushDoorwayProbe --sou
 On the Rumoca branch `fix/native-record-function-shapes`, one simulation produces passage fluxes of 0.100, 0.101 and 0.102 L/s at 0, 10 and 20 ms. At each sample the Modelica function runs a fresh startup step at the specified inflow. Both hull faces must have exactly zero normal flux and the continuity residual must stay below 1e-12 m³/s. This checks conservation on the two cut cells. Measuring doorway gusts requires advancing the full field through time.
 
 `YatushFlow.run("section.mat.volume","velocity.mat",speed,bearing,nu,dt,steps)` is the full-volume case. Bearing is the direction of travel in degrees from true north. The standard Rumoca path gets through flattening and stops in checked DAE construction (ED019). The runtime archive reader returns a mesh whose cell count sizes the velocity buffer. The compiler needs a shape contract between archive loading and the solver before it can allocate that buffer. The 558,394-cell transient, browser execution and WebGPU throughput remain unverified. The visualizer labels the earlier recordings separately.
+
+## Fitted-volume startup visualization
+
+[Orbit the full volume](http://127.0.0.1:8074/wreck-volume.html) or [open the cabin cutaway](http://127.0.0.1:8074/wreck-volume.html?focus=door). The two views show the archived initial Modelica pressure projection from the experimental offline backend. The solve covered 558,394 cells. Its recorded L2 net flux was 9.78e-9 m³/s and its maximum wall-normal flux was zero. No transient momentum steps are present in this recording. The earlier Cartesian passage recording covers a different mesh and time interval.
+
+The raw volume mesh has SHA-256 `00c17317be6e67d6a8708b828550f6bc51fe7a5eeaaef52850f785e3a5b21252`. The startup velocity MAT archive has SHA-256 `288715a0ebfdc016867ba3811d5882285dcf82b33adc628e49f8a08bfaa9773d`. The visualizer packer reads the recorded ENU velocities by original volume-cell ID. The 3D glyph anchor is the average of its incident face corners. Locations and velocity components are rounded to millimetres and millimetres per second. Viewer thinning affects only the drawn glyphs. Repack either file from the corresponding raw mesh and velocity archives:
+
+~~~sh
+node scripts/harbor-flow/pack-mesh-sections.mjs volume mesh.mat yatush-velocity.i16.gz projection.mat
+node scripts/harbor-flow/pack-mesh-sections.mjs velocity mesh.mat yatush-vectors.sections projection.mat
+~~~
+
+A separate standard FMI 3 experiment supplied the topology and points through numeric inputs and fixed the mesh dimensions before translation. The two-cell source FMU compiled. The full-volume one-step case advanced to Solve IR lowering. Its aggregate call requested 296,747,696 bytes of registers against a 268,435,456-byte budget. A production full-volume FMU still requires a more memory-efficient call path.
+
+The 3D view includes 2,811 pretraced streamlines. Each segment follows the recorded velocity in its fluid cell up to a triangulated face. Traces stop at walls, open boundaries or a discontinuity with no forward continuation. Particles replay the travel time along these steady paths. The least-squares vorticity estimate uses unquantized recorded velocities from face-connected neighbours at the visualization sample positions. Rumoca evaluated `Meshing.Flow.cellVorticity` through its standard FMI 3 WASM output. 554,784 cells passed the stencil conditioning check. The other 3,610 have no reported curl.
+
+Regenerate the layers with the mesh and velocity archives listed above. The curl importer accepts a standard WASI reactor compiled from the Rumoca FMI 3 sources and its matching XML. Export `malloc`, `fmi3InstantiateCoSimulation`, `fmi3EnterInitializationMode`, `fmi3ExitInitializationMode`, `fmi3SetFloat64`, `fmi3GetFloat64`, `fmi3GetBoolean` and `fmi3FreeInstance`. The importer checks solid-body rotation and rank deficiency before processing the field.
+
+~~~sh
+rumoca compile scripts/harbor-flow/CurlKernel.mo -m CurlKernel --source-root /path/to/rumoca/modelica/Meshing --target fmi3 -o build/curl-fmu
+node scripts/harbor-flow/pack-fitted-traces.mjs mesh.mat projection.mat viewer/assets/wreck-flow/mesh-inspection paths
+node scripts/harbor-flow/pack-fitted-traces.mjs mesh.mat projection.mat viewer/assets/wreck-flow/mesh-inspection curl kernel.wasm build/curl-fmu/CurlKernel/modelDescription.xml
+~~~

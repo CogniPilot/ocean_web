@@ -1,11 +1,12 @@
 // Slice existing volume faces for display. Coordinates are local survey ENU in metres.
+import {matrices} from "./read-volume-mat.mjs";
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 
-const [kind,input,output]=process.argv.slice(2);
+const [kind,input,output,velocityFile]=process.argv.slice(2);
 const pitch=.125,lower=-1,slices=Array.from({length:64},()=>[]);
-function cutFace(vertices,wall){
+function cutFace(vertices,wall,sample){
   if(vertices.every(v=>v[0]<-16)||vertices.every(v=>v[0]>16)||
      vertices.every(v=>v[1]<-8)||vertices.every(v=>v[1]>8))return;
   const heights=vertices.map(v=>v[2]), zMin=Math.min(...heights),zMax=Math.max(...heights);
@@ -20,7 +21,9 @@ function cutFace(vertices,wall){
       for(let d=0;d<2;d++)cuts.push(Math.round(1000*(a[d]+t*(b[d]-a[d]))));
     }
     for(let i=0;i+3<cuts.length;i+=4){
-      if(cuts[i]!==cuts[i+2]||cuts[i+1]!==cuts[i+3])slices[k].push(cuts[i],cuts[i+1],cuts[i+2],cuts[i+3],wall?1:0);
+      if(cuts[i]===cuts[i+2]&&cuts[i+1]===cuts[i+3])continue;
+      if(sample)sample(k,cuts,i);
+      else slices[k].push(cuts[i],cuts[i+1],cuts[i+2],cuts[i+3],wall?1:0);
     }
   }
 }
@@ -34,7 +37,69 @@ function readMatrix(path,name){
   for(let i=0;i<values.length;i++)values[i]=bytes.readDoubleLE(start+i*8);
   return values;
 }
-if(kind==='modelica'||kind==='modelica-original'){
+// The volume and velocity MAT files contain multiple column-major matrices.
+function velocitySections(volume=false){
+  const mesh=matrices(input),points=mesh.get('points'),faces=mesh.get('faces'),corners=mesh.get('corners');
+  const velocity=matrices(velocityFile).get('velocity'),cells=mesh.get('header').at(0,4);
+  if(velocity.rows!==cells||velocity.cols!==3||faces.cols!==4||points.cols!==3)
+    throw Error('Mesh and cell velocities disagree');
+  // One glyph anchor per cell, obtained from its incident polygon corners.
+  const anchors=volume?new Float64Array(cells*4):null;
+  const crossings=slices.map(()=>new Map());
+  for(let f=0;f<faces.rows;f++){
+    const face=[],end=f+1<faces.rows?faces.at(f+1)-1:corners.rows;
+    for(let j=faces.at(f)-1;j<end;j++){
+      const p=corners.at(j)-1;
+      face.push([points.at(p),points.at(p,1),points.at(p,2)]);
+    }
+    const owner=faces.at(f,1),neighbour=faces.at(f,2);
+    if(volume){
+      for(const id of [owner,neighbour]){
+        if(!id)continue;
+        const start=4*(id-1);
+        for(const point of face){
+          for(let d=0;d<3;d++)anchors[start+d]+=point[d];
+        }
+        anchors[start+3]+=face.length;
+      }
+      continue;
+    }
+    cutFace(face,false,(k,cuts,i)=>{
+      for(const id of [owner,neighbour]){
+        if(!id)continue;
+        const map=crossings[k];
+        let centroid=map.get(id);
+        if(!centroid){centroid=[0,0,0,Infinity,-Infinity,Infinity,-Infinity];map.set(id,centroid);}
+        centroid[0]+=cuts[i]+cuts[i+2];centroid[1]+=cuts[i+1]+cuts[i+3];centroid[2]+=2;
+        centroid[3]=Math.min(centroid[3],cuts[i],cuts[i+2]);centroid[4]=Math.max(centroid[4],cuts[i],cuts[i+2]);
+        centroid[5]=Math.min(centroid[5],cuts[i+1],cuts[i+3]);centroid[6]=Math.max(centroid[6],cuts[i+1],cuts[i+3]);
+      }
+    });
+  }
+  if(volume){
+    const data=Buffer.alloc(12*cells);
+    for(let c=0;c<cells;c++){
+      for(let d=0;d<6;d++){
+        const value=d<3?anchors[c*4+d]/anchors[c*4+3]:velocity.at(c,d-3);
+        const encoded=Math.round(1000*value);
+        if(!Number.isFinite(value)||Math.abs(encoded)>32767)throw Error('Invalid volume sample in cell '+(c+1));
+        data.writeInt16LE(encoded,12*c+2*d);
+      }
+    }
+    writeFileSync(output,gzipSync(data));return;
+  }
+  for(const [k,map] of crossings.entries()){
+    for(const [id,[x,y,n,left,right,bottom,top]] of map){
+      const components=[0,1,2].map(d=>Math.round(1000*velocity.at(id-1,d)));
+      if(!components.every(Number.isFinite))throw Error('Nonfinite velocity in cell '+id);
+      slices[k].push(Math.round(x/n),Math.round(y/n),...components,Math.min(right-left,top-bottom));
+    }
+    map.clear();
+  }
+}
+if(kind==='volume'){velocitySections(true);process.exit(0);}
+if(kind==='velocity')velocitySections();
+else if(kind==='modelica'||kind==='modelica-original'){
   const points=readMatrix(kind==='modelica'?input:input+'.original','points');
   const first=readMatrix(input+'.first','first'),corners=readMatrix(input+'.corners','corners');
   const patch=readMatrix(input+'.patch','patch'),count=points.length/3;
