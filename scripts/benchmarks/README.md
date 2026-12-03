@@ -78,7 +78,7 @@ toolchain and pass its directory as the second benchmark argument.
 "$RUMOCA" compile scripts/benchmarks/Iihr5512Bow.mo -m Iihr5512Bow --target fmi3 \
   --source-root viewer/board/BowWavePatch.mo --source-root viewer/board/WakeSpectrum.mo \
   --source-root .deps/msl -o build/iihr-bow-compile
-python3 scripts/browser-fmi3.py build/iihr-bow-compile/Iihr5512Bow build/iihr-bow
+node scripts/browser-fmi3.mjs build/iihr-bow-compile/Iihr5512Bow build/iihr-bow
 cp viewer/fmi3/instance.mjs build/iihr-bow/
 node scripts/benchmarks/iihr-5512-wake.mjs build/validation/iihr build/iihr-bow
 ```
@@ -209,7 +209,7 @@ The default 3D comparison plays synchronized Rumoca and OpenFOAM startup recordi
 
 The **Steady operating point** view compares Rumoca's periodically initialized full-speed lattice with steady OpenFOAM MRF at the same blade angle. Pass `--periodic` to `lattice-gpu.py` and export the static result with `export.py --lattice`. Each fixed-point iteration advances the full lattice by one shaft revolution at constant shaft and inlet speeds. Three successive periods must agree within 0.5% in the full population residual (normalized by departure from rest equilibrium), near-wake velocity and mean loads. At J = 0.8 the solve took 17 cycles. Use **Show solver mesh** to inspect the native cells. For OpenFOAM, `export-mesh.py CASE OUTPUT` exports a shaft section and the full edge set at initial phase. Rumoca draws its uniform lattice directly.
 
-The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, pass a prepared steady-case directory and a new output directory to `onrt-propeller/prepare-transient.py --gpu`, then pass the new directory to `onrt-propeller/run.sh`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. Use `export-transient.py` and `package-recording.py` to create the viewer assets.
+The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, pass a prepared steady-case directory and a new output directory to `onrt-propeller/prepare-transient.py --gpu`, then pass the new directory to `onrt-propeller/run.sh`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. Use `export-transient.py` and `node package-recording.mjs` to create the viewer assets.
 
 Rumoca uses its generated blade-normal collision function on a double-precision OpenCL device. Run `lattice-gpu.py` with the unpacked FMU, 16-cell/D mask, normal tensor and output directory. The 589,824-cell GPU run reached the three-period settling criterion in 39.9 s on an RTX 3090, including native frame output. For the first 1,342 steps, CPU and GPU took 114.94 s and 6.57 s between frame writes (17.5×). The maximum difference in either load coefficient was below 5 × 10⁻⁹. Export and browser playback times are separate.
 
