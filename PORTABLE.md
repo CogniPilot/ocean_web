@@ -5,7 +5,7 @@ Unpack the archive into an empty directory and start an ordinary static file ser
 ```sh
 mkdir -p ocean-web
 tar -xzf ocean-web-portable.tar.gz -C ocean-web
-python3 -m http.server 8080 --bind 127.0.0.1 --directory ocean-web
+node ocean-web/serve.mjs ocean-web 8080
 ```
 
 Open [Ocean Web on localhost](http://127.0.0.1:8080/). The archive contains the viewer, bundled libraries and assets, and the compiled Rumoca vehicle and world runtimes. It can launch with the internet disconnected. Browsers require localhost or HTTPS for the cryptography used by multiplayer. The optional Electrode ground station is distributed separately. The drone can be flown from the simulator.

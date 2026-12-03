@@ -20,7 +20,8 @@ if grep -Eq '<meta name="ocean-(lobby|turn)-endpoint" content="[^"]+' "$site/ind
   exit 1
 fi
 cp MULTIPLAYER.md PORTABLE.md "$site/"
+cp scripts/serve-viewer.mjs "$site/serve.mjs"
 mkdir -p "$site/relay"
-cp services/{fleet_lobby,turn_credentials}.py services/home-relay/{Caddyfile,tracker.mjs,turnserver.conf.example} "$site/relay/"
+cp services/{fleet-lobby,turn-credentials,relay-http}.mjs services/home-relay/{Caddyfile,tracker.mjs,turnserver.conf.example} "$site/relay/"
 tar -czf "$archive" -C "$site" .
 echo "$archive"

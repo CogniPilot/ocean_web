@@ -55,7 +55,7 @@ Install [coturn](https://github.com/coturn/coturn), [Caddy](https://caddyserver.
 
    ```sh
    turnserver -c "$HOME/ocean-turn.conf"
-   python3 relay/turn_credentials.py
+   node relay/turn-credentials.mjs
    caddy run --config relay/Caddyfile --adapter caddyfile
    ```
 
