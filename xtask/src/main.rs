@@ -4,6 +4,7 @@ mod harbor;
 mod package;
 mod profile;
 mod propeller;
+mod repository;
 
 use std::env;
 use std::fs;
@@ -26,6 +27,7 @@ fn run_task() -> io::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let words: Vec<_> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
+        ["check-no-scripts"] => repository::check_no_scripts(),
         ["serve", args @ ..] if args.len() <= 2 => serve(args),
         ["package-pages"] => package::pages("build/pages".as_ref(), false, false),
         ["package-pages", "--world"] => package::pages("build/pages".as_ref(), true, false),
@@ -66,7 +68,8 @@ fn run_task() -> io::Result<()> {
         }
         [] | ["help" | "--help" | "-h"] => {
             println!(
-                "cargo xtask serve [DIR] [PORT]\n\
+                "cargo xtask check-no-scripts\n\
+                 cargo xtask serve [DIR] [PORT]\n\
                  cargo xtask package-pages [DIR] [--world]\n\
                  cargo xtask package-portable [ARCHIVE] [SITE]\n\
                  cargo xtask rebuild-browser\n\
