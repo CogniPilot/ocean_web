@@ -375,6 +375,8 @@ wreck-cell-mesh.mjs
 wreck-trace-cells.mjs
 wreck-current-worker.mjs
 wreck-field-bytes.mjs
+wreck-game-current.mjs
+wreck-current-lines.mjs
 yru-pressure-plot.mjs
 yru-tunnel-facility.mjs
 yru-tunnel-geometry.mjs

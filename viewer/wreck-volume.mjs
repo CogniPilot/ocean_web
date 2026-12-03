@@ -268,9 +268,16 @@ canvas.addEventListener('pointerup',e=>{
 });
 async function loadVolume(){
   const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error('Unavailable '+url);return r.json();};
-  const [unpacked,metadata]=await Promise.all([fieldBytes(site.id+'-velocity.i16.gz'),
-    json('./assets/wreck-flow/mesh-inspection/'+site.id+'-domain.json')]);
+  const [unpacked,metadata,bake]=await Promise.all([fieldBytes(site.id+'-velocity.i16.gz'),
+    json('./assets/wreck-flow/mesh-inspection/'+site.id+'-domain.json'),
+    json('./assets/wreck-flow/mesh-inspection/'+site.id+'-game.json')]);
   domain=metadata;tour=cabinTour(route);
+  const [east,north,up]=bake.incident;
+  el('speed').value=Math.hypot(east,north,up);
+  el('bearing').value=(360+Math.atan2(east,north)*180/Math.PI)%360;
+  el('speed').oninput();
+  applied=el('speedValue').textContent+' toward '+el('bearingValue').textContent;
+  currentStatus.textContent='Showing the baked game current at '+applied+'.';
   const bounds=new T.Box3().setFromPoints(route.map(p=>new T.Vector3(...p))).expandByScalar(.85);
   routeRegion={center:bounds.getCenter(new T.Vector3()),half:bounds.getSize(new T.Vector3()).multiplyScalar(.5)};
   el('tour').disabled=false;
@@ -294,9 +301,9 @@ async function loadVolume(){
   schedule();
 }
 const compute=el('compute'),progress=el('progress'),currentStatus=el('computeStatus');
-let currentWorker,applied='0.22 m/s toward 80° true';
+let currentWorker,applied='the recorded current';
 for(const id of ['speed','bearing'])el(id).oninput=()=>{
-  el('speedValue').textContent=el('speed').valueAsNumber.toFixed(2)+' m/s';
+  el('speedValue').textContent=el('speed').valueAsNumber.toFixed(3)+' m/s';
   el('bearingValue').textContent=el('bearing').value+'° true';
 };
 compute.onclick=()=>{

@@ -76,14 +76,14 @@ async function handle(request){
       const module=new URL('../harbor-current.mjs',import.meta.url);
       module.search=new URL(import.meta.url).search;
       try{
-        const {loadHarborCurrent}=await import(module.href),field=await loadHarborCurrent();
-        const pos=session.bind_outputs(JSON.stringify(expand(['sub.position'],variables).elements));
-        const input=session.bind_inputs(JSON.stringify(expand(['mappedCurrent'],variables).elements));
-        const local=new Float64Array(4),mean=local.subarray(1);
-        updateMappedCurrent=()=>{
-          local[0]=Number(field.sample(session.read_bound(pos),mean));
-          session.write_bound(input,local);
-        };
+        const {loadVehicleCurrent,stationSampler}=await import(module.href);
+        const stations=variables.has('stationCurrent')&&variables.has('sub.stationPosition');
+        const sampler=stationSampler(await loadVehicleCurrent(),stations?7:1);
+        const outputs=stations?['sub.position','sub.stationPosition']:['sub.position'];
+        const inputs=stations?['mappedCurrent','stationCurrent']:['mappedCurrent'];
+        const pos=session.bind_outputs(JSON.stringify(expand(outputs,variables).elements));
+        const input=session.bind_inputs(JSON.stringify(expand(inputs,variables).elements));
+        updateMappedCurrent=()=>session.write_bound(input,sampler.sample(session.read_bound(pos)));
       }catch(error){console.warn('Using background water current',error);}
     }
     if(variables.has('scanConstraints')){

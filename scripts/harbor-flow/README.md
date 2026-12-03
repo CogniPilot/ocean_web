@@ -1,6 +1,6 @@
 # Harbor mean current
 
-The default field uses an eastward inlet of 0.20 m/s and a northward inlet of 0.04 m/s. The native FMI 3 co-simulation FMU solves the static harbor offline. Browsers load one immutable, checksum-verified velocity field. Selecting calm water requires only an updated descriptor.
+The default field uses an eastward inlet of 0.20 m/s and a northward inlet of 0.04 m/s. The native FMI 3 co-simulation FMU solves the static harbor offline. Piccard loads the checksum-verified harbor field and the matching precomputed wreck volumes. Its six hull stations sample local water velocity every physics step. [Bake and station details](HANDOFF.md#playing-the-default-wreck-current) Selecting calm water requires only an updated descriptor.
 
 Run the legacy offline pipeline from the repository root. The native solver requires Linux and a C compiler. Set `OMC` to the OpenModelica executable if it is outside PATH.
 
@@ -32,7 +32,7 @@ show their own solved conditions.
 
 When a recording has multiple levels, **All nested grids** displays them together. Each block uses its own spacing and color. A finer block takes precedence within its bounds. Individual levels are available for close inspection.
 
-**Freestream delta** displays the computed velocity minus the incident current. **Download map delta** exports the signed ENU difference for each recorded grid together with its mesh, wall links and incident velocity. The exported format is `harbor-wreck-delta-v1`. The simulation currently loads the published harbor field. The exported patches are ready for the Modelica current-field integration.
+**Freestream delta** displays the computed velocity minus the incident current. **Download map delta** exports the signed ENU difference for each recorded grid together with its mesh, wall links and incident velocity. The exported format is `harbor-wreck-delta-v1`. The default simulation samples the published harbor field and the matching native-cell Yatush and Satil recordings.
 
 ## Modelica replacement
 

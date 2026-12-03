@@ -5,11 +5,12 @@ import {nearCabinRoute} from './wreck-cabin-route.mjs';
 
 export {fieldBytes} from './wreck-field-bytes.mjs';
 
-export function readTraces(bytes,velocity,route){
+export function readTraces(bytes,velocity,route,stride=1){
   const view=new DataView(bytes),paths=[];
-  for(let at=0;at<view.byteLength;){
+  for(let at=0,pathIndex=0;at<view.byteLength;pathIndex++){
     const count=view.getUint16(at,true),seed=view.getUint16(at+2,true);at+=4;
     if(count<2||count>841||seed>=count||at+count*10>view.byteLength)throw Error('Invalid fitted-mesh trace');
+    if(pathIndex%stride){at+=count*10;continue;}
     const xyz=new Float32Array(count*3),cells=new Uint32Array(count),time=new Float32Array(count);
     for(let j=0;j<count;j++,at+=10){
       for(let d=0;d<3;d++)xyz[j*3+d]=view.getInt16(at+2*d,true)/1000;

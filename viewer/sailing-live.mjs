@@ -17,7 +17,7 @@ import {measuredPoseInCarrier,applyRiderPose} from './piccard-hoist.mjs';
 import {harborWrecks,wreckSites,wreckApproach} from './red-sea-sites.mjs';
 import {harborMap} from './harbor-map.mjs';
 import {chartNavigation} from './harbor-map-input.mjs';
-import {loadHarborCurrent} from './harbor-current.mjs';
+import {loadHarborCurrent,loadVehicleCurrent} from './harbor-current.mjs';
 import {physicsView,sampleAirflow,sampleCurrent,currentVelocities,hullInspectionFields,refinedHullInspectionFields,cruiserInspectionFields,battenInspectionFields} from './physics-view.mjs';
 import {collisionOverlay,microduckCollisionOverlay,drawAnimalCollision,drawVesselContacts,hullWires,pontoonWires,compoundHullWires} from './collision-view.mjs';
 import {readSailContact,drawSailContact} from './sail-contact-data.mjs';
@@ -27,7 +27,7 @@ import {subCollisionShapes} from './sub-collision-view.mjs';
 import {cruiserSonar,imagingBeepInterval} from './cruiser-sonar.mjs';
 import {cruiserChart} from './cruiser-chart.mjs';
 import {sailingStart,startGate,windBearing} from './sailing-start.mjs';
-import {waterCaptureLayer,showInLowWaterCapture} from './render-layers.mjs';
+import {waterCaptureLayer,showInLowWaterCapture,wreckStreamlineLayer} from './render-layers.mjs';
 import {wreckCaustics} from './caustics.mjs';
 import {loadVehicleShell,vehicleShell} from './vehicle-assets.mjs';
 import {loadInstance} from './fmi3/instance.mjs?api=3';
@@ -161,7 +161,7 @@ import {loadVectors} from './load-vectors.mjs';
 
 const resetStorage='ocean-world-reset';
 const crtStorage='ocean-crt-filter';
-const settingsFields='wind seaState sky storm quality simulationSpeed showForces diverLoadGroup compassWind compassDetails crtFilter keyLayout roomName physicsView physicsRig physicsTextLabels physicsAllLabels physicsHulls physicsWater physicsAir physicsCurrent waveLayer collisionShapes inertiaShapes cameraCones showDroneCovariance vang outhaul autoTrim showBallastMarker ballX ballY autoDeck autoJib jibTackAssist mainCar jibCar jibSheet searchLamp keelLamp lampYaw lampTilt subMode flightMode sonarMap showDvlRays cruiserSonarRange echoCamera wiperSwitch jibHalyard mastPort effectsVolume spawnKind sailAero'.split(' ');
+const settingsFields='wind seaState sky storm quality simulationSpeed showForces diverLoadGroup compassWind compassDetails crtFilter keyLayout roomName physicsView physicsRig physicsTextLabels physicsAllLabels physicsHulls physicsWater physicsAir physicsCurrent physicsStreamlines waveLayer collisionShapes inertiaShapes cameraCones showDroneCovariance vang outhaul autoTrim showBallastMarker ballX ballY autoDeck autoJib jibTackAssist mainCar jibCar jibSheet searchLamp keelLamp lampYaw lampTilt subMode flightMode sonarMap showDvlRays cruiserSonarRange echoCamera wiperSwitch jibHalyard mastPort effectsVolume spawnKind sailAero'.split(' ');
 const toggleSettings=['showCompass','cruiserChartFit','cutMotors','helm','subLamp'];
 const settingPanels=()=>document.querySelectorAll('.control-pane,#racePanel,#fleetRoster,#cruiserSonarPanel,#cruiserCameras,#subSensors,#subOptical,#fishFinder');
 function readReset(){
@@ -464,6 +464,20 @@ async function run(saved=readReset(),carried){
   };
   const waveGrids=$('physicsWater'),waveLayer=$('waveLayer'),airflowToggle=$('physicsAir');
   airflowToggle.checked=saved?.fields.physicsAir??(url.searchParams.get('airflow')==='1');
+  const streamToggle=$('physicsStreamlines'),streamStatus=$('streamlineStatus');
+  streamToggle.checked=saved?.fields.physicsStreamlines??(url.searchParams.get('streamlines')==='1');
+  let currentLinesLayer,currentLinesLoad;
+  function syncCurrentLines(){
+    const visible=physicsToggle.checked&&streamToggle.checked;
+    camera.layers.enable(wreckStreamlineLayer);
+    if(currentLinesLayer){currentLinesLayer.visible=visible;return;}
+    if(!visible){streamStatus.textContent='';return;}
+    streamStatus.textContent='Loading wreck streamlines…';
+    currentLinesLoad??=import('./wreck-current-lines.mjs').then(m=>m.currentLines(T,scene,signal)).then(layer=>{
+      currentLinesLayer=layer;layer.visible=physicsToggle.checked&&streamToggle.checked;streamStatus.textContent='';
+    }).catch(error=>{currentLinesLoad=undefined;if(!signal.aborted)streamStatus.textContent=error.message;});
+  }
+  streamToggle.onchange=syncCurrentLines;
   const currentToggle=$('physicsCurrent');
   currentToggle.checked=saved?.fields.physicsCurrent??(url.searchParams.get('current')==='1');
   let currentLoad,currentModel,currentFailed=false,currentEnvironment,currentSubject,currentSample,priorCurrent,currentAt=-Infinity;
@@ -492,6 +506,12 @@ async function run(saved=readReset(),carried){
     }
     return result;
   }
+  // Load the fine cell index on the UI thread only when inspecting current arrows.
+  let arrowCurrent,arrowLoad;
+  function requestArrowCurrent(){
+    arrowLoad??=loadVehicleCurrent().then(field=>{arrowCurrent=field;})
+      .catch(error=>{console.warn('Detailed wreck current arrows unavailable',error);});
+  }
   const airflowInterval=125;
   let airflowModel,airflowLoad,airflowFailure,airflowFrame,previousAirflow,airflowAt=-Infinity;
   waveGrids.onchange=()=>$('waveLayerControl').hidden=!waveGrids.checked;
@@ -500,6 +520,7 @@ async function run(saved=readReset(),carried){
   const pontoonTrace=pontoonPresentation();
   function physicsVisibility(){
     physicsEnabled=physicsToggle.checked;
+    syncCurrentLines();
     physicsCanvas.hidden=physicsLayers.hidden=!physicsEnabled;
     world?.setPhysicsRequested(selectedRole!=='microduck'&&physicsEnabled);
     if(physicsEnabled)inspector??=physicsView(T,physicsCanvas,$('physicsStatus'),$('view'),$('inspectPart'),signal);
@@ -6367,7 +6388,7 @@ async function run(saved=readReset(),carried){
             strips:showHulls&&kind==='motorboat'?cruiserInspectionFields.map(name=>world.get(name)):null,
             hullPoints:showHulls&&kind==='motorboat'?world.get('buoyancyLoads'):null};
           if(currentToggle.checked&&(kind==='diver'||kind==='sub'&&inspected===sub?.mesh)){
-            requestCurrentProbe();
+            requestCurrentProbe();requestArrowCurrent();
             const environment=kind==='sub'?subFrame?.currentEnvironment:currentEnvironment;
             if(currentModel&&environment?.every(Number.isFinite)){
               const anchor=inspected.position.toArray();
@@ -6375,7 +6396,7 @@ async function run(saved=readReset(),carried){
               if(!same||now-currentAt>=airflowInterval){
                 priorCurrent=same?currentSample:null;
                 currentSubject=inspected;
-                currentSample=sampleCurrent(currentModel,anchor,environment,wildlifeBed,ocean.sampleSurface);
+                currentSample=sampleCurrent(arrowCurrent??currentModel,anchor,environment,wildlifeBed,ocean.sampleSurface);
                 currentAt=now;
               }
               body.current={...currentSample,label:kind,previous:priorCurrent,anchor,blend:Math.min(1,(now-currentAt)/airflowInterval)};

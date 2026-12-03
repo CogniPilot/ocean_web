@@ -52,7 +52,7 @@ Run `surfaceCheck -checkSelfIntersection wall.stl` on each regenerated candidate
 
 ## Related handoff work
 
-The separate Rumoca branch preserves the in-progress shared collision, sail-load and MicroDuck roller-skate changes. Ocean Web's checked-in compiler and library pins still resolve on GitHub. Review and test the shared changes upstream before updating Ocean Web's library pin. [Rumoca handoff branch](https://github.com/CogniPilot/rumoca/tree/handoff/ocean-modelica-interfaces)
+The shared collision, sail-load and MicroDuck roller-skate interfaces merged upstream in [Rumoca PR 864](https://github.com/CogniPilot/rumoca/pull/864).
 
 The repository-wide source policy is in place. `cargo xtask check-no-scripts` still fails on the branch's 46 `.py` files and 14 `.sh` files. Port or retire those entry points, update their CI and documentation callers, and rerun the check against the entire tracked tree.
 
@@ -100,9 +100,9 @@ On the Rumoca branch `fix/native-record-function-shapes`, one simulation produce
 
 ## Fitted-volume startup visualization
 
-[Orbit the full volume](http://127.0.0.1:8074/wreck-volume.html) or [open the cabin cutaway](http://127.0.0.1:8074/wreck-volume.html?focus=door). The two views show the archived initial Modelica pressure projection from the experimental offline backend. The seabed-fitted solve covered 554,460 wet cells. Its recorded L2 net flux was 9.74e-9 m³/s and its maximum wall-normal flux was zero. No transient momentum steps are present in this recording. The earlier Cartesian passage recording covers a different mesh and time interval.
+[Orbit the full volume](http://127.0.0.1:8074/wreck-volume.html) or [open the cabin cutaway](http://127.0.0.1:8074/wreck-volume.html?focus=door). The two views show the archived initial Modelica pressure projection from the experimental offline backend. The seabed-fitted solve covered 554,460 wet cells. Its recorded L2 net flux was 9.79e-9 m³/s and its maximum wall-normal flux was zero. No transient momentum steps are present in this recording. The earlier Cartesian passage recording covers a different mesh and time interval.
 
-The original hull-only mesh has SHA-256 `00c17317be6e67d6a8708b828550f6bc51fe7a5eeaaef52850f785e3a5b21252`. The wet mesh has SHA-256 `5bf1888f4dca1a405a14c06d5fba1aaa40587b6120468ede6460fdad84f5c9c1`. The startup velocity and flux MAT archive has SHA-256 `3da50d40381b29dc2629a641afb1a1eb9fbacf8b24d6937b2eaf2c9578ecde29`. The visualizer packer reads the recorded ENU velocities by original volume-cell ID. The 3D glyph anchor is the average of its incident face corners. Locations and velocity components are rounded to millimetres and millimetres per second. Viewer thinning affects only the drawn glyphs. Repack either file from the corresponding raw mesh and velocity archives:
+The original hull-only mesh has SHA-256 `00c17317be6e67d6a8708b828550f6bc51fe7a5eeaaef52850f785e3a5b21252`. The wet mesh has SHA-256 `5bf1888f4dca1a405a14c06d5fba1aaa40587b6120468ede6460fdad84f5c9c1`. The startup velocity and flux MAT archive has SHA-256 `9b2ab3e57c40b99bd4df4111e206a625fac22094e81576e833442fc06c512067`. The visualizer packer reads the recorded ENU velocities by original volume-cell ID. The 3D glyph anchor is the average of its incident face corners. Locations and velocity components are rounded to millimetres and millimetres per second. Viewer thinning affects only the drawn glyphs. Repack either file from the corresponding raw mesh and velocity archives:
 
 ~~~sh
 node scripts/harbor-flow/pack-mesh-sections.mjs volume mesh.mat yatush-velocity.i16.gz projection.mat
@@ -131,7 +131,7 @@ Compile `SeabedFace.mo` to a Rumoca FMI 3 WASI reactor using the same export lis
 node scripts/harbor-flow/fit-yatush-bed.mjs original.mat mesh.mat bed.wasm SeabedFace/modelDescription.xml
 ~~~
 
-Run the Modelica startup projection on `mesh.mat` with seawater kinematic viscosity 1.1e−6 m²/s and an incident current of 0.22 m/s toward 80° true. The experimental offline run took 864 pressure iterations, with a maximum Courant number of 0.0913 at a 2 ms trial step. Reproduce the visualization geometry with the following commands.
+Run the Modelica startup projection on `mesh.mat` with seawater kinematic viscosity 1.1e−6 m²/s and the packaged harbor current of 0.20 m/s east and 0.04 m/s north (0.204 m/s toward 78.69° true). The experimental offline run took 858 pressure iterations, with a maximum Courant number of 0.0832 at a 2 ms trial step. Reproduce the visualization geometry with the following commands.
 
 ~~~sh
 node scripts/harbor-flow/pack-volume-geometry.mjs mesh.mat viewer/assets/wreck-flow/mesh-inspection
@@ -149,3 +149,17 @@ At zero transient steps the fixed-mesh pressure projection is linear in the impo
 To regenerate Satil’s topology, run `node scripts/harbor-flow/export-harbor-volume.mjs viewer/assets/harbor-current satil OUT`. Use the same packers as Yatush and pass the site name to the geometry packer. Pass `--satil` to the trace packer for Satil. Alongside the initial velocity, paths and scalar curl, pack each unit projection with the `east` or `north` task and the same curl FMU. Run the `seeds` task on the mesh with its default projection. Compile StartupResponse with Rumoca’s FMI 3 target and build a WASI reactor with the FMI entry points listed above. Ship its WASM and matching modelDescription.xml as startup-response.wasm and startup-response.xml.
 
 The independent 0.22 m/s, 80° native projection and the packed unit responses agreed to within 3.5e−7 m/s per velocity component on Yatush and 2.3e−8 m/s on Satil. This verifies the startup recomputation. Predicting time-varying gusts needs transient momentum integration and validation.
+
+## Playing the default wreck current
+
+Piccard reads the same precomputed cell velocities displayed in the CFD inspector. The wreck catalog in `mesh-inspection/harbor.json` lists the Yatush and Satil patches for the packaged harbor field key. Each patch records its harbor field key, ENU origin, incident vector and SHA-256 checksums. After packing the velocity file for each wreck, generate its point-location index from the identical mesh.
+
+~~~sh
+node scripts/harbor-flow/pack-current-locator.mjs SITE mesh.mat OUT/SITE-velocity.i16.gz OUT viewer/assets/harbor-current/active.json
+~~~
+
+Replace SITE with yatush or satil and OUT with the mesh-inspection asset directory. The locator traces to the nearest east-facing intersection of the actual solved faces and reads the fluid cell on its west side. Solid intervals have zero flow. A one-metre band at the outer horizontal boundaries and top joins the recording to the surrounding harbor field. A custom harbor field uses its own recorded grid.
+
+Piccard samples a port and a starboard station at each of three hull sections every physics step. Wreck.Plant computes their ENU locations from the current pose. Wreck.stationDrag applies the change in local relative-flow drag and its moment about the body origin. Each station receives one sixth of the existing linear and quadratic drag coefficients. The existing drag calibration applies to uniform flow. The six-station approximation models differential loads in steady spatial gradients. Resolving transient gusts requires a time-dependent CFD recording.
+
+Enable **Settings → View & diagnostics → Physics view → Wreck current streamlines** to see the speed-colored paths from the active default recording. Water current arrows can be toggled independently. Check both packaged fields and the Piccard FMU with `node scripts/check-wreck-station-current.mjs`.
