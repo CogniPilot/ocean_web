@@ -2,6 +2,7 @@ mod benchmark;
 mod browser;
 mod package;
 mod profile;
+mod propeller;
 
 use std::env;
 use std::fs;
@@ -42,6 +43,21 @@ fn run_task() -> io::Result<()> {
             benchmark::prepare(Path::new(root), Path::new(output), scenarios)
         }
         ["build-propeller-lattice", output] => benchmark::lattice(Path::new(output)),
+        ["compare-propeller-loads", efd, foam, lattice, flags @ ..]
+            if flags.is_empty() || flags == &["--json"] =>
+        {
+            propeller::compare_loads(
+                Path::new(efd),
+                Path::new(foam),
+                Path::new(lattice),
+                !flags.is_empty(),
+            )
+        }
+        ["prepare-transient-propeller", steady, output, flags @ ..]
+            if flags.is_empty() || flags == &["--gpu"] =>
+        {
+            propeller::prepare_transient(Path::new(steady), Path::new(output), !flags.is_empty())
+        }
         [] | ["help" | "--help" | "-h"] => {
             println!(
                 "cargo xtask serve [DIR] [PORT]\n\
@@ -50,7 +66,9 @@ fn run_task() -> io::Result<()> {
                  cargo xtask rebuild-browser\n\
                  cargo xtask profile-physics [SITE] [ROLE] [OUT] [TICKS] [FLAGS...]\n\
                  cargo xtask prepare-physics-benchmarks SOURCE OUT [ROLE...]\n\
-                 cargo xtask build-propeller-lattice OUT"
+                 cargo xtask build-propeller-lattice OUT\n\
+                 cargo xtask compare-propeller-loads EFD FOAM LATTICE [--json]\n\
+                 cargo xtask prepare-transient-propeller STEADY OUT [--gpu]"
             );
             Ok(())
         }

@@ -35,7 +35,7 @@ The example Caddy configuration exposes the tracker on `wss://relay.example.net/
 
 ## Run an optional home TURN relay
 
-Install [coturn](https://github.com/coturn/coturn), [Caddy](https://caddyserver.com/docs/), Python 3 and OpenSSL on your relay machine. Use a name that points to a reachable public address and a browser-trusted TLS certificate for that name. A dynamic DNS name can work. Bind services to your LAN address and forward traffic from your router. The instructions use the paths in a portable archive. In the source tree the Python files are in `services/` and the sample configurations are in `services/home-relay/`.
+Install coturn, Caddy, Node.js 24 and OpenSSL on your relay machine. Use a name that points to a reachable public address and a browser-trusted TLS certificate for that name. A dynamic DNS name can work. Bind services to your LAN address and forward traffic from your router. The instructions use the paths in a portable archive. In the source tree, the credential service is `services/turn-credentials.mjs` and the sample configuration is under `services/home-relay/`. [coturn](https://github.com/coturn/coturn), [Caddy](https://caddyserver.com/docs/).
 
 1. Generate a coturn shared secret and a separate invite. Keep the shared secret on the relay machine.
 
