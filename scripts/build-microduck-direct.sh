@@ -24,6 +24,6 @@ for directory in island rollers; do
   python3 scripts/assemble-microduck-island.py "$microduck_site" "$source" "${assembler_flags[@]}"
   "$compiler" compile "$source" --model MicroduckWholeSystem --target fmi3 \
     --source-root "$microduck_msl" --source-root "$library" -o "$output/$directory"
-  python3 scripts/browser-fmi3.py "$output/$directory/MicroduckWholeSystem" "$destination" --microduck
+  node scripts/browser-fmi3.mjs "$output/$directory/MicroduckWholeSystem" "$destination" --microduck
   sha256sum "viewer/fmi3/Microduck${directory^}.fmu" | cut -d ' ' -f 1 > "$destination/reference.sha256"
 done

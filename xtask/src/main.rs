@@ -1,5 +1,6 @@
 mod browser;
 mod package;
+mod profile;
 
 use std::env;
 use std::fs;
@@ -35,12 +36,14 @@ fn run_task() -> io::Result<()> {
             package::portable(archive.as_ref(), args.get(1).map(Path::new))
         }
         ["rebuild-browser"] => browser::rebuild(),
+        ["profile-physics", args @ ..] => profile::physics(args),
         [] | ["help" | "--help" | "-h"] => {
             println!(
                 "cargo xtask serve [DIR] [PORT]\n\
                  cargo xtask package-pages [DIR] [--world]\n\
                  cargo xtask package-portable [ARCHIVE] [SITE]\n\
-                 cargo xtask rebuild-browser"
+                 cargo xtask rebuild-browser\n\
+                 cargo xtask profile-physics [SITE] [ROLE] [OUT] [TICKS] [FLAGS...]"
             );
             Ok(())
         }

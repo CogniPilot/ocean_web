@@ -644,7 +644,7 @@ The sloop used 0.6% more CPU in the wakes-on capture above. A separate
 32.27 to 20.66 ms. The release includes the sloop archive for that Fast
 improvement. The measured gains leave the 10× target open.
 
-Run `scripts/profile-physics-perf.sh build/pages sailing build/physics-profiles/sailing 900`
+Run `cargo xtask profile-physics build/pages sailing build/physics-profiles/sailing 900`
 after packaging with `cargo xtask package-pages build/pages --world`. The script
 writes the binary perf data, symbol report, timings, and numerical replay.
 Use `--no-wakes` for the Fast physics setting and `--banked` for the shark
@@ -695,7 +695,7 @@ respectively. The sampled outputs matched exactly in both animal replays.
 These are desktop WebAssembly physics measurements. Phone timings and rendering
 cost are outside these captures.
 
-Run `scripts/profile-physics-perf.sh` against each revision's packaged Pages
+Run `cargo xtask profile-physics` against each revision's packaged Pages
 directory to reproduce the captures. Use `OCEAN_WASM_LAZY=1` for the marine
 runs, `--no-wakes` for Fast, and `--banked` for the shark replay.
 
@@ -729,7 +729,7 @@ from 95.3 to 85.6 ms in Fast and from 95.5 to 85.1 ms with wakes enabled. Mean
 wakes-on throughput varied across runs. Separate pinned Linux perf captures
 measured 13.4% fewer user-space cycles in Fast (800 timed steps) and 19.8%
 fewer with wakes enabled (1,000 timed steps). Run
-`scripts/profile-physics-perf.sh build/pages submarine build/sub-perf 1000`
+`cargo xtask profile-physics build/pages submarine build/sub-perf 1000`
 on each packaged revision, adding `--no-wakes` for Fast.
 
 An eight-second replay that toggled the imager, autopilot, and wakes matched
@@ -901,8 +901,8 @@ matched at all 800 steps on both presets. The release keeps the original
 contact calculation.
 
 To reproduce the uninstrumented profiles from a packaged site, run
-`bash scripts/profile-physics-perf.sh build/onrt-preview sailing build/hobie-high 850`
-and `bash scripts/profile-physics-perf.sh build/onrt-preview sailing build/hobie-low 850 --no-wakes`.
+`cargo xtask profile-physics build/onrt-preview sailing build/hobie-high 850`
+and `cargo xtask profile-physics build/onrt-preview sailing build/hobie-low 850 --no-wakes`.
 
 ### After removing repeated compiler-generated copies
 
@@ -941,7 +941,7 @@ In a second, instrumented 20.11 s run the sailing worker spent 19.64 s on
 CPU and 0.035 s runnable off CPU. Linux `perf stat` counted 65.27 billion
 user cycles. The profiler run advanced at 1.41× while drawing at 30 FPS.
 To profile the same solver without renderer or playback pacing, run
-`bash scripts/profile-physics-perf.sh build/fleet-menu-preview sailing /tmp/hobie-perf 650`.
+`cargo xtask profile-physics build/fleet-menu-preview sailing /tmp/hobie-perf 650`.
 After 200 warmup ticks the mean 10 ms step cost 6.41 ms plus 0.42 ms for
 the bound output read. The median step cost 4.26 ms and the 95th percentile
 cost 18.15 ms. Memory moves accounted for 21.2% of cycle samples, the
