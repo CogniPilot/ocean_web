@@ -6,8 +6,8 @@ import {gzipSync} from 'node:zlib';
 const [kind,input,output]=process.argv.slice(2);
 const pitch=.125,lower=-1,slices=Array.from({length:64},()=>[]);
 function cutFace(vertices,wall){
-  if(vertices.every(v=>v[0]<-12)||vertices.every(v=>v[0]>12)||
-     vertices.every(v=>v[1]<-6)||vertices.every(v=>v[1]>6))return;
+  if(vertices.every(v=>v[0]<-16)||vertices.every(v=>v[0]>16)||
+     vertices.every(v=>v[1]<-8)||vertices.every(v=>v[1]>8))return;
   const heights=vertices.map(v=>v[2]), zMin=Math.min(...heights),zMax=Math.max(...heights);
   const first=Math.max(0,Math.ceil((zMin-lower)/pitch-.5));
   const last=Math.min(slices.length-1,Math.floor((zMax-lower)/pitch-.5));

@@ -6,7 +6,7 @@ const dataRoot='./assets/wreck-flow/mesh-inspection/',pitch=.125,lower=[-12,-6,-
 const sections=new Map(),planes=new Map(),requests=new Map(),sectionErrors=new Map();
 let geometry,pending=false,lastZ,outline=[],wallError='';
 const query=new URLSearchParams(location.search);
-if(query.get('region')==='door')region.value='door';
+if(['hull','door','outer'].includes(query.get('region')))region.value=query.get('region');
 if(query.has('height')&&Number.isFinite(Number(query.get('height'))))
   height.valueAsNumber=Math.round((Number(query.get('height'))-lower[2])/pitch-.5);
 function queueDraw(){
@@ -50,7 +50,8 @@ function surveySection(z){
 function paint(canvas,name,k){
   const ctx=canvas.getContext('2d'),w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio);
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
-  const [cx,cy,spanX,spanY]=region.value==='door'?[-.43,-1.5,5,5]:[0,0,23,11];
+  const views={door:[-.43,-1.5,5,5],hull:[0,0,23,11],outer:[0,0,33,17]};
+  const [cx,cy,spanX,spanY]=views[region.value];
   const scale=Math.min(w/spanX,h/spanY);
   ctx.setTransform(dpr*scale,0,0,-dpr*scale,dpr*(w/2-cx*scale),dpr*(h/2+cy*scale));
   const plane=planeFor(name,k);
@@ -92,7 +93,11 @@ for(const input of [region,height,stage,walls])input.addEventListener('input',qu
 const observer=new ResizeObserver(queueDraw);
 observer.observe(byId('section'));observer.observe(byId('reference'));
 loadData('yatush-sizes.txt').then(data=>{
-  const rows=new TextDecoder().decode(data).trim().split(/\r?\n/).map(line=>{
+  const lines=new TextDecoder().decode(data).trim().split(/\r?\n/);
+  const ratio=lines.pop().match(/^Maximum adjacent width ratio: (\d+)$/);
+  if(!ratio)throw Error('Missing mesh grading measurement');
+  byId('grading').textContent='Largest width change across a fluid face · '+ratio[1]+':1';
+  const rows=lines.map(line=>{
     const match=line.match(/^([\d.]+) m: (\d+) fluid cells$/);
     if(!match)throw Error('Invalid mesh size record');
     return {size:Number(match[1]),count:Number(match[2])};

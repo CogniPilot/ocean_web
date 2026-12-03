@@ -12,12 +12,12 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:clamp
 <h1>Yatush mesh comparison</h1>
 <fieldset aria-label="Shared section controls">
 <label>Height <input id="height" type="range" min="0" max="63" value="39" step="1"> <output id="heightValue"></output></label>
-<label>Region <select id="region"><option value="hull">Whole hull</option><option value="door">Cabin entrance</option></select></label>
+<label>Region <select id="region"><option value="hull">Whole hull</option><option value="door">Cabin entrance</option><option value="outer">Outer water</option></select></label>
 <label>Modelica stage <select id="stage"><option value="snapped">After snapping</option><option value="original">Before snapping</option></select></label>
 <label><input type="checkbox" id="walls" checked> Survey outline</label>
 </fieldset>
 <div class="plots">
-<figure><h2>Modelica</h2><canvas id="section" aria-label="Modelica mesh section"></canvas><figcaption><output id="status" role="status">Loading mesh…</output><div id="sizeNote">Nominal cell width and count across the volume</div><div class="counts"><table aria-label="Fluid cells by starting edge length"><tbody id="sizes"></tbody></table></div></figcaption></figure>
+<figure><h2>Modelica</h2><canvas id="section" aria-label="Modelica mesh section"></canvas><figcaption><output id="status" role="status">Loading mesh…</output><div id="sizeNote">Nominal cell width and count across the volume</div><div class="counts"><table aria-label="Fluid cells by starting edge length"><tbody id="sizes"></tbody></table></div><output id="grading"></output></figcaption></figure>
 <figure><h2>OpenFOAM</h2><canvas id="reference" aria-label="OpenFOAM mesh at the same height and scale"></canvas><figcaption><output id="referenceStatus">Loading reference…</output></figcaption></figure>
 </div>
 <p id="legend"><span class="fluid">Teal · fluid cell edges</span> &nbsp; <span class="wall">Pink · mesh wall</span> &nbsp; <span class="survey">Gold · cleaned hull triangles</span></p>

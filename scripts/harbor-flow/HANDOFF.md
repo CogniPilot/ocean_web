@@ -72,7 +72,7 @@ Use the Yatush cleanup command above. It writes `wall.mat` with one untransforme
 
 Load MSL, the upstream Meshing package and `YatushMesh.mo`. Call `YatushMesh.writeSectionData("wall.mat","section.mat",517860)` at initialization. The full recipe currently runs in OpenModelica as an offline validation tool. Rumoca's FMI compiler still fails on record-dependent array sizes such as `mesh.nCells`.
 
-The 2 m base and five halvings yield 6.25 cm cells at the wall. The four-cell-width padding follows surveyed triangles including cabin partitions. The pre-snap and snapped displays share the same cells, faces and physical slice height. Generate the two compressed archives with these commands from the repository root, substituting your case directory for CASE:
+The 2 m base and five halvings yield 6.25 cm cells at the wall. The two-cell-width finest band follows surveyed triangles including cabin partitions. The pre-snap and snapped displays share the same cells, faces and physical slice height. Generate the two compressed archives with these commands from the repository root, substituting your case directory for CASE:
 
 ~~~sh
 node scripts/harbor-flow/pack-mesh-sections.mjs modelica CASE/section.mat viewer/assets/wreck-flow/mesh-inspection/yatush-snapped.sections
@@ -82,4 +82,18 @@ cp CASE/sizes.txt viewer/assets/wreck-flow/mesh-inspection/yatush-sizes.txt
 
 OpenFOAM used surface snapping and disabled prism-layer insertion. The reference reported three highly skew faces, one cell with low determinant, and 21,955 concave cells. These are whole-volume counts. A kink in a particular slice does not establish where a flagged cell lies.
 
-The four-width Yatush run produced 744,055 cells. All 177,318 wall faces had a nominal unsnapped span no larger than 6.25 cm along any grid axis. Snapping moved 177,222 vertices by up to 3.75 cm. The signed-volume, closure and face-pyramid checks passed, with a minimum volume of 4.16064e-6 m³. The full mesh took 288 seconds within the Modelica simulation on the build machine. Both displayed stages have 64 sections. The generated sections and size table ship with the viewer.
+The current run produced 558,394 cells in a 32 × 16 × 8 m box. The maximum adjacent width ratio is 2. The earlier four-width run produced 744,055 cells. All 177,318 wall faces had a nominal unsnapped span no larger than 6.25 cm along any grid axis. Snapping moved 177,222 vertices by up to 3.75 cm. The signed-volume, closure and face-pyramid checks passed, with a minimum volume of 4.16064e-6 m³. The full mesh took 229 seconds within the Modelica simulation on the build machine. Both displayed stages have 64 sections. The generated sections and size table ship with the viewer.
+
+## Fitted-volume flow solver
+
+The mesh recipe also writes `section.mat.volume`, containing the points, face loops, owners, neighbours and boundary patch numbers of the snapped mesh. Its 1,830,497 faces comprise 1,651,075 internal faces, 177,318 hull faces, 1,034 seabed faces and 1,070 prescribed-flow faces. The generic pressure projection and momentum update live in [Rumoca Meshing.Flow](https://github.com/CogniPilot/rumoca/pull/866). The [solver review](https://github.com/CogniPilot/rumoca/blob/feat/surface-gap-refinement/docs/modelica/polyhedral-flow.md) describes the discretization and accuracy limits.
+
+The local doorway probe uses the actual face loops and vertices of cells 246832 and 246831. It prescribes balanced flux on two cut faces, advances one explicit transport step, and checks the connecting flux, cellwise balance and both stationary wall faces. Run from the Ocean Web root with the upstream Meshing checkout available:
+
+~~~sh
+rumoca sim scripts/harbor-flow/YatushDoorwayProbe.mo -m YatushDoorwayProbe --source-root /path/to/rumoca/modelica/Meshing --t-end 0.01 --dt 0.01 -o doorway.csv
+~~~
+
+Rumoca evaluates this fixed-input probe at compile time. The through-flow is 0.0001 m³/s and the two wall fluxes are exactly zero. Reversing the flux assertion makes the regression fail. This is a conservation check on cut cells with manufactured inflow.
+
+`YatushFlow.run("section.mat.volume","velocity.mat",speed,bearing,nu,dt,steps)` is the full-volume case. Bearing is the current's direction of travel in degrees from true north. On the tested Rumoca build the saved-mesh entry point stops during flattening at the record-dependent `mesh.nCells` output dimension (EF023). A separate probe with time-dependent inflow reached Solve IR and failed its pure-call interface contract (EL005). Full-volume runtime, WebGPU throughput and time-resolved gusts are unverified. The visualizer continues to identify the existing recordings separately.

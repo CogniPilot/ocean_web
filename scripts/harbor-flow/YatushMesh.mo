@@ -6,8 +6,8 @@ package YatushMesh "Inspect the fluid mesh generated from the cleaned Yatush sur
     input Integer levels(min=1)=5 "Five halvings of a 2 m base cell give 6.25 cm wall cells";
     output Integer cells;
   protected
-    constant Real lower[3]={-12,-6,-1},upper[3]={12,6,7};
-    constant Integer base[3]={12,6,4};
+    constant Real lower[3]={-16,-8,-1},upper[3]={16,8,7};
+    constant Integer base[3]={16,8,4};
     Integer shape[3]=base*integer(2^levels);
     Real p[3*n,3]=Modelica.Utilities.Streams.readRealMatrix(inputFile,"P",3*n,3,false);
     Real triangles[n,3,3];
@@ -15,13 +15,13 @@ package YatushMesh "Inspect the fluid mesh generated from the cleaned Yatush sur
     Meshing.PolyMesh mesh;
     Real moved[:,3],original[:,3],volumes[:],d,maxMove=0;
     // Grid sizing is dyadic. Count only the lower corner of each fluid leaf.
-    Integer movedCount=0,leafCounts[levels+1]=fill(0,levels+1),s;
+    Integer movedCount=0,leafCounts[levels+1]=fill(0,levels+1),s,ratio;
   algorithm
     for f in 1:n loop
       for v in 1:3 loop triangles[f,v,:]:=p[3*(f-1)+v,:]; end for;
     end for;
     (ids,stride,cells):=Meshing.classifyAndRefine(lower,upper,base,levels,triangles,
-      smoothSurfaceLevel=levels,captureThinSolids=true,cellsAcrossGap=5,finestWallBand=4);
+      smoothSurfaceLevel=levels,captureThinSolids=true,cellsAcrossGap=5,finestWallBand=2,gradingCells=2);
     for k in 1:shape[3] loop
       for j in 1:shape[2] loop
         for i in 1:shape[1] loop
@@ -39,6 +39,9 @@ package YatushMesh "Inspect the fluid mesh generated from the cleaned Yatush sur
     for l in 0:levels loop
       Modelica.Utilities.Streams.print(String(2.0^(1+l-levels))+" m: "+String(leafCounts[l+1])+" fluid cells","sizes.txt");
     end for;
+    ratio:=Meshing.maxAdjacentStrideRatio(stride);
+    assert(ratio<=2,"Adjacent fluid cell widths must differ by at most one refinement level");
+    Modelica.Utilities.Streams.print("Maximum adjacent width ratio: "+String(ratio),"sizes.txt");
     Modelica.Utilities.Streams.close("sizes.txt");
     Modelica.Utilities.Streams.print(String(cells)+" fluid leaves. Building shared faces.");
     mesh:=Meshing.buildTopology(ids,stride,cells,lower,upper);
@@ -52,6 +55,7 @@ package YatushMesh "Inspect the fluid mesh generated from the cleaned Yatush sur
     mesh.points:=moved;
     Modelica.Utilities.Streams.print("Checking signed volumes and face pyramids.");
     volumes:=Meshing.cellVolumes(mesh,true);
+    Meshing.saveMesh(outputFile+".volume",mesh);
     assert(Modelica.Utilities.Streams.writeRealMatrix(outputFile,"points",moved),"Could not write moved points");
     assert(Modelica.Utilities.Streams.writeRealMatrix(outputFile+".original","points",original),"Could not write original points");
     assert(Modelica.Utilities.Streams.writeRealMatrix(outputFile+".first","first",matrix(mesh.first)),"Could not write first");
