@@ -1,5 +1,6 @@
 // Visualization of pretraced segments from a stationary field, in survey ENU.
 import T from './vendor/three-browser.mjs';
+import {nearCabinRoute} from './wreck-cabin-route.mjs';
 
 export async function fieldBytes(file){
   const response=await fetch('./assets/wreck-flow/mesh-inspection/'+file);
@@ -9,7 +10,7 @@ export async function fieldBytes(file){
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
-export function readTraces(bytes,velocity){
+export function readTraces(bytes,velocity,route){
   const view=new DataView(bytes),paths=[];
   for(let at=0;at<view.byteLength;){
     const count=view.getUint32(at,true);at+=4;
@@ -26,7 +27,10 @@ export function readTraces(bytes,velocity){
         time[j]=time[j-1]+Math.hypot(dx,dy,dz)/Math.max(.001,speed);
       }
     }
-    if(time[count-1]>0)paths.push({xyz,cells,time});
+    if(time[count-1]>0){
+      const passage=nearCabinRoute(xyz[0],xyz[1],xyz[2],route,.85);
+      paths.push({xyz,cells,time,passage});
+    }
   }
   return paths;
 }
@@ -53,8 +57,12 @@ export function createTracers(scene){
       }
       if(visible)trajectories.push(path);
     }
-    const stride=Math.max(1,Math.ceil(trajectories.length/budget));
-    trajectories=trajectories.filter((_,i)=>i%stride===0);
+    const passage=trajectories.filter(p=>p.passage),outer=trajectories.filter(p=>!p.passage);
+    const interiorCount=Math.min(passage.length,Math.max(budget-outer.length,Math.ceil(.6*budget)));
+    function distribute(list,n){
+      return Array.from({length:n},(_,i)=>list[Math.floor((i+.5)*list.length/n)]);
+    }
+    trajectories=[...distribute(passage,interiorCount),...distribute(outer,Math.min(outer.length,budget-interiorCount))];
     if(showLines)for(const {xyz,cells} of trajectories){
       for(let j=0;j<cells.length-1;j++){
         paint(cells[j],color);

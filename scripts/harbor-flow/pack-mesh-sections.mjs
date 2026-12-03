@@ -53,6 +53,7 @@ function velocitySections(volume=false){
       face.push([points.at(p),points.at(p,1),points.at(p,2)]);
     }
     const owner=faces.at(f,1),neighbour=faces.at(f,2);
+    if(kind==='wet-edges'){cutFace(face,faces.at(f,3)===7);continue;}
     if(volume){
       for(const id of [owner,neighbour]){
         if(!id)continue;
@@ -98,7 +99,7 @@ function velocitySections(volume=false){
   }
 }
 if(kind==='volume'){velocitySections(true);process.exit(0);}
-if(kind==='velocity')velocitySections();
+if(kind==='velocity'||kind==='wet-edges')velocitySections();
 else if(kind==='modelica'||kind==='modelica-original'){
   const points=readMatrix(kind==='modelica'?input:input+'.original','points');
   const first=readMatrix(input+'.first','first'),corners=readMatrix(input+'.corners','corners');

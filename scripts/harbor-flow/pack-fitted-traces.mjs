@@ -1,9 +1,10 @@
 // Trace the recorded cellwise-constant velocity for display. Cross a shared
 // face only at its actual geometry. A hull face or a reversal ends a trace.
-import {writeFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
 import {matrices} from './read-volume-mat.mjs';
 import {join} from 'node:path';
+import {cabinRoute,nearCabinRoute} from '../../viewer/wreck-cabin-route.mjs';
 const [meshPath,fieldPath,directory,task,wasmPath,xmlPath]=process.argv.slice(2);
 const mesh=matrices(meshPath),field=matrices(fieldPath).get('velocity');
 const F=mesh.get('faces'),P=mesh.get('points'),K=mesh.get('corners'),count=field.rows;
@@ -86,12 +87,15 @@ function trace(seed){
   return path;
 }
 function packPaths(){
+  const route=cabinRoute(JSON.parse(readFileSync(new URL("../../viewer/assets/red-sea/yatush/mesh-report.json",import.meta.url))));
   const bins=new Map();
   for(let c=0;c<count;c++){
     const [x,y,z]=centres.subarray(c*3,c*3+3);
     const near=Math.abs(x+.43)<2.3&&Math.abs(y+1.5)<2.3&&Math.abs(z-1.56)<1.6;
-    const spacing=near?.38:1.45;
-    const key=[near,Math.floor(x/spacing),Math.floor(y/spacing),Math.floor(z/spacing)].join('/');
+    const passage=nearCabinRoute(x,y,z,route,.85);
+    let spacing=near ? .3 : 1.4;
+    if(passage)spacing=nearCabinRoute(x,y,z,route,.45) ? .10 : .16;
+    const key=[spacing,Math.floor(x/spacing),Math.floor(y/spacing),Math.floor(z/spacing)].join('/');
     const score=((Math.imul(c,0x45d9f3b)^(c>>>12))>>>0);
     if(!bins.has(key)||score<bins.get(key).score)bins.set(key,{c,score});
   }

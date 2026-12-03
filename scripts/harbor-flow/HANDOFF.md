@@ -100,9 +100,9 @@ On the Rumoca branch `fix/native-record-function-shapes`, one simulation produce
 
 ## Fitted-volume startup visualization
 
-[Orbit the full volume](http://127.0.0.1:8074/wreck-volume.html) or [open the cabin cutaway](http://127.0.0.1:8074/wreck-volume.html?focus=door). The two views show the archived initial Modelica pressure projection from the experimental offline backend. The solve covered 558,394 cells. Its recorded L2 net flux was 9.78e-9 m³/s and its maximum wall-normal flux was zero. No transient momentum steps are present in this recording. The earlier Cartesian passage recording covers a different mesh and time interval.
+[Orbit the full volume](http://127.0.0.1:8074/wreck-volume.html) or [open the cabin cutaway](http://127.0.0.1:8074/wreck-volume.html?focus=door). The two views show the archived initial Modelica pressure projection from the experimental offline backend. The seabed-fitted solve covered 554,460 wet cells. Its recorded L2 net flux was 9.74e-9 m³/s and its maximum wall-normal flux was zero. No transient momentum steps are present in this recording. The earlier Cartesian passage recording covers a different mesh and time interval.
 
-The raw volume mesh has SHA-256 `00c17317be6e67d6a8708b828550f6bc51fe7a5eeaaef52850f785e3a5b21252`. The startup velocity MAT archive has SHA-256 `288715a0ebfdc016867ba3811d5882285dcf82b33adc628e49f8a08bfaa9773d`. The visualizer packer reads the recorded ENU velocities by original volume-cell ID. The 3D glyph anchor is the average of its incident face corners. Locations and velocity components are rounded to millimetres and millimetres per second. Viewer thinning affects only the drawn glyphs. Repack either file from the corresponding raw mesh and velocity archives:
+The original hull-only mesh has SHA-256 `00c17317be6e67d6a8708b828550f6bc51fe7a5eeaaef52850f785e3a5b21252`. The wet mesh has SHA-256 `5bf1888f4dca1a405a14c06d5fba1aaa40587b6120468ede6460fdad84f5c9c1`. The startup velocity and flux MAT archive has SHA-256 `3da50d40381b29dc2629a641afb1a1eb9fbacf8b24d6937b2eaf2c9578ecde29`. The visualizer packer reads the recorded ENU velocities by original volume-cell ID. The 3D glyph anchor is the average of its incident face corners. Locations and velocity components are rounded to millimetres and millimetres per second. Viewer thinning affects only the drawn glyphs. Repack either file from the corresponding raw mesh and velocity archives:
 
 ~~~sh
 node scripts/harbor-flow/pack-mesh-sections.mjs volume mesh.mat yatush-velocity.i16.gz projection.mat
@@ -111,7 +111,7 @@ node scripts/harbor-flow/pack-mesh-sections.mjs velocity mesh.mat yatush-vectors
 
 A separate standard FMI 3 experiment supplied the topology and points through numeric inputs and fixed the mesh dimensions before translation. The two-cell source FMU compiled. The full-volume one-step case advanced to Solve IR lowering. Its aggregate call requested 296,747,696 bytes of registers against a 268,435,456-byte budget. A production full-volume FMU still requires a more memory-efficient call path.
 
-The 3D view includes 2,811 pretraced streamlines. Each segment follows the recorded velocity in its fluid cell up to a triangulated face. Traces stop at walls, open boundaries or a discontinuity with no forward continuation. Particles replay the travel time along these steady paths. The least-squares vorticity estimate uses unquantized recorded velocities from face-connected neighbours at the visualization sample positions. Rumoca evaluated `Meshing.Flow.cellVorticity` through its standard FMI 3 WASM output. 554,784 cells passed the stencil conditioning check. The other 3,610 have no reported curl.
+The 3D view includes 6,117 pretraced streamlines. Each segment follows the recorded velocity in its fluid cell up to a triangulated face. Traces stop at walls, open boundaries or a discontinuity with no forward continuation. Particles replay the travel time along these steady paths. The least-squares vorticity estimate uses unquantized recorded velocities from face-connected neighbours at the visualization sample positions. Rumoca evaluated `Meshing.Flow.cellVorticity` through its standard FMI 3 WASM output. 550,850 cells passed the stencil conditioning check. The other 3,610 have no reported curl.
 
 Regenerate the layers with the mesh and velocity archives listed above. The curl importer accepts a standard WASI reactor compiled from the Rumoca FMI 3 sources and its matching XML. Export `malloc`, `fmi3InstantiateCoSimulation`, `fmi3EnterInitializationMode`, `fmi3ExitInitializationMode`, `fmi3SetFloat64`, `fmi3GetFloat64`, `fmi3GetBoolean` and `fmi3FreeInstance`. The importer checks solid-body rotation and rank deficiency before processing the field.
 
@@ -120,3 +120,22 @@ rumoca compile scripts/harbor-flow/CurlKernel.mo -m CurlKernel --source-root /pa
 node scripts/harbor-flow/pack-fitted-traces.mjs mesh.mat projection.mat viewer/assets/wreck-flow/mesh-inspection paths
 node scripts/harbor-flow/pack-fitted-traces.mjs mesh.mat projection.mat viewer/assets/wreck-flow/mesh-inspection curl kernel.wasm build/curl-fmu/CurlKernel/modelDescription.xml
 ~~~
+
+## Seabed, cabin tour and filled sections
+
+At Yatush the harbor bed is level. Its elevation in the hull survey frame is +0.12 m, from the burial value in `red-sea-sites.mjs`. The original mesh floor was at −1 m. The Modelica `SeabedFace` FMU clips polygons where the source mesh crosses the bed. The archive importer shares intersection vertices, closes cut cells, and tags the 2,390 new bed faces as stationary wall patch 5. Use the resulting wet mesh for the pressure solve and for every cell-indexed visualization layer. The original mesh comparison retains its survey domain.
+
+Compile `SeabedFace.mo` to a Rumoca FMI 3 WASI reactor using the same export list as the curl kernel. Run the following before the velocity and curl packing commands above.
+
+~~~sh
+node scripts/harbor-flow/fit-yatush-bed.mjs original.mat mesh.mat bed.wasm SeabedFace/modelDescription.xml
+~~~
+
+Run the Modelica startup projection on `mesh.mat` with seawater kinematic viscosity 1.1e−6 m²/s and an incident current of 0.22 m/s toward 80° true. The experimental offline run took 864 pressure iterations. Reproduce the visualization geometry with the following commands.
+
+~~~sh
+node scripts/harbor-flow/pack-volume-geometry.mjs mesh.mat viewer/assets/wreck-flow/mesh-inspection
+node scripts/harbor-flow/pack-mesh-sections.mjs wet-edges mesh.mat viewer/assets/wreck-flow/mesh-inspection/yatush-wet-edges.sections projection.mat
+~~~
+
+The sub camera follows the 5.04 m piecewise-linear Piccard route from the collision clearance report. Tracer seeds sample at 10 cm spacing in the inner 45 cm around the route and 16 cm in the surrounding tube where fluid cells are available. The route is a camera demonstration. Particles follow the independently recorded fluid velocities. Filled slices intersect the fitted cell faces at the requested angle and offset. Colors are piecewise constant per wet cell. The logarithmic vorticity legend clips at the 5th and 95th percentiles of positive resolved samples in the selected region.

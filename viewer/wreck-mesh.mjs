@@ -122,7 +122,8 @@ function paint(canvas,name,k){
     ctx.lineWidth=1.1/scale;ctx.strokeStyle='#ffc16d';ctx.stroke();
   }
 }
-let total='';
+let total='',flowTotal='';
+loadData('yatush-domain.json').then(bytes=>{flowTotal=JSON.parse(new TextDecoder().decode(bytes)).cells.toLocaleString('en-US')+' wet cells · ';queueDraw();}).catch(()=>{});
 function loadStage(name){
   if(requests.has(name))return;
   requests.set(name,'Loading mesh…');
@@ -136,7 +137,7 @@ function draw(){
   const k=height.valueAsNumber,z=lower[2]+(k+.5)*pitch;
   byId('heightValue').textContent=z.toFixed(3)+' m';
   if(walls.checked)surveySection(z);
-  const flow=display.value==='flow',name=flow?'snapped':stage.value;
+  const flow=display.value==='flow',name=flow?'wet-edges':stage.value;
   document.body.classList.toggle('flow',flow);
   byId('spacingControl').hidden=byId('edgesControl').hidden=byId('flowLegend').hidden=byId('flowNote').hidden=!flow;
   byId('modelicaTitle').textContent=flow?'Fitted-mesh velocity':'Modelica';
@@ -155,7 +156,7 @@ function draw(){
   const samples=flow&&planes.get('velocity/'+k);
   const flowStatus=flow?(sectionErrors.get('velocity/'+k)??(samples?
     (samples.length/6).toLocaleString('en-US')+' intersected fluid cells on this slice.':requests.get('velocity')||'Loading velocity slice…')):message;
-  byId('status').textContent=total+flowStatus+(wallError?' · '+wallError:'');
+  byId('status').textContent=(flow?flowTotal:total)+flowStatus+(wallError?' · '+wallError:'');
   if(sectionErrors.has('reference/'+k))byId('referenceStatus').textContent=sectionErrors.get('reference/'+k);
 }
 for(const input of [region,height,stage,walls,display,byId('edges'),byId('spacing')])input.addEventListener('input',queueDraw);

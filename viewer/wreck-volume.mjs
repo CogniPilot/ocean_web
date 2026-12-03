@@ -1,6 +1,9 @@
 import T from './vendor/three-browser.mjs';
 import {GLTFLoader} from './vendor/gltf-loader.mjs';
 import {createTracers,fieldBytes,readTraces} from './wreck-volume-traces.mjs';
+import {sectionLayer} from './wreck-volume-section.mjs';
+import {cabinRoute} from './wreck-cabin-route.mjs';
+import {cabinTour} from './wreck-tour.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
 
 const el=id=>document.getElementById(id);
@@ -20,17 +23,39 @@ const arrows=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({
 scene.add(arrows);
 const tracers=createTracers(scene);
 let paths=[],curl,extraError='';
-const doorway=new T.Vector3(-.43,-1.5,1.56),hull=new T.Vector3(0,0,1.8);
+const section=sectionLayer(scene,schedule);
+const cabinHalf=new T.Vector3(2.3,2.3,1.6);
+let bedMesh,route,routeRegion,tour,touring=false,playing=false,travel=0,domain,spinRange=[.001,1];
+const doorway=new T.Vector3(-.4284,-.6427,3.4202),hull=new T.Vector3(0,0,1.8);
 const origin=()=>focus.value==='door'?doorway:hull;
 let distance=30,yaw=-1.06,pitch=.46,data,wreck,wallError='',scheduled=false,visibleCells=[];
 const offset=new T.Vector3(),target=new T.Vector3();
 function draw(){
+  if(touring){tour.pose(camera,travel);renderer.render(scene,camera);return;}
   target.copy(origin()).add(offset);
   const r=distance*Math.cos(pitch);
   camera.position.set(r*Math.cos(yaw),r*Math.sin(yaw),distance*Math.sin(pitch)).add(target);
   camera.lookAt(target);renderer.render(scene,camera);
 }
-function reset(){distance=focus.value==='door'?4.5:34;yaw=-1.06;pitch=.46;offset.set(0,0,0);draw();}
+function exitTour(){
+  touring=false;playing=false;el('tourControls').hidden=true;el('tour').textContent='Sub fly-through';
+  camera.fov=40;camera.updateProjectionMatrix();
+}
+function tourUI(){
+  el('travel').value=Math.round(1000*travel/tour.length);
+  el('tourDistance').textContent=travel.toFixed(2)+' / '+tour.length.toFixed(2)+' m';
+  el('playTour').textContent=playing?'Pause fly-through':travel>=tour.length?'Replay fly-through':'Resume fly-through';
+}
+function enterTour(){
+  focus.value='door';mode.value='volume';touring=true;playing=true;travel=0;
+  camera.fov=72;camera.updateProjectionMatrix();
+  el('tour').textContent='Exit fly-through';el('tourControls').hidden=false;
+  tourUI();schedule();animate();draw();
+}
+el('tour').onclick=()=>{if(touring){reset();schedule();}else enterTour();};
+el('playTour').onclick=()=>{if(travel>=tour.length)travel=0;playing=!playing;tourUI();animate();draw();};
+el('travel').oninput=()=>{travel=el('travel').valueAsNumber*tour.length/1000;playing=false;tourUI();draw();};
+function reset(){exitTour();distance=focus.value==='door'?4.5:34;yaw=-1.06;pitch=.46;offset.set(0,0,0);draw();}
 installOrbit(canvas,camera,offset,()=>distance,(dx,dy)=>{
   yaw+=dx*.006;pitch=T.MathUtils.clamp(pitch+dy*.005,-1.5,1.5);
 },factor=>{distance=T.MathUtils.clamp(distance*factor,.16,85);},draw);
@@ -46,17 +71,29 @@ function cellPriority(cell){
   return (bits^(bits>>>16))>>>0;
 }
 const spinColors=[0x294683,0x997ac2,0xf4ab72,0xff574d].map(c=>new T.Color(c));
+let colorQuantity='speed',rangeKey='';
+function updateSpinRange(cells){
+  if(!curl||colorQuantity!=='curl')return;
+  const values=[];
+  for(const cell of cells)if(curl[cell]>0&&Number.isFinite(curl[cell]))values.push(curl[cell]);
+  if(!values.length){spinRange=[0,0];return;}
+  values.sort((a,b)=>a-b);
+  spinRange=[values[Math.floor(.05*(values.length-1))],values[Math.floor(.95*(values.length-1))]];
+}
 function paintCell(cell,color){
-  const i=cell*6,spin=el('quantity').value==='curl';
+  const i=cell*6,spin=colorQuantity==='curl';
   const value=spin?curl?.[cell]:Math.hypot(data[i+3],data[i+4],data[i+5])/1000;
   if(!Number.isFinite(value))return color.setHex(0x78898f);
-  const ramp=spin?spinColors:colors,mix=Math.min(3,value*(spin?1.5:6)),k=Math.min(2,Math.floor(mix));
+  const ramp=spin?spinColors:colors,mix=spin?
+    (spinRange[1]>spinRange[0]&&value>0?3*T.MathUtils.clamp(Math.log(value/spinRange[0])/Math.log(spinRange[1]/spinRange[0]),0,1):0):
+    Math.min(3,value*6),k=Math.min(2,Math.floor(mix));
   return color.copy(ramp[k]).lerp(ramp[k+1],mix-k);
 }
 const normal=new T.Vector3(),plane=new T.Plane();
 function refresh(){
   scheduled=false;
   const cut=mode.value!=='volume',near=focus.value==='door';
+  colorQuantity=el('quantity').value;
   el('plane').hidden=!cut;
   const angle=el('azimuth').valueAsNumber*Math.PI/180,tilt=el('elevation').valueAsNumber*Math.PI/180;
   const depth=el('depth').valueAsNumber;
@@ -64,6 +101,7 @@ function refresh(){
   const planeOffset=normal.dot(origin())+depth;
   plane.setComponents(-normal.x,-normal.y,-normal.z,planeOffset);
   wallMaterial.clippingPlanes=cut?[plane]:[];
+  if(bedMesh)bedMesh.material.clippingPlanes=wallMaterial.clippingPlanes;
   el('azimuthValue').textContent=el('azimuth').value+'°';
   el('elevationValue').textContent=el('elevation').value+'°';
   el('depthValue').textContent=depth.toFixed(2)+' m';
@@ -71,11 +109,13 @@ function refresh(){
   if(!data){draw();return;}
   // Choose an actual solved cell in each display bin. Stable priorities avoid
   // favouring a row or refinement level in the mesh's traversal order.
+  const centre=touring?routeRegion.center:doorway;
+  const extent=touring?routeRegion.half:cabinHalf;
   const spacing=Number(el('density').value)*(near?.22:1);
   const representatives=new Map();
   for(let i=0;i<data.length;i+=6){
     const x=data[i]/1000,y=data[i+1]/1000,z=data[i+2]/1000;
-    if(near&&(Math.abs(x-doorway.x)>2.3||Math.abs(y-doorway.y)>2.3||Math.abs(z-doorway.z)>1.6))continue;
+    if(near&&(Math.abs(x-centre.x)>extent.x||Math.abs(y-centre.y)>extent.y||Math.abs(z-centre.z)>extent.z))continue;
     const side=normal.x*x+normal.y*y+normal.z*z-planeOffset;
     if(mode.value==='cut'&&side>0||mode.value==='slice'&&Math.abs(side)>Math.max(.035,.45*spacing))continue;
     const key=Math.floor((x+20)/spacing)+1024*(Math.floor((y+10)/spacing)+1024*Math.floor((z+2)/spacing));
@@ -93,6 +133,24 @@ function refresh(){
       if(j!==undefined)close=(data[i]-data[j])**2+(data[i+1]-data[j+1])**2+(data[i+2]-data[j+2])**2<(920*spacing)**2;
     }
     if(!close)accepted.set(key,i);
+  }
+  const slice=section.set(normal.toArray(),planeOffset,mode.value==='slice');
+  const sliceMode=mode.value==='slice',sectionStatus=el('sectionStatus');
+  sectionStatus.hidden=!sliceMode;
+  if(sliceMode)sectionStatus.textContent=slice?.error||(!slice?'Loading fitted cell cross-section…':slice.ids.length?'Filled wet-cell cross-section':'Plane is outside the water volume');
+  const scaleKey=[mode.value,near,touring,...(cut?[...normal.toArray(),planeOffset]:[])].join('/');
+  if(colorQuantity==='curl'&&rangeKey!==scaleKey&&(!sliceMode||slice?.ids)){
+    const cells=sliceMode?new Set(slice.ids):null;
+    function* regionCells(){
+      for(const cell of cells??dataCells()){
+        const i=cell*6,x=data[i]/1000,y=data[i+1]/1000,z=data[i+2]/1000;
+        if(near&&(Math.abs(x-centre.x)>extent.x||Math.abs(y-centre.y)>extent.y||Math.abs(z-centre.z)>extent.z))continue;
+        if(!sliceMode&&cut&&normal.x*x+normal.y*y+normal.z*z>planeOffset)continue;
+        yield cell;
+      }
+    }
+    function* dataCells(){for(let i=0;i<data.length/6;i++)yield i;}
+    updateSpinRange(regionCells());rangeKey=scaleKey;
   }
   const pos=[],rgb=[],color=new T.Color(),tip=new T.Vector3(),base=new T.Vector3();
   const dir=new T.Vector3(),wing=new T.Vector3(),end=new T.Vector3();
@@ -127,17 +185,21 @@ function refresh(){
     clip[0].constant+=Math.max(.035,.45*spacing);
     const lower=plane.clone().negate();lower.constant+=Math.max(.035,.45*spacing);clip.push(lower);
   }
+  const regionPlanes=[];
   if(near){
     for(const axis of ['x','y','z'])for(const sign of [-1,1]){
       const n=new T.Vector3();n[axis]=sign;
-      clip.push(new T.Plane(n,(axis==='z'?1.6:2.3)-sign*doorway[axis]));
+      regionPlanes.push(new T.Plane(n,extent[axis]-sign*centre[axis]));
     }
   }
-  const pathCount=tracers.setPaths(paths,{near,planes:clip,budget:Math.ceil(140/Number(el('density').value)),
+  clip.push(...regionPlanes);
+  section.paint(slice,[colorQuantity,...spinRange].join('/'),paintCell,regionPlanes);
+  const pathCount=tracers.setPaths(paths,{near,planes:clip,budget:Number(el('lineCount').value),
     paint:paintCell,showLines:el('streams').checked,showParticles:el('particles').checked});
   const spin=el('quantity').value==='curl';
   el('legendTitle').textContent=spin?'Vorticity magnitude':'Water speed';
-  el('upper').textContent=spin?'≥2 s⁻¹':'≥0.5 m/s';el('curlNote').hidden=!spin;
+  el('low').textContent=spin?'≤'+spinRange[0].toPrecision(2):'0';
+  el('upper').textContent=spin?'≥'+spinRange[1].toPrecision(2)+' s⁻¹':'≥0.5 m/s';el('curlNote').hidden=!spin;
   el('ramp').classList.toggle('spin',spin);
   status.textContent=(data.length/6).toLocaleString('en-US')+' solved cells · '+visibleCells.length.toLocaleString('en-US')+' arrows available · '+pathCount+' flow paths.'+wallError+extraError;
   animate();
@@ -146,18 +208,27 @@ function refresh(){
 function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(refresh);}}
 let frame=0,last=0;
 function animate(){
-  if(frame||document.hidden||!el('particles').checked||!paths.length)return;
+  if(frame||document.hidden||!(touring&&playing)&&!(el('particles').checked&&paths.length))return;
   frame=requestAnimationFrame(now=>{
     frame=0;
     if(now-last>=32){
       const seconds=last?Math.min(.15,(now-last)*.001):0;last=now;
-      if(tracers.update(seconds*Number(el('rate').value)))draw();
+      const moving=touring&&playing;
+      if(moving){travel=Math.min(tour.length,travel+seconds*.30);if(travel>=tour.length)playing=false;tourUI();}
+      if(tracers.update(seconds*Number(el('rate').value))||moving)draw();
     }
     animate();
   });
 }
 document.addEventListener('visibilitychange',()=>{last=0;animate();});
-for(const id of ['quantity','arrows','streams','particles','mode','density','azimuth','elevation','depth'])el(id).oninput=schedule;
+for(const id of ['quantity','arrows','streams','particles','mode','density','lineCount','azimuth','elevation','depth'])el(id).oninput=schedule;
+el('mode').addEventListener('change',()=>{if(touring)reset();});
+el('transparency').oninput=()=>{
+  const value=el('transparency').valueAsNumber;el('opacityValue').textContent=value+'%';
+  wallMaterial.opacity=1-value/100;wallMaterial.depthWrite=value===0;wallMaterial.transparent=value!==0;
+  wallMaterial.needsUpdate=true;draw();
+};
+el('bed').onchange=()=>{if(bedMesh)bedMesh.visible=el('bed').checked;draw();};
 el('wall').onchange=()=>{if(wreck)wreck.visible=el('wall').checked;draw();};
 el('reset').onclick=reset;
 focus.onchange=()=>{
@@ -179,14 +250,25 @@ canvas.addEventListener('pointerup',e=>{
   el('probe').textContent='Cell '+(i/6+1)+' · '+Math.hypot(...v).toFixed(3)+' m/s · E '+v[0].toFixed(3)+' · N '+v[1].toFixed(3)+' · Up '+v[2].toFixed(3)+' m/s · |curl| '+(Number.isFinite(curl?.[i/6])?curl[i/6].toFixed(3)+' s⁻¹':'unavailable');
 });
 async function loadVolume(){
-  const unpacked=await fieldBytes('yatush-velocity.i16.gz');
-  if(unpacked.byteLength!==558394*12)throw Error('Incomplete Yatush velocity volume.');
-  data=new Int16Array(unpacked);schedule();
+  const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error('Unavailable '+url);return r.json();};
+  const [unpacked,metadata,report]=await Promise.all([fieldBytes('yatush-velocity.i16.gz'),
+    json('./assets/wreck-flow/mesh-inspection/yatush-domain.json'),json('./assets/red-sea/yatush/mesh-report.json')]);
+  domain=metadata;route=cabinRoute(report);tour=cabinTour(route);
+  const bounds=new T.Box3().setFromPoints(route.map(p=>new T.Vector3(...p))).expandByScalar(.85);
+  routeRegion={center:bounds.getCenter(new T.Vector3()),half:bounds.getSize(new T.Vector3()).multiplyScalar(.5)};
+  el('tour').disabled=false;
+  if(unpacked.byteLength!==domain.cells*12)throw Error('Incomplete Yatush velocity volume.');
+  data=new Int16Array(unpacked);if(query.get("tour")==="cabin")enterTour();schedule();
   await Promise.all([
-    fieldBytes('yatush-streamlines.bin.gz').then(b=>{paths=readTraces(b,data);schedule();}),
+    fieldBytes('yatush-bed.f32.gz').then(b=>{
+      const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(b),3));
+      g.computeVertexNormals();bedMesh=new T.Mesh(g,new T.MeshStandardMaterial({color:0x665f4b,side:T.DoubleSide,roughness:1}));
+      bedMesh.visible=el('bed').checked;scene.add(bedMesh);schedule();
+    }),
+    fieldBytes('yatush-streamlines.bin.gz').then(b=>{paths=readTraces(b,data,route);schedule();}),
     fieldBytes('yatush-curl.f32.gz').then(b=>{
       if(b.byteLength!==4*data.length/6)throw Error('Incomplete vorticity field.');
-      curl=new Float32Array(b);el('quantity').options[1].disabled=false;schedule();
+      curl=new Float32Array(b);el('quantity').options[1].disabled=false;if(query.get('color')==='curl')el('quantity').value='curl';schedule();
     }),
   ]).catch(e=>{extraError=' '+e.message;schedule();});
 }
@@ -195,5 +277,7 @@ new GLTFLoader().loadAsync('./assets/red-sea/yatush/cfd-wall.glb').then(asset=>{
   wreck.traverse(part=>{if(part.isMesh){if(!part.geometry.getAttribute("normal"))part.geometry.computeVertexNormals();part.material=wallMaterial;}});wreck.visible=el('wall').checked;
   scene.add(wreck);draw();
 }).catch(()=>{wallError=' Hull surface unavailable.';schedule();});
-if(new URLSearchParams(location.search).get('focus')==='door'){focus.value='door';focus.onchange();}
+const query=new URLSearchParams(location.search);
+if(query.get('focus')==='door'){focus.value='door';focus.onchange();}
+if(query.get('view')==='slice'){mode.value='slice';el('depth').value='0';el('streams').checked=false;el('particles').checked=false;}
 loadVolume().catch(error=>{status.dataset.error='true';status.textContent=error.message;});

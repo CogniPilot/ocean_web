@@ -1,0 +1,25 @@
+// Serialize the solved mesh for interactive sectioning; wet cell IDs index the velocity field.
+import {writeFileSync} from 'node:fs';
+import {gzipSync} from 'node:zlib';
+import {join} from 'node:path';
+import {matrices} from './read-volume-mat.mjs';
+const [file,out]=process.argv.slice(2),mesh=matrices(file);
+const p=mesh.get('points'),f=mesh.get('faces'),k=mesh.get('corners'),cells=mesh.get('header').at(0,4);
+const xyz=new Float32Array(3*p.rows),first=new Uint32Array(f.rows+1),owner=new Uint32Array(f.rows),other=new Uint32Array(f.rows);
+const corners=Uint32Array.from({length:k.rows},(_,i)=>k.at(i)-1);
+for(let i=0;i<p.rows;i++)for(let d=0;d<3;d++)xyz[3*i+d]=p.at(i,d);
+for(let i=0;i<f.rows;i++){first[i]=f.at(i)-1;owner[i]=f.at(i,1);other[i]=f.at(i,2);}
+first[f.rows]=k.rows;
+const seabed=[];let bedFaces=0;
+for(let i=0;i<f.rows;i++)if(f.at(i,3)===5){
+  bedFaces++;
+  for(let j=first[i]+1;j+1<first[i+1];j++)for(const n of [first[i],j,j+1]){
+    const id=corners[n];seabed.push(xyz[3*id],xyz[3*id+1],xyz[3*id+2]);
+  }
+}
+function pack(name,arrays){writeFileSync(join(out,name),gzipSync(Buffer.concat(arrays.map(a=>Buffer.from(a.buffer)))));}
+// Store successive connectivity differences. The worker reverses this in place.
+for(const a of [first,owner,other,corners])for(let i=a.length-1;i>0;i--)a[i]-=a[i-1];
+pack('yatush-face-deltas.bin.gz',[Uint32Array.of(p.rows,f.rows,k.rows,cells),xyz,first,owner,other,corners]);
+pack('yatush-bed.f32.gz',[Float32Array.from(seabed)]);
+writeFileSync(join(out,'yatush-domain.json'),JSON.stringify({cells,bedFaces,bedHeight:seabed[2].toFixed(2)*1})+'\n');
