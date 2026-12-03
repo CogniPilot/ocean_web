@@ -2,11 +2,13 @@ mod benchmark;
 mod browser;
 mod diver;
 mod harbor;
+mod iihr;
 mod openfoam;
 mod package;
 mod profile;
 mod propeller;
 mod repository;
+mod upscaler;
 
 use std::env;
 use std::fs;
@@ -30,6 +32,8 @@ fn run_task() -> io::Result<()> {
     let words: Vec<_> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["check-no-scripts"] => repository::check_no_scripts(),
+        ["prepare-iihr-5512", data] => iihr::prepare(Path::new(data)),
+        ["train-neural-upscaler", flags @ ..] => upscaler::train(flags),
         ["serve", args @ ..] if args.len() <= 2 => serve(args),
         ["package-pages"] => package::pages("build/pages".as_ref(), false, false),
         ["package-pages", "--world"] => package::pages("build/pages".as_ref(), true, false),
@@ -91,6 +95,8 @@ fn run_task() -> io::Result<()> {
         [] | ["help" | "--help" | "-h"] => {
             println!(
                 "cargo xtask check-no-scripts\n\
+                 cargo xtask prepare-iihr-5512 DATA\n\
+                 cargo xtask train-neural-upscaler [--steps N] [--output FILE]\n\
                  cargo xtask serve [DIR] [PORT]\n\
                  cargo xtask package-pages [DIR] [--world]\n\
                  cargo xtask package-portable [ARCHIVE] [SITE]\n\

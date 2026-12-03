@@ -16,7 +16,7 @@ measurements of the nominal wake. The 5512 test model was a 3.048 m bare hull.
 - [Gothenburg workshop database paper, Figure 4 and Table 5](https://www.nmri.go.jp/archives/institutes/fluid_performance_evaluation/cfd_rd/cfdws05/gothenburg2000/PDF/database-paper.pdf)
 - [Longo and Stern experimental uncertainties](https://doi.org/10.5957/jsr.2005.49.1.55)
 
-Run from the repository root with Python 3 and Node.js.
+Run from the repository root with Cargo and Node.js.
 
 ```sh
 data=build/validation/iihr
@@ -25,7 +25,7 @@ wavebem=https://raw.githubusercontent.com/mathLab/WaveBEM/b44b0fb11e47ec3f954d49
 mkdir -p "$data"
 curl -fL "$nmri/data/5415/5415_static.net" -o "$data/5415_static.net"
 curl -fL "$wavebem/experimental-results/dtmb-5415/goteborgExpFr028_5512.csv" -o "$data/profile-Fr028.dat"
-python3 scripts/benchmarks/prepare-iihr-5512.py "$data"
+cargo xtask prepare-iihr-5512 "$data"
 node scripts/benchmarks/iihr-5512-wake.mjs "$data" > "$data/wake-results.jsonl"
 ```
 
