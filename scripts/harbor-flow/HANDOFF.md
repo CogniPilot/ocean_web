@@ -6,15 +6,49 @@ Open **Menu → Wreck Flow CFD** for the 3D recordings. The viewer supports chan
 
 The raw Yatush collision surface had 194 disconnected parts and 849 self-intersections in OpenFOAM's surface check. Two reference snappyHexMesh v2412 cases placed finer cells against the hull using the input as a thin, two-sided baffle. Both made 31,556 cells. The shared-point baffle failed three strict mesh checks (11 skew faces, 622 low-determinant cells, 1,687 concave cells). The split baffle failed two (695 low-determinant cells, 1,395 concave cells). The final stage retained zero wall layers in both cases. [OpenFOAM snappyHexMesh reference](https://doc.openfoam.com/2606/tools/pre-processing/mesh/generation/snappyhexmesh/)
 
-The cleanup tool below generates an indexed Y-up GLB and an ENU STL suitable for the OpenFOAM reference. It removes detached components before reconstructing a thin closed envelope around the connected source triangles. The envelope thickens the source by the supplied half-thickness, so check that door gaps and flooded compartments survive the cleanup. The original collision and display GLBs provide geometry and clearance references.
+The cleanup tool below generates an indexed Y-up GLB and an ENU STL suitable for the OpenFOAM reference. It measures the distance from a voxel grid to every source triangle, including the synthetic lower hull, and takes the hull as everything within the supplied half-thickness. Water is the part of the grid that a flood fill from the domain boundary reaches through voxel faces. [ManifoldPlus](https://github.com/hjwdzh/ManifoldPlus) and snappyHexMesh's `locationInMesh` choose the fluid side the same way. Water the flood cannot reach is sealed inside the thickened hull. The tool fills it and prints the volume, size and centre of each pocket. It also prints and removes hull pieces that reach the main hull through no voxel face. Hull and water each join through voxel faces only, which does not guarantee a single closed boundary, so `check-wreck-surface` below verifies each wall. Distance magnitudes below 2.5% of the spacing are raised to that value, which keeps surface vertices off the grid nodes and avoids sliver triangles. The surface is then smoothed, which moves its points and leaves its connectivity unchanged. The envelope thickens the source by the half-thickness, so read the printed pockets to confirm that door gaps and flooded compartments survive. The original collision and display GLBs provide geometry and clearance references.
 
 ~~~sh
 export CLEAN_CFD_SURFACE="$(nix build --no-link --print-out-paths .#onrt-vtk)/bin/clean-cfd-surface"
 cargo xtask clean-wreck-surface viewer/assets/red-sea/yatush/collision.json build/wreck-cfd/yatush 0.05 0.06
 cargo xtask clean-wreck-surface viewer/assets/red-sea/satil/collision.json build/wreck-cfd/satil 0.075 0.08
+cargo xtask check-wreck-surface build/wreck-cfd/yatush/wall.stl viewer/assets/red-sea/yatush/mesh-report.json
+cargo xtask check-wreck-surface build/wreck-cfd/satil/wall.stl
 ~~~
 
 On the first cleanup pass, OpenFOAM reported two faces per edge on both reconstructed surfaces. Yatush had 14 components and 102 reported self-intersections. Satil had 42 components and 112 reported self-intersections. The known Yatush cabin route's six centerline segments had zero surface crossings. The later clearance and surface checks are reported below. The game continues to load the original assets.
+
+`check-wreck-surface` fails unless the wall is one shell, every edge is shared by two opposed faces, and no edge passes through a face. Given a mesh report, it repeats the report's Piccard cabin-route sweep against the wall. On the raw Yatush collision surface it counts 194 shells and 875 edges piercing a face, where OpenFOAM reported 194 parts and 849 self-intersections, and it reproduces the report's 0.2819 m route clearance and four endpoint ranges. OpenFOAM has not been run on the surfaces below.
+
+| | Yatush, 0.05 m spacing, 0.06 m half-thickness | Satil, 0.075 m spacing, 0.08 m half-thickness |
+|---|---|---|
+| Triangles | 580,368 | 888,464 |
+| Shells | 1 | 1 |
+| Edges piercing a face | 0 | 0 |
+| Shortest edge | 4.5 mm | 2.8 mm |
+| Enclosed volume | 76.85 m³ | 330.28 m³ |
+| Sealed water filled | 31.07 m³ in 37 pockets | 133.32 m³ in 87 pockets |
+| Detached pieces removed | 0.006 m³ in 2 pieces | 2.59 m³ in 43 pieces |
+| Cabin route clearance on each axis | 0.2233 m (collision surface 0.2819 m) | No route in its report |
+
+The largest pocket in each wreck is the inside of the watertight synthetic lower hull, 30.5 m³ on Yatush and 133.1 m³ on Satil. Yatush has one more pocket above 0.006 m³, 0.53 m³ under the wheelhouse roof near 1.4 m east and 4.6 m up. A crop of that region cleaned at 0.02 m spacing and half-thickness still seals it, at 1.05 m³, so the collision surface itself encloses that space. Compare it with the display surface and the survey before treating it as solid. Satil's other pockets are below 0.07 m³.
+
+Satil loses two sizeable detached pieces. One is 2.08 m³ and 3.0 × 2.85 × 1.4 m, centred 9.9 m east and 2.6 m up. It stays separate at 0.12 m half-thickness and joins the hull at 0.2 m, so it lies 0.24 to 0.40 m from the nearest surface. The other is 0.21 m³, centred 4.2 m east and 6.5 m up. Decide whether to keep such pieces as separate bodies before selecting the shipping surface.
+
+| Wreck | Spacing, half-thickness | Enclosed volume | Pockets above 0.01 m³ besides the lower hull | Cabin route clearance |
+|---|---|---|---|---|
+| Yatush | 0.04 m, 0.04 m | 65.10 m³ | Roof, 0.78 m³ | 0.2439 m |
+| Yatush | 0.05 m, 0.06 m | 76.85 m³ | Roof, 0.53 m³ | 0.2233 m |
+| Yatush | 0.07 m, 0.10 m | 99.62 m³ | Roof, 0.10 and 0.07 m³. New, 0.14 m³ at 4.7 m east, 1.5 m north, 1.8 m up | 0.1864 m |
+| Satil | 0.07 m, 0.07 m | 310.41 m³ | Five, 0.023 to 0.074 m³ | |
+| Satil | 0.075 m, 0.08 m | 330.28 m³ | The same five, 0.017 to 0.065 m³, and one of 0.011 m³ | |
+| Satil | 0.10 m, 0.12 m | 409.47 m³ | One, 0.025 m³ | |
+
+Every row is one shell with no edge piercing a face. A 0.10 m half-thickness seals a 0.14 m³ Yatush compartment that stays open at 0.06 and 0.04 m, so keep Yatush at 0.06 m or thinner. The wall's own volume changes the blockage: the enclosed volume grows by half between 0.04 and 0.10 m. Satil cannot be cleaned below about 0.07 m spacing within the tool's 14 million voxel limit, so its thin-wall behaviour is untested.
+
+Two earlier versions of the tool kept only the largest connected part of the source. That left out about 128 of 401 m² on Yatush and about 760 of 1,290 m² on Satil, including both synthetic lower hulls. The first produced the 14 and 42 components above, and every extra one was a sealed pocket. The checker finds no edge piercing a face on those surfaces, where OpenFOAM reported 102 and 112 self-intersections. They contained edges shorter than 1 µm, so sliver triangles probably caused those reports. That explanation is untested. The second kept the largest shell of the envelope and produced the shipped `cfd-wall.glb` files. On those, `check-wreck-surface` and OpenFOAM agree on one closed shell with no self-intersections. They have 517,860 and 460,808 triangles, enclose 32.4 and 83.5 m³, and have no surface below 0.80 m up on Yatush and 1.20 m up on Satil. The walls above reach down to −0.06 and −0.08 m. The Yatush bed is at +0.12 m, so the fitted mesh built from the shipped wall has water where the lower hull lies. In the packaged Yatush current, all 1,960 points of a lattice through that space are wet, with a mean speed of 0.217 m/s against 0.204 m/s incident. The lattice runs 6 m east and west of the origin, from 1.0 m south to 0.8 m north and from 0.3 to 0.75 m up. Regenerate `cfd-wall.glb`, the fitted mesh and the packaged current from the walls above before comparing flow with OpenFOAM.
+
+Also open: decide whether Satil's detached pieces stay in the flow as separate bodies, compare the sealed space under the Yatush wheelhouse roof with the display surface, and raise the voxel limit or crop Satil to test a thinner wall.
 
 ## Reproduce the reference mesh checks
 
@@ -58,7 +92,7 @@ The viewer uses recorded velocities only where a flow field is available. Use **
 
 ## Reproduce the current Yatush section comparison
 
-Use the Yatush cleanup command above. It writes `wall.mat` with one untransformed ENU corner per row in matrix P alongside the GLB and STL. The regenerated input contains 517,860 triangles. Use an empty output directory for each run.
+Use the Yatush cleanup command above. It writes `wall.mat` with one untransformed ENU corner per row in matrix P alongside the GLB and STL. The archived sections used the earlier 517,860-triangle wall. The command now writes 580,368 triangles, so pass the count it prints. Use an empty output directory for each run.
 
 Load MSL, the upstream Meshing package and `YatushMesh.mo`. Call `YatushMesh.writeSectionData("wall.mat","section.mat",517860)` at initialization. The archived full mesh was generated in OpenModelica for offline validation. See the fitted-volume flow results below for the Rumoca compiler status.
 
