@@ -1,5 +1,6 @@
 import T from './vendor/three-browser.mjs';
-import {GLTFLoader} from './vendor/gltf-loader.mjs';
+import {loadWreckHull,hullMaterials,setHullOpacity} from './wreck-hull.mjs';
+import {wreckSites,releaseWreck} from './red-sea-sites.mjs';
 import {createTracers,fieldBytes,readTraces} from './wreck-volume-traces.mjs';
 import {sectionLayer} from './wreck-volume-section.mjs';
 import {cabinPassage,sternRoute} from './wreck-cabin-route.mjs';
@@ -17,8 +18,7 @@ renderer.localClippingEnabled=true;
 scene.add(new T.HemisphereLight(0xe1f3ff,0x6f8d91,2));
 const light=new T.DirectionalLight(0xfff3de,2.4);
 light.position.set(-3,-5,9);scene.add(light);
-const wallMaterial=new T.MeshStandardMaterial({color:0x8aadae,roughness:.9,emissive:0x163039,
-  side:T.DoubleSide,transparent:true,opacity:.40,depthWrite:false});
+let wallMaterials=new Set();
 const arrows=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({vertexColors:true}));
 scene.add(arrows);
 const tracers=createTracers(scene);
@@ -100,8 +100,9 @@ function refresh(){
   normal.set(Math.cos(tilt)*Math.sin(angle),Math.cos(tilt)*Math.cos(angle),Math.sin(tilt));
   const planeOffset=normal.dot(origin())+depth;
   plane.setComponents(-normal.x,-normal.y,-normal.z,planeOffset);
-  wallMaterial.clippingPlanes=cut?[plane]:[];
-  if(bedMesh)bedMesh.material.clippingPlanes=wallMaterial.clippingPlanes;
+  const wallPlanes=cut?[plane]:[];
+  for(const m of wallMaterials)m.clippingPlanes=wallPlanes;
+  if(bedMesh)bedMesh.material.clippingPlanes=wallPlanes;
   el('azimuthValue').textContent=el('azimuth').value+'°';
   el('elevationValue').textContent=el('elevation').value+'°';
   el('depthValue').textContent=depth.toFixed(2)+' m';
@@ -225,8 +226,7 @@ for(const id of ['quantity','arrows','streams','particles','mode','density','lin
 el('mode').addEventListener('change',()=>{if(touring)reset();});
 el('transparency').oninput=()=>{
   const value=el('transparency').valueAsNumber;el('opacityValue').textContent=value+'%';
-  wallMaterial.opacity=1-value/100;wallMaterial.depthWrite=value===0;wallMaterial.transparent=value!==0;
-  wallMaterial.needsUpdate=true;draw();
+  setHullOpacity(wallMaterials,1-value/100);draw();
 };
 el('bed').onchange=()=>{if(bedMesh)bedMesh.visible=el('bed').checked;draw();};
 el('wall').onchange=()=>{if(wreck)wreck.visible=el('wall').checked;draw();};
@@ -272,12 +272,33 @@ async function loadVolume(){
     }),
   ]).catch(e=>{extraError=' '+e.message;schedule();});
 }
-new GLTFLoader().loadAsync('./assets/red-sea/yatush/cfd-wall.glb').then(asset=>{
-  wreck=asset.scene;wreck.rotation.x=Math.PI/2;
-  wreck.traverse(part=>{if(part.isMesh){if(!part.geometry.getAttribute("normal"))part.geometry.computeVertexNormals();part.material=wallMaterial;}});wreck.visible=el('wall').checked;
-  scene.add(wreck);draw();
-}).catch(()=>{wallError=' Hull surface unavailable.';schedule();});
-const query=new URLSearchParams(location.search);
+const siteSelect=el('site'),query=new URLSearchParams(location.search);
+const site=wreckSites.find(s=>s.id===query.get('wreck'))??wreckSites.find(s=>s.id==='yatush');
+for(const s of wreckSites)siteSelect.add(new Option(s.name,s.id));
+siteSelect.value=site.id;
+function harborView(id){return './wreck-flow.html?view=3d&wreck='+encodeURIComponent(id);}
+siteSelect.onchange=()=>{
+  const url=harborView(siteSelect.value);siteSelect.value=site.id;location.assign(url);
+};
+
+let hullRequest=0;
+async function showHull(){
+  const request=++hullRequest;
+  try{
+    const next=await loadWreckHull(site.id,el('hullSurface').value);
+    if(request!==hullRequest){releaseWreck(next);return;}
+    if(wreck){scene.remove(wreck);releaseWreck(wreck);}
+    wreck=next;wallMaterials=hullMaterials(wreck);
+    setHullOpacity(wallMaterials,1-el('transparency').valueAsNumber/100);
+    wreck.visible=el('wall').checked;scene.add(wreck);wallError='';schedule();
+  }catch(error){
+    if(request===hullRequest){wallError=' Hull surface unavailable. '+error.message;schedule();}
+  }
+}
+el('hullSurface').onchange=showHull;
 if(query.get('focus')==='door'){focus.value='door';focus.onchange();}
 if(query.get('view')==='slice'){mode.value='slice';el('depth').value='0';el('streams').checked=false;el('particles').checked=false;}
-loadVolume().catch(error=>{status.dataset.error='true';status.textContent=error.message;});
+if(site.fittedFlow){
+  void showHull();
+  loadVolume().catch(error=>{status.dataset.error='true';status.textContent=error.message;});
+}else location.replace(harborView(site.id));

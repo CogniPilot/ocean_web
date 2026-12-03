@@ -16,6 +16,7 @@ input{accent-color:#83d8c7}input[type=range]{width:100%;margin:0}.scale{display:
 <header><h1>Yatush 3D startup flow</h1><a href="./wreck-mesh.html?view=flow&amp;region=door">2D sections</a></header>
 <section><canvas id="volume" tabindex="0" aria-label="Orbit the three-dimensional Yatush wreck and water velocity arrows"></canvas></section>
 <aside>
+<label>Wreck <select id="site"></select></label>
 <label>Focus <select id="focus"><option value="hull">Whole wreck</option><option value="door">Cabin entrance</option></select></label>
 <button id="tour" type="button" disabled>Sub fly-through</button>
 <fieldset id="tourControls" hidden><label>Stern to foredeck <output id="tourDistance"></output><input id="travel" type="range" min="0" max="1000" value="0"></label><button id="playTour" type="button">Pause fly-through</button></fieldset>
@@ -29,7 +30,8 @@ input{accent-color:#83d8c7}input[type=range]{width:100%;margin:0}.scale{display:
 <label>Arrow density <select id="density"><option value="2">Sparse</option><option value="1.3" selected>Balanced</option><option value=".60">Dense</option><option value=".36">Very dense</option></select></label>
 <label>Streamline density <select id="lineCount"><option value="200">Sparse</option><option value="640" selected>Balanced</option><option value="1200">Dense</option><option value="2400">Very dense</option></select></label>
 <label class="check"><input id="bed" type="checkbox" checked> Show seabed</label>
-<label>Hull transparency <output id="opacityValue">60%</output><input id="transparency" type="range" min="0" max="100" value="60"></label>
+<label>Hull surface <select id="hullSurface"><option value="survey">Survey photographs</option><option value="wall">Fitted CFD wall</option></select></label>
+<label>Hull transparency <output id="opacityValue">25%</output><input id="transparency" type="range" min="0" max="100" value="25"></label>
 <label class="check"><input id="wall" type="checkbox" checked> Show wreck</label>
 <label class="check"><input id="arrows" type="checkbox"> Velocity arrows</label>
 <label class="check"><input id="streams" type="checkbox" checked> Streamlines</label>

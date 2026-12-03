@@ -1,6 +1,6 @@
 import T from './vendor/three-browser.mjs';
 import {flowParticleMaterial} from './wreck-particle-material.mjs';
-import {GLTFLoader} from './vendor/gltf-loader.mjs';
+import {loadWreckHull,hullMaterials,setHullOpacity} from './wreck-hull.mjs';
 import {sha256Hex} from './vendor/sha256.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
 import {loadWreckCurrent} from './wreck-current.mjs';
@@ -15,6 +15,9 @@ const siteSelect=byId('site');
 const velocityMode=byId('velocityMode'),exportDelta=byId('exportDelta');
 for(const site of wreckSites)siteSelect.append(new Option(site.name,site.id));
 siteSelect.append(new Option('Offline recording','recording'));
+const query=new URLSearchParams(location.search);
+const initialSite=wreckSites.find(site=>site.id===query.get('wreck'))??wreckSites[0];
+siteSelect.value=initialSite.id;
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.04,2000);
 scene.background=new T.Color(0x081a23);
 const renderer=new T.WebGLRenderer({canvas,antialias:true});
@@ -39,10 +42,8 @@ const cellGrid=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial
 }));
 streamlines.visible=cellGrid.visible=false;
 scene.add(streamlines,cellGrid);
-const mesh=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({
-  color:0x858e91,side:T.DoubleSide,transparent:true,opacity:.43,depthWrite:false,roughness:1,
-}));
-mesh.renderOrder=1;mesh.visible=false;scene.add(mesh);
+let mesh=new T.Group(),materials=new Set(),hullTop;
+scene.add(mesh);
 const target=new T.Vector3(),offset=new T.Vector3();
 const slicePlane=new T.Plane(new T.Vector3(0,0,-1));
 const sliceInputs=['sliceEast','sliceNorth','sliceUp','sliceAzimuth','sliceTilt'].map(byId);
@@ -87,18 +88,16 @@ byId('showGeometry').onchange=()=>{
   mesh.visible=byId('showGeometry').checked;
   seabed.visible=mesh.visible&&siteSelect.value!=='recording';draw();
 };
-byId('showWire').onchange=async()=>{
-  mesh.material.wireframe=byId('showWire').checked;draw();
-  const site=wreckSites.find(site=>site.id===siteSelect.value);
-  if(!mesh.material.wireframe||!site||trialShowing)return;
-  const token=request;
-  try{
-    const geometry=await surveyMesh(site);
-    if(token!==request){geometry.dispose();return;}
-    mesh.geometry.dispose();mesh.geometry=geometry;geometry.computeBoundingBox();
-    drawVectors();
-  }catch(error){if(token===request)setStatus(error.message,true);}
+byId('showWire').onchange=()=>{
+  for(const material of materials)material.wireframe=byId('showWire').checked;
+  draw();
 };
+function updateHullOpacity(){
+  const value=byId('transparency').valueAsNumber;
+  byId('opacityValue').textContent=value+'%';
+  setHullOpacity(materials,1-value/100);
+}
+byId('transparency').oninput=()=>{updateHullOpacity();draw();};
 byId('showGrid').onchange=()=>{drawCellGrid();draw();};
 
 function setStatus(text,error=false){status.textContent=text;status.dataset.error=String(error);}
@@ -174,7 +173,7 @@ function drawVectors(){
   sliceColors.visible=slice&&byId('showSliceColors').checked;
   updateLegends();
   slicePlane.setFromNormalAndCoplanarPoint(orientation.normal.clone().negate(),orientation.center);
-  mesh.material.clippingPlanes=slice?[slicePlane]:[];
+  for(const m of materials)m.clippingPlanes=slice?[slicePlane]:[];
   streamlines.material.clippingPlanes=slice?[slicePlane]:[];
   particles.material.clippingPlanes=slice?[slicePlane]:[];
   const probe=new Float64Array(3),center=orientation.center.toArray(),normal=orientation.normal.toArray();
@@ -192,7 +191,6 @@ function drawVectors(){
       ' · Normal vorticity '+curl.toFixed(3)+' s⁻¹':' · Vorticity unavailable at a wall or field edge';
   }
   if(!arrows.visible&&!sliceColors.visible){drawCellGrid();draw();return;}
-  const hullTop=mesh.geometry.boundingBox?.max.z;
   const positions=[],colors=[],p=new T.Vector3(),v=new T.Vector3(),tip=new T.Vector3(),cross=new T.Vector3();
   const left=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3(0,0,1),east=new T.Vector3(1,0,0);
   const enu=new Float64Array(3),point=new Float64Array(3),color=new T.Color();
@@ -510,12 +508,15 @@ function showField(view,field,geometry,bedGeometry,description){
   selectionMarker.visible=false;
   mode.options[2].disabled=!sample.verticalVorticity;
   if(mode.options[2].disabled&&mode.value==='vorticity')mode.value='slice';
-  mesh.geometry.dispose();mesh.geometry=geometry??new T.BufferGeometry();
-  geometry?.computeBoundingBox();
+  scene.remove(mesh);releaseWreck(mesh);
+  mesh=geometry??new T.Group();scene.add(mesh);
+  materials=hullMaterials(mesh);updateHullOpacity();
+  for(const m of materials)m.wireframe=byId('showWire').checked;
+  hullTop=geometry?new T.Box3().setFromObject(mesh).max.z:undefined;
   seabed.geometry.dispose();seabed.geometry=bedGeometry??new T.BufferGeometry();
   const withGeometry=Boolean(geometry||bedGeometry);
   byId('geometryControl').hidden=!withGeometry;
-  byId('wireControl').hidden=!geometry;
+  byId('wireControl').hidden=!geometry;byId('opacityControl').hidden=!geometry;
   byId('gridControl').hidden=!record.faces;
   const visible=withGeometry&&byId('showGeometry').checked;
   mesh.visible=Boolean(visible&&geometry);seabed.visible=Boolean(visible&&bedGeometry);
@@ -536,49 +537,10 @@ function showField(view,field,geometry,bedGeometry,description){
 }
 
 const worldAxes=[[1,0,0],[0,1,0],[0,0,1]];
-const wreckMeshes=new Map();
-const surveyMeshes=new Map();
 async function surveyMesh(site){
-  if(!surveyMeshes.has(site.id)){
-    surveyMeshes.set(site.id,(async()=>{
-      const url=new URL('./assets/red-sea/'+site.id+'/dive.glb',import.meta.url);
-      const {scene:survey}=await new GLTFLoader().loadAsync(url.href);
-      survey.rotation.x=Math.PI/2;
-      survey.position.set(site.east,site.north,bed.height(site.east,site.north)-site.burial);
-      survey.updateMatrixWorld(true);
-      const positions=[],indices=[],point=new T.Vector3();
-      survey.traverse(part=>{
-        const vertices=part.geometry?.getAttribute('position');
-        if(!vertices)return;
-        const start=positions.length/3;
-        for(let i=0;i<vertices.count;i++){
-          point.fromBufferAttribute(vertices,i).applyMatrix4(part.matrixWorld);
-          positions.push(point.x,point.y,point.z);
-        }
-        const index=part.geometry.index;
-        for(let i=0;i<(index?.count??vertices.count);i++)indices.push(start+(index?index.getX(i):i));
-      });
-      releaseWreck(survey);
-      const geometry=new T.BufferGeometry();
-      geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-      geometry.setIndex(indices);geometry.computeVertexNormals();
-      return geometry;
-    })().catch(error=>{surveyMeshes.delete(site.id);throw error;}));
-  }
-  return (await surveyMeshes.get(site.id)).clone();
-}
-async function wreckMesh(site){
-  if(!wreckMeshes.has(site.id))wreckMeshes.set(site.id,fetch(new URL(
-    './assets/red-sea/'+site.id+'/collision.json',import.meta.url)).then(response=>{
-    if(!response.ok)throw Error(site.name+' mesh could not be loaded.');
-    return response.json();
-  }).catch(error=>{wreckMeshes.delete(site.id);throw error;}));
-  const {positions,indices}=await wreckMeshes.get(site.id);
-  const geometry=new T.BufferGeometry();
-  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geometry.setIndex(indices);geometry.computeVertexNormals();
-  geometry.translate(site.east,site.north,bed.height(site.east,site.north)-site.burial);
-  return geometry;
+  const root=await loadWreckHull(site.id);
+  root.position.set(site.east,site.north,bed.height(site.east,site.north)-site.burial);
+  return root;
 }
 
 function seabedMesh(coordinates,axes=worldAxes){
@@ -611,8 +573,8 @@ async function showSelection({refreshCurrent=false}={}){
   const site=wreckSites.find(value=>value.id===siteSelect.value);
   setStatus('Loading '+site.name+' current…');
   try{
-    const [field,geometry]=await Promise.all([loadHarborCurrent({refresh:refreshCurrent}),wreckMesh(site)]);
-    if(token!==request){geometry.dispose();return;}
+    const [field,geometry]=await Promise.all([loadHarborCurrent({refresh:refreshCurrent}),surveyMesh(site)]);
+    if(token!==request){releaseWreck(geometry);return;}
     const xSpan=site.halfLength+9,ySpan=site.halfBeam+12;
     const bottom=bed.height(site.east,site.north);
     const bounds=[[site.east-xSpan,site.east+xSpan],[site.north-ySpan,site.north+ySpan],[bottom,-.01]];
@@ -637,6 +599,14 @@ async function showSelection({refreshCurrent=false}={}){
   }catch(error){if(token===request)setStatus(error.message,true);}
 }
 siteSelect.onchange=()=>{
+  const site=wreckSites.find(s=>s.id===siteSelect.value);
+  if(query.get('view')==='3d'&&site?.fittedFlow){
+    siteSelect.value=initialSite.id;
+    location.assign('./'+site.fittedFlow+'?wreck='+encodeURIComponent(site.id));return;
+  }
+  const url=new URL(location.href);
+  if(site)url.searchParams.set('wreck',site.id);else url.searchParams.delete('wreck');
+  url.searchParams.delete('passage');history.replaceState(null,'',url);
   selectionMarker.visible=false;
   canvas.dataset.picking='false';
   updateTrialControls();
@@ -666,7 +636,7 @@ byId('recording').onchange=async event=>{
     const inlet=Number.isFinite(incidentSpeedMps)&&Number.isFinite(bearingTrueDeg)?
       ' · '+incidentSpeedMps.toFixed(2)+' m/s toward '+bearingTrueDeg.toFixed(0)+'°T':'';
     offline=()=>{
-      showField(latticeView(next),field,bytes?stlGeometry(bytes):null,null,
+      showField(latticeView(next),field,bytes?new T.Mesh(stlGeometry(bytes),new T.MeshStandardMaterial({color:0x858e91})):null,null,
         'Offline CFD · '+d.join(' × ')+' cells · '+dx+' m spacing'+inlet);
       setStatus((next.geometry??'Recording')+' · Converged');
     };
@@ -682,26 +652,26 @@ function currentTrial(){
   return Object.hasOwn(trials,siteSelect.value)?trials[siteSelect.value]:undefined;
 }
 function updateTrialControls(){
-  pick.hidden=siteSelect.value==='recording';
+  const site=wreckSites.find(s=>s.id===siteSelect.value);
+  if(query.get('view')==='3d'){
+    const title=site?site.name+' · '+(trialShowing?'Recorded CFD':'Harbor current'):'Offline CFD recording';
+    document.querySelector('h1').textContent=title;
+    document.title=title+' · Ocean Web';
+  }
+  byId('fittedLinks').hidden=!site?.fittedFlow;
+  pick.hidden=!site;
   passageStatus.hidden=true;
   toggleTrial.hidden=!trialShowing&&!currentTrial();
   byId('inspectPassage').hidden=!currentTrial()?.levels.some(grid=>grid.name==='passage');
   toggleTrial.textContent=trialShowing?'Show simulator current':'Show recorded CFD';
 }
 byId('inspectPassage').onclick=()=>showWreckTrial(currentTrial(),'passage').catch(error=>setStatus(error.message,true));
-pick.onclick=async()=>{
-  const site=wreckSites.find(site=>site.id===siteSelect.value);
-  const token=request;
-  try{
-    const geometry=await surveyMesh(site);
-    if(token!==request){geometry.dispose();return;}
-    mesh.geometry.dispose();mesh.geometry=geometry;geometry.computeBoundingBox();mesh.visible=true;
-    canvas.dataset.picking='true';
-    passageStatus.hidden=false;
-    passageStatus.textContent='Select a point in the slice to move its center.';
-    if(matchMedia('(max-width:720px)').matches)canvas.scrollIntoView({block:'start'});
-    draw();
-  }catch(error){passageStatus.textContent=error.message;}
+pick.onclick=()=>{
+  mesh.visible=true;byId('showGeometry').checked=true;
+  canvas.dataset.picking='true';
+  passageStatus.hidden=false;passageStatus.textContent='Select a point in the slice to move its center.';
+  if(matchMedia('(max-width:720px)').matches)canvas.scrollIntoView({block:'start'});
+  draw();
 };
 canvas.addEventListener('pointerdown',event=>{pointerStart=[event.clientX,event.clientY];});
 canvas.addEventListener('pointerup',event=>{
@@ -710,7 +680,7 @@ canvas.addEventListener('pointerup',event=>{
   const box=canvas.getBoundingClientRect();
   const ray=new T.Raycaster();
   ray.setFromCamera(new T.Vector2(2*(event.clientX-box.left)/box.width-1,1-2*(event.clientY-box.top)/box.height),camera);
-  const point=mode.value==='volume'?ray.intersectObject(mesh)[0]?.point:
+  const point=mode.value==='volume'?ray.intersectObject(mesh,true)[0]?.point:
     ray.ray.intersectPlane(slicePlane,new T.Vector3());
   if(!point||!record.axes.every((axis,i)=>{
     const coordinate=point.x*axis[0]+point.y*axis[1]+point.z*axis[2];
@@ -766,7 +736,7 @@ async function showWreckTrial(result,level=result.levels.length>1?'composite':re
   const {axes,spacingM,incidentSpeedMps,bearingTrueDeg,seawater}=data;
   if(composite)view.blocks=layers.map(layer=>({...layer.view}));
   const geometry=await surveyMesh(site);
-  if(token!==request){geometry.dispose();return;}
+  if(token!==request){releaseWreck(geometry);return;}
   if(composite&&!trialShowing)byId('showGrid').checked=true;
   const waterLabel=seawater?` · ν ${seawater.kinematicViscosityM2S.toExponential(3)} m²/s`:'';
   const gridLabel=composite?'Nested grids':spacingM+' m cells';
