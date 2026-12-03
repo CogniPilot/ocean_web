@@ -15,7 +15,9 @@ The sailing build generates `build/sail-source/SailMembrane.mo` from the pinned 
 
 ### Hobie 16 mast
 
-`viewer/board/Sailboat.mo` uses a first fore–aft bending mode with effective rigidity of 11,000 N·m², modal mass of 6 kg and damping ratio of 0.22. Those values are modeling assumptions. Rahman and colleagues compared a baseline Hobie 16 mast and alternative mast designs in ANSYS. The public abstract establishes the comparison but gives no deflection values. To calibrate the simulation from that study, match its load cases, supports and mast construction before comparing the displacement at each height. Wally Myers's tuning guide supplies representative rig setup and distinguishes mast rake from bend. [Rahman et al., 2014](https://doi.org/10.1115/IMECE2014-37228) · [Hobie University tuning guide](https://hobieclass.com/archive.hobieclass.com/site/hobie/ihca/downloads/hobieu/HobieU.pdf#page=24)
+`viewer/board/Sailboat.mo` uses a first fore–aft bending mode with effective rigidity of 11,000 N·m², modal mass of 6 kg and damping ratio of 0.22. Those values are modeling assumptions. Wally Myers's tuning guide provides representative settings for the stepped rig. [Hobie University tuning guide](https://hobieclass.com/archive.hobieclass.com/site/hobie/ihca/downloads/hobieu/HobieU.pdf#page=24)
+
+Rahman and colleagues modeled the 26 ft 6 in (8.08 m) mast with a 5 × 3 in (127 × 76.2 mm) section and a 0.13 in (3.30 mm) wall in Figure 1. The finite-element case fixes the base, loads the tang with components `(0, −152, −51)` lbf in the authors' coordinate system, and applies inward track pressure decreasing from 2.5 psi at the base to zero at 312 in. Table A1 reports 7.17 in (182 mm) of maximum total deformation for the 6061 baseline and 6.89 in (175 mm) for the 7075 baseline. This is a numerical comparison under those supports and loads. To compare with Ocean Web, first reproduce the fixed-base case and distinguish its total displacement from the simulator's fore–aft deviation from the tack-to-head chord. [Rahman et al., 2014, Figure 1, pp. 3–4, Table A1](https://doi.org/10.1115/IMECE2014-37228)
 
 ### Piccard electrical load
 
