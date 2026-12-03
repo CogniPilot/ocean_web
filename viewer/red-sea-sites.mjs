@@ -2,7 +2,7 @@ import {showInLowWaterCapture} from './render-layers.mjs';
 
 // Local harbor coordinates in metres. Both sites sit on the level outer seabed.
 export const wreckSites = [
-  {id:'yatush', name:'Yatush', fittedFlow:'wreck-volume.html', east:-24, north:26, halfLength:8.8, halfBeam:2.6, height:4.9, burial:.12, approachEast:-14.7, approachNorth:11.7, approachUp:-9.8},
+  {id:'yatush', name:'Yatush', east:-24, north:26, halfLength:8.8, halfBeam:2.6, height:4.9, burial:.12, approachEast:-14.7, approachNorth:11.7, approachUp:-9.8},
   {id:'satil', name:'Satil', east:56, north:-50, halfLength:22.4, halfBeam:3.8, height:12.7, burial:.6, approachEast:26.4, approachNorth:-61.5, approachTargetEast:35.1, approachUp:-8},
 ];
 

@@ -13,7 +13,7 @@ select,button{font:inherit;color:inherit;background:#183e4b;border:1px solid #56
 progress{width:100%;accent-color:#83d8c7}legend{padding:0 0 8px;font-weight:600}input{accent-color:#83d8c7}input[type=range]{width:100%;margin:0}.scale{display:flex;align-items:center;gap:6px;font-size:13px}.ramp{width:100px;height:9px;background:linear-gradient(90deg,#56a6f0,#51e0ba,#f8d86a,#ff784f)}.ramp.spin{background:linear-gradient(90deg,#294683,#997ac2,#f4ab72,#ff574d)}p,output{margin:0;line-height:1.45;color:#c0d5d9}small{line-height:1.4}#status[data-error=true]{color:#ffae8f}[hidden]{display:none!important}
 @media(max-width:720px){main{display:flex;flex-direction:column;height:auto}section{height:58dvh;min-height:320px}aside{overflow:visible;display:grid;grid-template-columns:1fr 1fr}aside>p,aside>output,aside>fieldset,.legend,aside>small{grid-column:1/-1}}
 </style></head><body><main>
-<header><h1>Yatush 3D startup flow</h1><a href="./wreck-mesh.html?view=flow&amp;region=door">2D sections</a></header>
+<header><h1>Yatush 3D startup flow</h1><a id="meshLink" href="./wreck-mesh.html?region=door">Yatush mesh inspector</a></header>
 <section><canvas id="volume" tabindex="0" aria-label="Orbit the three-dimensional Yatush wreck and water velocity arrows"></canvas></section>
 <aside>
 <label>Wreck <select id="site"></select></label>
@@ -51,5 +51,5 @@ progress{width:100%;accent-color:#83d8c7}legend{padding:0 0 8px;font-weight:600}
 <button id="reset" type="button">Reset camera</button>
 <small>Drag to orbit. Scroll or pinch to zoom. Right-drag to pan.</small>
 <p id="method"></p>
-<a href="./wreck-flow.html?passage=yatush">Earlier 3D passage recording</a>
+<a href="./index.html">Ocean Web</a>
 </aside></main><script src="./atmosphere.js"></script><script src="./bathymetry.js"></script><script src="./visuals.js"></script><script type="module" src="./wreck-volume.mjs"></script></body></html>

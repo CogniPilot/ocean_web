@@ -9,7 +9,7 @@ async function scriptsIn(directory){
     .map(name=>join(directory,name));
 }
 const [scripts,boardScripts]=await Promise.all([scriptsIn(''),scriptsIn('board')]);
-const files=['index.html','onrt.html','onrt-propeller.html','wreck-flow.html','wreck-volume.html',...scripts,...boardScripts,'fmi3/instance.mjs','fmi3/co-simulation.mjs'];
+const files=['index.html','onrt.html','onrt-propeller.html','wreck-mesh.html','wreck-volume.html',...scripts,...boardScripts,'fmi3/instance.mjs','fmi3/co-simulation.mjs'];
 const sources=await Promise.all(files.map(name=>readFile(join(root,name),'utf8')));
 for(const kind of ['turn','lobby']){
   const variable='OCEAN_'+kind.toUpperCase()+'_ENDPOINT';

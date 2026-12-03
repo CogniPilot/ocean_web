@@ -24,7 +24,12 @@ const server=createServer(async (request,response)=>{
   }
   let path,file;
   try{
-    const pathname=decodeURIComponent(new URL(request.url,'http://localhost').pathname);
+    const url=new URL(request.url,'http://localhost');
+    const pathname=decodeURIComponent(url.pathname);
+    if(pathname==='/wreck-flow.html'){
+      response.writeHead(308,{Location:'/wreck-volume.html'+url.search}).end();
+      return;
+    }
     path=resolve(root,'.'+pathname);
     if(path!==root&&!path.startsWith(root+sep)){
       response.writeHead(403).end();

@@ -44,7 +44,8 @@ export function harborHud(signal,role){
     for(const id of Object.keys(shortcuts)){
       if(pinned(id)&&audioShortcuts.has(id))byId('showPlayerNames').before(byId(id));
       else if(pinned(id))bar.insertBefore(byId(id),byId('hudMore'));
-      else actions.appendChild(byId(id));
+      else if(id==='mainMenu')actions.prepend(byId(id));
+      else byId('wreckFlowLink').before(byId(id));
     }
   }
   const heading=document.querySelector('body > header');

@@ -13,8 +13,7 @@ body.flow #referenceFigure,body.flow #stageControl,body.flow #meshNotes,body.flo
 #flowLegend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ramp{display:inline-block;width:100px;height:.65em;background:linear-gradient(90deg,#56a6f0,#51e0ba,#f8d86a,#ff784f)}
 [hidden]{display:none!important}
 </style></head><body><main>
-<a href="./wreck-flow.html">Current settings and recorded flow</a>
- &nbsp; <a href="./wreck-volume.html">3D fitted-mesh flow</a>
+<a id="volumeLink" href="./wreck-volume.html">Back to Wreck Flow CFD</a>
 <h1>Yatush mesh comparison</h1>
 <fieldset aria-label="Shared section controls">
 <label>View <select id="display"><option value="mesh">Mesh comparison</option><option value="flow">Startup flow</option></select></label>
@@ -30,7 +29,7 @@ body.flow #referenceFigure,body.flow #stageControl,body.flow #meshNotes,body.flo
 <figure id="referenceFigure"><h2>OpenFOAM</h2><canvas id="reference" aria-label="OpenFOAM mesh at the same height and scale"></canvas><figcaption><output id="referenceStatus">Loading reference…</output></figcaption></figure>
 </div>
 <div id="flowLegend" hidden><b>3D speed</b> 0 <span class="ramp"></span> ≥0.5 m/s · Arrows point in the horizontal flow direction.</div>
-<p id="flowNote" hidden>Initial pressure projection on the snapped volume, recorded with an experimental offline backend. This snapshot precedes transient wake development. <a href="./wreck-flow.html?passage=yatush">Explore the earlier 3D passage recording</a>.</p>
+<p id="flowNote" hidden>Initial pressure projection on the snapped volume, recorded with an experimental offline backend. This snapshot precedes transient wake development.</p>
 <p id="meshLegend"><span class="fluid">Teal · fluid cell edges</span> &nbsp; <span class="wall">Pink · mesh wall</span> &nbsp; <span class="survey">Gold · cleaned hull triangles</span></p>
 <section id="doorway-flow" aria-labelledby="doorway-heading">
 <h2 id="doorway-heading">Doorway flow check</h2>

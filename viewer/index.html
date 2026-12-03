@@ -617,14 +617,14 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </div></details>
 </div>
 
-<div id="hudActions" hidden><button id="play" type="button" aria-keyshortcuts="P">Pause</button>
+<div id="hudActions" hidden><button type="button" id="mainMenu">Main menu</button>
+<button id="play" type="button" aria-keyshortcuts="P">Pause</button>
 <button id="sound" type="button" aria-label="Mute audio" title="Mute audio" aria-pressed="false"><span aria-hidden="true">🔊</span></button>
 <button type="button" id="resetSimulation" title="Choose a spawn point">Respawn</button>
 <button type="button" id="fleetButton">Invite a friend</button>
 <button id="openChat" type="button" aria-controls="roomChat" aria-keyshortcuts="Enter" hidden>Chat</button>
-<button type="button" id="mainMenu">Main menu</button>
-<a href="./wreck-flow.html" target="_blank" rel="noopener">Wreck Flow CFD</a>
-<button type="button" data-about-ocean aria-haspopup="dialog" aria-controls="aboutOcean">About</button></div>
+<button type="button" data-about-ocean aria-haspopup="dialog" aria-controls="aboutOcean">About</button>
+<a id="wreckFlowLink" href="./wreck-volume.html" target="_blank" rel="noopener">Wreck Flow CFD</a></div>
 <div id="hudCustomize" hidden>
 <button type="button" id="performanceInstrument" aria-controls="performanceTimeline" aria-expanded="false">Performance timeline</button>
 <button type="button" id="openGroundStation" aria-haspopup="dialog" aria-controls="groundStation" hidden>Ground station</button>
@@ -789,6 +789,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </dialog>
 <dialog id="aboutOcean" class="hud-panel" aria-labelledby="aboutOceanTitle">
   <header><h2 id="aboutOceanTitle">About Ocean Web</h2><form method="dialog"><button type="submit" autofocus>Close</button></form></header>
+  <p>Developed by CogniPilot (Purdue University <a href="https://engineering.purdue.edu/PURT" target="_blank" rel="noopener">PURT</a> &amp; NXP)</p>
   <h3>Thank you</h3>
   <ul>
     <li>Quaternius for the base character models, rigs, and animations used by the diver and marine life. <a href="https://quaternius.com/packs/universalbasecharacters.html" target="_blank" rel="noopener">Character pack</a></li>

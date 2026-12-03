@@ -1,16 +1,6 @@
 # Wreck Flow CFD handoff
 
-The inspector has a velocity-arrow toggle and color-coded streamlines. Streamlines trace total flow and share the selected velocity or freestream-delta color scale. Build the Pages preview to replay the published simulator field and any available wreck recordings. See the [harbor-current instructions](README.md) for the build and recording catalog.
-
-## Recompute the simulator field
-
-After building the site, harbor grid and native FMU, run:
-
-~~~sh
-cargo xtask serve build/pages 8074 --harbor
-~~~
-
-**Current settings → Recompute simulator current** runs the existing graded harbor FMU and shows sweep progress. The server keeps the last converged result active until a replacement is ready. Results are written under the ignored build directory for that server. The page reloads the field after convergence. The game picks up the new field on reload. A local run at 0.22 m/s toward 080° converged in 528 sweeps (621.6 seconds), with a relative update of 9.967e-5 and divergence of 2.998e-10 per second. Hull-fitted CFD remains pending.
+Open **Menu → Wreck Flow CFD** for the 3D recordings. The viewer supports changing the inlet, recomputing the displayed field, and inspecting speed or vorticity. [Harbor-current build instructions](README.md)
 
 ## Clean the source geometry
 
@@ -48,7 +38,7 @@ Run `surfaceCheck -checkSelfIntersection wall.stl` on each regenerated candidate
 1. Resolve the remaining detached reconstructed shells and intersections without closing flooded passages. Verify passage connectivity and compare the known Yatush cabin route with the clearance in its mesh report. Check sensitivity to spacing and wall thickness before selecting the shipping CFD GLBs.
 2. Build the reusable hull-following volume mesh in Rumoca's Modelica Meshing package. Refine at wall features and narrow gaps, snap the cells, then grow wall-normal layers locally with limits from opposing surfaces. Coarsen outside the wreck and keep a downstream domain long enough for wake development. Validate layer coverage, cell volumes, skewness and fluid-region connectivity. The existing shared `ExternalFlowMesh` path fails in Rumoca at `mesh.nFaces` in `writePolyMesh`. An isolated distance-grid test fails explicit shape proof for the three output dimensions. Fix those upstream or introduce an equivalent shape-explicit interface in the shared library.
 3. Build an OpenFOAM reference using the same cleaned geometry, seabed, seawater properties, boundary conditions and drive. Start with a flooded compartment with a measurable recirculation region, then run both wrecks on at least three mesh resolutions. Compare passage flux, velocity probe traces, recirculation location and strength, and inlet/outlet mass balance. Use a transient run and compare spectra or time statistics for claims about vortex shedding.
-4. Feed the validated fitted volume mesh into a solver that supports its cell topology and publish the validated signed velocity delta for the game. The existing Cartesian D3Q19 recording format cannot use an arbitrary body-fitted mesh directly. Keep the local legacy solve button operational during the cutover.
+4. Feed the validated fitted volume mesh into a solver that supports its cell topology and publish the validated signed velocity delta for the game. The existing Cartesian D3Q19 recording format cannot use an arbitrary body-fitted mesh directly.
 
 ## Related handoff work
 
@@ -64,7 +54,7 @@ The regenerated CFD surfaces are shipped as `assets/red-sea/{yatush,satil}/cfd-w
 
 The adaptive sizing and face topology are implemented in [Rumoca's Modelica Meshing package](https://github.com/CogniPilot/rumoca/pull/866). See the [method review](https://github.com/CogniPilot/rumoca/blob/feat/surface-gap-refinement/docs/modelica/meshing-for-fluid-passages.md). The coarse comparison used 93,109 pre-snap fluid cells and a 12.5 cm finest interval. The map-specific [YatushMesh](YatushMesh.mo) recipe requests a 2 m base with five halvings to 6.25 cm. It moves wall vertices, checks closure, positive volumes and face pyramids, and exports the resulting face loops for visualization. The property checks precede writing the final section archive. A separate attempt to grow a continuous prism layer on all 517,860 Yatush input triangles stopped because a common outward extrusion direction could not be found at the requested angular margin.
 
-The viewer uses recorded velocities only where a flow field is available. Use **Harbor current settings** to edit inflow speed and true bearing. The local harbor solver accepts one queued setting while a run is active. Strong gusts in the doorway still require a time-resolved volume solution and grid/time-step convergence.
+The viewer uses recorded velocities only where a flow field is available. Use **Incident current** to edit inflow speed and true bearing in the viewer. Strong gusts in the doorway still require a time-resolved volume solution and grid/time-step convergence.
 
 ## Reproduce the current Yatush section comparison
 

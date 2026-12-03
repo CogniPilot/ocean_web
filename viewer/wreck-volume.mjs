@@ -20,11 +20,7 @@ document.title=site.name+' 3D flow · Ocean Web';
 canvas.setAttribute('aria-label','Orbit '+site.name+' and inspect its currents');
 el('method').textContent=(isYatush?'Hull-fitted mesh. ':'Graded harbor grid. ')+
   'Initial pressure projection for a steady inlet. Transient wake and gust development are outside this field.';
-if(!isYatush){
-  document.querySelector('header a').href='./wreck-volume.html?wreck=satil&view=slice';
-  document.querySelector('aside>a').href='./wreck-flow.html?wreck=satil';
-  document.querySelector('aside>a').textContent='Harbor current recording';
-}
+if(!isYatush)el('meshLink').href='./wreck-mesh.html?region=door&from=satil';
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(40,1,.035,250);
 scene.background=new T.Color(0x0d2632);
 camera.up.set(0,0,1);

@@ -29,7 +29,13 @@ pub fn pages(out: &Path, world: bool, portable: bool) -> io::Result<()> {
     for directory in ["assets", "licenses"] {
         copy_tree(&viewer.join(directory), &out.join(directory))?;
     }
-    for obsolete in ["wrecks.html", "wrecks.mjs", "wreck.js"] {
+    for obsolete in [
+        "wrecks.html",
+        "wrecks.mjs",
+        "wreck.js",
+        "wreck-flow.html",
+        "wreck-flow.mjs",
+    ] {
         let file = out.join(obsolete);
         if file.is_file() {
             fs::remove_file(file)?;

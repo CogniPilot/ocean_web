@@ -6,6 +6,7 @@ const dataRoot='./assets/wreck-flow/mesh-inspection/',pitch=.125,lower=[-12,-6,-
 const sections=new Map(),planes=new Map(),requests=new Map(),sectionErrors=new Map();
 let geometry,pending=false,lastZ,outline=[],wallError='';
 const query=new URLSearchParams(location.search);
+if(query.get('from')==='satil')byId('volumeLink').href='./wreck-volume.html?wreck=satil';
 const display=byId('display');
 if(query.get('view')==='flow')display.value='flow';
 if(['hull','door','outer'].includes(query.get('region')))region.value=query.get('region');

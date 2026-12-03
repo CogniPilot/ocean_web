@@ -14,25 +14,9 @@ Use `--speed` and `--bearing` together to set the current by speed in m/s and tr
 
 ## Inspect the field
 
-Open **Menu → Wreck Flow CFD** to see the published current at Yatush or Satil. The viewer can also open converged CFD recordings. A static deployment can put a recording catalog at `assets/wreck-flow/trial-index.json` to expose saved runs directly in the viewer.
+Open **Menu → Wreck Flow CFD**, select Yatush or Satil, and use **Incident current → Recompute flow** to explore a different speed or bearing in the 3D viewer. Recomputing updates the inspection session. Piccard starts with the published harbor and wreck fields.
 
-In a velocity or vorticity slice, set an east, north and up center, then set the azimuth and elevation. Elevation tilts the plane from horizontal and positive tilt rises toward the azimuth. The probe reports the velocity at the center. Independent switches show the surveyed triangles, CFD cells and total-flow streamlines.
-
-To start a new simulator current in the browser, launch the local preview with
-`cargo xtask serve build/pages 8074 --harbor` after generating the grid and FMU
-above. Open **Current settings**, set the speed and true bearing the water flows
-toward, and choose **Recompute simulator current**. The progress display tracks
-solver sweeps. A successful solve activates the new field for the local server
-and the inspector loads it immediately. Reload the game to load that field in an
-existing simulation. Static hosting can play recordings and the published
-simulator field.
-
-The button runs the legacy graded harbor solver. The separate wreck recordings
-show their own solved conditions.
-
-When a recording has multiple levels, **All nested grids** displays them together. Each block uses its own spacing and color. A finer block takes precedence within its bounds. Individual levels are available for close inspection.
-
-**Freestream delta** displays the computed velocity minus the incident current. **Download map delta** exports the signed ENU difference for each recorded grid together with its mesh, wall links and incident velocity. The exported format is `harbor-wreck-delta-v1`. The default simulation samples the published harbor field and the matching native-cell Yatush and Satil recordings.
+Choose **Filled flow slice** to inspect velocity or vorticity. The **Yatush mesh inspector** link opens the Modelica and OpenFOAM section comparison.
 
 ## Modelica replacement
 
