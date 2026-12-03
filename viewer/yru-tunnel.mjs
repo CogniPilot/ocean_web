@@ -1,5 +1,8 @@
 import T from './vendor/three-browser.mjs';
 import {GLTFLoader} from './vendor/gltf-loader.mjs';
+import {loadInstance} from './fmi3/instance.mjs';
+import {createPaperView} from './yru-paper.mjs';
+import {installTunnelControls} from './yru-tunnel-controls.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
 import {createAerodynamicsView,createAerodynamicsSlice} from './aerodynamics-view.mjs';
 
@@ -22,6 +25,8 @@ Object.assign(key.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:.05,far:15
 key.shadow.bias=-.00013;
 key.shadow.normalBias=.008;
 scene.add(key);
+const rig=new T.Group(),rotors=[];facility.add(rig);
+const legacyRig=[];
 const groups={roof:[],stations:[],vanes:[],'approach-wall':[]};
 async function loadFacility(){
   const {scene:model}=await new GLTFLoader().loadAsync('./assets/yru-tunnel/yru-tunnel.glb');
@@ -34,12 +39,31 @@ async function loadFacility(){
       mesh.material[field].anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     }
   });
-  facility.add(model);el('facility-status').hidden=true;visibility();
+  facility.add(model);
+  const parts=[];
+  model.traverse(mesh=>{if(mesh.isMesh)parts.push(mesh);});
+  for(const hub of parts.filter(mesh=>mesh.name.startsWith('Fan_rotor_hub'))){
+    const pivot=new T.Group();
+    new T.Box3().setFromObject(hub).getCenter(pivot.position);
+    facility.add(pivot);pivot.attach(hub);rotors.push(pivot);
+  }
+  for(const mesh of parts){
+    if(mesh.userData.tunnelGroup==='sails'||/^(Genoa|Mainsail)_(section|PVC)_/.test(mesh.name))legacyRig.push(mesh);
+    if(mesh.name.startsWith('Pitched_yellow_fan_blade')){
+      const center=new T.Box3().setFromObject(mesh).getCenter(new T.Vector3());
+      const nearest=rotors.reduce((a,b)=>a.position.distanceToSquared(center)<b.position.distanceToSquared(center)?a:b);
+      nearest.attach(mesh);
+    }
+    if(['sails','stations','fixture'].includes(mesh.userData.tunnelGroup))rig.attach(mesh);
+  }
+  rig.rotation.y=(19-Number(el('rig-yaw').value))*Math.PI/180;
+  el('facility-status').hidden=true;visibility();
 }
 
+const paper=createPaperView(T,el,rig,facility,draw);
 const center=new T.Vector3(),offset=new T.Vector3();
 const views={
-  experiment:{center:[-.25,1.48,0],theta:.71,phi:1.40,distance:6.4},
+  experiment:{center:[-.12,1.58,0],theta:.28,phi:1.49,distance:5.8},
   tubing:{center:[-.16,.47,.02],theta:1.12,phi:1.28,distance:2.8},
   jet:{center:[-.8,1.36,0],theta:1.08,phi:1.38,distance:12},
   vanes:{center:[-3.82,1.56,0],theta:1.47,phi:1.52,distance:9},
@@ -74,6 +98,8 @@ function visibility(){
   const choice=el('view').value;
   for(const mesh of groups.roof)mesh.visible=el('roof').checked&&!['conditioner','plan'].includes(choice);
   for(const mesh of groups.stations)mesh.visible=el('stations').checked;
+  for(const mesh of legacyRig)mesh.visible=choice==='tubing'&&(mesh.userData.tunnelGroup==='sails'||el('stations').checked);
+  paper.view(choice);
   for(const mesh of groups.vanes)mesh.visible=el('vanes').checked||choice==='vanes';
   for(const mesh of groups['approach-wall'])mesh.visible=choice!=='conditioner';
   el('pressure-facility-details').hidden=!['experiment','tubing'].includes(choice);
@@ -93,6 +119,9 @@ if(Object.hasOwn(views,query.get('view'))&&query.get('view')!=='cfd')el('view').
 if([...el('flow-method').options].some(option=>option.value===query.get('method')))el('flow-method').value=query.get('method');
 if([...el('slice-field').options].some(option=>option.value===query.get('slice')))el('slice-field').value=query.get('slice');
 window.addEventListener('resize',draw);setView();
+installTunnelControls({el,rig,rotors,draw,visibility,loadInstance,onOperatingPoint:paper.operatingPoint}).catch(error=>{
+  el('operating-error').textContent='Tunnel operating point unavailable · '+error.message;
+});
 loadFacility().catch(error=>{el('facility-status').textContent=`Could not load tunnel model. ${error.message}`;});
 
 async function showComparison(){

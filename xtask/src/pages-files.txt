@@ -263,6 +263,7 @@ npc-sailing-frame.mjs
 npc-sailing-worker.mjs
 npc-vessels.mjs
 onrt-basin.mjs
+onrt-blade.mjs
 onrt-facility.mjs
 onrt-materials.mjs
 onrt-mesh.mjs
@@ -375,7 +376,12 @@ wreck-current-worker.mjs
 wreck-field-bytes.mjs
 wreck-game-current.mjs
 wreck-current-lines.mjs
+yru-paper.mjs
+yru-paper-chart.mjs
+yru-paper-geometry.mjs
+yru-paper-worker.mjs
 yru-pressure-plot.mjs
+yru-tunnel-controls.mjs
 yru-tunnel-facility.mjs
 yru-tunnel-geometry.mjs
 yru-tunnel.html

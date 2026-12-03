@@ -1,4 +1,5 @@
 import T from './vendor/three-browser.mjs';
+import {loadPortSurface,fitPortSurface} from './onrt-blade.mjs';
 import {installShaftLoads} from './onrt-shaft-loads.mjs';
 import {loadRecording} from './onrt-recording.mjs';
 import {nativeMesh} from './onrt-mesh.mjs';
@@ -120,7 +121,7 @@ async function load(){
   el('solver').value=mode;
   el('solver').onchange=e=>{const url=new URL(location.href);url.searchParams.set('solver',e.target.value);location.assign(url);};
   document.body.classList.toggle('compare',mode==='compare');
-  const data=await Promise.all(solvers.map(solver=>readSolver(solver,startup)));
+  const [data,cad]=await Promise.all([Promise.all(solvers.map(solver=>readSolver(solver,startup))),loadPortSurface()]);
   if(data.length===2){
     const [a,b]=data.map(d=>d.m);
     if(a.J!==b.J||a.rpm!==b.rpm||a.diameter_m!==b.diameter_m||
@@ -203,6 +204,7 @@ async function load(){
   el('quantity').oninput=()=>{const url=new URL(location.href);url.searchParams.set('field',el('quantity').value);history.replaceState(null,'',url);fieldChanged().catch(e=>{el('fieldNote').textContent=e.message;});};
   for(const id of ['threshold','volumeMode'])el(id).oninput=()=>{for(const p of panes)p.volume();drawAll();};
   for(const id of ['station','paths','cut','tracers','bladePressure'])el(id).oninput=()=>{for(const p of panes)p.update();drawAll();};
+  el('bladeSurface').onchange=()=>{for(const pane of panes)pane.colorBlade();drawAll();};
   el('pressureLabel').textContent=mode==='rumoca'?'Grid pressure at blade surface':'Blade surface pressure';
   el('phaseControl').hidden=!sequence;el('spinControl').hidden=!!sequence||steady;
   if(steady)el('spin').checked=false;
@@ -269,13 +271,18 @@ async function load(){
       const t=Math.max(0,Math.min(1,v))*2,i=Math.min(1,Math.floor(t));
       return new T.Color(stops[i]).lerp(new T.Color(stops[i+1]),t-i);
     }
-    const blade=new T.BufferGeometry(),pressure=field('pressure');
-    blade.setAttribute('position',new T.BufferAttribute(field('blade'),3));
-    blade.setIndex(new T.BufferAttribute(field('indices',Uint32Array),1));
-    const colors=new Float32Array(pressure.length*3);
-    let bladeValues=pressure;
-    blade.setAttribute('color',new T.BufferAttribute(colors,3));
-    const rotor=new T.Mesh(blade,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
+    const wallPoints=field('blade'),wallIndex=field('indices',Uint32Array);
+    const fitted=fitPortSurface(cad,wallPoints,wallIndex,m.diameter_m,m.revolutions??0);
+    function bladeGeometry(points,index){
+      const geometry=new T.BufferGeometry();
+      geometry.setAttribute('position',new T.BufferAttribute(points,3));
+      geometry.setAttribute('color',new T.BufferAttribute(new Float32Array(points.length),3));
+      geometry.setIndex(new T.BufferAttribute(index,1));
+      return geometry;
+    }
+    const wall=bladeGeometry(wallPoints,wallIndex),smooth=bladeGeometry(fitted.points,fitted.index);
+    let bladeValues=field('pressure');
+    const rotor=new T.Mesh(smooth,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
     scene.add(rotor);
     // The port shaft turns about -X with the hub at the origin in all three exports.
     const shaftOmega=-2*Math.PI*m.rpm/60;
@@ -419,8 +426,17 @@ async function load(){
     const lookup=(v)=>Math.min(255,Math.max(0,Math.round(v*255)));
     function colorBlade(){
       const limit=Number(el('bladeRange').value);
-      bladeValues.forEach((p,i)=>bladePalette[lookup(.5+.5*p/limit)].toArray(colors,3*i));
-      blade.attributes.color.needsUpdate=true;
+      const useCad=el('bladeSurface').value==='cad';
+      rotor.geometry=useCad?smooth:wall;
+      const colors=rotor.geometry.attributes.color;
+      const {weights,indices}=fitted;
+      for(let i=0;i<colors.count;i++){
+        const j=3*i;
+        const p=useCad?weights[j]*bladeValues[indices[j]]+weights[j+1]*bladeValues[indices[j+1]]
+          +weights[j+2]*bladeValues[indices[j+2]]:bladeValues[i];
+        bladePalette[lookup(.5+.5*p/limit)].toArray(colors.array,j);
+      }
+      colors.needsUpdate=true;
     }
     colorBlade();
     function showFrame(index){

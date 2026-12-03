@@ -67,9 +67,10 @@ input{accent-color:#7ad7c0}input[type=range]{width:100%;margin-inline:0}output,#
 <label><input type="checkbox" id="cut"> Cross-section</label>
 <div id="section" hidden><label for="station">Shaft position <output id="x"></output></label><input type="range" id="station" min="0"></div></div></details>
 <details><summary>Propeller pressure</summary><div class="pane-body"><label><input type="checkbox" checked id="bladePressure"> <span id="pressureLabel">Blade pressure</span> <output>kPa</output></label>
+<label>Blade surface <select id="bladeSurface"><option value="cad">Repaired CAD</option><option value="wall">Recorded solver wall</option></select></label>
 <label>Pressure color range <select id="bladeRange"><option value=".2">±0.2 kPa</option><option value=".5">±0.5 kPa</option><option value="1">±1 kPa</option><option value="2" selected>±2 kPa</option><option value="4">±4 kPa</option></select></label>
 <div class="scale" style="background:linear-gradient(90deg,#204477,#e5ebd8,#b33220)"></div><div class="ticks" id="pressureTicks"></div>
-<div class="hint">Rumoca samples the nearby lattice pressure. OpenFOAM samples its blade wall. Blade and flow pressure share this range across solvers. Values beyond its limits use the end colors.</div>
+<div class="hint">Rumoca samples the nearby lattice pressure. OpenFOAM samples its blade wall. The repaired CAD view interpolates those pressures onto the smooth blade. Blade and flow pressure share this range across solvers. Values beyond its limits use the end colors.</div>
 <label id="spinControl"><input type="checkbox" id="spin" checked> Spin propeller</label></div></details>
 <details><summary>Streamlines and tracers</summary><div class="pane-body">
 <label><input type="checkbox" id="paths" checked> Streamlines by speed (m/s)</label>
