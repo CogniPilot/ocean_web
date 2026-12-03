@@ -13,7 +13,6 @@ const STANDALONE: &[&str] = &[
 const MODELS: &[&str] = &[
     "OnrtWake",
     "OnrTumblehome",
-    "CruiserPropulsion",
     "CruiserImagingSonar",
     "Sailboat",
     "Hobie16",
