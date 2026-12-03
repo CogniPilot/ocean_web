@@ -245,7 +245,7 @@ The tail area, inertias, control gains and 35 W positive shaft-work limit are en
 
 ## Fidelity and validation
 
-This is a research prototype with an illustrative current profile, two surveyed wrecks, synthetic harbor bathymetry, and a reduced-order cloth and hydrodynamic model. The same depth-dependent harbor current is applied at the wrecks. Local interior flow has not been calibrated. Site-calibrated currents, resolved breaking waves, sail wrinkling, acoustic multipath, full camera calibration, measured cavitation performance and tether dynamics are future modelling work. The smooth-shaded Quaternius school, ray, dolphin, grass, island and foam are visual scenery. The optical sensor uses its own low-resolution headlamp and attenuation model on the shared structural geometry.
+This is a research prototype with a precomputed harbor current field, two surveyed wrecks, synthetic harbor bathymetry, and a reduced-order cloth and hydrodynamic model. The shared flow grid accounts for the seabed and the wreck collision meshes. Local interior flow has not been calibrated. Site-calibrated currents, resolved breaking waves, sail wrinkling, acoustic multipath, full camera calibration, measured cavitation performance and tether dynamics are future modelling work. The smooth-shaded Quaternius school, ray, dolphin, grass, island and foam are visual scenery. The optical sensor uses its own low-resolution headlamp and attenuation model on the shared structural geometry. [Harbor solver and Wreck Flow CFD](scripts/harbor-flow/README.md)
 
 The waypoint controller is a baseline for later reinforcement-learning experiments. It already exposes observations suited to testing scan timing, retreat decisions and station keeping. No trained policy is included.
 

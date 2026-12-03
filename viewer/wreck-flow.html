@@ -13,8 +13,10 @@ h1{font:normal 23px Georgia,serif;margin:0}a{color:#9ae2d1}
 canvas{position:absolute;width:100%;height:100%;display:block;touch-action:none}
 aside{padding:16px;display:flex;gap:12px;flex-direction:column;background:#102b36}
 label{display:grid;gap:5px}fieldset{margin:0;padding:0;border:0;display:grid;gap:12px}
-select,input::file-selector-button,button{font:inherit;color:inherit;background:#173c48;border:1px solid #548282;border-radius:4px;padding:7px}
+select,input[type=number],input::file-selector-button,button{font:inherit;color:inherit;background:#173c48;border:1px solid #548282;border-radius:4px;padding:7px;min-width:0}
 button{cursor:pointer}input[type=range]{width:100%;accent-color:#8cddcb}
+.current-inputs{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0}
+summary{cursor:pointer}
 p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#ffa98d}
 #legend{height:8px;border-radius:3px;background:linear-gradient(90deg,#2055a9,#20ddd0,#ffde67,#ef5b4d)}
 .scale{display:flex;justify-content:space-between;gap:5px;font-variant-numeric:tabular-nums}
@@ -27,15 +29,36 @@ p,output{margin:0;color:#b9d3d5;line-height:1.4}#status[data-error=true]{color:#
 <header><h1>Wreck Flow CFD</h1><a href="./index.html">Ocean Web</a></header>
 <section id="scene" aria-label="3D wreck flow viewer"><canvas id="view" tabindex="0" aria-label="Velocity vectors in the recorded flow field"></canvas></section>
 <aside>
+<label>Wreck <select id="site"></select></label>
+<details>
+<summary>Recalculate current</summary>
+<form id="solve">
+<label>Solver <select id="solver">
+<option value="rumoca">Rumoca GPU trial · selected wreck</option>
+<option value="harbor">Harbor solver · publish for simulator</option>
+</select></label>
+<div class="current-inputs">
+<label>Speed (m/s) <input id="speed" type="number" min="0" step="any" required></label>
+<label>Flow toward (°T) <input id="bearing" type="number" step="any" required></label>
+</div>
+<button id="recalculate" disabled>Recalculate</button>
+<button id="toggleTrial" type="button" hidden>Show Rumoca result</button>
+<p id="solverStatus" role="status"></p>
+</form>
+</details>
+<details>
+<summary>Open offline CFD recording</summary>
 <label for="recording">Open CFD recording</label>
 <input id="recording" type="file" accept=".json,.i16,.u8,.stl" multiple>
 <p>Select <b>field.json</b>, <b>velocity.i16</b>, and <b>wall-faces.u8</b>. Include the original STL to show the wreck and seabed mesh.</p>
-<output id="status" role="status">Waiting for a recording.</output>
+</details>
+<output id="status" role="status">Loading harbor current…</output>
 <fieldset id="controls" hidden>
 <output id="metadata"></output>
 <label>View <select id="mode"><option value="volume">Velocity volume</option><option value="slice">Depth slice</option></select></label>
 <label id="sliceControl" hidden>Elevation <output id="elevation"></output><input id="depth" type="range" min="0" value="0"></label>
 <label id="geometryControl" hidden><span><input id="showGeometry" type="checkbox" checked> Show geometry</span></label>
+<label><span><input id="showParticles" type="checkbox" checked> Flow particles · 12× playback</span></label>
 <div id="legend" aria-label="Velocity magnitude color scale"></div>
 <div class="scale"><span>0 m/s</span><span id="upperScale"></span></div>
 <button id="reset" type="button">Reset camera</button>

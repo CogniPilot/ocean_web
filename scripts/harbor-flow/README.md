@@ -19,6 +19,22 @@ python3 scripts/harbor-flow/publish.py --speed .3 --bearing 80
 python3 scripts/harbor-flow/publish.py --east 0 --north 0
 ```
 
+Open **Menu → Wreck Flow CFD** to inspect the published currents at Yatush and Satil. The viewer loads the simulator's field and collision mesh automatically. Choose a speed and true bearing under **Recalculate current** to run a solver with live progress.
+
+```sh
+OCEAN_HARBOR_SOLVER=1 SERVE_DIR=build/pages ./serve.sh
+```
+
+Use the actual path to your packaged viewer for `SERVE_DIR`. The harbor solver uses the grid and native FMU built above. It keeps the current field available during the solve and publishes a replacement only after convergence. Reload simulator tabs to adopt the new field. The local API binds to loopback. Static distributions can inspect the published field and import recordings.
+
+For **Rumoca GPU trial**, compile the PropellerFlow operator using the [wreck solver instructions](../benchmarks/wreck-current/README.md) and set `OCEAN_WRECK_PYTHON` to the Python executable with NumPy, trimesh and PyOpenCL. A double-precision OpenCL GPU is required. Both modes can be enabled together.
+
+```sh
+OCEAN_WRECK_PYTHON=/path/to/venv/bin/python OCEAN_HARBOR_SOLVER=1 SERVE_DIR=build/pages ./serve.sh
+```
+
+The trial uses a 1 m grid around the selected wreck's collision mesh and a flat floor at its surveyed placement depth. It runs as a background job on the local GPU and visualizes the converged result in the viewer. The published harbor field stays active in the simulator. The coarse grid resolves broad flow features. Use the offline solver with finer spacing to examine narrow openings.
+
 For a solver run without publication, use the native FMI runner. One iteration advances one unit of the FMU's pseudo-time clock. The runner writes diagnostics and publishes velocity.f32 only on convergence.
 
 ```sh

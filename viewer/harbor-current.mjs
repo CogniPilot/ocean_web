@@ -56,7 +56,7 @@ export function harborField(record,velocity,walls){
     for(let axis=0;axis<3;axis++)out[axis]/=total;
     return true;
   }
-  return {sample,incident,key:record.key};
+  return {sample,incident,key:record.key,centers};
 }
 
 async function checked(url,expected){
@@ -72,7 +72,8 @@ async function checked(url,expected){
 }
 
 let loading;
-export function loadHarborCurrent(){
+export function loadHarborCurrent({refresh=false}={}){
+  if(refresh)loading=undefined;
   return loading??=readCurrent().catch(error=>{loading=undefined;throw error;});
 }
 

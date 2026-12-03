@@ -2,9 +2,11 @@ import {createReadStream} from 'node:fs';
 import {stat} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {extname,resolve,sep} from 'node:path';
+import {harborCurrentRoutes} from './harbor-flow/serve.mjs';
 
 const [directory='viewer',port='8074']=process.argv.slice(2);
 const root=resolve(directory);
+const harborCurrent=harborCurrentRoutes(root);
 const types={
   '.css':'text/css', '.html':'text/html', '.js':'text/javascript',
   '.json':'application/json', '.mjs':'text/javascript', '.wasm':'application/wasm',
@@ -14,6 +16,11 @@ const types={
   '.webm':'video/webm', '.mp4':'video/mp4',
 };
 const server=createServer(async (request,response)=>{
+  if(request.url==='/api/harbor-current'||request.url.startsWith('/api/harbor-current/records/')){
+    try{await harborCurrent(request,response);}
+    catch(error){if(!response.headersSent)response.writeHead(400).end();else response.destroy(error);}
+    return;
+  }
   if(request.method!=='GET'&&request.method!=='HEAD'){
     response.writeHead(405,{Allow:'GET, HEAD'}).end();
     return;
