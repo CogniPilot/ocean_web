@@ -1,6 +1,8 @@
 mod benchmark;
 mod browser;
+mod diver;
 mod harbor;
+mod openfoam;
 mod package;
 mod profile;
 mod propeller;
@@ -41,6 +43,13 @@ fn run_task() -> io::Result<()> {
             package::portable(archive.as_ref(), args.get(1).map(Path::new))
         }
         ["rebuild-browser"] => browser::rebuild(),
+        ["check-diver-dynamics", out] => diver::dry(Path::new(out)),
+        ["check-diver-compiler", out] => diver::compiler(Path::new(out)),
+        ["check-diver-derivatives", out] => diver::derivatives(Path::new(out)),
+        ["run-propeller", case] => openfoam::propeller(Path::new(case)),
+        ["build-diver-policy", args @ ..] if args.len() <= 1 => benchmark::diver_policy(Path::new(
+            args.first().copied().unwrap_or("build/diver-policy-vjp"),
+        )),
         ["profile-physics", args @ ..] => profile::physics(args),
         ["prepare-physics-benchmarks", root, output, scenarios @ ..] => {
             benchmark::prepare(Path::new(root), Path::new(output), scenarios)
@@ -51,6 +60,19 @@ fn run_task() -> io::Result<()> {
                 .copied()
                 .unwrap_or("build/harbor-flow/grid.json"),
         )),
+        ["harbor-build", out] => harbor::build(Path::new(out), None),
+        ["harbor-build", out, "--headers", headers] => {
+            harbor::build(Path::new(out), Some(Path::new(headers)))
+        }
+        ["harbor-solve", fmu, grid, east, north, out, flags @ ..] => harbor::solve_cli(
+            Path::new(fmu),
+            Path::new(grid),
+            east,
+            north,
+            Path::new(out),
+            flags,
+        ),
+        ["harbor-publish", flags @ ..] => harbor::publish_cli(flags),
         ["compare-propeller-loads", efd, foam, lattice, flags @ ..]
             if flags.is_empty() || flags == &["--json"] =>
         {
@@ -73,10 +95,19 @@ fn run_task() -> io::Result<()> {
                  cargo xtask package-pages [DIR] [--world]\n\
                  cargo xtask package-portable [ARCHIVE] [SITE]\n\
                  cargo xtask rebuild-browser\n\
+                 cargo xtask check-diver-dynamics OUT\n\
+                 cargo xtask check-diver-compiler OUT\n\
+                 cargo xtask check-diver-derivatives OUT\n\
+                 cargo xtask run-propeller CASE\n\
+                 cargo xtask build-diver-policy [OUT]\n\
                  cargo xtask profile-physics [SITE] [ROLE] [OUT] [TICKS] [FLAGS...]\n\
                  cargo xtask prepare-physics-benchmarks SOURCE OUT [ROLE...]\n\
                  cargo xtask build-propeller-lattice OUT\n\
                  cargo xtask harbor-mesh [OUT]\n\
+                 cargo xtask harbor-build OUT [--headers DIR]\n\
+                 cargo xtask harbor-solve FMU GRID EAST NORTH OUT [--max-iterations N] [--verbose]\n\
+                 cargo xtask harbor-publish [--output DIR] [--grid GRID] [--fmu FMU]\n\
+                     [--east E --north N | --speed SPEED --bearing DEGREES]\n\
                  cargo xtask compare-propeller-loads EFD FOAM LATTICE [--json]\n\
                  cargo xtask prepare-transient-propeller STEADY OUT [--gpu]"
             );
@@ -144,12 +175,16 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> io::Result<Self> {
-        fs::create_dir_all("build")?;
+        Self::in_directory(Path::new("build"), name)
+    }
+
+    fn in_directory(parent: &Path, name: &str) -> io::Result<Self> {
+        fs::create_dir_all(parent)?;
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?
             .as_nanos();
-        let path = Path::new("build").join(format!("{name}-{}-{nanos}", std::process::id()));
+        let path = parent.join(format!("{name}-{}-{nanos}", std::process::id()));
         fs::create_dir(&path)?;
         Ok(Self(path))
     }

@@ -209,7 +209,7 @@ The default 3D comparison plays synchronized Rumoca and OpenFOAM startup recordi
 
 The **Steady operating point** view compares Rumoca's periodically initialized full-speed lattice with steady OpenFOAM MRF at the same blade angle. Pass `--periodic` to `lattice-gpu.py` and export the static result with `export.py --lattice`. Each fixed-point iteration advances the full lattice by one shaft revolution at constant shaft and inlet speeds. Three successive periods must agree within 0.5% in the full population residual (normalized by departure from rest equilibrium), near-wake velocity and mean loads. At J = 0.8 the solve took 17 cycles. Use **Show solver mesh** to inspect the native cells. For OpenFOAM, `export-mesh.py CASE OUTPUT` exports a shaft section and the full edge set at initial phase. Rumoca draws its uniform lattice directly.
 
-The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, use `cargo xtask prepare-transient-propeller STEADY OUT --gpu`, then pass the new directory to `onrt-propeller/run.sh`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. Use `export-transient.py` and `node package-recording.mjs` to create the viewer assets.
+The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, use `cargo xtask prepare-transient-propeller STEADY OUT --gpu`, then run `cargo xtask run-propeller OUT`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. Use `export-transient.py` and `node package-recording.mjs` to create the viewer assets.
 
 Rumoca uses its generated blade-normal collision function on a double-precision OpenCL device. Run `lattice-gpu.py` with the unpacked FMU, 16-cell/D mask, normal tensor and output directory. The 589,824-cell GPU run reached the three-period settling criterion in 39.9 s on an RTX 3090, including native frame output. For the first 1,342 steps, CPU and GPU took 114.94 s and 6.57 s between frame writes (17.5×). The maximum difference in either load coefficient was below 5 × 10⁻⁹. Export and browser playback times are separate.
 
@@ -284,7 +284,7 @@ tools=scripts/benchmarks/onrt-propeller
 case_dir=$(realpath -m build/onrt-open-water)
 lattice_dir=$(realpath -m build/onrt-lattice)
 python3 "$tools/prepare.py" /path/to/w2025-geometry.zip "$case_dir"
-bash "$tools/run.sh" "$case_dir"
+cargo xtask run-propeller "$case_dir"
 touch "$case_dir/run.foam"
 cargo xtask build-propeller-lattice "$lattice_dir"
 python3 "$tools/check-kernel.py" "$lattice_dir"

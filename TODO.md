@@ -6,6 +6,7 @@ A checked item records the specific result described. Open items include partial
 
 - [x] Bake caustic refraction and flux in Modelica with Rumoca. The resulting PNG matches the shipped texture byte for byte.
 - [x] Use a single pinned Nix development shell and Cargo xtask for serving the game, building Pages packages, and producing portable archives.
+- [x] Run a full-tree CI check for Python and shell scripts without a legacy exception list.
 - [ ] Finish migrating the remaining build, asset and benchmark launchers from Bash and Python. Keep their checks and outputs available.
 - [ ] Use clean upstream revisions for Rumoca, its Modelica library, Electrode and Trystero. Retire the remaining patch application and source rewrites after validating the replacement builds.
 - [ ] Build both MicroDuck variants with Modelica inheritance from the reusable Rumoca vehicle models. Keep island geometry and game bindings in Ocean Web. Verify the controller, contact and sensor interfaces.

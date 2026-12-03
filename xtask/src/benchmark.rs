@@ -5,6 +5,36 @@ use std::io;
 use std::path::Path;
 use std::process::Command;
 
+pub fn diver_policy(output: &Path) -> io::Result<()> {
+    let source = Path::new("tools/diver-policy-vjp");
+    let compiler = env::var_os("RUMOCA").unwrap_or_else(|| "rumoca".into());
+    fs::create_dir_all(output)?;
+    for (model, file) in [
+        ("DiverPolicyScore", "score.json"),
+        ("DiverOptimizer", "optimizer.json"),
+    ] {
+        run(Command::new(&compiler)
+            .arg("compile")
+            .arg(source.join(format!("{model}.mo")))
+            .args(["-m", model, "--emit", "solve-json", "-o"])
+            .arg(output.join(file)))?;
+    }
+    let target = env::var_os("CARGO_TARGET_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "build/diver-policy-cargo".into());
+    run(
+        Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .args(["build", "--locked", "--target-dir"])
+            .arg(&target)
+            .arg("--manifest-path")
+            .arg(source.join("Cargo.toml")),
+    )?;
+    let binary = format!("diver-policy-vjp{}", env::consts::EXE_SUFFIX);
+    let destination = output.join(&binary);
+    copy(&target.join("debug").join(&binary), &destination)?;
+    run(Command::new(destination.canonicalize()?).arg("--verify"))
+}
+
 pub fn prepare(root: &Path, output: &Path, scenarios: &[&str]) -> io::Result<()> {
     fs::create_dir_all(output)?;
     let viewer = root.join("viewer");

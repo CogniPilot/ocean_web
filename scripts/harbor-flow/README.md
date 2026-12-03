@@ -2,6 +2,16 @@
 
 The default field uses an eastward inlet of 0.20 m/s and a northward inlet of 0.04 m/s. The native FMI 3 co-simulation FMU solves the static harbor offline. Browsers load one immutable, checksum-verified velocity field. Selecting calm water requires only an updated descriptor.
 
+Run the legacy offline pipeline from the repository root. The native solver requires Linux and a C compiler. Set `OMC` to the OpenModelica executable if it is outside PATH.
+
+```sh
+cargo xtask harbor-mesh
+cargo xtask harbor-build build/harbor-flow/HarborCurrentSolver.fmu
+cargo xtask harbor-publish --east 0.20 --north 0.04
+```
+
+Use `--speed` and `--bearing` together to set the current by speed in m/s and true bearing toward which it flows. Use `--output DIR` to publish in a separate directory. To run a standalone solve and inspect its diagnostics, use `cargo xtask harbor-solve FMU GRID EAST NORTH OUT --verbose`.
+
 ## Inspect the field
 
 Open **Menu → Wreck Flow CFD** to see the published current at Yatush or Satil. The viewer can also open converged CFD recordings. A static deployment can put a recording catalog at `assets/wreck-flow/trial-index.json` to expose saved runs directly in the viewer.
