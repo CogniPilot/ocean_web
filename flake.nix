@@ -17,6 +17,14 @@
     {
       packages = forSystem (pkgs: {
         inherit (pkgs) gmsh;
+        onrt-vtk = pkgs.stdenv.mkDerivation {
+          pname = "ocean-web-onrt-vtk";
+          version = "1.0.0";
+          src = ./scripts/benchmarks/onrt-propeller/vtk;
+          nativeBuildInputs = [ pkgs.cmake ];
+          buildInputs = [ pkgs.vtk ];
+          cmakeFlags = [ "-DVTK_STANDALONE_ROOT=${pkgs.vtk}" ];
+        };
       });
       devShells = forSystem (
         pkgs:

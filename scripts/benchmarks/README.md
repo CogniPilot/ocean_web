@@ -213,7 +213,12 @@ and domain errors. [ITU wave cuts and resistance experiment](https://research.it
 
 The default 3D comparison plays synchronized Rumoca and OpenFOAM startup recordings. Both start in still water, ramp the shaft and inflow over 0.1115 s, and continue through 1.3383 s at J = 0.8. The replay includes 97 tank-frame samples. Turning off Play animation holds the current time. Selecting the reference recording loads the earlier steady rotating-frame OpenFOAM calculation and one recorded Rumoca revolution.
 
-The **Steady operating point** view compares Rumoca's periodically initialized full-speed lattice with steady OpenFOAM MRF at the same blade angle. Pass `--periodic` to `lattice-gpu.py` and export the static result with `export.py --lattice`. Each fixed-point iteration advances the full lattice by one shaft revolution at constant shaft and inlet speeds. Three successive periods must agree within 0.5% in the full population residual (normalized by departure from rest equilibrium), near-wake velocity and mean loads. At J = 0.8 the solve took 17 cycles. Use **Show solver mesh** to inspect the native cells. For OpenFOAM, `export-mesh.py CASE OUTPUT` exports a shaft section and the full edge set at initial phase. Rumoca draws its uniform lattice directly.
+The **Steady operating point** view compares Rumoca's periodically initialized full-speed lattice with steady OpenFOAM MRF at the same blade angle. Pass `--periodic` to `lattice-gpu.py` and export the static result with `export.py --lattice`. Each fixed-point iteration advances the full lattice by one shaft revolution at constant shaft and inlet speeds. Three successive periods must agree within 0.5% in the full population residual (normalized by departure from rest equilibrium), near-wake velocity and mean loads. At J = 0.8 the solve took 17 cycles. Use **Show solver mesh** to inspect the native cells. For OpenFOAM, `cargo xtask export-foam-mesh CASE OUT` exports a shaft section and the full edge set at initial phase. Rumoca draws its uniform lattice directly.
+
+The mesh export and wake comparison use a native VTK reader. With the root flake,
+set `export ONRT_VTK="$(nix build --no-link --print-out-paths .#onrt-vtk)/bin/onrt-vtk"`.
+With a system development installation of VTK, Cargo xtask builds the reader
+through CMake. Use `VTK_DIR` if CMake needs its package configuration location.
 
 The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, use `cargo xtask prepare-transient-propeller STEADY OUT --gpu`, then run `cargo xtask run-propeller OUT`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. Use `export-transient.py` and `node package-recording.mjs` to create the viewer assets.
 
@@ -301,7 +306,7 @@ cp "$case_dir/normal/rotor.mask" "$case_dir/volume/rotor.mask"
 (cd "$case_dir/volume" && OMP_NUM_THREADS=8 "$lattice_dir/lattice" rotor.mask .8 538 4)
 (cd "$case_dir/normal" && OMP_NUM_THREADS=8 "$lattice_dir/lattice" rotor.mask .8 538 4 tensors.bin 24)
 python3 "$tools/audit-setup.py" "$case_dir" "$case_dir/cad/rotor.mask" "$case_dir/volume/rotor.mask" --rotation-run "$case_dir/normal"
-python3 "$tools/check-wake.py" "$case_dir" "$case_dir/normal"
+cargo xtask check-propeller-wake "$case_dir" "$case_dir/normal"
 cargo xtask compare-propeller-loads /path/to/Open_Water_EFD.dat "$case_dir" "$case_dir/normal"
 python3 "$tools/export.py" "$case_dir" build/propeller-view
 python3 "$tools/export.py" "$case_dir" build/rumoca-view --lattice "$case_dir/normal"

@@ -5,6 +5,7 @@ mod diver;
 mod harbor;
 mod iihr;
 mod onrt_cad;
+mod onrt_vtk;
 mod openfoam;
 mod package;
 mod profile;
@@ -37,6 +38,12 @@ fn run_task() -> io::Result<()> {
         ["prepare-iihr-5512", data] => iihr::prepare(Path::new(data)),
         ["prepare-onrt-cad", hull, propeller, output] => {
             onrt_cad::prepare(Path::new(hull), Path::new(propeller), Path::new(output))
+        }
+        ["export-foam-mesh", case, output] => {
+            onrt_vtk::export_mesh(Path::new(case), Path::new(output))
+        }
+        ["check-propeller-wake", case, lattice] => {
+            onrt_vtk::check_wake(Path::new(case), Path::new(lattice))
         }
         ["train-neural-upscaler", flags @ ..] => upscaler::train(flags),
         ["serve", args @ ..] if args.len() <= 2 => serve(args),
@@ -105,6 +112,8 @@ fn run_task() -> io::Result<()> {
                 "cargo xtask check-no-scripts\n\
                  cargo xtask prepare-iihr-5512 DATA\n\
                  cargo xtask prepare-onrt-cad HULL.igs PROPELLER.igs OUT\n\
+                 cargo xtask export-foam-mesh CASE OUT\n\
+                 cargo xtask check-propeller-wake CASE LATTICE\n\
                  cargo xtask train-neural-upscaler [--steps N] [--output FILE]\n\
                  cargo xtask serve [DIR] [PORT]\n\
                  cargo xtask package-pages [DIR] [--world]\n\
