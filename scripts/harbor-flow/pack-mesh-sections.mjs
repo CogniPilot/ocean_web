@@ -53,7 +53,7 @@ function velocitySections(volume=false){
       face.push([points.at(p),points.at(p,1),points.at(p,2)]);
     }
     const owner=faces.at(f,1),neighbour=faces.at(f,2);
-    if(kind==='wet-edges'){cutFace(face,faces.at(f,3)===7);continue;}
+    if(kind==='wet-edges'){cutFace(face,[5,7].includes(faces.at(f,3)));continue;}
     if(volume){
       for(const id of [owner,neighbour]){
         if(!id)continue;

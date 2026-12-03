@@ -2,7 +2,7 @@ import T from './vendor/three-browser.mjs';
 import {GLTFLoader} from './vendor/gltf-loader.mjs';
 import {createTracers,fieldBytes,readTraces} from './wreck-volume-traces.mjs';
 import {sectionLayer} from './wreck-volume-section.mjs';
-import {cabinRoute} from './wreck-cabin-route.mjs';
+import {cabinPassage,sternRoute} from './wreck-cabin-route.mjs';
 import {cabinTour} from './wreck-tour.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
 
@@ -25,7 +25,7 @@ const tracers=createTracers(scene);
 let paths=[],curl,extraError='';
 const section=sectionLayer(scene,schedule);
 const cabinHalf=new T.Vector3(2.3,2.3,1.6);
-let bedMesh,route,routeRegion,tour,touring=false,playing=false,travel=0,domain,spinRange=[.001,1];
+let bedMesh,routeRegion,tour,touring=false,playing=false,travel=0,domain,spinRange=[.001,1];
 const doorway=new T.Vector3(-.4284,-.6427,3.4202),hull=new T.Vector3(0,0,1.8);
 const origin=()=>focus.value==='door'?doorway:hull;
 let distance=30,yaw=-1.06,pitch=.46,data,wreck,wallError='',scheduled=false,visibleCells=[];
@@ -251,10 +251,10 @@ canvas.addEventListener('pointerup',e=>{
 });
 async function loadVolume(){
   const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error('Unavailable '+url);return r.json();};
-  const [unpacked,metadata,report]=await Promise.all([fieldBytes('yatush-velocity.i16.gz'),
-    json('./assets/wreck-flow/mesh-inspection/yatush-domain.json'),json('./assets/red-sea/yatush/mesh-report.json')]);
-  domain=metadata;route=cabinRoute(report);tour=cabinTour(route);
-  const bounds=new T.Box3().setFromPoints(route.map(p=>new T.Vector3(...p))).expandByScalar(.85);
+  const [unpacked,metadata]=await Promise.all([fieldBytes('yatush-velocity.i16.gz'),
+    json('./assets/wreck-flow/mesh-inspection/yatush-domain.json')]);
+  domain=metadata;tour=cabinTour(sternRoute);
+  const bounds=new T.Box3().setFromPoints(sternRoute.map(p=>new T.Vector3(...p))).expandByScalar(.85);
   routeRegion={center:bounds.getCenter(new T.Vector3()),half:bounds.getSize(new T.Vector3()).multiplyScalar(.5)};
   el('tour').disabled=false;
   if(unpacked.byteLength!==domain.cells*12)throw Error('Incomplete Yatush velocity volume.');
@@ -265,7 +265,7 @@ async function loadVolume(){
       g.computeVertexNormals();bedMesh=new T.Mesh(g,new T.MeshStandardMaterial({color:0x665f4b,side:T.DoubleSide,roughness:1}));
       bedMesh.visible=el('bed').checked;scene.add(bedMesh);schedule();
     }),
-    fieldBytes('yatush-streamlines.bin.gz').then(b=>{paths=readTraces(b,data,route);schedule();}),
+    fieldBytes('yatush-streamlines.bin.gz').then(b=>{paths=readTraces(b,data,cabinPassage);schedule();}),
     fieldBytes('yatush-curl.f32.gz').then(b=>{
       if(b.byteLength!==4*data.length/6)throw Error('Incomplete vorticity field.');
       curl=new Float32Array(b);el('quantity').options[1].disabled=false;if(query.get('color')==='curl')el('quantity').value='curl';schedule();

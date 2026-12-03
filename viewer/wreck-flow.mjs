@@ -1,4 +1,5 @@
 import T from './vendor/three-browser.mjs';
+import {flowParticleMaterial} from './wreck-particle-material.mjs';
 import {GLTFLoader} from './vendor/gltf-loader.mjs';
 import {sha256Hex} from './vendor/sha256.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
@@ -390,7 +391,7 @@ const particleCapacity=pathBudgets.at(-1),particlePositions=new Float32Array(par
 const particleGeometry=new T.BufferGeometry();
 const particleVertices=new T.BufferAttribute(particlePositions,3).setUsage(T.DynamicDrawUsage);
 particleGeometry.setAttribute('position',particleVertices);
-const particles=new T.Points(particleGeometry,new T.PointsMaterial({color:0xaee9ff,size:.14,depthWrite:false}));
+const particles=new T.Points(particleGeometry,flowParticleMaterial({color:0xaee9ff,size:.14}));
 particles.frustumCulled=false;particles.visible=false;scene.add(particles);
 let paths=[],particleFrame;
 

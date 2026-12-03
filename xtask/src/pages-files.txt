@@ -365,6 +365,7 @@ wreck-mesh.mjs
 wreck-volume.html
 wreck-volume.mjs
 wreck-volume-traces.mjs
+wreck-particle-material.mjs
 wreck-cabin-route.mjs
 wreck-tour.mjs
 wreck-volume-section.mjs

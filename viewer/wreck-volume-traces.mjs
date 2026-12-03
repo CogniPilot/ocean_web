@@ -1,4 +1,5 @@
 // Visualization of pretraced segments from a stationary field, in survey ENU.
+import {flowParticleMaterial} from './wreck-particle-material.mjs';
 import T from './vendor/three-browser.mjs';
 import {nearCabinRoute} from './wreck-cabin-route.mjs';
 
@@ -13,8 +14,8 @@ export async function fieldBytes(file){
 export function readTraces(bytes,velocity,route){
   const view=new DataView(bytes),paths=[];
   for(let at=0;at<view.byteLength;){
-    const count=view.getUint32(at,true);at+=4;
-    if(count<2||count>421||at+count*10>view.byteLength)throw Error('Invalid fitted-mesh trace');
+    const count=view.getUint16(at,true),seed=view.getUint16(at+2,true);at+=4;
+    if(count<2||count>841||seed>=count||at+count*10>view.byteLength)throw Error('Invalid fitted-mesh trace');
     const xyz=new Float32Array(count*3),cells=new Uint32Array(count),time=new Float32Array(count);
     for(let j=0;j<count;j++,at+=10){
       for(let d=0;d<3;d++)xyz[j*3+d]=view.getInt16(at+2*d,true)/1000;
@@ -28,7 +29,7 @@ export function readTraces(bytes,velocity,route){
       }
     }
     if(time[count-1]>0){
-      const passage=nearCabinRoute(xyz[0],xyz[1],xyz[2],route,.85);
+      const passage=nearCabinRoute(xyz[3*seed],xyz[3*seed+1],xyz[3*seed+2],route,.85);
       paths.push({xyz,cells,time,passage});
     }
   }
@@ -37,7 +38,7 @@ export function readTraces(bytes,velocity,route){
 
 export function createTracers(scene){
   const lines=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.76,depthWrite:false}));
-  const dots=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({size:.055,vertexColors:true,depthWrite:false}));
+  const dots=new T.Points(new T.BufferGeometry(),flowParticleMaterial({size:.055,vertexColors:true}));
   scene.add(lines,dots);
   let trajectories=[],drawColor,clock=0;
   const color=new T.Color();
@@ -46,7 +47,6 @@ export function createTracers(scene){
     lines.visible=showLines;dots.visible=showParticles;dots.material.size=near?.025:.095;
     lines.material.clippingPlanes=planes;dots.material.clippingPlanes=planes;
     drawColor=paint;
-    const pos=[],rgb=[];
     trajectories=[];
     for(const path of paths){
       if(!showLines&&!showParticles)break;
@@ -63,17 +63,21 @@ export function createTracers(scene){
       return Array.from({length:n},(_,i)=>list[Math.floor((i+.5)*list.length/n)]);
     }
     trajectories=[...distribute(passage,interiorCount),...distribute(outer,Math.min(outer.length,budget-interiorCount))];
+    const segments=showLines?trajectories.reduce((sum,p)=>sum+p.cells.length-1,0):0;
+    const pos=new Float32Array(6*segments),rgb=new Float32Array(pos.length);
+    let at=0;
     if(showLines)for(const {xyz,cells} of trajectories){
       for(let j=0;j<cells.length-1;j++){
         paint(cells[j],color);
         for(let k=j;k<=j+1;k++){
-          pos.push(xyz[k*3],xyz[k*3+1],xyz[k*3+2]);rgb.push(color.r,color.g,color.b);
+          for(let d=0;d<3;d++)pos[at+d]=xyz[k*3+d];
+          color.toArray(rgb,at);at+=3;
         }
       }
     }
     const geometry=new T.BufferGeometry();
-    geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    geometry.setAttribute('position',new T.BufferAttribute(pos,3));
+    geometry.setAttribute('color',new T.BufferAttribute(rgb,3));
     lines.geometry.dispose();lines.geometry=geometry;
     dots.geometry.dispose();dots.geometry=new T.BufferGeometry();dots.frustumCulled=false;
     for(const name of ['position','color'])dots.geometry.setAttribute(name,
