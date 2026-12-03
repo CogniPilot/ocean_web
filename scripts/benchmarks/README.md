@@ -113,6 +113,12 @@ This comparison covers one steady, bare-hull tow.
 ## ONR Tumblehome free-running tests
 
 IIHR's ONRT model was fitted with twin propellers, twin rudders, and bilge keels.
+
+To regenerate its browser geometry and wetted-section inputs from the workshop
+IGES files, run `cargo xtask prepare-onrt-cad HULL.igs PROPELLER.igs OUT` with
+Gmsh 4.15 on PATH. To use the repository's pinned build, set
+`export GMSH="$(nix build --no-link --print-out-paths .#gmsh)/bin/gmsh"`. The command
+checks the two input revisions before writing any output.
 The Tokyo 2015 archives include measured course keeping at five wave headings:
 000° head, 045° oblique head, 090° beam, 135° quartering, and 180° following.
 The tests use a 3.147 m waterline, 1.11 m/s approach speed, 538 rpm, and regular

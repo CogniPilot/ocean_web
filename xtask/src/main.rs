@@ -1,8 +1,10 @@
 mod benchmark;
 mod browser;
+mod cuda;
 mod diver;
 mod harbor;
 mod iihr;
+mod onrt_cad;
 mod openfoam;
 mod package;
 mod profile;
@@ -33,6 +35,9 @@ fn run_task() -> io::Result<()> {
     match words.as_slice() {
         ["check-no-scripts"] => repository::check_no_scripts(),
         ["prepare-iihr-5512", data] => iihr::prepare(Path::new(data)),
+        ["prepare-onrt-cad", hull, propeller, output] => {
+            onrt_cad::prepare(Path::new(hull), Path::new(propeller), Path::new(output))
+        }
         ["train-neural-upscaler", flags @ ..] => upscaler::train(flags),
         ["serve", args @ ..] if args.len() <= 2 => serve(args),
         ["package-pages"] => package::pages("build/pages".as_ref(), false, false),
@@ -47,6 +52,9 @@ fn run_task() -> io::Result<()> {
             package::portable(archive.as_ref(), args.get(1).map(Path::new))
         }
         ["rebuild-browser"] => browser::rebuild(),
+        ["build-cuda-runner", source, output, flags @ ..] => {
+            cuda::build(Path::new(source), Path::new(output), flags)
+        }
         ["check-diver-dynamics", out] => diver::dry(Path::new(out)),
         ["check-diver-compiler", out] => diver::compiler(Path::new(out)),
         ["check-diver-derivatives", out] => diver::derivatives(Path::new(out)),
@@ -96,11 +104,13 @@ fn run_task() -> io::Result<()> {
             println!(
                 "cargo xtask check-no-scripts\n\
                  cargo xtask prepare-iihr-5512 DATA\n\
+                 cargo xtask prepare-onrt-cad HULL.igs PROPELLER.igs OUT\n\
                  cargo xtask train-neural-upscaler [--steps N] [--output FILE]\n\
                  cargo xtask serve [DIR] [PORT]\n\
                  cargo xtask package-pages [DIR] [--world]\n\
                  cargo xtask package-portable [ARCHIVE] [SITE]\n\
                  cargo xtask rebuild-browser\n\
+                 cargo xtask build-cuda-runner SOURCES OUT [ABI_DEFINE...]\n\
                  cargo xtask check-diver-dynamics OUT\n\
                  cargo xtask check-diver-compiler OUT\n\
                  cargo xtask check-diver-derivatives OUT\n\

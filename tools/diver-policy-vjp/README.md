@@ -70,7 +70,7 @@ On the Ryzen 9 5950X, 64 initialized swimmers used 30.125 MiB of linear memory f
 
 ### Local CUDA physics
 
-Use the same generated numeric FMI 3 co-simulation component for the CUDA module, the native runner and the browser metadata. In the Rumoca checkout with the CUDA FMI entry, compile an extracted source FMU using `node examples/codegen/cuda-fmi3/build.mjs EXTRACTED_FMU DEVICE_BUILD`. Configure the LLVM and CUDA tool locations described in that example. In Ocean Web, build the generic runner using `CUDA_INCLUDE=… CJSON_ROOT=… tools/fmi-cuda-batch/build.sh EXTRACTED_FMU/sources RUNNER_BUILD`.
+Use the same generated numeric FMI 3 co-simulation component for the CUDA module, the native runner and the browser metadata. In the Rumoca checkout with the CUDA FMI entry, compile an extracted source FMU using `node examples/codegen/cuda-fmi3/build.mjs EXTRACTED_FMU DEVICE_BUILD`. Configure the LLVM and CUDA tool locations described in that example. With `CUDA_INCLUDE` and `CJSON_ROOT` set, run `cargo xtask build-cuda-runner EXTRACTED_FMU/sources RUNNER_BUILD` from Ocean Web.
 
 With the normal viewer already served locally, start the same-origin training endpoint and verify it against the browser FMU.
 

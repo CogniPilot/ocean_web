@@ -81,7 +81,7 @@ for(const name of new Set(names)){
   if(!Array.isArray(defines)){
     throw Error('Unsupported CUDA host ABI for '+name);
   }
-  run('bash',[join(here,'build.sh'),join(source,'sources'),host,...defines]);
+  execFileSync(env.CARGO??'cargo',['xtask','build-cuda-runner',join(source,'sources'),host,...defines],{cwd:root,stdio:'inherit',env});
   const runner=join(host,'runner'),cubin=join(device,'ensemble.cubin');
   const entryConfig={runner:relative(out,runner),cubin:relative(out,cubin),metadata:relative(out,metadata)};
   const workspace=deviceBuild.workspaceBytes;

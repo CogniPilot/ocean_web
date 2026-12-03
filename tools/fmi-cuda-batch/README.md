@@ -8,7 +8,7 @@ Build the runner with a C and C++17 toolchain, FMI 3 headers, CUDA driver header
 export CUDA_INCLUDE=/path/to/cuda/include
 export CJSON_ROOT=/path/to/cjson
 export CUDA_DRIVER=/path/to/libcuda.so.1
-tools/fmi-cuda-batch/build.sh /path/to/ScubaDiver/sources /tmp/diver-runner
+cargo xtask build-cuda-runner /path/to/ScubaDiver/sources /tmp/diver-runner
 /tmp/diver-runner/runner /path/to/ScubaDiver.cubin /path/to/runtime/ScubaDiver.json --capabilities
 node tools/fmi-cuda-batch/check.mjs /tmp/diver-runner/runner /path/to/ScubaDiver.cubin /path/to/runtime
 ```
