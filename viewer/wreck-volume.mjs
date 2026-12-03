@@ -276,7 +276,7 @@ async function loadVolume(){
   el('tour').disabled=false;
   if(unpacked.byteLength!==domain.cells*12)throw Error('Incomplete wreck velocity volume.');
   data=new Int16Array(unpacked);if(query.get("tour")==="cabin")enterTour();schedule();
-  await Promise.all([
+  const layers=await Promise.allSettled([
     fieldBytes(site.id+'-bed.f32.gz').then(b=>{
       const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(b),3));
       g.computeVertexNormals();
@@ -289,7 +289,9 @@ async function loadVolume(){
       if(b.byteLength!==4*data.length/6)throw Error('Incomplete vorticity field.');
       curl=new Float32Array(b);el('quantity').options[1].disabled=false;if(query.get('color')==='curl')el('quantity').value='curl';schedule();
     }),
-  ]).catch(e=>{extraError=' '+e.message;schedule();});
+  ]);
+  extraError=layers.filter(layer=>layer.status==='rejected').map(layer=>' '+layer.reason.message).join('');
+  schedule();
 }
 const compute=el('compute'),progress=el('progress'),currentStatus=el('computeStatus');
 let currentWorker,applied='0.22 m/s toward 80° true';
@@ -345,7 +347,7 @@ el('hullSurface').onchange=showHull;
 if(query.get('focus')==='door'){focus.value='door';focus.onchange();}
 if(query.get('view')==='cut'){mode.value='cut';el('azimuth').value='0';el('elevation').value='0';el('depth').value='-1.75';}
 if(query.get('view')==='slice'){mode.value='slice';el('depth').value='0';el('streams').checked=false;el('particles').checked=false;}
-{
-  void showHull();
-  loadVolume().then(()=>{el('compute').disabled=!data;}).catch(error=>{status.dataset.error='true';status.textContent=error.message;});
-}
+void showHull();
+loadVolume().then(()=>{compute.disabled=!data;}).catch(error=>{
+  status.dataset.error='true';status.textContent=error.message;
+});
