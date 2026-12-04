@@ -126,13 +126,26 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       };
       const connections=globalThis.testConnections=[];
       const NativePeer=globalThis.RTCPeerConnection;
+      function trackChannel(pc,channel){
+        const trace={opened:false,closed:false,sent:0,received:0,inboundType:null};
+        pc.channelTrace.push(trace);
+        channel.addEventListener('open',()=>{trace.opened=true;});
+        channel.addEventListener('close',()=>{trace.closed=true;});
+        channel.addEventListener('message',({data})=>{trace.received++;trace.inboundType=data?.constructor?.name;});
+        const send=channel.send.bind(channel);
+        channel.send=(...args)=>{send(...args);trace.sent++;};
+        return channel;
+      }
       globalThis.RTCPeerConnection=class extends NativePeer{
         constructor(config){
           super(relayOnly?{...config,iceTransportPolicy:'relay'}:config);
           this.usesTurn=config.iceServers.some(server=>[server.urls].flat().some(url=>/^turns?:/.test(url)));
           this.directExchangedBeforeTurn=connections.some(pc=>!pc.usesTurn&&pc.didSetRemoteDescription);
+          this.channelTrace=[];
+          this.addEventListener('datachannel',({channel})=>trackChannel(this,channel));
           connections.push(this);
         }
+        createDataChannel(...args){return trackChannel(this,super.createDataChannel(...args));}
         async setRemoteDescription(description){
           await super.setRemoteDescription(description);
           this.didSetRemoteDescription=true;
@@ -237,8 +250,16 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     if(!tracker)await first.waitForFunction(()=>window.directoryStatus==='A discovery relay accepted this server listing.');
     const second=await open(engine,true);
     await joinRoom(second,false);
-    await Promise.all([first,second].map(page=>page.waitForFunction(()=>peers.size===1,null,{timeout:30000})
-      .catch(async error=>{throw Error(error.message+' '+JSON.stringify(await page.evaluate(()=>joinErrors)));})));
+    try{
+      await Promise.all([first,second].map(page=>page.waitForFunction(()=>peers.size===1,null,{timeout:30000})));
+    }catch(error){
+      const traces=await Promise.all([first,second].map(page=>page.evaluate(()=>({
+        errors:joinErrors,connections:testConnections.filter(pc=>pc.didSetRemoteDescription).map(pc=>({
+          state:pc.connectionState,ice:pc.iceConnectionState,role:pc.localDescription?.type,channels:pc.channelTrace
+        }))
+      }))));
+      throw Error(error.message+' '+JSON.stringify(traces));
+    }
     await first.evaluate(()=>pose.send(Uint8Array.of(1,2,3)));
     await second.evaluate(()=>pose.send(Uint8Array.of(4,5,6)));
     await Promise.all([first,second].map(page=>page.waitForFunction(()=>received.length===1)));
