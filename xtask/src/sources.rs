@@ -143,8 +143,23 @@ pub fn compiler() -> io::Result<PathBuf> {
     let revision = include_str!("../../compiler/rumoca-revision").trim();
     checkout(COMPILER, RUMOCA_URL, revision, false)?;
     apply_series(COMPILER, revision, COMPILER_PATCHES)?;
-    run(Command::new("cargo").current_dir(COMPILER).args(["build","--locked","-p","rumoca","--bin","rumoca","--no-default-features","--features","scheduled-sim,scenario-config,input-keyboard,transport-udp,transport-zenoh,viewer-web,process-control,fmu-packaging,component-build"]))?;
-    Ok(Path::new(COMPILER).join("target/debug/rumoca"))
+    build_compiler(COMPILER)
+}
+
+pub const DUCK_COMPILER: &str = ".deps/rumoca-microduck";
+
+pub fn microduck_compiler() -> io::Result<PathBuf> {
+    if let Some(path) = env::var_os("RUMOCA").filter(|x| !x.is_empty()) {
+        return Ok(path.into());
+    }
+    let revision = include_str!("../../compiler/microduck-rumoca-revision").trim();
+    checkout(DUCK_COMPILER, RUMOCA_URL, revision, false)?;
+    build_compiler(DUCK_COMPILER)
+}
+
+fn build_compiler(directory: &str) -> io::Result<PathBuf> {
+    run(Command::new("cargo").current_dir(directory).args(["build","--locked","-p","rumoca","--bin","rumoca","--no-default-features","--features","scheduled-sim,scenario-config,input-keyboard,transport-udp,transport-zenoh,viewer-web,process-control,fmu-packaging,component-build"]))?;
+    Ok(Path::new(directory).join("target/debug/rumoca"))
 }
 
 pub fn patch_file(path: &Path, patch: &str) -> io::Result<()> {

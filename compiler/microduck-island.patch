@@ -67,6 +67,29 @@
    C.BodyContact rightHipYawLinkContact(point=rightHipYawLink.r_CM,radiusValue=0.012);
    C.BodyContact rightHipRollLinkContact(point=rightHipRollLink.r_CM,radiusValue=0.012);
    C.BodyContact rightUpperLegContact(point=rightUpperLeg.r_CM,radiusValue=0.012*rightUpperLeg.lengthScale);
+@@ -789,7 +797,7 @@
+     output Real torque;
+     output Real drive;
+     output Real voltage;
+-    output Real windingResistance;
++    output Real windingResistance(min=1e-12) "Positive winding resistance [ohm]";
+     output Real motorCurrent;
+     output Real supplyCurrent;
+     output Real frictionTorque;
+@@ -842,10 +850,10 @@
+   model Battery2S "Two-cell NP-F550 lithium-ion pack with nonlinear OCV(SOC) and two RC polarization branches"
+     parameter Real soc0=0.68;
+     parameter Real cellCapacity=9360;
+-    parameter Real cellResistance=0.05;
+-    parameter Integer Ns=2;
++    parameter Real cellResistance(min=0)=0.05;
++    parameter Integer Ns(min=1)=2;
+     parameter Real ocvMaxCell=4.2;
+-    final parameter Real r0=Ns*0.7*cellResistance;
++    final parameter Real r0(min=0)=Ns*0.7*cellResistance;
+     final parameter Real r1=Ns*0.2*cellResistance;
+     final parameter Real r2=Ns*0.1*cellResistance;
+     final parameter Real tau1=60.0;
 @@ -1073,6 +1081,12 @@
        mu=0.8
      );

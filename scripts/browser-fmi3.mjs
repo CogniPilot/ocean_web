@@ -11,7 +11,7 @@ if (!source || !destination || (flags.length && !['--microduck','--microduck-isl
 const microduck = flags.length === 1;
 const {modelName, token, variables} = sourceDescription(await readFile(join(source, 'modelDescription.xml'), 'utf8'));
 await mkdir(destination, {recursive: true});
-const headers = '.deps/rumoca-upstream/crates/rumoca-phase-codegen/src/templates/fmi-ls-wasm/fmi3-headers';
+const headers = join(process.env.RUMOCA_FMI_SOURCE ?? '.deps/rumoca-upstream', 'crates/rumoca-phase-codegen/src/templates/fmi-ls-wasm/fmi3-headers');
 const c = join(source, 'sources');
 const spectral = ['WakeSpectrum', 'OnrtWake'].includes(modelName);
 const optimization = spectral || ['SwimmerWake', 'Wreck_SurveySLAM', 'Wreck_PiccardPositionHold'].includes(modelName)
