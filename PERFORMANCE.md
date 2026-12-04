@@ -48,6 +48,20 @@ All published pose, contact, and state values matched exactly. A separate
 uncompressed walking binary grows from 6.7 to 10.5 MiB. The optimized walking
 step still takes longer than its 20 ms budget on this machine.
 
+The walking and roller builds use the compiler revision in
+`compiler/microduck-rumoca-revision`. The model declares a nonnegative pack
+resistance and a positive winding resistance for each servo. Solve IR can then
+derive the terminal voltage directly. This removes a 44-equation coupled block
+from the walking derivative refresh.
+
+In a headless 20 ms walking-step replay, the mean FMI advance took 22.2 and
+23.9 ms with the previous local build, and 13.3 and 14.0 ms with the direct
+voltage assignment. Each run used 25 warmup ticks and 80 measured ticks with
+identical prescribed joint targets, in old, new, new, old order. These timings
+exclude rendering and policy inference. Across separate walking and roller
+replays, all 15 joint angles agreed within 5e-15 rad, the three body position
+coordinates agreed within 7e-16 m, and every fall flag agreed.
+
 ## Desktop simulation headroom
 
 In an offline vehicle, open **Settings** and choose **Test simulation headroom (15 s)**. The test advances the vehicle as quickly as possible and includes wildlife throughput when the session has wildlife. With wildlife active, the result uses the slower clock. The regular frame-rate test keeps normal pacing. Changing quality, pausing or hiding the tab interrupts the measurement.

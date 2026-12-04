@@ -61,7 +61,7 @@ pub(crate) fn prepare_library() -> io::Result<()> {
     }
     Ok(())
 }
-fn prepare() -> io::Result<PathBuf> {
+fn prepare_libraries() -> io::Result<()> {
     sources::libraries()?;
     // The compiler discovers siblings such as Wreck.SpectralSea from a library
     // directory. Passing the package.mo file alone omits those separate classes.
@@ -78,7 +78,10 @@ fn prepare() -> io::Result<PathBuf> {
     {
         return Err(error);
     }
-    prepare_library()?;
+    prepare_library()
+}
+fn prepare() -> io::Result<PathBuf> {
+    prepare_libraries()?;
     sources::compiler()
 }
 pub fn fmi() -> io::Result<()> {
@@ -307,7 +310,8 @@ pub fn microduck(kind: &str) -> io::Result<()> {
     if !matches!(kind, "all" | "island" | "rollers") {
         return Err(io::Error::other("Expected all, island or rollers"));
     }
-    let compiler = prepare()?;
+    prepare_libraries()?;
+    let compiler = sources::microduck_compiler()?;
     let site =
         PathBuf::from(env::var_os("MICRODUCK_WEB").unwrap_or_else(|| ".deps/microduck_web".into()))
             .join("site");
@@ -342,7 +346,11 @@ pub fn microduck(kind: &str) -> io::Result<()> {
             ],
         );
         run(cmd.arg("-o").arg(&output))?;
-        run(node("scripts/browser-fmi3.mjs")
+        let mut browser = node("scripts/browser-fmi3.mjs");
+        if env::var_os("RUMOCA").filter(|v| !v.is_empty()).is_none() {
+            browser.env("RUMOCA_FMI_SOURCE", sources::DUCK_COMPILER);
+        }
+        run(browser
             .arg(output.join("MicroduckWholeSystem"))
             .arg(dest)
             .arg(if variant == "island" {
