@@ -40,28 +40,7 @@ fn library() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| ".deps/rumoca-library/modelica".into())
 }
-fn prepare() -> io::Result<PathBuf> {
-    prepare_libraries()?;
-    sources::compiler()
-}
-
-fn prepare_libraries() -> io::Result<()> {
-    sources::libraries()?;
-    // The compiler discovers siblings such as Wreck.SpectralSea from a library
-    // directory. Passing the package.mo file alone omits those separate classes.
-    let root = Path::new("build/rum-libs");
-    fs::create_dir_all(root)?;
-    let link = root.join("Wreck");
-    let source = Path::new("Wreck").canonicalize()?;
-    #[cfg(unix)]
-    let created = std::os::unix::fs::symlink(&source, &link);
-    #[cfg(windows)]
-    let created = std::os::windows::fs::symlink_dir(&source, &link);
-    if let Err(error) = created
-        && (error.kind() != io::ErrorKind::AlreadyExists || link.canonicalize()? != source)
-    {
-        return Err(error);
-    }
+pub(crate) fn prepare_library() -> io::Result<()> {
     if env::var_os("RUMOCA_LIBRARY").is_none() {
         let lock: serde_json::Value = serde_json::from_str(include_str!("../../flake.lock"))?;
         let rev = lock["nodes"]["rumoca-library"]["locked"]["rev"]
@@ -81,6 +60,29 @@ fn prepare_libraries() -> io::Result<()> {
         )));
     }
     Ok(())
+}
+fn prepare_libraries() -> io::Result<()> {
+    sources::libraries()?;
+    // The compiler discovers siblings such as Wreck.SpectralSea from a library
+    // directory. Passing the package.mo file alone omits those separate classes.
+    let root = Path::new("build/rum-libs");
+    fs::create_dir_all(root)?;
+    let link = root.join("Wreck");
+    let source = Path::new("Wreck").canonicalize()?;
+    #[cfg(unix)]
+    let created = std::os::unix::fs::symlink(&source, &link);
+    #[cfg(windows)]
+    let created = std::os::windows::fs::symlink_dir(&source, &link);
+    if let Err(error) = created
+        && (error.kind() != io::ErrorKind::AlreadyExists || link.canonicalize()? != source)
+    {
+        return Err(error);
+    }
+    prepare_library()
+}
+fn prepare() -> io::Result<PathBuf> {
+    prepare_libraries()?;
+    sources::compiler()
 }
 pub fn fmi() -> io::Result<()> {
     let compiler = prepare()?;
