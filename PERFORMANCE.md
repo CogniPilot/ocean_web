@@ -1818,3 +1818,17 @@ On a flat floor, each action started from the standing keyframe with 40 neutral 
 | Ocean position servos, replay of Pollen's motor targets | 57.2 mm | 15.3 mm | 24.3 mm |
 
 Run `node scripts/compare-microduck-contacts.cjs` with Playwright and Chromium installed to repeat the contact substitutions in Pollen’s live demo. A separate substitution of just Ocean’s simplified shins reduced trunk height one second after the stand command from 115.9 to 50.3 mm. The replay row feeds the original policy’s recorded joint targets directly into Ocean. Its sit depth shows that the Ocean plant can reach the pose, while the shallow closed-loop sit depends on how the controller and contacts interact. [Pollen simulator and source](https://huggingface.co/spaces/pollen-robotics/microduck-simulator)
+
+### MicroDuck ground collision geometry
+
+The island position-servo plant uses ten convex ground colliders from Pollen’s robot. Each fitted hull lies inside its reference convex mesh. The greatest distance from an original hull vertex to the fitted surface is under 0.5 mm. The feet use separate left and right sole-site frames. The jaw and two head shells remain separate colliders. The eleventh reference mesh, the power support, has collision mask 2 and does not contact the floor. Ocean still uses capsules for contact between body parts and with island obstacles.
+
+The ground solver selects the lowest vertex in each of four regions of each hull. It applies a compliant normal force and regularized friction at those points. The normal stiffness of 4,000 N/m and friction regularization speed of 0.04 m/s were selected against the reference simulator. The table records closed-loop tests on a flat surface, in millimetres. Kick lift is measured at the kicking ankle relative to its pre-kick height. Recovery height is measured one simulated second after the stand command.
+
+| Plant | Sit depth | Trunk height after rising | Left kick lift | Right kick lift |
+| --- | ---: | ---: | ---: | ---: |
+| Pollen, original meshes | 56.7 | 115.9 | 35.7 | 32.4 |
+| Pollen, fitted hulls | 56.7 | 115.8 | 37.5 | 33.4 |
+| Ocean position servo, fitted hulls | 56.7 | 116.3 | 31.8 | 25.1 |
+
+Replaying Pollen’s recorded joint targets open-loop in Ocean produced a different recovery (46.3 mm trunk height). The closed-loop sit result therefore does not establish dynamics parity. The recorded Ocean boardwalk walk covered 0.74 m in 279 control updates. On a Ryzen 9 5950X in desktop Chromium the baseline fitted build used 27.3 ms per 20 ms update. A build using ordered WebAssembly assignment schedules matched all 280 exported state snapshots and averaged 22.6 ms during profiling. It evaluated derivatives 278 times per update on average, with about 21 adaptive integrations and 32 algebraic refreshes. The 43 event indicators triggered no root refinements during the measured walking interval. These timings exclude rendering.

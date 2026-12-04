@@ -295,6 +295,10 @@ pub fn duck_source(site: &Path, path: &Path, variant: &str) -> io::Result<()> {
     if variant.ends_with("-position") {
         sources::patch_file(&file, "compiler/microduck-position-servo.patch")?;
     }
+    let fitted_ground = variant == "island-position";
+    if fitted_ground {
+        sources::patch_file(&file, "compiler/microduck-ground-hulls.patch")?;
+    }
     if rollers {
         sources::patch_file(&file, "compiler/microduck-rollers.patch")?;
     }
@@ -306,6 +310,7 @@ pub fn duck_source(site: &Path, path: &Path, variant: &str) -> io::Result<()> {
         "MicroduckObstacleContact",
     ]
     .into_iter()
+    .chain(fitted_ground.then_some("MicroduckPollenContact"))
     .chain(rollers.then_some("MicroduckRoller"))
     {
         assembled.write_all(b"\n\n")?;
