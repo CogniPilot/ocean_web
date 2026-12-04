@@ -6,6 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {diverSkin} from '../../viewer/scuba-triangles.mjs';
 
 const [mode,...args]=process.argv.slice(2);
 process.chdir(fileURLToPath(new URL('../..',import.meta.url)));
@@ -39,9 +40,13 @@ function planes(out) {
   run(cxx,[...base,'-DUSE_COAL',file,...includes(sdk+'/include',sdk+'/include/eigen3'),'-L'+sdk+'/lib','-L'+sdk+'/lib64','-Wl,-rpath,'+sdk+'/lib:'+sdk+'/lib64','-Wl,-rpath-link,'+sdk+'/lib64','-Wl,--no-as-needed','-lcoal','-lz','-o',out+'/coal-plane']);
   run(cxx,[...base,file,...includes(mj+'/include'),lib,'-Wl,-rpath,'+dirname(lib),'-o',out+'/mujoco-plane']);
   run('cargo',['build','--release','--locked','--manifest-path','tools/bench-wreck-parry/Cargo.toml','--bin','diver-plane','--target-dir',out+'/parry']);
-  const src=compile(bench+'/diver/DiverPlaneProbe.mo','DiverPlaneProbe',out+'/rumoca');
+  const vertices=new Set(diverSkin.triangles.filter((_, i)=>i%4!==3)).size;
+  assert(vertices>0,'The diver collision mesh has no referenced vertices');
+  const probe=out+'/DiverSkinPlane.mo';
+  writeFileSync(probe,'model DiverSkinPlane = DiverPlaneProbe(vertexCount='+vertices+');\n');
+  const src=compile(probe,'DiverSkinPlane',out+'/rumoca',[bench+'/diver/DiverPlaneProbe.mo']);
   run(cc,['-O3','-std=c11',...includes(src,fmi),'-c',src+'/rmc_functions.c','-o',out+'/diver-plane.o']);
-  run(cxx,[...base,'-DUSE_RUMOCA',file,...includes(src,fmi),out+'/diver-plane.o','-lm','-o',out+'/rumoca-plane']);
+  run(cxx,[...base,'-DUSE_RUMOCA','-DDIVER_VERTICES='+vertices,file,...includes(src,fmi),out+'/diver-plane.o','-lm','-o',out+'/rumoca-plane']);
 }
 function walking(out,sdk) {
   const site=resolve(env.MICRODUCK_WEB||'.deps/microduck_web','site');

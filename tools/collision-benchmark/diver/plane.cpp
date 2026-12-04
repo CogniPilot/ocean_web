@@ -17,7 +17,7 @@ extern "C" {
 struct PosedMesh {
   std::vector<double> heights;
   explicit PosedMesh(const std::vector<std::array<double,3>>& xyz) {
-    if (xyz.size()!=807) throw std::runtime_error("recompile Modelica for the new diver skin vertex count");
+    if (xyz.size()!=DIVER_VERTICES) throw std::runtime_error("recompile Modelica for the new diver skin vertex count");
     for (const auto& p : xyz) heights.push_back(p[2]);
   }
   double gap(double height) {
