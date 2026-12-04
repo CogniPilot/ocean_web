@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {copyFile,mkdir,readFile,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,readFile,stat,writeFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -26,6 +26,16 @@ async function readBrowserFiles(from){
   return Promise.all(browserFiles.map(async ([name,extension])=>({
     name,extension,data:await readFile(resolve(from,'MicroduckWholeSystem.'+extension))
   })));
+}
+async function positionAssets(directory){
+  const relative=directory+'-position';
+  const committed=resolve(modelRoot,'microduck-browser',relative);
+  for(const from of new Set([resolve(browserSource,relative),committed])){
+    const exists=await stat(from).catch(error=>{if(error.code!=='ENOENT')throw error;});
+    if(exists)return readBrowserFiles(from);
+  }
+  // Historical benchmark checkouts can predate the separate position plant.
+  if(resolve(modelRoot)===resolve('viewer/fmi3'))throw Error('Missing MicroDuck position plant at '+committed);
 }
 const variants=await Promise.all([['island','MicroduckIsland'],['rollers','MicroduckRollers']].map(async ([directory,model])=>{
   const archive=await readFile(resolve(modelRoot,model+'.fmu'));
@@ -72,14 +82,6 @@ for(const {directory,archive,browser:assets} of variants){
   await writeBuildFiles(target,runtimeFiles);
   const sha256=createHash('sha256').update(await readFile(resolve(target,indexFile))).digest('hex');
   const browser=await copyBrowser(target,assets);
-  const positionDirectory=directory+'-position';
-  let positionFiles;
-  try{positionFiles=await readBrowserFiles(resolve(browserSource,positionDirectory));}
-  catch(error){
-    if(!configuredBrowserSource||error.code!=='ENOENT')throw error;
-    // An electrical-only rebuild can still package the checked-in position plant.
-    positionFiles=await readBrowserFiles(resolve(modelRoot,'microduck-browser',positionDirectory));
-  }
-  const positionServo=await copyBrowser(target,positionFiles);
+  const positionServo=await copyBrowser(target,await positionAssets(directory));
   await writeFile(resolve(target,'manifest.json'),JSON.stringify({index:indexFile,sha256,browser,positionServo})+'\n');
 }
