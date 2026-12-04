@@ -1,0 +1,354 @@
+use crate::{Scratch, browser, node, package, run, sources};
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
+fn roots(cmd: &mut Command, paths: impl IntoIterator<Item = impl AsRef<Path>>) {
+    for path in paths {
+        cmd.arg("--source-root").arg(path.as_ref());
+    }
+}
+fn board(model: &str) -> PathBuf {
+    Path::new("viewer/board").join(format!("{model}.mo"))
+}
+fn sailing(cmd: &mut Command) {
+    roots(
+        cmd,
+        [
+            PathBuf::from("build/sail-source/SailMembrane.mo"),
+            board("SailVortexLattice"),
+            board("SailUnsteadyVortexLattice"),
+            board("SailRigContact"),
+        ],
+    );
+}
+fn shared(cmd: &mut Command) {
+    roots(
+        cmd,
+        [
+            sources::MSL,
+            ".deps/rumoca-modelica/modelica",
+            "build/rum-libs",
+        ],
+    );
+    roots(cmd, [library()]);
+}
+fn library() -> PathBuf {
+    env::var_os("RUMOCA_LIBRARY")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ".deps/rumoca-library/modelica".into())
+}
+fn prepare() -> io::Result<PathBuf> {
+    sources::libraries()?;
+    // The compiler discovers siblings such as Wreck.SpectralSea from a library
+    // directory. Passing the package.mo file alone omits those separate classes.
+    let root = Path::new("build/rum-libs");
+    fs::create_dir_all(root)?;
+    let link = root.join("Wreck");
+    let source = Path::new("Wreck").canonicalize()?;
+    #[cfg(unix)]
+    let created = std::os::unix::fs::symlink(&source, &link);
+    #[cfg(windows)]
+    let created = std::os::windows::fs::symlink_dir(&source, &link);
+    if let Err(error) = created
+        && (error.kind() != io::ErrorKind::AlreadyExists || link.canonicalize()? != source)
+    {
+        return Err(error);
+    }
+    if env::var_os("RUMOCA_LIBRARY").is_none() {
+        let lock: serde_json::Value = serde_json::from_str(include_str!("../../flake.lock"))?;
+        let rev = lock["nodes"]["rumoca-library"]["locked"]["rev"]
+            .as_str()
+            .ok_or_else(|| io::Error::other("Missing Rumoca library pin in flake.lock"))?;
+        sources::checkout(
+            ".deps/rumoca-library",
+            "https://github.com/CogniPilot/rumoca.git",
+            rev,
+            true,
+        )?;
+    }
+    if !library().join("Rumoca/package.mo").is_file() {
+        return Err(io::Error::other(format!(
+            "Missing Rumoca package under {}",
+            library().display()
+        )));
+    }
+    sources::compiler()
+}
+pub fn fmi() -> io::Result<()> {
+    let compiler = prepare()?;
+    sources::sail()?;
+    for script in [
+        "scripts/bathymetry-grid.mjs",
+        "scripts/wreck-solids.mjs",
+        "scripts/bake-fish-collision.mjs",
+        "scripts/piccard-solids.mjs",
+    ] {
+        run(&mut node(script))?;
+    }
+    run(node("tools/build-swimmer-hulls.mjs").arg("--modelica-only"))?;
+    for &name in browser::STANDALONE
+        .iter()
+        .chain(browser::MODELS)
+        .chain([&"Wreck.PiccardPositionHold"])
+    {
+        let source = match name {
+            "Rdd2Telemetry" | "MicroduckCocktail" => Path::new("models").join(format!("{name}.mo")),
+            _ if name.starts_with("Wreck.") => "Wreck/package.mo".into(),
+            _ => board(name),
+        };
+        let mut cmd = Command::new(&compiler);
+        cmd.arg("compile").arg(source).args(["-m", name]);
+        shared(&mut cmd);
+        if matches!(
+            name,
+            "AirflowProbe" | "HobieFleetPilot" | "Hobie16" | "Sailboat"
+        ) {
+            sailing(&mut cmd);
+        }
+        let base = name.trim_end_matches("OpenWater");
+        if base != name {
+            roots(&mut cmd, [board(base)]);
+        }
+        let deps: &[&str] = match base {
+            "Hobie16" => &["Shore", "Sailboat", "SailingTactics"],
+            "HobieFleetPilot" => &[
+                "Shore",
+                "Sailboat",
+                "Hobie16",
+                "RegattaBase",
+                "Regatta",
+                "SailingTactics",
+                "BowWavePatch",
+            ],
+            "ScubaDiver" => &["DiverTree", "DiverHydrodynamics"],
+            "MantaRay" => &["MantaContact", "MantaTree"],
+            "HullWildlife" => &["MantaContact", "SwimmerCollision", "WildlifeContact"],
+            "HarborTraffic" => &[
+                "MantaContact",
+                "SwimmerCollision",
+                "WildlifeContact",
+                "WildlifeGuidance",
+                "SwimmerSections",
+                "GreatWhite",
+                "Humpback",
+                "Shore",
+            ],
+            "Regatta" => &["RegattaBase", "BowWavePatch", "Shore"],
+            "OnrtWake" => &["WakeSpectrum"],
+            "CruiserImagingSonar" | "Rdd2Survey" => &["Shore"],
+            "Wreck.Plant" => &["MantaContact", "Shore"],
+            "Sailboat" => &["Shore", "SailingTactics"],
+            "AirflowProbe" => &["Sailboat", "Rdd2Survey", "Shore"],
+            _ => &[],
+        };
+        roots(&mut cmd, deps.iter().map(|name| board(name)));
+        run(cmd
+            .args(["--target", "fmi3", "-o"])
+            .arg(Path::new("build/fmi3").join(name)))?;
+    }
+    Ok(())
+}
+
+pub fn world(name: &str) -> io::Result<()> {
+    let scene = match name {
+        "OceanMotorboat" => "motorboat",
+        _ => package::WORLD_MODELS
+            .iter()
+            .find(|(_, model)| *model == name)
+            .map(|(scene, _)| *scene)
+            .ok_or_else(|| io::Error::other(format!("Unknown world model {name}")))?,
+    };
+    let compiler = prepare()?;
+    run(node("tools/build-swimmer-hulls.mjs").arg("--modelica-only"))?;
+    let mut cmd = Command::new(compiler);
+    cmd.arg("compile")
+        .arg(format!("models/{name}.mo"))
+        .args(["-m", name]);
+    shared(&mut cmd);
+    roots(&mut cmd, ["models/OceanRace.mo"]);
+    if name == "OceanSloop" {
+        roots(&mut cmd, ["models/OceanSailing.mo"]);
+    }
+    if !matches!(name, "OceanWorld" | "OceanSailing" | "OceanSloop") {
+        roots(&mut cmd, ["models/OceanMission.mo"]);
+    }
+    if matches!(name, "BostonWhaler190" | "OceanMotorboat") {
+        roots(
+            &mut cmd,
+            ["models/CruiserAnchor.mo", "models/SurfaceHullWake.mo"],
+        );
+    }
+    if name == "OceanMotorboat" {
+        roots(
+            &mut cmd,
+            [
+                "viewer/board/BreakwaterEncounter.mo",
+                "models/TwinSterndrive.mo",
+            ],
+        );
+    }
+    let sail = matches!(name, "OceanWorld" | "OceanSailing" | "OceanSloop");
+    if sail || name == "OceanMotorboat" {
+        sources::sail()?;
+        sailing(&mut cmd);
+    } else {
+        roots(&mut cmd, [board("SailRigContact")]);
+    }
+    roots(
+        &mut cmd,
+        [
+            "MantaContact",
+            "SwimmerCollision",
+            "WildlifeContact",
+            "Shore",
+            "SailingTactics",
+            "Sailboat",
+            "MarineWind",
+            "WakeSpectrum",
+            "BowWavePatch",
+            "RegattaBase",
+            "Regatta",
+            "SharedRegatta",
+            "Rdd2Survey",
+        ]
+        .map(board),
+    );
+    let scratch;
+    let target = if let Some(p) = env::var_os("OCEAN_WORLD_TARGET").filter(|x| !x.is_empty()) {
+        PathBuf::from(p)
+    } else if sail {
+        use std::io::Write;
+        scratch = Scratch::new("sailing-component-target")?;
+        package::copy_tree(
+            Path::new(sources::COMPILER)
+                .join("crates/rumoca-phase-codegen/src/templates/fmi-ls-wasm")
+                .as_path(),
+            &scratch.0,
+        )?;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(scratch.0.join("target.toml"))?
+            .write_all(include_bytes!("../../compiler/sailing-solver.toml"))?;
+        scratch.0.canonicalize()?
+    } else {
+        "fmi-ls-wasm".into()
+    };
+    let default = format!("build/ocean-{scene}");
+    let output = env::var_os("OCEAN_WORLD_OUT").unwrap_or_else(|| {
+        if target == Path::new("fmi3") {
+            format!("{default}-numeric").into()
+        } else {
+            default.into()
+        }
+    });
+    let flags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_else(|_| "-Dwarnings".into());
+    cmd.env(
+        "CARGO_ENCODED_RUSTFLAGS",
+        format!("{flags}\x1f-Clink-arg=-zstack-size=8388608"),
+    )
+    .env(
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL",
+        env::var("CARGO_PROFILE_RELEASE_OPT_LEVEL").unwrap_or_else(|_| "3".into()),
+    );
+    run(cmd.arg("--target").arg(target).arg("-o").arg(output))
+}
+pub fn duck_source(site: &Path, path: &Path, rollers: bool) -> io::Result<()> {
+    let mut files: Vec<_> = fs::read_dir(site.join("sources"))?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<io::Result<_>>()?;
+    files.retain(|p| p.extension().is_some_and(|e| e == "mo"));
+    files.sort();
+    files.push(site.join("fmu-sources/MicroduckWholeSystem.mo"));
+    let within = regex_lite::Regex::new(r"(?m)^within;\s*").unwrap();
+    let lie = regex_lite::Regex::new(r"(^|[^\w.])LieGroups\.").unwrap();
+    let mut parts = Vec::new();
+    for p in files {
+        let body = fs::read_to_string(p)?;
+        parts.push(
+            lie.replace_all(&within.replace_all(&body, ""), "${1}Robotics.LieGroups.")
+                .into_owned(),
+        );
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let stage = Scratch::in_directory(parent, "duck-source")?;
+    let file = stage.0.join("MicroduckWholeSystem.mo");
+    fs::write(&file, parts.join("\n\n"))?;
+    sources::patch_file(&file, "compiler/microduck-island.patch")?;
+    if rollers {
+        sources::patch_file(&file, "compiler/microduck-rollers.patch")?;
+    }
+    use std::io::Write;
+    let mut assembled = fs::OpenOptions::new().append(true).open(&file)?;
+    for model in [
+        "MicroduckHeadContact",
+        "MicroduckSelfContact",
+        "MicroduckObstacleContact",
+    ]
+    .into_iter()
+    .chain(rollers.then_some("MicroduckRoller"))
+    {
+        assembled.write_all(b"\n\n")?;
+        assembled.write_all(&fs::read(format!("models/{model}.mo"))?)?;
+    }
+    drop(assembled);
+    fs::rename(file, path)
+}
+pub fn microduck(kind: &str) -> io::Result<()> {
+    if !matches!(kind, "all" | "island" | "rollers") {
+        return Err(io::Error::other("Expected all, island or rollers"));
+    }
+    let compiler = prepare()?;
+    let site =
+        PathBuf::from(env::var_os("MICRODUCK_WEB").unwrap_or_else(|| ".deps/microduck_web".into()))
+            .join("site");
+    for (variant, archive) in [
+        ("island", "MicroduckIsland"),
+        ("rollers", "MicroduckRollers"),
+    ] {
+        if kind != "all" && kind != variant {
+            continue;
+        }
+        let base = Path::new("build/microduck-direct");
+        let output = base.join(variant);
+        let file = output.join("source/MicroduckWholeSystem.mo");
+        duck_source(&site, &file, variant == "rollers")?;
+        let dest = base.join("browser").join(variant);
+        fs::create_dir_all(&dest)?;
+        let stamp = dest.join("reference.sha256");
+        if stamp.exists() {
+            fs::remove_file(&stamp)?;
+        }
+        let mut cmd = Command::new(&compiler);
+        cmd.arg("compile")
+            .arg(file)
+            .args(["--model", "MicroduckWholeSystem", "--target", "fmi3"]);
+        let msl = env::var_os("MICRODUCK_MSL").unwrap_or_else(|| sources::MSL.into());
+        roots(
+            &mut cmd,
+            [
+                PathBuf::from(msl),
+                ".deps/rumoca-modelica/modelica".into(),
+                library(),
+            ],
+        );
+        run(cmd.arg("-o").arg(&output))?;
+        run(node("scripts/browser-fmi3.mjs")
+            .arg(output.join("MicroduckWholeSystem"))
+            .arg(dest)
+            .arg("--microduck"))?;
+        fs::write(
+            stamp,
+            format!(
+                "{:x}\n",
+                Sha256::digest(fs::read(format!("viewer/fmi3/{archive}.fmu"))?)
+            ),
+        )?;
+    }
+    Ok(())
+}

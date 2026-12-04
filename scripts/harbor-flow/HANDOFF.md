@@ -44,7 +44,7 @@ Run `surfaceCheck -checkSelfIntersection wall.stl` on each regenerated candidate
 
 The shared collision, sail-load and MicroDuck roller-skate interfaces merged upstream in [Rumoca PR 864](https://github.com/CogniPilot/rumoca/pull/864).
 
-The repository-wide source policy is in place. `cargo xtask check-no-scripts` still fails on the branch's 46 `.py` files and 14 `.sh` files. Port or retire those entry points, update their CI and documentation callers, and rerun the check against the entire tracked tree.
+The repository-wide source policy is enforced by `cargo xtask check-no-scripts`.
 
 ## Yatush mesh inspection
 

@@ -13,7 +13,7 @@ Run on Linux with an NVIDIA GPU. Install MuJoCo Warp 4.0.1 and the matching MuJo
 Supply the same ScubaDiverOpenWater FMI 3 export and Rumoca checkout used to build the solver. Set `FMI_INCLUDE`, `RUMOCA_ROOT`, `LLVM_BIN`, `CUDA_LIBDEVICE`, `CUDA_INCLUDE`, `MUJOCO_DIR`, and `PYBIND11_INCLUDE` to the installed locations. Set `CUDA_ARCH` for your GPU (`sm_86` on the RTX 3090). The runner also accepts `MUJOCO_LIBRARY`, `CUDA_DRIVER_LIB`, `PYTHON_CONFIG`, `PTXAS`, and `CLANG` when those tools or libraries have alternate names or locations.
 
 ```sh
-scripts/benchmarks/diver-dynamics/mjwarp/run.sh /path/to/ScubaDiverOpenWater /tmp/diver-gpu-results
+node tools/collision-benchmark/run.mjs warp /path/to/ScubaDiverOpenWater /tmp/diver-gpu-results
 ```
 
 The runner checks 1,536 acceleration components before reporting speed, repeats timings in reverse engine order, and writes the captured Warp graph to `warp-graph.dot`. Inspect the graph to see which kernels actually launched and their grid and block dimensions. Warp’s kernel cache contains the corresponding generated CUDA source. Rumoca’s emitted instruction stream is in `rigid.ptx` in the results directory.

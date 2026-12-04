@@ -16,7 +16,7 @@ The magnetic head mates with the steel plate 0.15 m above the Piccard body origi
 
 The block also takes the measured fore and aft piston volumes and the six estimated achieved motor thrusts in newtons. It outputs six signed motor force commands and two piston volume targets. Current uses bottom track and measured dynamics. Losing bottom lock holds the estimate and increases its uncertainty. The carrier interlock sets motor force to zero and holds the measured piston volumes. The hydrostatic compensation assumes a fully submerged hull. Vehicle drivers must supply calibrated thrust feedback or a thrust estimate and translate force targets to the ESC and piston interfaces.
 
-The standard `build.sh` exports the controller under `build/fmi3/Wreck.PiccardPositionHold`. The generated browser module can be exercised with `node scripts/check-piccard-position-controller.mjs <module-directory>`. The integrated plant and navigation regression runs with `node scripts/check-piccard-current-estimator.mjs <plant-module-directory> <navigation-module-directory>`.
+The standard `cargo xtask build-fmi` exports the controller under `build/fmi3/Wreck.PiccardPositionHold`. The generated browser module can be exercised with `node scripts/check-piccard-position-controller.mjs <module-directory>`. The integrated plant and navigation regression runs with `node scripts/check-piccard-current-estimator.mjs <plant-module-directory> <navigation-module-directory>`.
 
 ## What runs in ocean_web
 

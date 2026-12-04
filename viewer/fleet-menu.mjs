@@ -104,7 +104,7 @@ export async function chooseVehicle(url){
     world.disabled=browser.disabled=$('pickSolo').disabled=busy;
     $('pickFleet').disabled=busy||world.value!=='ocean';
   }
-  let directoryRows=[],serviceRows=[];
+  let directoryRows=[],serviceRows=[],directoryStatus='';
   function display(){
     const name=row=>row.name??'Regatta '+row.fleet;
     const fleetRows=[...directoryRows.filter(row=>row.id||!serviceRows.some(service=>service.fleet===row.fleet)),...serviceRows];
@@ -133,13 +133,13 @@ export async function chooseVehicle(url){
       if(!browser.querySelector('input:checked'))browser.querySelector('[value="any"]').checked=true;
       if(focused)browser.querySelector('input:checked:not(:disabled)')?.focus();
     }
-    $('fleetDirectoryStatus').textContent=rows.length?rows.length+' online':'No servers listed yet';
+    $('fleetDirectoryStatus').textContent=rows.length?rows.length+' online':directoryStatus||'No servers listed yet';
     update();
   }
   function startDirectory(){
     discovery=new AbortController();
     const {signal}=discovery;
-    observeDirectory({signal,onList:entries=>{directoryRows=entries;display();}});
+    observeDirectory({signal,onList:entries=>{directoryRows=entries;display();},onStatus:message=>{directoryStatus=message;display();}});
     const endpoint=lobby();
     if(!endpoint)return;
     async function poll(){
@@ -161,7 +161,7 @@ export async function chooseVehicle(url){
     browser.hidden=!multi;
     $('entryPlayerNameLabel').hidden=playerName.disabled=!multi;
     status.textContent=multi&&invited&&!validInvite?'Invalid room name in invite. Choose a public fleet.':'';
-    if(multi){display();if(!invited||!validInvite)startDirectory();}else update();
+    if(multi){display();startDirectory();}else update();
   }
   fleetNetworkChanges.addEventListener('change',()=>{directoryRows=[];serviceRows=[];mode(multi);},{signal:mapLifetime.signal});
   $('pickSolo').onclick=()=>mode(false);$('pickFleet').onclick=()=>mode(true);
