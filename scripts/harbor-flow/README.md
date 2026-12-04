@@ -20,11 +20,11 @@ Choose **Filled flow slice** to inspect velocity or vorticity. The **Yatush mesh
 
 ## Modelica replacement
 
-`models/WreckFlow/WreckFlowPhysics.mo` defines the numerical kernels in Ocean Web. It uses the generic Rumoca Modelica D3Q19 operator. The local models define the fixed ENU blocks, plate intersections, velocity boundaries, seawater properties and blending for this map. Rumoca can compile the cell to FMI 3.
+`models/WreckFlow/WreckFlowPhysics.mo` defines the numerical kernels in Ocean Web. It uses the generic Rumoca Modelica D3Q19 operator. The local models define the fixed ENU blocks, plate intersections and blending for this map. The true-bearing velocity boundary and seawater properties come from Rumoca.Marine.Environment. Rumoca can compile the cell to FMI 3.
 
 ```sh
 rumoca compile models/WreckFlow/WreckFlowPhysics.mo -m WreckFlowPhysics.Cell \
-  --source-root .deps/rumoca-modelica/modelica --source-root .deps/msl \
+  --source-root .deps/rumoca-modelica/modelica --source-root "$RUMOCA_LIBRARY" --source-root .deps/msl \
   --target fmi3 -o build/wreck-flow-cell
 ```
 
@@ -34,7 +34,7 @@ The web viewer serves recorded fields while the Rumoca volume solver and browser
 
 ## Geometry and numerics
 
-Run `cargo xtask harbor-mesh [OUT]` to regenerate the grid. The default output is `build/harbor-flow/grid.json`. This legacy mesh command uses OpenModelica for the Modelica axis functions and Node.js for collision-mesh sampling. Set `OMC`, `MODELICA_MODELS` or `MSL` to use local installations outside the default paths.
+Run `cargo xtask harbor-mesh [OUT]` to regenerate the grid. The default output is `build/harbor-flow/grid.json`. This legacy mesh command uses OpenModelica for the Modelica axis functions and Node.js for collision-mesh sampling. Set `OMC`, `RUMOCA_LIBRARY` or `MSL` to use local installations outside the default paths.
 
 HarborGrid.mo calls `Robotics.Meshing.loftHexMesh` and `Robotics.Meshing.stretchFarField` to generate graded hexahedral axis strips. Their tensor product covers east −190 to 260 m, north −245 to 185 m, and up −50 to 0 m. The 74 × 68 × 26 grid refines toward both wrecks and the shallow water column. The smallest spacings are approximately 1.24 m east, 1.26 m north and 0.92 m vertically. grid.mjs samples the same seabed and island height used by the simulation. Two-sided segment–triangle tests close fluid connections across the collision meshes of Yatush, Satil and the static abyss cave, including thin decks whose two adjacent cell centres both contain water. This grid contains 71,788 wet cells. Land and terrain-buried cells store zero velocity.
 

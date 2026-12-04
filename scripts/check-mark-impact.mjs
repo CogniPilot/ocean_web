@@ -60,30 +60,54 @@ function openRace(east,north,speed){
   return openFmuSession({index,base,fetch:fileFetch,parameters:{prevailingBearing:0,
     'boat.launchEast':east,'boat.launchNorth':north,'boat.launchSpeed':speed,'boat.launchHeading':0}});
 }
+// Compare the buoy apex and the physical V at the instant the apex crosses
+// the wire. Heave, heel and pitch can let a fast boat climb over a tipped mark.
+function apexAtBridle(dx,dy,dz,heading,heel,pitch,markRoll,markPitch){
+  const east=dx-1.65*Math.sin(markPitch)*Math.cos(markRoll);
+  const north=dy-1.65*Math.sin(markRoll);
+  const up=dz+1.65*Math.cos(markPitch)*Math.cos(markRoll);
+  const fore=east*Math.cos(heading)+north*Math.sin(heading);
+  const side=-east*Math.sin(heading)+north*Math.cos(heading);
+  const level=fore*Math.sin(pitch)+up*Math.cos(pitch);
+  const x=fore*Math.cos(pitch)-up*Math.sin(pitch);
+  const y=side*Math.cos(heel)+level*Math.sin(heel);
+  const z=-side*Math.sin(heel)+level*Math.cos(heel);
+  const t=Math.min(1,Math.abs(y)/1.016);
+  return {forward:x-(2.29+t*(2.520-2.29)),height:z-(.65+t*(.2261-.65)),lateral:y};
+}
 async function run(offset,mark=1,launchSpeed=3.62,extraRunUp=0){
   const locations=[[-10,-26.5],[-210,-6.5],[-110,-6.5-100*Math.sqrt(3)]];
   const [east,north]=locations[mark-1];
   const session=await openRace(east-4-extraRunUp,north+offset,launchSpeed);
   try{
     session.set_inputs(JSON.stringify([['sailingManual',1],['windSpeed',0],['omitWake',1]]));
-    const probe=session.bind_outputs(JSON.stringify(['boat.east','boat.ve',
+    const probe=session.bind_outputs(JSON.stringify(['boat.east','boat.ve','boat.north','boat.heading','boat.heave','boat.heel','boat.pitch',
+      ...[1,2,3].map(i=>'race.markPose['+mark+','+i+']'),
       ...(mark===1?['race.pinEast','race.pinNorth']:['race.markEast['+(mark-1)+']','race.markNorth['+(mark-1)+']']),
       ...Array.from({length:12},(_,i)=>'race.markWrench['+mark+','+(i+1)+']')]));
-    let peak=0,firstContact,shift=0,speed,impulseEast=0;
-    for(let i=0;i<=200;i++){
-      const [x,ve,markE,markN,...wrench]=session.read_bound(probe);
-      assert([x,ve,markE,markN,...wrench].every(Number.isFinite));
+    let peak=0,firstContact,shift=0,speed,impulseEast=0,previousApex;
+    const crossingHeights=[];
+    for(let i=0;i<=400;i++){
+      const [x,ve,y,heading,heave,heel,pitch,markUp,rollMark,pitchMark,markE,markN,...wrench]=session.read_bound(probe);
+      assert([x,ve,y,heading,heave,heel,pitch,markUp,rollMark,pitchMark,markE,markN,...wrench].every(Number.isFinite));
       const force=Math.hypot(...wrench.slice(0,3));
       if(i===0)assert.equal(force,0);
       if(force>1)firstContact??=x-east;
       for(let axis=0;axis<3;axis++)assert(Math.abs(wrench[axis]+wrench[axis+6])<1e-8);
       peak=Math.max(peak,force);shift=Math.max(shift,Math.hypot(markE-east,markN-north));speed=ve;
-      if(i<200){
+      const apex=apexAtBridle(markE-x,markN-y,markUp-heave,heading,heel,pitch,rollMark,pitchMark);
+      if(previousApex?.forward>0&&apex.forward<=0){
+        const t=previousApex.forward/(previousApex.forward-apex.forward);
+        const y=previousApex.lateral+t*(apex.lateral-previousApex.lateral);
+        if(Math.abs(y)<1.016)crossingHeights.push(previousApex.height+t*(apex.height-previousApex.height));
+      }
+      previousApex=apex;
+      if(i<400){
         impulseEast+=.01*wrench[0];
         session.step(.01);
       }
     }
-    return {mark,offset,firstContact,peak,impulseEast,shift,speed};
+    return {mark,offset,firstContact,peak,impulseEast,shift,speed,crossingHeights};
   }finally{session.free();}
 }
 const clear=await run(4),center=await run(0),port=await run(-1.02,2),starboard=await run(1.02,3);
@@ -93,7 +117,36 @@ for(const hit of [center,port,starboard]){
   assert(hit.peak>30 && hit.shift>.03);
   assert(hit.speed<clear.speed-.1);
 }
+assert.equal(center.crossingHeights.length,0,'Head-on pin must stay ahead of the bridle in this approach');
+const faster=await run(0,1,6);
+for(const hit of [center,port,starboard,faster]){
+  assert(hit.crossingHeights.every(height=>height<=.01),'The mark apex passed through the bridle above wire height');
+}
+console.log({fastApproachCrossingHeightsM:faster.crossingHeights});
 assert(center.firstContact < -2, "Centerline mark must catch the bow bridle before it reaches the trampoline");
+
+// The integrated contact geometry must follow the same moving stays exposed to
+// rendering. The midpoint of the forestay moves as the mast and rig settle.
+async function checkRigGeometry(){
+  const session=await openRace(-15,-26.5,3.62);
+  try{
+    const rows=[21,22,12,13];
+    const fields=(name,indices)=>indices.flatMap(row=>Array.from({length:7},(_,i)=>name+'['+row+','+(i+1)+']'));
+    const probe=session.bind_outputs(JSON.stringify([...fields('race.racerBowRig',[1,2,3,4]),
+      ...fields('boat.rigContactCapsules',rows)]));
+    let initialMidpoint,moved=false;
+    for(let i=0;i<50;i++){
+      const data=Array.from(session.read_bound(probe));
+      assert.deepEqual(data.slice(0,28),data.slice(28));
+      const midpoint=data.slice(17,20);
+      initialMidpoint??=midpoint;
+      moved ||= Math.hypot(...midpoint.map((value,i)=>value-initialMidpoint[i]))>.001;
+      session.step(.01);
+    }
+    assert(moved,'The collision geometry includes motion of the forestay');
+  }finally{session.free();}
+}
+await checkRigGeometry();
 
 // Approach the committee launch from the same position with and without lateral clearance.
 async function launchImpact(offset){
@@ -118,7 +171,7 @@ assert(launchHit.east>launchClear.east+.015&&launchHit.velocity>launchClear.velo
 console.log({launchClear,launchHit});
 
 if(process.argv.includes('--speed-sweep')){
-  // Vary the arrival phase within one 50 ms contact period. These are
+  // Vary the arrival phase across successive contact updates. These are
   // diagnostics for convergence, separate from the low-speed hit assertions.
   const launchSpeed=26*1852/3600;
   const distances=[0,.17,.33,.50];

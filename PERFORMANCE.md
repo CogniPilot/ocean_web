@@ -578,14 +578,20 @@ respective API and witness work. Broad-phase traversal, rigid-body integration
 and contact response are outside this measurement. Coal supplies collision
 queries for Pinocchio, and Parry supplies geometry for Rapier.
 
-In the integrated Hobie, the centerline, both hull strikes and a 4 m miss
-behaved qualitatively as intended at 3.62 m/s. At 26 knots the nominal
-displacement per mark update is 0.669 m. Increasing the centerline run-up by
-0, 0.17, 0.33 or 0.50 m produced peak forces from 1.12 to 21.40 kN and eastward
-contact impulses ranging in magnitude from 67 to 988 N·s. This is a sensitivity
-test on a moving boat and buoy. It also changes their state slightly at impact.
-Reproduce with `node scripts/check-mark-impact.mjs build/timed-sailing --speed-sweep`.
-The range is too wide to infer a calibrated impact load from these runs.
+The integrated Hobie checks moving marks against the two bow bridles, the
+adjuster and both live forestay segments every 10 ms. At 3.62 m/s the previous
+centerline replay carried the mark apex through a bridle 0.638 m above the wire.
+In the same four-second replay the revised rig kept the mark ahead, and a 4 m
+lateral miss produced zero contact force. At 6 m/s the bows rose and the mark
+tilted. Its apex went 0.027 m below the wire as it crossed. The regression
+measures that crossing in hull coordinates and checks paired forces and moments.
+
+At 26 knots the nominal travel per contact update is 0.134 m. Four approach
+distances differing by 0, 0.17, 0.33 and 0.50 m gave peak forces of 20.20–23.99 kN
+and eastward impulse magnitudes of 1.23–1.44 kN·s over four seconds. The apex
+passed below the bridle in all four runs. These values characterize the simulated
+contact law. Validation against measured loads would require mark inflation
+and impact data. Reproduce with `node scripts/check-mark-impact.mjs build/timed-sailing --speed-sweep`.
 
 | Priority | Reusable algorithm and where it pays off | Acceptance measurement |
 | --- | --- | --- |

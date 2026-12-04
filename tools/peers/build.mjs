@@ -4,9 +4,11 @@ import {resolve} from 'node:path';
 process.chdir(fileURLToPath(new URL('../..',import.meta.url)));
 const work='build/trystero-refresh';
 execFileSync('npm',['install','--prefix',work,'--no-save','--no-package-lock','esbuild@0.27.4','@trystero-p2p/nostr@0.25.3','@trystero-p2p/torrent@0.25.3','@noble/secp256k1@3.1.0'],{stdio:'inherit'});
-const patchArgs=['--directory',work+'/node_modules/@trystero-p2p/core/dist','tools/peers/trystero-turn-fallback.patch'];
-if(spawnSync('git',['apply','--reverse','--check',...patchArgs]).status!==0){
-  execFileSync('git',['apply',...patchArgs],{stdio:'inherit'});
+for(const name of ['trystero-turn-fallback','trystero-handshake']){
+  const patchArgs=['--directory',work+'/node_modules/@trystero-p2p/core/dist','tools/peers/'+name+'.patch'];
+  if(spawnSync('git',['apply','--reverse','--check',...patchArgs]).status!==0){
+    execFileSync('git',['apply',...patchArgs],{stdio:'inherit'});
+  }
 }
 import {readFileSync,writeFileSync} from 'node:fs';
 

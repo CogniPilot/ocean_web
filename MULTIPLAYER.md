@@ -1,5 +1,13 @@
 # Ocean Web multiplayer recovery
 
+## Host a class
+
+1. Open [Ocean Web multiplayer](https://cognipilot.github.io/ocean_web/?menu=fleet) on the desktop. Select **Host a server**, enter a name, and press **Host server**. Keep the game open.
+2. In **Settings → Multiplayer fleet**, check the listing status. A relay acknowledgement means at least one discovery relay accepted the listing. Students can open **Multiplayer** and select the server by name. Each fleet has ten seats including the host.
+3. For a phone, the host can open **Show room QR** or use **Copy room link**. Use a publicly reachable HTTPS copy on the desktop so the URL also opens on the phones. The QR opens the room directly. Discovery and the subsequent WebRTC connection still need a shared signaling path.
+
+**Invite a friend** and a custom room entered in **Settings → Multiplayer fleet → Room name** create unlisted rooms. Share their QR or link. If a phone sees the server but cannot connect, open **Connection details** and check whether it found a peer and reported a direct-connection failure. That distinguishes a connectivity problem from an empty server list.
+
 ## Join from independent copies
 
 The default game joins public or password-protected rooms using publicly reachable Nostr signaling and browser-to-browser WebRTC. There is no required account, central fleet service, or TURN provider. Tabs on the same origin also discover and communicate through BroadcastChannel. For remote players, at least one working signaling endpoint must be shared, unless the peers already have a connection.
