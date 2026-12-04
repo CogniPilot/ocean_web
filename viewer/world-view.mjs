@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {wreckApproach} from './red-sea-sites.mjs';
 import {oceanVehicles} from './vehicle-catalog.mjs';
 import {cruiserBowLength} from './bow-grid.mjs';
@@ -46,7 +47,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const powered=Boolean(capabilities?.engine),hasCabin=Boolean(capabilities?.sternLift),wake=capabilities?.wake;
  const workerUrl=new URL('./'+(options.raceCourse?'race-':'')+mode+'/ocean-world-worker.mjs',import.meta.url);
  workerUrl.search=new URL(import.meta.url).search;
- const worker=new Worker(workerUrl,{type:'module'});
+ const worker=createProfiledWorker(workerUrl,'World '+mode);
  let id=0,error,time=0;
  const pending=new Map();
  const state=new Map();

@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 import {preloadCruiserWindshield} from './motorboat.mjs';
 import {createPlayablePolicy} from './live-policy-actor.mjs';
@@ -385,7 +386,7 @@ async function run(saved=readReset(),carried){
   }
   sailAero.onchange();
   let contactModel,contactLoad;
-  const worker=world?null:new Worker(new URL('./wave-worker.mjs',import.meta.url),{type:'module'});
+  const worker=world?null:createProfiledWorker(new URL('./wave-worker.mjs',import.meta.url),"Wave field");
   let waterFrame,lastWaveFrame,waterError,splitTimer,waveProfileStartedAt;
   cleanup(()=>clearTimeout(splitTimer));
   if(worker){

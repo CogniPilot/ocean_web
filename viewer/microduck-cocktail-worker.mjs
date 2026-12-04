@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 
 const outputs=['position','quaternion','liquidFraction','spill','puddle','pieces'];
@@ -11,6 +12,7 @@ function readFrame(){
 }
 
 self.onmessage=async({data})=>{
+  const job=beginWorkerJob(data.anchor?'Initialize contact':'Advance contact',1000*data.dt);
   try{
     let shapes;
     if(data.anchor){
@@ -21,8 +23,10 @@ self.onmessage=async({data})=>{
     }else{
       if(data.spheres)model.set('duckSpheres',data.spheres);
       model.set('floor',data.floor);
+      job?.phase('Contact inputs');
       model.advance(data.dt);
+      job?.phase('FMI solve');
     }
     self.postMessage({frame:readFrame(),shapes});
-  }catch(error){self.postMessage({error:error.message});}
+  }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

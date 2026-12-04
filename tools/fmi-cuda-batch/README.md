@@ -55,7 +55,7 @@ The browser can run the policy update on WebGPU. At Rumoca PR #755 revision `2d4
 The cabin cruiser trains on a numeric FMI 3 export of the playable OceanMotorboat Modelica world. The builder reads `viewer/fmi3/OceanMotorboat.training.fmu`. To refresh it after a model change, build the standard world dependencies, then export the reactor and copy its matching metadata, WASM and archive together.
 
 ```sh
-OCEAN_WORLD_TARGET=fmi3 scripts/build-ocean-world.sh OceanMotorboat
+OCEAN_WORLD_TARGET=fmi3 cargo xtask build-world OceanMotorboat
 node scripts/browser-wasi-fmi3.mjs build/ocean-motorboat-numeric/OceanMotorboat build/motorboat-training-runtime
 cp build/motorboat-training-runtime/OceanMotorboat.{json,mjs,wasm} viewer/fmi3/
 cp build/motorboat-training-runtime/OceanMotorboat.fmu viewer/fmi3/OceanMotorboat.training.fmu

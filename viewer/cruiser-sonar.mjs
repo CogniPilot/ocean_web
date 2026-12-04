@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {sonarHalfBearing,sonarRanges,sonarView} from './cruiser-sonar-view.mjs';
 
 // Group adjacent structure beams or nearby bait echoes in the measured volume.
@@ -75,7 +76,7 @@ export function cruiserSonar(canvas,readout,rangeSelect,chart,showDisplay,observ
     if(point){selected=point;chosenBeam=point.beam;draw();}
   });
   function start(){
-    worker=new Worker(new URL('./cruiser-sonar-worker.mjs',import.meta.url),{type:'module'});
+    worker=createProfiledWorker(new URL('./cruiser-sonar-worker.mjs',import.meta.url),"Imaging sonar");
     (signal??window).addEventListener(signal?'abort':'pagehide',()=>worker.terminate(),{once:true});
     worker.onmessage=({data})=>{
       busy=false;

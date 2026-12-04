@@ -10,7 +10,11 @@ globalThis.Worker=class {
   requests=[];
   time=0;
   constructor(){worker=this;}
-  postMessage(data){this.requests.push(structuredClone(data));}
+  terminate(){}
+  postMessage(data,ports){
+    if(data.oceanWorkerTelemetry){ports[0].close();return;}
+    this.requests.push(structuredClone(data));
+  }
   reply(){
     const request=this.requests.shift();
     this.time+=(request.steps??0)*.01;

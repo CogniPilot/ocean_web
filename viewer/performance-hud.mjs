@@ -1,10 +1,12 @@
+import {clearWorkerSamples,watchWorkers,workerSnapshot} from './worker-profile.mjs';
 const windowMs=12000;
 const axisWidth=42;
 const refreshMs=500;
 const networkSampleMs=250;
 const tracks=[
   {id:'cadence',series:[['gapMs','#88e0cc'],['deadlineLateMs','#f4bd75'],['callbackDelayMs','#b8a8fe'],['afterDrawMs','#89baff']]},
-  {id:'physics',series:[['roundTripFrameMs','#f4bd75'],['workerFrameMs','#88e0cc'],['replyFrameMs','#b8a8fe'],['solveFrameMs','#89baff']]},
+  {id:'physics',series:[['roundTripFrameMs','#f4bd75'],['workerFrameMs','#88e0cc'],['replyFrameMs','#b8a8fe'],['solveFrameMs','#89baff'],
+    ['duckWorkerFrameMs','#f394b6'],['duckRoundTripFrameMs','#b9d779']]},
   {id:'npc',series:[['workerFrameMs','#88e0cc'],['vesselRoundTripFrameMs','#f4bd75'],['sceneMs','#89baff'],
     ['wildlifeWorkerFrameMs','#b8a8fe'],['wildlifeDrawMs','#8aadb4']]},
   {id:'graphics',series:[['durationMs','#88e0cc'],['gpuMs','#b8a8fe'],['audioMs','#f4bd75']]},
@@ -16,6 +18,10 @@ const interpolationGapMs=1500;
 const frameCategories={
   'simulation and inputs':'physics','audio updates':'audio','foam and caustics':'waves','water captures':'waves','HUD':'hud',
 };
+
+function perFrame(duration,span,target){
+  if(Number.isFinite(duration)&&Number.isFinite(span)&&span>0)return duration/span*target;
+}
 
 function frameShares(draw,interval){
   const shares={physics:0,npc:0,graphics:0,audio:0,waves:0,network:0,hud:0,between:0};
@@ -74,6 +80,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   const inspectPhysics=physicsFigure.querySelector('[data-inspect-physics]');
   panel.querySelector('[data-frame-budget]').textContent=ms(targetMs);
   panel.querySelector('[data-primary-fmu]').textContent=primaryFmu?primaryFmu+' FMI':'FMI solve';
+  panel.querySelector('[data-physics-source]').textContent=mode==='World worker'?'World worker':'Physics service';
+  panel.querySelector('[data-physics-trip]').textContent=mode==='World worker'?'World round trip':'Physics elapsed';
   const waveFmuLabel=panel.querySelector('[data-wave-fmu]');
   const status=panel.querySelector('output');
   const select=panel.querySelector('select');
@@ -171,7 +179,9 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     // A single stall must stay visible without flattening the rest of the trace.
     const maxima=samples.map(sample=>{
       let maximum=0;
-      for(const [key] of track.series)maximum=Math.max(maximum,sample[key]??0);
+      for(const [key] of track.series){
+        if(Number.isFinite(sample[key]))maximum=Math.max(maximum,sample[key]);
+      }
       return maximum;
     }).sort((a,b)=>a-b);
     const typicalMax=maxima[Math.ceil(maxima.length*.95)-1]??0;
@@ -224,6 +234,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       const sample=nearest(samples,at,key);
       const value=sample&&Math.abs(at-sample.endMs)<=interpolationGapMs?sample[key]:undefined;
       const label=legends.get(track.id).get(key),valueText=ms(value);
+      if(key==='duckWorkerFrameMs'||key==='duckRoundTripFrameMs')label.parentElement.hidden=!sample;
       if(label.textContent!==valueText)label.textContent=valueText;
       if(Number.isFinite(value))ctx.fillRect(x(sample.endMs)-1.5,y(value)-1.5,3,3);
     }
@@ -250,6 +261,44 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   function nearest(samples,time,key){
     return samples.reduce((best,sample)=>(!key||Number.isFinite(sample[key]))&&
       (!best||Math.abs(sample.endMs-time)<Math.abs(best.endMs-time))?sample:best,undefined);
+  }
+
+  const workerPanel=panel.querySelector('[data-worker-rows]');
+  let stopWatching=panel.hidden?undefined:watchWorkers();
+  const phaseColors=['#88e0cc','#89baff','#f4bd75','#b8a8fe','#f394b6','#b9d779','#9bc6ce'];
+  function drawWorkers(rows){
+    const fragment=document.createDocumentFragment();
+    const add=(parent,tag,text)=>{
+      const el=document.createElement(tag);
+      if(text!==undefined)el.textContent=text;
+      parent.append(el);return el;
+    };
+    for(const {name,job,running,at,late,measured,last} of rows){
+      const block=add(fragment,'section');block.className='frame-budget';
+      const header=add(block,'header');
+      add(header,'strong',name);
+      if(!job){add(header,'span','Waiting for work');continue;}
+      const elapsed=(running?at:job.end)-job.start;
+      add(header,'span',ms(elapsed)+(job.budgetMs?' / '+ms(job.budgetMs):' · on demand'));
+      const state=running?'Running':'Last task';
+      add(block,'small',state+' · '+job.operation+(measured?' · '+late+'/'+measured+' over budget in 2 s':''));
+      const completed=running?last:job;
+      if(!completed)continue;
+      if(running)add(block,'small','Last completed · '+completed.operation+' · '+ms(completed.end-completed.start));
+      const phases=completed.phases.slice(),total=completed.end-completed.start;
+      const remaining=total-phases.reduce((sum,[,value])=>sum+value,0);
+      if(remaining>0)phases.push([phases.length?'Other work':completed.operation,remaining]);
+      const bar=add(block,'div');bar.className='frame-segments';bar.setAttribute('aria-hidden','true');
+      const legend=add(block,'div');legend.className='frame-legend';
+      for(const [index,[phase,value]] of phases.entries()){
+        const color=phaseColors[index%phaseColors.length];
+        const segment=add(bar,'span');
+        segment.style.setProperty('--share',(total>0?100*value/total:0)+'%');
+        segment.style.setProperty('--segment',color);
+        add(legend,'span',phase+' '+ms(value)).style.setProperty('--segment',color);
+      }
+    }
+    workerPanel.replaceChildren(fragment);
   }
 
   function drawFrameShares(chosen,cadence,graphics){
@@ -314,8 +363,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       const {profile,time,simulatedMs,kind,contacts}=physics;
       const physicsLines=[kind+' '+ms(physics.serviceMs)+' · '+simulatedMs+' ms simulated · t='+time.toFixed(3)+' s',
         '  Round trip '+ms(physics.wallMs)+' · realtime budget '+ms(simulatedMs),
-        '  Per '+ms(targetMs)+' simulated · worker '+ms(physics.workerFrameMs)+
-          ' · round trip '+ms(physics.roundTripFrameMs)];
+        '  Per '+ms(targetMs)+' simulated · worker '+ms(physics.workerFrameMs??physics.duckWorkerFrameMs)+
+          ' · round trip '+ms(physics.roundTripFrameMs??physics.duckRoundTripFrameMs)];
       if(profile){
         if(Number.isFinite(profile.requestMs)){
           physicsLines.push('  Request / worker queue  '+ms(profile.requestMs),
@@ -328,7 +377,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
           if(primaryFmu)physicsLines.push('  '+primaryFmu+' runs its coupled model equations in each call.');
         }else if(Number.isFinite(profile.maxStepTime))physicsLines.push('  Slowest '+(profile.maxStepModel?profile.maxStepModel+' ':'')+
           'FMI call '+ms(profile.maxStepMs)+' for '+profile.maxStepSimMs+' ms at t='+profile.maxStepTime.toFixed(3)+' s');
-      }else physicsLines.push('  Individual FMI call timings are collected while the timeline is open.');
+      }else if(kind!=='MicroDuck physics batch')physicsLines.push('  Individual FMI call timings are collected while the timeline is open.');
       if(contacts?.length)physicsLines.push(...contacts.filter(([,value])=>Number.isFinite(value))
         .map(([name,value,unit='N'])=>'  '+name+'  '+value.toFixed(1)+' '+unit));
       if(chosen.type==='physics-batch')lines.splice(1,0,...physicsLines);
@@ -377,7 +426,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   }
 
   function freezeAt(time){
-    frozen={time,series:Object.fromEntries([...charts.keys(),'maneuvers'].map(id=>[id,visibleSamples(id,time)])),
+    frozen={time,workers:workerSnapshot(performance.timeOrigin+time),series:Object.fromEntries([...charts.keys(),'maneuvers'].map(id=>[id,visibleSamples(id,time)])),
       details:Object.fromEntries(Object.entries(history).map(([id,samples])=>[id,samples.slice()])),
       peaks:{...peaks},state:state(),expired:totalExpiredSteps()};
     freeze.textContent='Resume';
@@ -435,6 +484,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       (online&&expired?' · '+expired+' expired solver steps':'')+
       (!frozen&&pending!==undefined?' · batch pending '+ms(performance.now()-pending):'');
     if(status.value!==summary)status.value=summary;
+    drawWorkers(frozen?.workers??workerSnapshot());
     drawFrameShares(chosen,recent.cadence,recent.graphics);
     if(details.open){
       const description=describe(chosen);
@@ -482,6 +532,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
 
   function setOpen(open,trigger){
     panel.hidden=!open;
+    stopWatching?.();stopWatching=open?watchWorkers():undefined;
     for(const button of buttons)button.setAttribute('aria-expanded',String(open));
     if(open){
       frozen=selected=undefined;
@@ -502,7 +553,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     opener=button;setOpen(panel.hidden,button);
   },{signal});
   signal.addEventListener('abort',()=>{
-    cancelUpdate();resizeObserver.disconnect();
+    stopWatching?.();cancelUpdate();resizeObserver.disconnect();
     panel.hidden=true;
     for(const button of buttons)button.setAttribute('aria-expanded','false');
   },{once:true});
@@ -536,6 +587,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     selected=nearest(samples,now-(1-position)*windowMs);
     if(!frozen){
       freezeAt(now);
+      frozen.workers=workerSnapshot(performance.timeOrigin+selected.endMs);
       frozen.series[id]=samples;
     }
     const inline=id==='physics'||id==='waves';
@@ -559,6 +611,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   panel.querySelector('[data-clear]').addEventListener('click',reset,{signal});
 
   function reset(){
+    clearWorkerSamples();
     for(const samples of Object.values(history))samples.length=0;
     panelPaint.length=0;
     expiredSteps.clear();
@@ -594,30 +647,32 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     },
     physics(sample){
       const simulatedMs=sample.steps*10;
-      const scale=targetMs/simulatedMs;
+      const duck=sample.kind==='MicroDuck physics batch';
       const waveFmu=sample.profile?.waveFmu;
       if(waveFmu){
         const span=waveFmu.simulatedMs??simulatedMs;
         if(waveFmuLabel.textContent!==waveFmu.modelName+' FMI')waveFmuLabel.textContent=waveFmu.modelName+' FMI';
         remember('waves',{...waveFmu,simulatedMs:span,type:'waves-worker',endMs:sample.endMs,
-          workerFrameMs:waveFmu.wallMs*targetMs/span});
+          workerFrameMs:perFrame(waveFmu.wallMs,span,targetMs)});
       }
       if(sample.kind==='Wave worker batch'){
         return;
       }
-      const batch={...sample,simulatedMs,roundTripFrameMs:sample.wallMs*scale,
-        workerFrameMs:sample.serviceMs*scale,replyFrameMs:sample.profile?.responseMs*scale,
-        solveFrameMs:sample.profile?.solveMs*scale};
+      const batch={...sample,simulatedMs,
+        [duck?'duckRoundTripFrameMs':'roundTripFrameMs']:perFrame(sample.wallMs,simulatedMs,targetMs),
+        [duck?'duckWorkerFrameMs':'workerFrameMs']:perFrame(sample.serviceMs,simulatedMs,targetMs),
+        replyFrameMs:perFrame(sample.profile?.responseMs,simulatedMs,targetMs),
+        solveFrameMs:perFrame(sample.profile?.solveMs,simulatedMs,targetMs)};
       remember('physics',batch,'serviceMs');
       rememberPeak('round-trip',batch,'wallMs');
       rememberPeak('solve',batch,'slowestCallMs');
     },
     npc(sample){
       if(sample.type==='npc-batch'){
-        const scale=targetMs/sample.simulatedMs;
-        remember('npc',{...sample,workerFrameMs:sample.workerMs*scale,vesselRoundTripFrameMs:sample.wallMs*scale});
+        remember('npc',{...sample,workerFrameMs:perFrame(sample.workerMs,sample.simulatedMs,targetMs),
+          vesselRoundTripFrameMs:perFrame(sample.wallMs,sample.simulatedMs,targetMs)});
       }else if(sample.type==='wildlife-batch'){
-        remember('npc',{...sample,wildlifeWorkerFrameMs:sample.wildlifeWorkerMs*targetMs/sample.simulatedMs});
+        remember('npc',{...sample,wildlifeWorkerFrameMs:perFrame(sample.wildlifeWorkerMs,sample.simulatedMs,targetMs)});
       }else remember('npc',sample);
       const costMs=Math.max(sample.wallMs??0,sample.buildMs??0,sample.sceneMs??0,sample.wildlifeDrawMs??0);
       rememberPeak('npc',{...sample,costMs},'costMs');

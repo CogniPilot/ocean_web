@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {loadVehicleCurrent,stationSampler} from './harbor-current.mjs';
 import {loadInstance} from './fmi3/instance.mjs?api=2';
 
@@ -64,6 +65,7 @@ function acquire(plant,nav,acquireSurvey,showSonar){
   ping=showSonar?values.at(-1):undefined;
 }
 self.onmessage=async({data})=>{
+  const job=beginWorkerJob('Advance submarine',data.steps*10);
   try{
     const [plant,nav,updateScanContact,pitchLimit]=await (ready??=initialize(data.spawn));
     if(data.peerLiftStates&&plant.has('peerLiftStates'))plant.set('peerLiftStates',data.peerLiftStates);
@@ -86,12 +88,15 @@ self.onmessage=async({data})=>{
     plant.set('windSpeed',data.wind);plant.set('windDirection',data.bearing);
     nav.set('idleCamera',Number(!data.acquireSurvey));nav.set('useSonar',Number(data.acquireSurvey||data.showSonar));
     const previousEstimate=estimate;
+    job?.phase('Set controls');
     for(let i=0;i<data.steps;i++){
       if(tick%20===0&&(!data.breached||!estimate))acquire(plant,nav,data.acquireSurvey,data.showSonar);
       updateCurrent?.();
       if(updateScanContact)updateScanContact(pendingContactPose);
       pendingContactPose=undefined;
+      job?.phase('Sensors, current and contacts');
       plant.advance(.01);tick++;
+      job?.phase('FMI solve');
     }
     const [survey,position,q,velocity,rpm,cavitation,flow,...currentEnvironment]=plant.getMany(
       ['surveyTelemetry','position','orientation','velocity','propellerRPM','cavitation','current','ocean.tide','ocean.wind','ocean.bearing','ocean.tidalEast']);
@@ -106,5 +111,5 @@ self.onmessage=async({data})=>{
       ...(data.showSonar && sentPing!==ping?{image,features,ping}:{})},mapRows?[mapRows.buffer]:[]);
     sentPing=data.showSonar?ping:undefined;
     mapRows=undefined;
-  }catch(error){self.postMessage({error:error.message});}
+  }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 // Simulation transport is shared by training environments. CPU and device
 // lanes expose the same FMI value names to the policy and observation code.
 import {prepareInstance} from './fmi3/instance.mjs';
@@ -63,7 +64,7 @@ export function defaultTrainingCpuWorkers(){
 }
 
 function openPhysicsWorker(setup){
-  const worker=new Worker(new URL('./training-physics-worker.mjs',import.meta.url),{type:'module'});
+  const worker=createProfiledWorker(new URL('./training-physics-worker.mjs',import.meta.url),"Training physics");
   let pending,failure;
   function close(error=Error('Physics worker closed')){
     failure=error;

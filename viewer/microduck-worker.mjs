@@ -1,4 +1,5 @@
-import {microduckWalkingBatch,openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
+import {beginWorkerJob} from './worker-profile.mjs';
+import {microduckDt,microduckWalkingBatch,openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
@@ -47,15 +48,20 @@ async function handle(data){
         return;
       }
       for(let i=0;i<steps;i++){
-        const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose):null;
-        const nearby=inputs?.nearby??data.obstacles;
-        if(nearby){obstacles=nearby;session.setObstacles(obstacles);}
-        const frame=await session.advance(data.twist,inputs?.pads??data.heights,data.motion);
-        const more=i+1<steps&&canContinueWalk(frame);
-        frame.serviceMs=performance.now()-start;frame.motion=data.motion;
-        frame.batchMore=more;frame.batchIndex=i;
-        publish(frame);
-        if(!more)break;
+        const job=beginWorkerJob(data.motion??'walk',microduckDt*1000);
+        try{
+          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose):null;
+          const nearby=inputs?.nearby??data.obstacles;
+          if(nearby){obstacles=nearby;session.setObstacles(obstacles);}
+          job?.phase('Terrain and obstacle inputs');
+          const frame=await session.advance(data.twist,inputs?.pads??data.heights,data.motion,job);
+          job?.phase('Pose readback');
+          const more=i+1<steps&&canContinueWalk(frame);
+          frame.serviceMs=performance.now()-start;frame.motion=data.motion;
+          frame.batchMore=more;frame.batchIndex=i;
+          publish(frame);
+          if(!more)break;
+        }finally{job?.finish();}
       }
     }else{
       if(data.obstacles){obstacles=data.obstacles;session.setObstacles(obstacles);}

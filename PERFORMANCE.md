@@ -19,6 +19,24 @@ optimized V8 compilation. The benchmark measures headless physics and
 readback. Browser rendering, policy inference and phone performance have
 their own measurements.
 
+## MicroDuck walking on the island
+
+Open **Instruments → Performance timeline** to see the main thread and each active
+worker instance. The MicroDuck worker has a 20 ms budget for each policy tick.
+Its last completed job shows the time spent preparing terrain and controls,
+running the walking policy, stepping the FMI plant, and reading the resulting
+pose. The bar for the main thread measures input handling and drawing while
+workers run concurrently. On-demand worker jobs have no periodic deadline.
+
+To reproduce the island plant measurement on Linux, run
+`cargo xtask profile-physics build/pages microduck-island build/duck-profile 600 --require-direct`
+on a packaged site. On a desktop run with 200 warmup ticks, the shipped plant
+averaged 28.36 ms per 20 ms advance (p95 34.02 ms), plus 0.85 ms to read the
+outputs. This gave 0.685× real time before rendering or running the walking
+policy. Memory-copy routines accounted for about 14% of sampled CPU cycles.
+A separate live Chromium sample spent 47.4 ms in the FMI advance and 0.6 ms
+on ONNX inference. These timings depend on the machine and workload.
+
 ## Desktop simulation headroom
 
 In an offline vehicle, open **Settings** and choose **Test simulation headroom (15 s)**. The test advances the vehicle as quickly as possible and includes wildlife throughput when the session has wildlife. With wildlife active, the result uses the slower clock. The regular frame-rate test keeps normal pacing. Changing quality, pausing or hiding the tab interrupts the measurement.
@@ -302,7 +320,7 @@ Four cache-disabled Chromium runs used a 393 × 852 touch viewport, Low quality,
 
 ## Sailing-only Modelica world
 
-On a multiplayer room link, a Hobie skipper loads a component built from the same race equations as the three-vehicle world. This removes the submarine plant, estimator, drone and their local ocean probes from the physics step. The race committee, marks, boat contact inputs, gusts, shared sea clock and 64 × 64 hull wake solver remain in the component. Build with `scripts/build-ocean-world.sh OceanSailing`. Compare packaged components with `node scripts/check-sailing-world.mjs build/pages/world build/pages/sailing`.
+On a multiplayer room link, a Hobie skipper loads a component built from the same race equations as the three-vehicle world. This removes the submarine plant, estimator, drone and their local ocean probes from the physics step. The race committee, marks, boat contact inputs, gusts, shared sea clock and 64 × 64 hull wake solver remain in the component. Build with `cargo xtask build-world OceanSailing`. Compare packaged components with `node scripts/check-sailing-world.mjs build/pages/world build/pages/sailing`.
 
 A six-second A/B run switched wakes from off to on, applied helm and sheet commands, and injected contact with another hull. The 11,760 compared outputs included sail forces, poses, race data and wave heights. The largest difference divided by one plus the absolute reference magnitude was 3.4 × 10⁻¹¹ or less. Peak measured peer contact exceeded 4.5 kN and peak axial wave load exceeded 38 N. Excluding the first second, the full world averaged 14.14 ms per 10 ms tick and the sailing component averaged 8.34 ms in this mixed-wake workload.
 
@@ -576,7 +594,7 @@ pipeline](https://mujoco.readthedocs.io/en/stable/computation/index.html#collisi
 
 The Piccard thruster guards use `MultiBodyLie.Collision.sphereBox` against
 oriented wreck boxes. To compare that routine with MuJoCo, run
-`tools/collision-benchmark/run.sh /path/to/mujoco-4.0.1` after setting up
+`node tools/collision-benchmark/run.mjs sphere /path/to/mujoco-4.0.1` after setting up
 the project compiler. Supply the extracted [MuJoCo 4.0.1 SDK](https://github.com/google-deepmind/mujoco/releases/tag/4.0.1).
 The fixture calls one Modelica function. The harness calls its Rumoca-generated
 native C entry point and MuJoCo's native sphere–box collider on the same
@@ -1508,7 +1526,7 @@ browser A/B runs varied with host load (1.50×/2.36× control and
 The 10× target remains open. The next largest copy sites are the wake step
 (2.62 GB) and mainsail fabric (2.54 GB per 200 steps).
 
-The patch applies on top of the pinned Rumoca fixes in `build.sh`. The
+The patch applies on top of the pinned Rumoca fixes in `cargo xtask build-fmi`. The
 pinned IR suite passed 1,359 tests. Native FMI 2 and FMI 3 replays also
 matched through changing inputs, periodic samples, and a state crossing.
 
@@ -1711,7 +1729,7 @@ These checks exercise acceleration and heading acquisition over a few seconds. T
 
 ### Collision timing scope
 
-`tools/collision-benchmark/run.sh` compared the generated Rumoca narrow-phase function with MuJoCo 4.0.1 on 8,192 identical sphere–oriented-box poses. Median batch means were **46.0 ns/query for Rumoca** and **22.8 ns/query for MuJoCo**. The respective p95 batch means were 55.5 and 27.1 ns. Both produced the same signed gap on this corpus. These timings exclude mesh traversal, broad phase, contact solving and rendering. They do not measure a cabin cruiser grounding on the island.
+`node tools/collision-benchmark/run.mjs sphere` compared the generated Rumoca narrow-phase function with MuJoCo 4.0.1 on 8,192 identical sphere–oriented-box poses. Median batch means were **46.0 ns/query for Rumoca** and **22.8 ns/query for MuJoCo**. The respective p95 batch means were 55.5 and 27.1 ns. Both produced the same signed gap on this corpus. These timings exclude mesh traversal, broad phase, contact solving and rendering. They do not measure a cabin cruiser grounding on the island.
 
 ### Cabin cruiser at the island
 

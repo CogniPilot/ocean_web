@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 import {createMusicRadio} from './music-radio.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
@@ -273,7 +274,7 @@ async function start() {
     map.image.data.fill(0);uniforms.heightScale.value.set(0,0);map.needsUpdate=true;keys.clear();
     $('save').disabled=true;$('readout').textContent='Loading vessel and wave solver…';
     for(const id of ['shaft','helm','design','center'])$(id).disabled=$('mode').value==='tow';
-    labels();worker=new Worker(new URL('./onrt-worker.mjs',import.meta.url),{type:'module'});
+    labels();worker=createProfiledWorker(new URL('./onrt-worker.mjs',import.meta.url),"Wave basin");
     worker.onerror=e=>fail(e.message);
     worker.onmessage=({data})=>{
       if(data.error){fail(data.error);return;}

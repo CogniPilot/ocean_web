@@ -99,7 +99,7 @@ export async function preloadMicroduck(rollers){
 export async function openMicroduck(terrain=false,rollers=false){
   const {open,motionPolicy,collisions,obstacleInputs,tensor}=await runtimeFor(terrain,rollers);
   const model=await open();
-  let bind,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
+  let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
   let obstacleBinding,obstacleValues;
   const inputs=new Float64Array(controlNames.length);
   const directInputs=new Float64Array(17);
@@ -107,6 +107,7 @@ export async function openMicroduck(terrain=false,rollers=false){
   function bindValues(){
     bind=model.bind_inputs(encode(controlNames));
     observe=model.bind_outputs(encode(indexed('policyObservation',61)));
+    actionBinding=model.bind_inputs(encode(indexed('policyAction',14)));
     commands=model.bind_outputs(encode([...indexed('filteredCommand',3),...indexed('positionCommand',15)]));
     poses=model.bind_outputs(encode([...bodyNames,'fallen',...(terrain?[...probeNames,...contactForces]:[]),
       ...collisions.flatMap(([,names])=>names)]));
@@ -150,7 +151,7 @@ export async function openMicroduck(terrain=false,rollers=false){
     model.advance_to(clockStart+(stepIndex+1)*microduckDt);
     stepIndex++;
   }
-  async function moveDirect(motion,twist){
+  async function moveDirect(motion,twist,job){
     if(motion==='hold'){
       if(priorMotion!=='hold')directInputs.set(model.read_bound(holdPosition));
     }else{
@@ -160,14 +161,18 @@ export async function openMicroduck(terrain=false,rollers=false){
       const observation=model.read_bound(observe);
       observation.set(motion==='roller'?[Math.max(-.5,Math.min(.6,twist[0])),0,Math.max(-.3,Math.min(.3,twist[2]))]:twist,
         policyCommandOffset);
+      job?.phase('Control inputs and observation');
       const actions=await infer(motion,observation);
+      job?.phase('ONNX inference');
       // Pollen's simulator uses unit-scale radians relative to the standing pose.
       // The FMU still computes the servo drive, joint stops and contact response.
       for(let joint=0;joint<policyJoint.length;joint++)directInputs[policyJoint[joint]]=homes[joint]+actions[joint];
       inputs.set(actions,3);
     }
     model.write_bound(direct,directInputs);
+    job?.phase('Command mapping');
     step();
+    job?.phase('FMI solve');
     inputs.set(directInputs.subarray(0,15),21);
     inputs[20]=1;
   }
@@ -175,11 +180,11 @@ export async function openMicroduck(terrain=false,rollers=false){
   return {frame,reset(){model.reset();bindValues();return frame();},setObstacles(values){
     obstacleValues=values;
     if(obstacleBinding!==undefined)model.write_bound(obstacleBinding,values);
-  },async advance(twist,heights,motion='walk'){
+  },async advance(twist,heights,motion='walk',job){
     if(ground!==undefined)model.write_bound(ground,heights);
     if(rollers&&motion==='walk')motion='roller';
     if(terrain&&motion!=='walk'){
-      await moveDirect(motion,twist);
+      await moveDirect(motion,twist,job);
       priorMotion=motion;
       return frame();
     }
@@ -189,11 +194,16 @@ export async function openMicroduck(terrain=false,rollers=false){
     inputs[inputs.length-2]=1;
     inputs.set(twist,0);
     model.write_bound(bind,inputs);
-    const actions=await infer('walk',model.read_bound(observe));
+    const observation=model.read_bound(observe);
+    job?.phase('Control inputs and observation');
+    const actions=await infer('walk',observation);
+    job?.phase('ONNX inference');
     inputs.set(actions,36);
-    model.write_bound(bind,inputs);
+    model.write_bound(actionBinding,inputs.subarray(36,50));
     const mapped=model.read_bound(commands);
+    job?.phase('Command mapping');
     step();
+    job?.phase('FMI solve');
     inputs.set(actions,3);inputs.set(mapped.subarray(0,3),17);
     inputs[20]=1;inputs.set(mapped.subarray(3),21);
     return frame();

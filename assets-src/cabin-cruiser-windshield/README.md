@@ -11,4 +11,4 @@ The editable FreeCAD assembly and Blender scene depict the glazing of the origin
 
 The coordinates come from [the original viewer geometry](../../viewer/motorboat.mjs) and [the collision skin](../../viewer/board/Shore.mo). The glass design and hardware are original simulator details. The assembly uses forward +X, port +Y and up +Z. FreeCAD stores millimetres, Blender stores metres, and the existing vehicle-shell loader converts glTF Y-up into the vehicle frame.
 
-Run `./assets-src/cabin-cruiser-windshield/build.sh` from the repository with FreeCADCmd and Blender available. `FREECAD_CMD` and `BLENDER` can name alternate executables. The script rebuilds all three native and browser artifacts from `assembly.json`, using FreeCAD for solid geometry and Blender for triangulation cleanup, materials, and export. It was verified with FreeCAD 1.1.4 and Blender 5.1.1.
+The [pinned CAD build and export instructions](https://github.com/CogniPilot/ocean_web/tree/59b7035d3455ec6006d44530b943da3d7ae59112/assets-src/cabin-cruiser-windshield) regenerate the editable assemblies and the runtime GLB.

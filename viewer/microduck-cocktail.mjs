@@ -1,7 +1,8 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 const inputsPerSphere=7,sphereCount=52;
 
 export function loadCocktail(anchor,surfaceHeight){
-  const worker=new Worker(new URL('./microduck-cocktail-worker.mjs',import.meta.url),{type:'module'});
+  const worker=createProfiledWorker(new URL('./microduck-cocktail-worker.mjs',import.meta.url),"Cocktail contact");
   const spheres=new Float64Array(sphereCount*inputsPerSphere);
   const priorSpheres=spheres.slice(),floor=new Float64Array(6);
   let frame,shapes,lastTime,priorCollision,collisionTime,pending=true,failed=false;

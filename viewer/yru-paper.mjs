@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {flowLayers} from './yru-flow-layers.mjs';
 import {paperPanels,tunnelPoint} from './yru-paper-geometry.mjs';
 import {plotPaperPressure} from './yru-paper-chart.mjs';
@@ -101,7 +102,7 @@ export function createPaperView(T,el,rig,facility,draw,wireSettings){
     }
     choice.replaceChildren(...Object.keys(observations).map(key=>new Option(key,key)));
     const key=new URLSearchParams(location.search).get('trim');choice.value=Object.hasOwn(observations,key)?key:'G3M2';
-    worker=new Worker(new URL('./yru-paper-worker.mjs',import.meta.url),{type:'module'});
+    worker=createProfiledWorker(new URL('./yru-paper-worker.mjs',import.meta.url),"Sail pressure");
     worker.onmessage=result;worker.onerror=event=>{el('paper-status').textContent='Steady solve failed · '+event.message;};
     choice.disabled=false;choice.onchange=()=>select(true);
     sections();

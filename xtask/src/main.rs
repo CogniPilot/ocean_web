@@ -4,6 +4,7 @@ mod cuda;
 mod diver;
 mod harbor;
 mod iihr;
+mod model_build;
 mod onrt_cad;
 mod onrt_vtk;
 mod openfoam;
@@ -11,6 +12,7 @@ mod package;
 mod profile;
 mod propeller;
 mod repository;
+mod sources;
 mod upscaler;
 mod wreck_surface;
 
@@ -36,6 +38,16 @@ fn run_task() -> io::Result<()> {
     let words: Vec<_> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["check-no-scripts"] => repository::check_no_scripts(),
+        ["build-fmi"] => model_build::fmi(),
+        ["build-world", world] => model_build::world(world),
+        ["build-microduck", variant] => model_build::microduck(variant),
+        ["prepare-sail"] => {
+            sources::libraries()?;
+            sources::sail()
+        }
+        ["assemble-microduck", site, out, variant] if matches!(*variant, "island" | "rollers") => {
+            model_build::duck_source(Path::new(site), Path::new(out), *variant == "rollers")
+        }
         [
             "clean-wreck-surface",
             source,
@@ -124,6 +136,11 @@ fn run_task() -> io::Result<()> {
         [] | ["help" | "--help" | "-h"] => {
             println!(
                 "cargo xtask check-no-scripts\n\
+                 cargo xtask build-fmi\n\
+                 cargo xtask build-world MODEL\n\
+                 cargo xtask build-microduck all|island|rollers\n\
+                 cargo xtask assemble-microduck SITE OUT island|rollers\n\
+                 cargo xtask prepare-sail\n\
                  cargo xtask clean-wreck-surface SURFACE.json OUT SPACING HALF_THICKNESS\n\
                  cargo xtask prepare-iihr-5512 DATA\n\
                  cargo xtask prepare-onrt-cad HULL.igs PROPELLER.igs OUT\n\

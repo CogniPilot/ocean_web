@@ -264,7 +264,7 @@ The waypoint controller is a baseline for later reinforcement-learning experimen
 ## Rebuild and verify
 
 ```sh
-./build.sh
+cargo xtask build-fmi
 node scripts/check-sensor-geometry.mjs
 node scripts/check.mjs
 node scripts/check-rdd2.mjs
@@ -272,7 +272,7 @@ node scripts/check-luff.mjs
 node scripts/check-wake-spectrum.mjs
 ```
 
-The source build uses the pinned Rumoca compiler, Modelica Standard Library and Modelica libraries from Rumoca. The [Modelica source inventory](MODEL-SOURCES.md) identifies the owner of each model. Set `RUMOCA` to test a different compiler. The development shell supplies Node.js and the WASI C compiler. Run `cargo xtask rebuild-browser` after `./build.sh` to link the generated C to WebAssembly and repackage the site.
+The source build uses the pinned Rumoca compiler, Modelica Standard Library and Modelica libraries from Rumoca. The [Modelica source inventory](MODEL-SOURCES.md) identifies the owner of each model. Set `RUMOCA` to test a different compiler. The development shell supplies Node.js and the WASI C compiler. Run `cargo xtask rebuild-browser` after `cargo xtask build-fmi` to link the generated C to WebAssembly and repackage the site.
 
 The editable geometry and export commands for the [Boston Whaler 190](assets-src/boston-whaler-190/README.md), [Sundancer 320 cockpit](assets-src/sea-ray-sundancer-320-cockpit/README.md), [cruiser windshield](assets-src/cabin-cruiser-windshield/README.md), and [Piccard](assets-src/piccard/README.md) live alongside their CAD and Blender files. The site loads their exported GLBs. The Modelica builds regenerate the whale and shark collision meshes with `node tools/build-swimmer-hulls.mjs --modelica-only`.
 
@@ -341,7 +341,7 @@ centimeters. Use Medium or High to enable wake radiation.
 
 ### Vehicle assets and underwater lighting
 
-Run `blender -b -P tools/build-vehicle-assets.py` to regenerate the three original textured vehicle shells. The embedded glTF materials carry base color, roughness and metallic response. Dynamic sails, sheets, rudders, thrusters and lights attach to the simulated vehicle frames. Piccard’s working reconstruction measures approximately 0.655 m long, 0.426 m wide and 0.243 m tall. Its 106 mm thruster shrouds are an estimate based on build-log photos and 100 mm-class commercial thrusters. A 100 × 68 mm steel pickup plate bridges the pressure-barrel collars. Paired survey lamps flank the housing. Prototype dimensions, part numbers and mass properties remain unverified. Modelica assumes 18.4 L of total sealed displacement, including internal buoyancy. At 1,025 kg/m³ the 18 kg dry vehicle reaches neutral buoyancy with 0.839 L of water shared between its two 0.8 L trim tanks. Its glTF frame carries the six body-frame mounts and shaft axes from the Modelica plant. The RDD2 uses the upstream drone asset.
+The [archived vehicle art tools](https://github.com/CogniPilot/ocean_web/tree/59b7035d3455ec6006d44530b943da3d7ae59112/tools) reproduce the original textured shells. The [wildlife texture recipes](https://github.com/CogniPilot/ocean_web/tree/59b7035d3455ec6006d44530b943da3d7ae59112/scripts) record how each source image was fitted and baked. The native CAD documents, Blender scenes, exported meshes, credits and licenses are in this checkout. The embedded glTF materials carry base color, roughness and metallic response. Dynamic sails, sheets, rudders, thrusters and lights attach to the simulated vehicle frames. Piccard’s working reconstruction measures approximately 0.655 m long, 0.426 m wide and 0.243 m tall. Its 106 mm thruster shrouds are an estimate based on build-log photos and 100 mm-class commercial thrusters. A 100 × 68 mm steel pickup plate bridges the pressure-barrel collars. Paired survey lamps flank the housing. Prototype dimensions, part numbers and mass properties remain unverified. Modelica assumes 18.4 L of total sealed displacement, including internal buoyancy. At 1,025 kg/m³ the 18 kg dry vehicle reaches neutral buoyancy with 0.839 L of water shared between its two 0.8 L trim tanks. Its glTF frame carries the six body-frame mounts and shaft axes from the Modelica plant. The RDD2 uses the upstream drone asset.
 
 Medium and High use a pre-baked sunlight caustic texture, with a cached directional depth map for wreck shadows. Fast and Low skip caustics. Receiver depths use projection along the mean refracted ray. Regenerate the texture with `node scripts/bake-caustics.mjs`. The moving Piccard lamp still uses a live lighting pass.
 

@@ -1,3 +1,4 @@
+import {beginWorkerJob} from '../worker-profile.mjs';
 // Each worker owns one world and its FMI clock. Controls and observations use
 // modelDescription variable names (including one-based Modelica array indices).
 import {openFmuSession} from './fmu-session.js';
@@ -27,7 +28,7 @@ function expand(names,variables){
   }
   return {layout,elements};
 }
-async function handle(request){
+async function handle(request,job){
   const started=performance.now();
   const profile=request.type==='advance'&&request.profile?{
     startedAt:performance.timeOrigin+started,calls:0,maxStepMs:0,fmiCalls:[],
@@ -195,8 +196,10 @@ async function handle(request){
       const coalesce=twoTickSailing && request.surveyView?.wakeSurface===false &&
         request.steps-i>=4 && (stepCount+i)%10<=6;
       const ticks=updateScanContact?1:coalesce?4:stepTicks;
+      job?.phase('Controls and contact updates');
       const start=profile?performance.now():0;
       session.step(.01*ticks);
+      job?.phase('FMI solve');
       if(profile){
         const elapsed=performance.now()-start;
         profile.calls++;
@@ -277,6 +280,7 @@ async function handle(request){
       surveyMap.closures=closures;
     }
   }
+  job?.phase(request.type==='open'?'Initialize model':'Field and pose readback');
   const time=session.time();
   let finished=performance.now();
   if(profile){
@@ -300,7 +304,10 @@ async function handle(request){
 // Opening the guest is asynchronous. Process later control packets in order.
 let queue=Promise.resolve();
 self.onmessage=({data})=>{
-  queue=queue.then(()=>handle(data)).catch(error=>{
+  queue=queue.then(async()=>{
+    const job=beginWorkerJob(data.type,data.steps*10);
+    try{await handle(data,job);}finally{job?.finish();}
+  }).catch(error=>{
     self.postMessage({id:data.id,error:error.message});
     session?.free();self.close();
   });
