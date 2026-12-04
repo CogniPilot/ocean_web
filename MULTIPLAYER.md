@@ -39,11 +39,13 @@ As the room host, open **Settings → Spawn NPC → Repository models**. Paste a
 
 Choose **Survey probe → Spawn in view**. Its origin is eight metres down the camera's line of sight. The probe flies a circle under its own Modelica equations. All players see the motion. Use **Running models → Remove model** to remove a spawn. A host change removes the outgoing host's models.
 
-A version 1 catalog lists up to 64 named models. Each entry specifies a relative, self-contained `.mo` file, the class to instantiate, a six-element `pose` and up to 24 drawable parts. Pose entries are scalar variable names or numeric constants in the order **east, north, up, roll, pitch, yaw**. Positions are metre offsets from spawn, and angles are radians about forward, left and up with Z–Y–X rotation order. Each part declares `shape` (box, sphere or vertical cylinder), full XYZ dimensions in metres (`size`), a body-frame `offset` in metres and a six-digit hex `color`.
+A version 1 catalog lists up to 64 named models. Each entry specifies a relative `.mo` file, the class to instantiate, an optional `dependencies` array of additional relative `.mo` paths, a six-element `pose` and up to 24 drawable parts. Pose entries are scalar variable names or numeric constants in the order **east, north, up, roll, pitch, yaw**. Positions are metre offsets from spawn, and angles are radians about forward, left and up with Z–Y–X rotation order. Each part declares `shape` (box, sphere or vertical cylinder), full XYZ dimensions in metres (`size`), a body-frame `offset` in metres and a six-digit hex `color`.
+
+Only the selected class's declared sources are read. Include the package declarations and dependency files the class uses, up to 32 additional files, 1 MiB per file and 4 MiB total. GitHub sources all come from the same commit. Libraries can be vendored in the repository.
 
 The host can run three instances at once. Its browser loads the pinned Rumoca compiler on the first spawn (about 51 MiB of uncompressed WebAssembly, internet access required on a cold cache). Each model advances in a dedicated worker on the fleet clock. Public GitHub catalogs resolve to one commit for consistent source reads. Private checkout files stay on the host. Other players receive the model name, primitive shapes and poses.
 
-This interface supports autonomous models that supply their own dynamics. External Modelica libraries, player controls, contacts with built-in vehicles, and custom meshes are outside this version's contract.
+This interface supports autonomous models that supply their own dynamics. Player controls, contacts with built-in vehicles, and custom meshes are outside this version's contract.
 
 ## Run an optional home TURN relay
 

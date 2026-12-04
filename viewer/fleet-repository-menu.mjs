@@ -1,4 +1,4 @@
-import {checkoutCatalog,githubCatalog} from './fleet-repository-catalog.mjs';
+import {checkoutCatalog,githubCatalog,readModelSources} from './fleet-repository-catalog.mjs';
 
 export function bindRepositoryMenu(fleet,signal,spawnPosition){
   const el=id=>document.getElementById(id);
@@ -40,9 +40,9 @@ export function bindRepositoryMenu(fleet,signal,spawnPosition){
     const model=catalog.models[Number(models.value)];
     message.value='Loading Rumoca and compiling '+model.name+'…';
     try{
-      const source=await catalog.read(model.source,signal);
+      const sources=await readModelSources(catalog,model,signal);
       if(generation!==fleet.generation||signal.aborted)return;
-      const id=await fleet.spawn(model,source,spawnPosition(),e=>{if(!signal.aborted)message.value=e.message;});
+      const id=await fleet.spawn(model,sources,spawnPosition(),e=>{if(!signal.aborted)message.value=e.message;});
       if(!signal.aborted){update();instances.value=id;message.value=model.name+' is running.';}
     }catch(e){if(!signal.aborted)message.value=e.message;}
     finally{spawning=false;if(!signal.aborted)update();}

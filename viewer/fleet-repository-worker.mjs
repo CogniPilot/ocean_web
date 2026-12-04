@@ -19,8 +19,9 @@ let session,keys,names;
 self.onmessage=async({data})=>{
   try{
     if(data.model){
-      const {WasmSimulationSession}=await runtime();
-      session=WasmSimulationSession.withInteractiveConfiguration(data.source,data.model.className,'{}');
+      const rumoca=await runtime();
+      if(Object.keys(data.workspace).length)rumoca.sync_workspace_sources(JSON.stringify(data.workspace));
+      session=rumoca.WasmSimulationSession.withInteractiveConfiguration(data.source,data.model.className,'{}');
       keys=data.model.pose;
       names=JSON.stringify(keys.filter(key=>typeof key==='string'));
     }else session.advance_to(data.time);

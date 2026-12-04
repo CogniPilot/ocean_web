@@ -28,8 +28,13 @@ function parseCatalog(source){
       !Array.isArray(model.pose)||model.pose.length!==6||
       !model.pose.every(key=>validNumber(key,1e6)||typeof key==='string'&&key.length>0&&key.length<=160))
       throw Error('Invalid name, class, pose or visual for catalog entry '+String(model?.name??'').slice(0,80));
+    const source=modelPath(model.source),dependencies=model.dependencies??[];
+    if(!Array.isArray(dependencies)||dependencies.length>32)
+      throw Error('Each model can declare up to 32 Modelica dependencies.');
+    const paths=dependencies.map(modelPath);
+    if(new Set([source,...paths]).size!==paths.length+1)throw Error('A Modelica source path is repeated.');
     names.add(model.name);
-    return {name:model.name,className:model.className,source:modelPath(model.source),visual:model.visual.map(
+    return {name:model.name,className:model.className,source,dependencies:paths,visual:model.visual.map(
       ({shape,size,offset,color})=>({shape,size,offset,color})),pose:model.pose};
   });
 }
@@ -83,11 +88,26 @@ export async function checkoutCatalog(files){
   if(catalog.size>maxCatalog)throw Error('Model catalog is too large.');
   const root=catalog.webkitRelativePath.split('/')[0];
   const models=parseCatalog(await catalog.text());
-  const needed=new Set(models.map(model=>root+'/'+model.source));
+  const needed=new Set(models.flatMap(model=>[model.source,...model.dependencies]).map(path=>root+'/'+path));
   const sources=new Map(Array.from(files).filter(f=>needed.has(f.webkitRelativePath)).map(f=>[f.webkitRelativePath,f]));
   return {label:root,models,async read(path){
     const file=sources.get(root+'/'+modelPath(path));
     if(!file||file.size>maxSource)throw Error('Missing or oversized model source: '+path);
     return file.text();
   }};
+}
+
+export async function readModelSources(catalog,model,signal){
+  let bytes=0;
+  const workspace={};
+  async function read(path){
+    signal?.throwIfAborted();
+    const text=await catalog.read(path,signal);
+    bytes+=new TextEncoder().encode(text).length;
+    if(bytes>4*1024*1024)throw Error('Model and dependencies exceed 4 MiB.');
+    return text;
+  }
+  const source=await read(model.source);
+  for(const path of model.dependencies)workspace[path]=await read(path);
+  return {source,workspace};
 }

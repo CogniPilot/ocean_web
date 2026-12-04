@@ -69,9 +69,8 @@ export function fleetRepositoryModels(T,initialScene,npc,hasPeers,isMember){
     };
   }
   const canHost=()=>Boolean(roster&&npc.host);
-  async function spawn(model,source,position,onError){
+  async function spawn(model,sources,position,onError){
     if(!canHost()||rows.size>=limit)throw Error('The host can spawn up to '+limit+' repository models.');
-    if(typeof source!=='string'||source.length>1024*1024)throw Error('Model source exceeds 1 MiB.');
     if(npc.owner!==owner){clear();owner=npc.owner;}
     const worker=new Worker(new URL('./fleet-repository-worker.mjs',import.meta.url),{type:'module'});
     const id=crypto.randomUUID();
@@ -94,12 +93,13 @@ export function fleetRepositoryModels(T,initialScene,npc,hasPeers,isMember){
         if(data.error||!validPose(data.pose)||!Number.isFinite(data.time))return fail(Error(data.error||'Invalid model pose.'));
         clearTimeout(row.watchdog);
         const first=!row.group;
-        if(first)row.group=body(T,row,scene);
         const pose=data.pose.map((value,i)=>i<3?position[i]+value:value);
+        if(!validPose(pose))return fail(Error('Model moved outside the supported world coordinates.'));
+        if(first)row.group=body(T,row,scene);
         apply(row,pose);row.time=data.time;row.busy=false;
         if(first){row.cancel=undefined;sync();resolve();}
       };
-      worker.postMessage({source,model:{className:model.className,pose:model.pose}});
+      worker.postMessage({...sources,model:{className:model.className,pose:model.pose}});
     });
     return id;
   }

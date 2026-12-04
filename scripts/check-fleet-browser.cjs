@@ -30,7 +30,9 @@ async function verifyRepositoryModel(host,guest,packageDir){
     const room={makeAction(name,options){
       const inner=fleet.makeAction(name,options);
       return {send(data,target){
-        if(JSON.stringify(data).includes('SurveyProbe')||JSON.stringify(data).includes('.mo"'))throw Error('Model source leaked to peer');
+        if(name==='model-roster')for(const row of data){
+          if(Object.keys(row).sort().join(',')!=='id,name,pose,visual')throw Error('Unexpected model roster field');
+        }
         return inner.send(data,target);
       },set onMessage(handler){inner.onMessage=handler;}};
     }};

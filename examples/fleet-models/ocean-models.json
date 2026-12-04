@@ -4,6 +4,7 @@
     "name": "Survey probe",
     "className": "SurveyProbe",
     "source": "SurveyProbe.mo",
+    "dependencies": ["SurveyDynamics.mo"],
     "pose": ["east", "north", 0, 0, 0, "heading"],
     "visual": [
       {"shape":"sphere", "size":[1.2,0.42,0.42], "offset":[0,0,0], "color":"#f6ac31"},
