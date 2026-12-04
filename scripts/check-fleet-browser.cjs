@@ -53,7 +53,7 @@ async function verifyOfflineCopy(archiveUrl){
   }finally{await browser.close();}
 }
 
-async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOnly=false,replacement=false,tracker}){
+async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOnly=false,replacement=false,dropFirstReady=false,tracker}){
   const {fleetRelays}=await import('../viewer/fleet-directory.mjs');
   const replacementUrl='wss://community.example.invalid/ocean';
   const reachable=replacement?replacementUrl:new URL(fleetRelays.at(-1)).href;
@@ -111,7 +111,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       ...(browserType==='firefox'?{firefoxUserPrefs:{'media.peerconnection.ice.obfuscate_host_addresses':false,'media.volume_scale':'0.0'}}:{})});
     browsers.push(browser);
     const page=await browser.newPage(pageUrl&&isChromium?{permissions:['clipboard-read','clipboard-write']}:undefined);
-    await page.addInitScript(({host,reachable,relayOnly,replacement,tracker})=>{
+    await page.addInitScript(({host,reachable,relayOnly,replacement,dropFirstReady,tracker})=>{
       globalThis.BroadcastChannel=undefined;
       if(replacement||tracker)localStorage.setItem('ocean-web-network-v1',JSON.stringify(tracker?{
         signaling:'torrent',discoveryRelays:[],torrentTrackers:[tracker],stunServers:[]
@@ -126,6 +126,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       };
       const connections=globalThis.testConnections=[];
       const NativePeer=globalThis.RTCPeerConnection;
+      globalThis.droppedReady=false;
       function trackChannel(pc,channel){
         const trace={opened:false,closed:false,sent:0,received:0,inboundType:null};
         pc.channelTrace.push(trace);
@@ -133,7 +134,19 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
         channel.addEventListener('close',()=>{trace.closed=true;});
         channel.addEventListener('message',({data})=>{trace.received++;trace.inboundType=data?.constructor?.name;});
         const send=channel.send.bind(channel);
-        channel.send=(...args)=>{send(...args);trace.sent++;};
+        channel.send=data=>{
+          if(dropFirstReady&&!globalThis.droppedReady){
+            // A Trystero room frame carries a two-byte token length before the action name.
+            const bytes=new Uint8Array(data);
+            const action=3+(bytes[1]<<8)+bytes[2];
+            if(bytes[0]===1&&new TextDecoder().decode(bytes.subarray(action,action+9))==='@_hsready'){
+              globalThis.droppedReady=true;
+              return;
+            }
+          }
+          send(data);
+          trace.sent++;
+        };
         return channel;
       }
       globalThis.RTCPeerConnection=class extends NativePeer{
@@ -151,7 +164,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
           this.didSetRemoteDescription=true;
         }
       };
-    },{host,reachable,relayOnly,replacement:configured,tracker});
+    },{host,reachable,relayOnly,replacement:configured,dropFirstReady:dropFirstReady&&!secondOrigin,tracker});
     if(!pageUrl)await page.goto('http://'+(secondOrigin?host.replace('127.0.0.1','localhost'):host)+'/');
     return page;
   }
@@ -263,6 +276,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     await first.evaluate(()=>pose.send(Uint8Array.of(1,2,3)));
     await second.evaluate(()=>pose.send(Uint8Array.of(4,5,6)));
     await Promise.all([first,second].map(page=>page.waitForFunction(()=>received.length===1)));
+    if(dropFirstReady)assert.equal(await first.evaluate(()=>droppedReady),true,'A peer recovered after its first readiness frame was lost');
     assert.deepEqual(await first.evaluate(()=>received),[[4,5,6]]);
     assert.deepEqual(await second.evaluate(()=>received),[[1,2,3]]);
     const connectedMs=Math.round(await second.evaluate(()=>handshakeMs));
@@ -338,7 +352,7 @@ async function main(){
   const tracker=process.env.OCEAN_TEST_TORRENT_TRACKER;
   if(tracker){await verify(engine,{tracker});return;}
   await verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl:process.env.OCEAN_TEST_SECOND_PAGE_URL,replacement:Boolean(pageUrl)});
-  if(!turnUrl&&!turnProvider&&!pageUrl&&engine==='chromium')await verify(engine,{replacement:true});
+  if(!turnUrl&&!turnProvider&&!pageUrl&&engine==='chromium')await verify(engine,{replacement:true,dropFirstReady:true});
   if((turnUrl||turnProvider)&&!pageUrl)await verify(engine,{turnUrl,turnProvider,relayOnly:true});
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

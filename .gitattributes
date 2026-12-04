@@ -1,1 +1,2 @@
 *.mo linguist-language=Modelica
+*.patch whitespace=-space-before-tab
