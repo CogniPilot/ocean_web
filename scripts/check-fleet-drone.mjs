@@ -159,14 +159,17 @@ try{
       assert.equal(proxy.getObjectByName(name+' lens').visible,on);
     }
   }
-  pilot.seaTime(2,start+8500,true);
-  pilot.seaTime(2,start+8800,true);
-  pilot.seaTime(2,start+9100,false);
+  // Equal join timestamps break ties by peer ID, including on fast runners.
+  const clockHost=pilot.npc.host?pilot:observer;
+  assert(clockHost.npc.host);
+  clockHost.seaTime(2,start+8500,true);
+  clockHost.seaTime(2,start+8800,true);
+  clockHost.seaTime(2,start+9100,false);
   for(let i=0;pending.length&&i<10;i++)await deliver();
-  const pilotAnnouncements=sent.filter(row=>row.from==='pilot');
-  const pauses=pilotAnnouncements.filter(row=>row.name==='sea-clock-pause');
+  const hostAnnouncements=sent.filter(row=>row.from===(clockHost===pilot?'pilot':'observer'));
+  const pauses=hostAnnouncements.filter(row=>row.name==='sea-clock-pause');
   assert(pauses.some(row=>row.data===true) && pauses.some(row=>row.data===false));
-  const clockPackets=pilotAnnouncements.filter(row=>row.name==='sea-clock');
+  const clockPackets=hostAnnouncements.filter(row=>row.name==='sea-clock');
   assert(clockPackets.length && clockPackets.every(row=>row.data.length===2),'Keep the existing clock wire shape');
 
   // Use the real artwork and proxy factory without needing a browser server.
