@@ -1,0 +1,73 @@
+--- a/handshake.mjs
++++ b/handshake.mjs
+@@ -46,6 +46,7 @@
+ 		if (!state.didLocalHandshakePass || !state.didReceiveRemoteReady) return;
+ 		state.isActive = true;
+ 		state.handshakeTimer = resetTimer(state.handshakeTimer);
++		clearInterval(state.readyRetry);
+ 		onActivate(id, state.peer);
+ 	};
+ 	const failPeerHandshake = (id, peer, reason) => {
+@@ -55,11 +56,18 @@
+ 		onHandshakeError?.(id, error);
+ 		onFailure(id, peer, mkErr(error));
+ 	};
++	const sendReady = (message, id, peer) => {
++		sendHandshakeReady(message, id).catch((err) => {
++			if (!peerStates[id]?.isActive) failPeerHandshake(id, peer, mkErr(`failed sending handshake readiness: ${toErrorMessage(err, "unknown send failure")}`));
++		});
++	};
+ 	const markLocalHandshakePassed = (id, peer) => {
+ 		const state = peerStates[id];
+ 		if (!state || state.peer !== peer || state.isActive) return;
+ 		state.didLocalHandshakePass = true;
+-		sendHandshakeReady("", id).catch((err) => failPeerHandshake(id, peer, mkErr(`failed sending handshake readiness: ${toErrorMessage(err, "unknown send failure")}`)));
++		// Some WebKit channels open before their incoming SCTP delivery is ready.
++		state.readyRetry = setInterval(() => sendReady("probe", id, peer), 500);
++		sendReady("", id, peer);
+ 		maybeActivatePeer(id, peer);
+ 	};
+ 	return {
+@@ -70,6 +78,7 @@
+ 				didLocalHandshakePass: false,
+ 				didReceiveRemoteReady: false,
+ 				handshakeTimer: null,
++				readyRetry: null,
+ 				pendingHandshakePayloads: [],
+ 				handshakeWaiters: []
+ 			};
+@@ -78,6 +87,7 @@
+ 			const state = peerStates[id];
+ 			if (!state) return;
+ 			state.handshakeTimer = resetTimer(state.handshakeTimer);
++			clearInterval(state.readyRetry);
+ 			state.pendingHandshakePayloads.length = 0;
+ 			state.handshakeWaiters.splice(0).forEach((waiter) => waiter.reject(error));
+ 			delete peerStates[id];
+@@ -126,9 +136,13 @@
+ 			}
+ 			state.pendingHandshakePayloads.push(payload);
+ 		},
+-		receiveHandshakeReady: (id) => {
++		receiveHandshakeReady: (id, message) => {
+ 			const state = peerStates[id];
+-			if (!state || state.isActive) return;
++			if (!state) return;
++			// Only an authenticated peer can send readiness. An active peer can
++			// acknowledge a probe even after its own retry timer is stopped.
++			if (message === "probe" && state.didLocalHandshakePass) sendReady("ack", id, state.peer);
++			if (state.isActive) return;
+ 			state.didReceiveRemoteReady = true;
+ 			maybeActivatePeer(id);
+ 		}
+--- a/room.mjs
++++ b/room.mjs
+@@ -123,7 +123,7 @@
+ 	trackMetaAction.onMessage((meta, id) => mediaManager.receiveTrackMeta(meta, id));
+ 	leaveAction.onMessage((_, id) => exitPeer(id, void 0, mkErr("peer left room")));
+ 	handshakeDataAction.onMessage((data, id, metadata) => handshakeManager?.receiveHandshakeData(data, id, metadata));
+-	handshakeReadyAction.onMessage((_, id) => handshakeManager?.receiveHandshakeReady(id));
++	handshakeReadyAction.onMessage((message, id) => handshakeManager?.receiveHandshakeReady(id, message));
+ 	onPeer((peer, id) => {
+ 		const existingPeer = peerMap[id];
+ 		if (existingPeer) {

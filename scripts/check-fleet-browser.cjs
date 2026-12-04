@@ -53,7 +53,7 @@ async function verifyOfflineCopy(archiveUrl){
   }finally{await browser.close();}
 }
 
-async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOnly=false,replacement=false,tracker}){
+async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOnly=false,replacement=false,dropFirstReady=false,tracker}){
   const {fleetRelays}=await import('../viewer/fleet-directory.mjs');
   const replacementUrl='wss://community.example.invalid/ocean';
   const reachable=replacement?replacementUrl:new URL(fleetRelays.at(-1)).href;
@@ -111,7 +111,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       ...(browserType==='firefox'?{firefoxUserPrefs:{'media.peerconnection.ice.obfuscate_host_addresses':false,'media.volume_scale':'0.0'}}:{})});
     browsers.push(browser);
     const page=await browser.newPage(pageUrl&&isChromium?{permissions:['clipboard-read','clipboard-write']}:undefined);
-    await page.addInitScript(({host,reachable,relayOnly,replacement,tracker})=>{
+    await page.addInitScript(({host,reachable,relayOnly,replacement,dropFirstReady,tracker})=>{
       globalThis.BroadcastChannel=undefined;
       if(replacement||tracker)localStorage.setItem('ocean-web-network-v1',JSON.stringify(tracker?{
         signaling:'torrent',discoveryRelays:[],torrentTrackers:[tracker],stunServers:[]
@@ -126,19 +126,45 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       };
       const connections=globalThis.testConnections=[];
       const NativePeer=globalThis.RTCPeerConnection;
+      globalThis.droppedReady=false;
+      function trackChannel(pc,channel){
+        const trace={opened:false,closed:false,sent:0,received:0,inboundType:null};
+        pc.channelTrace.push(trace);
+        channel.addEventListener('open',()=>{trace.opened=true;});
+        channel.addEventListener('close',()=>{trace.closed=true;});
+        channel.addEventListener('message',({data})=>{trace.received++;trace.inboundType=data?.constructor?.name;});
+        const send=channel.send.bind(channel);
+        channel.send=data=>{
+          if(dropFirstReady&&!globalThis.droppedReady){
+            // A Trystero room frame carries a two-byte token length before the action name.
+            const bytes=new Uint8Array(data);
+            const action=3+(bytes[1]<<8)+bytes[2];
+            if(bytes[0]===1&&new TextDecoder().decode(bytes.subarray(action,action+9))==='@_hsready'){
+              globalThis.droppedReady=true;
+              return;
+            }
+          }
+          send(data);
+          trace.sent++;
+        };
+        return channel;
+      }
       globalThis.RTCPeerConnection=class extends NativePeer{
         constructor(config){
           super(relayOnly?{...config,iceTransportPolicy:'relay'}:config);
           this.usesTurn=config.iceServers.some(server=>[server.urls].flat().some(url=>/^turns?:/.test(url)));
           this.directExchangedBeforeTurn=connections.some(pc=>!pc.usesTurn&&pc.didSetRemoteDescription);
+          this.channelTrace=[];
+          this.addEventListener('datachannel',({channel})=>trackChannel(this,channel));
           connections.push(this);
         }
+        createDataChannel(...args){return trackChannel(this,super.createDataChannel(...args));}
         async setRemoteDescription(description){
           await super.setRemoteDescription(description);
           this.didSetRemoteDescription=true;
         }
       };
-    },{host,reachable,relayOnly,replacement:configured,tracker});
+    },{host,reachable,relayOnly,replacement:configured,dropFirstReady:dropFirstReady&&!secondOrigin,tracker});
     if(!pageUrl)await page.goto('http://'+(secondOrigin?host.replace('127.0.0.1','localhost'):host)+'/');
     return page;
   }
@@ -153,6 +179,11 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     await hostPage.locator('#fleetName').fill(roomName);
     await hostPage.locator('#launchFleet').click();
     await waitOnline(hostPage,1);
+    const accepted=page=>page.waitForFunction(()=>document.getElementById('fleetListingStatus').textContent.includes('accepted this server listing'));
+    await accepted(hostPage);
+    await hostPage.reload();
+    await waitOnline(hostPage,1);
+    await accepted(hostPage);
     const listed=await open(engine,false,false);
     await listed.goto(secondPageUrl?new URL(menu.search,secondPageUrl).href:menu.href);
     await listed.locator('#vehiclePicker [data-fleet-network]').click();
@@ -190,7 +221,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       window.fleetId=transport.selfId;
       const directory=new AbortController();
       if(config.signaling!=='torrent'&&fleetHost){
-        observeDirectory({signal:directory.signal,getFleet:()=>({id,name,count:1})});
+        observeDirectory({signal:directory.signal,getFleet:()=>({id,name,count:1}),onStatus:message=>{window.directoryStatus=message;}});
       }else if(config.signaling!=='torrent'){
         await new Promise((resolve,reject)=>{
           const timeout=setTimeout(()=>reject(Error('Named room never appeared in the directory')),18000);
@@ -229,13 +260,23 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     if(pageUrl){await verifyPage();return;}
     const first=await open('chromium');
     await joinRoom(first,true);
+    if(!tracker)await first.waitForFunction(()=>window.directoryStatus==='A discovery relay accepted this server listing.');
     const second=await open(engine,true);
     await joinRoom(second,false);
-    await Promise.all([first,second].map(page=>page.waitForFunction(()=>peers.size===1,null,{timeout:30000})
-      .catch(async error=>{throw Error(error.message+' '+JSON.stringify(await page.evaluate(()=>joinErrors)));})));
+    try{
+      await Promise.all([first,second].map(page=>page.waitForFunction(()=>peers.size===1,null,{timeout:30000})));
+    }catch(error){
+      const traces=await Promise.all([first,second].map(page=>page.evaluate(()=>({
+        errors:joinErrors,connections:testConnections.filter(pc=>pc.didSetRemoteDescription).map(pc=>({
+          state:pc.connectionState,ice:pc.iceConnectionState,role:pc.localDescription?.type,channels:pc.channelTrace
+        }))
+      }))));
+      throw Error(error.message+' '+JSON.stringify(traces));
+    }
     await first.evaluate(()=>pose.send(Uint8Array.of(1,2,3)));
     await second.evaluate(()=>pose.send(Uint8Array.of(4,5,6)));
     await Promise.all([first,second].map(page=>page.waitForFunction(()=>received.length===1)));
+    if(dropFirstReady)assert.equal(await first.evaluate(()=>droppedReady),true,'A peer recovered after its first readiness frame was lost');
     assert.deepEqual(await first.evaluate(()=>received),[[4,5,6]]);
     assert.deepEqual(await second.evaluate(()=>received),[[1,2,3]]);
     const connectedMs=Math.round(await second.evaluate(()=>handshakeMs));
@@ -311,7 +352,7 @@ async function main(){
   const tracker=process.env.OCEAN_TEST_TORRENT_TRACKER;
   if(tracker){await verify(engine,{tracker});return;}
   await verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl:process.env.OCEAN_TEST_SECOND_PAGE_URL,replacement:Boolean(pageUrl)});
-  if(!turnUrl&&!turnProvider&&!pageUrl&&engine==='chromium')await verify(engine,{replacement:true});
+  if(!turnUrl&&!turnProvider&&!pageUrl&&engine==='chromium')await verify(engine,{replacement:true,dropFirstReady:true});
   if((turnUrl||turnProvider)&&!pageUrl)await verify(engine,{turnUrl,turnProvider,relayOnly:true});
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
