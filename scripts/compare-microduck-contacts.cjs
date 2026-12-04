@@ -72,11 +72,17 @@ async function measureActions() {
   const { data, model, mujoco, sessions, ort, lastAction } = window.rl;
   const home = Float32Array.from(model.key('STAND').ctrl).slice(0, 14);
   const output = {};
+  const contacts = {};
+  const floor = model.geom('floor').id;
+  const root = model.body('trunk_base').id;
+  const duckBody = Array.from(model.geom_bodyid, id =>
+    model.body_rootid[id] === root ? model.body(id).name : null);
   for (const action of ['sit', 'kickL', 'kickR']) {
     mujoco.mj_resetDataKeyframe(model, data, model.key('STAND').id);
     mujoco.mj_forward(model, data);
     lastAction.fill(0);
     const samples = [];
+    const floorLinks = new Set(), selfPairs = new Set();
     for (let tick = 0; tick < (action === 'sit' ? 235 : 100); tick++) {
       const obs = Float32Array.from(window.rl.buildObs());
       obs.fill(0, 48);
@@ -95,8 +101,18 @@ async function measureActions() {
       for (let j = 0; j < 14; j++) data.ctrl[j] = home[j] + angles[j];
       const height = name => data.body(model.body(name).id).xpos[2];
       samples.push({ trunk: height('trunk_base'), left: height('ankle_left'), right: height('ankle_right') });
-      for (let substep = 0; substep < 4; substep++) mujoco.mj_step(model, data);
+      for (let substep = 0; substep < 4; substep++) {
+        mujoco.mj_step(model, data);
+        for (let i = 0; i < data.ncon; i++) {
+          const {geom1, geom2} = data.contact.get(i);
+          const a = duckBody[geom1], b = duckBody[geom2];
+          if (geom1 === floor && b) floorLinks.add(b);
+          if (geom2 === floor && a) floorLinks.add(a);
+          if (a && b) selfPairs.add([a,b].sort().join(' / '));
+        }
+      }
     }
+    contacts[action] = {floorLinks: [...floorLinks].sort(), selfPairs: [...selfPairs].sort()};
     if (action === 'sit') {
       output.sitDropMm = 1000 * (samples[79].trunk - samples[179].trunk);
       output.trunkAfterRiseMm = 1000 * samples[230].trunk;
@@ -106,7 +122,7 @@ async function measureActions() {
       output[foot + 'LiftMm'] = 1000 * (peak - samples[39][foot]);
     }
   }
-  return output;
+  return {metrics: output, contacts};
 }
 
 async function main() {
@@ -129,16 +145,23 @@ async function main() {
         }, null, { polling: 20 });
         if (variant === 'reference') await require('./check-microduck-hulls.cjs').checkHulls(page);
         results[variant] = await page.evaluate(measureActions);
-        assert(Object.values(results[variant]).every(Number.isFinite));
+        assert(Object.values(results[variant].metrics).every(Number.isFinite));
       } finally {
         await page.close();
       }
     }
-    console.table(results);
+    console.table(Object.fromEntries(Object.entries(results).map(([name, run]) => [name, run.metrics])));
+    console.table(Object.entries(results.reference.contacts).map(([action, {floorLinks, selfPairs}]) =>
+      ({action, floorLinks: floorLinks.join(', '), selfPairs: selfPairs.join(', ')})));
+    for (const {floorLinks} of Object.values(results.reference.contacts)) {
+      assert(floorLinks.length > 0, 'Expected MicroDuck floor contacts in every reference action');
+    }
+    assert.deepEqual(results.fitted.contacts, results.reference.contacts,
+      'Fitting the meshes changed which links touched during the action replay');
     for (const [metric,toleranceMm] of Object.entries({
       sitDropMm: 1, trunkAfterRiseMm: 1, leftLiftMm: 2, rightLiftMm: 2,
     })) {
-      assert(Math.abs(results.fitted[metric]-results.reference[metric]) <= toleranceMm,
+      assert(Math.abs(results.fitted.metrics[metric]-results.reference.metrics[metric]) <= toleranceMm,
         'Fitted hulls changed '+metric+' by more than '+toleranceMm+' mm');
     }
   } finally {
