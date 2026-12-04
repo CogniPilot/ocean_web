@@ -1,0 +1,169 @@
+--- a/MicroduckWholeSystem.mo
++++ b/MicroduckWholeSystem.mo
+@@ -219,6 +219,11 @@
+   C.BodyContact rightUpperLegContact(point=rightUpperLeg.r_CM,radiusValue=0.012*rightUpperLeg.lengthScale);
+   C.BodyContact rightLowerLegContact(point=rightLowerLeg.r_CM,radiusValue=0.012*rightLowerLeg.lengthScale);
+   C.BodyContact rightFootContact(point=rightFoot.r_CM,radiusValue=0.012);
++  input Real wheelGroundHeight[4]=zeros(4);
++  MicroduckRoller.Wheel leftFrontWheel(axlePosition={-.0395,-.0325,-.0147},axleRotation=0,groundHeight=wheelGroundHeight[1]);
++  MicroduckRoller.Wheel leftRearWheel(axlePosition={.0255,-.0325,-.0147},axleRotation=0,groundHeight=wheelGroundHeight[2]);
++  MicroduckRoller.Wheel rightFrontWheel(axlePosition={.0395,-.0325,-.0144819},axleRotation=180,groundHeight=wheelGroundHeight[3]);
++  MicroduckRoller.Wheel rightRearWheel(axlePosition={-.0255,-.0325,-.0144819},axleRotation=180,groundHeight=wheelGroundHeight[4]);
+ protected
+   final parameter Real startHeight=MicroduckMechanics.initialHeight(
+     {0,1,2,3,4,5,1,7,8,9,1,11,12,13,14},
+@@ -408,6 +413,10 @@
+   goalDistance=sqrt((trunk.r_0[1]-goal[1])^2+(trunk.r_0[2]-goal[2])^2+1e-8);
+   fallen=trunk.r_0[3]<0.5*startHeight;
+   der(score)=(if fallen then -5 else exp(-8*goalDistance)+0.1)-0.01*sum({motorTorque[i]^2 for i in 1:15});
++  connect(leftFoot.frame_a,leftFrontWheel.ankle);
++  connect(leftFoot.frame_a,leftRearWheel.ankle);
++  connect(rightFoot.frame_a,rightFrontWheel.ankle);
++  connect(rightFoot.frame_a,rightRearWheel.ankle);
+   annotation(experiment(StopTime=2,Interval=0.02,Tolerance=1e-5));
+ end Microduck;
+
+@@ -2484,17 +2493,32 @@
+   output Real groundProbe[17,3](each unit="m") "Contact frame origins for terrain queries";
+
+   parameter Real selfContactStiffness(unit="N/m")=2600;
+-  output Real groundShapes[23,4] "World ground-contact sphere centres and radii";
++  output Real groundShapes[15,4] "World ground-contact sphere centres and radii";
+   output Real headGroundWire[MicroduckHeadContact.edgeCount,2,3] "Edges of the head's Modelica collision hull";
+-  output Real selfShapes[9,7] "World self-contact capsule endpoints and radii";
++  output Real selfShapes[13,7] "World self-contact capsule endpoints and radii";
+   output Real selfContactStatus[3] "Contact count, maximum compression and load";
+   input Real obstacleBoxes[MicroduckObstacleContact.slots,7]=zeros(MicroduckObstacleContact.slots,7);
+   input Real obstacleCapsules[MicroduckObstacleContact.slots,7]=zeros(MicroduckObstacleContact.slots,7);
+   output Real obstacleContactStatus[3] "Contact count, maximum compression and load from static island solids";
+-  final parameter Integer selfPairs[28,2]={{2,7},{2,8},{2,9},{3,7},{3,8},{3,9},{4,7},{4,8},{4,9},{1,3},{1,4},{1,6},{1,8},{1,9},{5,2},{5,3},{5,4},{5,7},{5,8},{5,9},{6,2},{6,3},{6,4},{6,7},{6,8},{6,9},{2,4},{7,9}};
+-  Real selfWrenches[9,6],selfOrigins[9,3],selfVelocities[9,3],selfAngularVelocities[9,3];
+-  Real internalWrenches[9,6],obstacleWrenches[9,6];
++  final parameter Integer selfPairs[52,2]={{2,7},{2,8},{2,9},{3,7},{3,8},{3,9},{4,7},{4,8},{4,9},{1,3},{1,4},{1,6},{1,8},{1,9},{5,2},{5,3},{5,4},{5,7},{5,8},{5,9},{6,2},{6,3},{6,4},{6,7},{6,8},{6,9},{2,4},{7,9},{10,12},{10,13},{11,12},{11,13},{10,7},{10,8},{10,9},{10,1},{10,6},{11,7},{11,8},{11,9},{11,1},{11,6},{12,2},{12,3},{12,4},{12,1},{12,6},{13,2},{13,3},{13,4},{13,1},{13,6}};
++  Real selfWrenches[13,6],selfOrigins[13,3],selfVelocities[13,3],selfAngularVelocities[13,3];
++  Real internalWrenches[13,6],obstacleWrenches[13,6];
++  input Real wheelGroundHeight[4](each unit="m")=zeros(4);
++  output Real wheelProbe[4,3](each unit="m");
++  output Real wheelPose[4,12];
++  output Real wheelRate[4](each unit="rad/s");
++  output Real wheelLoad[4](each unit="N");
++  output Real wheelDimensions[4,2] "Radius and half-width of each tire's ground contact geometry, m";
+   MicroduckJawLocked plant(
++    wheelGroundHeight=wheelGroundHeight,
++    leftFoot(m=.02087,r_CM={-.00680626,-.0143677,-.0151851},I_11=4.85529e-6,I_22=9.6767e-6,
++      I_33=8.22681e-6,I_21=-3.18897e-7,I_31=5.6657e-8,I_32=1.31522e-7),
++    rightFoot(m=.0208701,r_CM={.00680653,-.0143679,-.0149822},I_11=4.8595e-6,I_22=9.68066e-6,
++      I_33=8.22663e-6,I_21=3.18865e-7,I_31=-6.7107e-8,I_32=1.66791e-7),
++    leftFrontWheel(selfWrench=selfWrenches[10,:]),
++    leftRearWheel(selfWrench=selfWrenches[11,:]),
++    rightFrontWheel(selfWrench=selfWrenches[12,:]),
++    rightRearWheel(selfWrench=selfWrenches[13,:]),
+     upperLegLength=upperLegLength,
+     lowerLegLength=lowerLegLength,
+     hipWidth=hipWidth,
+@@ -2512,8 +2536,8 @@
+     batteryEnergy=batteryEnergy,
+     goal=goal,
+     // Exact page modelOptions physical overrides, retained in the instance.
+-    leftSoleContact(groundHeight=groundHeight[1], k=510, d=10.7, mu=1, v_eps=0.09),
+-    rightSoleContact(groundHeight=groundHeight[2], k=510, d=10.7, mu=1, v_eps=0.09),
++    leftSoleContact(groundHeight=groundHeight[1], k=0, d=10.7, mu=1, v_eps=0.09),
++    rightSoleContact(groundHeight=groundHeight[2], k=0, d=10.7, mu=1, v_eps=0.09),
+     trunkContact(selfWrench=selfWrenches[1,:], groundHeight=groundHeight[3], k=510, d=10.7, mu=1, v_eps=0.09),
+     leftHipYawLinkContact(groundHeight=groundHeight[4], k=510, d=10.7, mu=1, v_eps=0.09),
+     leftHipRollLinkContact(groundHeight=groundHeight[5], k=510, d=10.7, mu=1, v_eps=0.09),
+@@ -2602,26 +2626,48 @@
+   selfShapes[9,1:3]=selfOrigins[9,:]+transpose(plant.rightFootContact.frame_a.R.T)*({.021,-.015,-.017});
+   selfShapes[9,4:6]=selfOrigins[9,:]+transpose(plant.rightFootContact.frame_a.R.T)*({-.006,-.015,-.015});
+   selfShapes[9,7]=.013;
++  selfOrigins[10,:]=plant.leftFrontWheel.pose[1:3];
++  selfVelocities[10,:]=plant.leftFrontWheel.velocity;
++  selfAngularVelocities[10,:]=plant.leftFrontWheel.angularVelocity;
++  selfShapes[10,1:3]=selfOrigins[10,:]-plant.leftFrontWheel.halfWidth*plant.leftFrontWheel.axis;
++  selfShapes[10,4:6]=selfOrigins[10,:]+plant.leftFrontWheel.halfWidth*plant.leftFrontWheel.axis;
++  selfShapes[10,7]=plant.leftFrontWheel.radius;
++  selfOrigins[11,:]=plant.leftRearWheel.pose[1:3];
++  selfVelocities[11,:]=plant.leftRearWheel.velocity;
++  selfAngularVelocities[11,:]=plant.leftRearWheel.angularVelocity;
++  selfShapes[11,1:3]=selfOrigins[11,:]-plant.leftRearWheel.halfWidth*plant.leftRearWheel.axis;
++  selfShapes[11,4:6]=selfOrigins[11,:]+plant.leftRearWheel.halfWidth*plant.leftRearWheel.axis;
++  selfShapes[11,7]=plant.leftRearWheel.radius;
++  selfOrigins[12,:]=plant.rightFrontWheel.pose[1:3];
++  selfVelocities[12,:]=plant.rightFrontWheel.velocity;
++  selfAngularVelocities[12,:]=plant.rightFrontWheel.angularVelocity;
++  selfShapes[12,1:3]=selfOrigins[12,:]-plant.rightFrontWheel.halfWidth*plant.rightFrontWheel.axis;
++  selfShapes[12,4:6]=selfOrigins[12,:]+plant.rightFrontWheel.halfWidth*plant.rightFrontWheel.axis;
++  selfShapes[12,7]=plant.rightFrontWheel.radius;
++  selfOrigins[13,:]=plant.rightRearWheel.pose[1:3];
++  selfVelocities[13,:]=plant.rightRearWheel.velocity;
++  selfAngularVelocities[13,:]=plant.rightRearWheel.angularVelocity;
++  selfShapes[13,1:3]=selfOrigins[13,:]-plant.rightRearWheel.halfWidth*plant.rightRearWheel.axis;
++  selfShapes[13,4:6]=selfOrigins[13,:]+plant.rightRearWheel.halfWidth*plant.rightRearWheel.axis;
++  selfShapes[13,7]=plant.rightRearWheel.radius;
+   (internalWrenches,selfContactStatus)=MicroduckSelfContact.loads(selfShapes,selfPairs,selfOrigins,selfVelocities,selfAngularVelocities,selfContactStiffness);
+   (obstacleWrenches,obstacleContactStatus)=MicroduckObstacleContact.loads(selfShapes,selfOrigins,selfVelocities,selfAngularVelocities,obstacleBoxes,obstacleCapsules);
+   selfWrenches=internalWrenches+obstacleWrenches;
+-  groundShapes[1:4,:]=plant.leftSoleContact.worldSpheres;
+-  groundShapes[5:8,:]=plant.rightSoleContact.worldSpheres;
+-  groundShapes[9:10,:]=plant.trunkContact.worldSpheres;
+-  groundShapes[11:11,:]=plant.leftHipYawLinkContact.worldSpheres;
+-  groundShapes[12:12,:]=plant.leftHipRollLinkContact.worldSpheres;
+-  groundShapes[13:13,:]=plant.leftUpperLegContact.worldSpheres;
+-  groundShapes[14:14,:]=plant.leftLowerLegContact.worldSpheres;
+-  groundShapes[15:15,:]=plant.leftFootContact.worldSpheres;
+-  groundShapes[16:16,:]=plant.neckLinkContact.worldSpheres;
+-  groundShapes[17:17,:]=plant.headPitchLinkContact.worldSpheres;
+-  groundShapes[18:18,:]=plant.headYawLinkContact.worldSpheres;
++  groundShapes[1:2,:]=plant.trunkContact.worldSpheres;
++  groundShapes[3:3,:]=plant.leftHipYawLinkContact.worldSpheres;
++  groundShapes[4:4,:]=plant.leftHipRollLinkContact.worldSpheres;
++  groundShapes[5:5,:]=plant.leftUpperLegContact.worldSpheres;
++  groundShapes[6:6,:]=plant.leftLowerLegContact.worldSpheres;
++  groundShapes[7:7,:]=plant.leftFootContact.worldSpheres;
++  groundShapes[8:8,:]=plant.neckLinkContact.worldSpheres;
++  groundShapes[9:9,:]=plant.headPitchLinkContact.worldSpheres;
++  groundShapes[10:10,:]=plant.headYawLinkContact.worldSpheres;
+   headGroundWire=plant.headContact.wire;
+-  groundShapes[19:19,:]=plant.rightHipYawLinkContact.worldSpheres;
+-  groundShapes[20:20,:]=plant.rightHipRollLinkContact.worldSpheres;
+-  groundShapes[21:21,:]=plant.rightUpperLegContact.worldSpheres;
+-  groundShapes[22:22,:]=plant.rightLowerLegContact.worldSpheres;
+-  groundShapes[23:23,:]=plant.rightFootContact.worldSpheres;
++  groundShapes[11:11,:]=plant.rightHipYawLinkContact.worldSpheres;
++  groundShapes[12:12,:]=plant.rightHipRollLinkContact.worldSpheres;
++  groundShapes[13:13,:]=plant.rightUpperLegContact.worldSpheres;
++  groundShapes[14:14,:]=plant.rightLowerLegContact.worldSpheres;
++  groundShapes[15:15,:]=plant.rightFootContact.worldSpheres;
+   groundProbe={
+     plant.leftSoleContact.frame_a.r_0,
+     plant.rightSoleContact.frame_a.r_0,
+@@ -2671,5 +2717,29 @@
+   positionCommand=controller.positionCommand;
+   normalizedPolicyAction=controller.action;
+   clippedPolicyActions=controller.clippedPolicyActions;
++  wheelPose[1,:]=plant.leftFrontWheel.pose;
++  wheelProbe[1,:]=plant.leftFrontWheel.probe;
++  wheelRate[1]=plant.leftFrontWheel.axleRate;
++  wheelLoad[1]=plant.leftFrontWheel.normal;
++  wheelDimensions[1,1]=plant.leftFrontWheel.radius;
++  wheelDimensions[1,2]=plant.leftFrontWheel.halfWidth;
++  wheelPose[2,:]=plant.leftRearWheel.pose;
++  wheelProbe[2,:]=plant.leftRearWheel.probe;
++  wheelRate[2]=plant.leftRearWheel.axleRate;
++  wheelLoad[2]=plant.leftRearWheel.normal;
++  wheelDimensions[2,1]=plant.leftRearWheel.radius;
++  wheelDimensions[2,2]=plant.leftRearWheel.halfWidth;
++  wheelPose[3,:]=plant.rightFrontWheel.pose;
++  wheelProbe[3,:]=plant.rightFrontWheel.probe;
++  wheelRate[3]=plant.rightFrontWheel.axleRate;
++  wheelLoad[3]=plant.rightFrontWheel.normal;
++  wheelDimensions[3,1]=plant.rightFrontWheel.radius;
++  wheelDimensions[3,2]=plant.rightFrontWheel.halfWidth;
++  wheelPose[4,:]=plant.rightRearWheel.pose;
++  wheelProbe[4,:]=plant.rightRearWheel.probe;
++  wheelRate[4]=plant.rightRearWheel.axleRate;
++  wheelLoad[4]=plant.rightRearWheel.normal;
++  wheelDimensions[4,1]=plant.rightRearWheel.radius;
++  wheelDimensions[4,2]=plant.rightRearWheel.halfWidth;
+   annotation(experiment(StopTime=2,Interval=0.02,Tolerance=1e-5));
+ end MicroduckWholeSystem;
