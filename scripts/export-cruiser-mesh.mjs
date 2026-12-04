@@ -1,3 +1,4 @@
+import {rumocaSource} from './rumoca-source.mjs';
 import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -49,7 +50,7 @@ try{
   assert(piccardGuards.every(row=>row.length===4&&row.every(Number.isFinite)&&row[3]>0));
   let portLift;
   if(index.variables.some(v=>v.name==='liftHydroGeometry')){
-    const definition=await readFile(new URL('../Wreck/PortLift.mo',import.meta.url),'utf8');
+    const definition=await readFile(rumocaSource('Rumoca.Worlds.Ocean.Harbor.PortLift'),'utf8');
     const boxes=read('liftHydroGeometry');
     const kinematics=index.variables.some(v=>v.name==='liftKinematics')?read('liftKinematics')[0]:1;
     const movingCount=Number(definition.match(/movingCount=(\d+)/)[1]),travel=Number(definition.match(/travel=([\d.]+)/)[1]);

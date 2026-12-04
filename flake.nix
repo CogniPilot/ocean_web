@@ -3,7 +3,7 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/0ad6f47ea4fe188f4bc8f0380f93ae8523337c6c";
   inputs.rumoca-library = {
-    url = "github:CogniPilot/rumoca/cc58f5896adef5c5c9b404b4d522d288bb4fef47";
+    url = "github:CogniPilot/rumoca/e588568d4a2d2d8ab4322b5fcadf3c3d2b0d3543";
     flake = false;
   };
 

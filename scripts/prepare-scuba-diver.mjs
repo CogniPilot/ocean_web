@@ -1,3 +1,4 @@
+import {rumocaSource} from './rumoca-source.mjs';
 import * as T from '../viewer/vendor/three.module.mjs';
 // Convert the official CC0 Standard glTF and its adjacent assets into the game rig.
 // node scripts/prepare-scuba-diver.mjs /path/to/Superhero_Male_FullBody.gltf
@@ -664,7 +665,7 @@ const wristBone=byName('lowerarm_l');
 const screenPose=wristBone.matrixWorld.clone().invert().multiply(matrix().makeTranslation(...wrist.clone().add(v(0,.01,.0505)).toArray()));
 const maskView=head.matrixWorld.clone().invert().multiply(hmat).multiply(matrix().makeTranslation(.029,0,0));
 // Export the dry masses and principal moments used by the articulated solver.
-const diverTree=fs.readFileSync(new URL('../viewer/board/DiverTree.mo',import.meta.url),'utf8');
+const diverTree=fs.readFileSync(rumocaSource('Rumoca.Systems.Diver.ScubaDiver.DiverTree'),'utf8');
 const values=text=>text.split(',').map(Number);
 const mass=values(diverTree.match(/constant Real mass\[15\]=\{([^}]+)\}/)[1]);
 const moments=diverTree.match(/constant Real principal\[15,3\]=\[([^\]]+)\]/)[1].split(';').map(values);
