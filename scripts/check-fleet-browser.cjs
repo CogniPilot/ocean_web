@@ -153,6 +153,11 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     await hostPage.locator('#fleetName').fill(roomName);
     await hostPage.locator('#launchFleet').click();
     await waitOnline(hostPage,1);
+    const accepted=page=>page.waitForFunction(()=>document.getElementById('fleetListingStatus').textContent.includes('accepted this server listing'));
+    await accepted(hostPage);
+    await hostPage.reload();
+    await waitOnline(hostPage,1);
+    await accepted(hostPage);
     const listed=await open(engine,false,false);
     await listed.goto(secondPageUrl?new URL(menu.search,secondPageUrl).href:menu.href);
     await listed.locator('#vehiclePicker [data-fleet-network]').click();
@@ -190,7 +195,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       window.fleetId=transport.selfId;
       const directory=new AbortController();
       if(config.signaling!=='torrent'&&fleetHost){
-        observeDirectory({signal:directory.signal,getFleet:()=>({id,name,count:1})});
+        observeDirectory({signal:directory.signal,getFleet:()=>({id,name,count:1}),onStatus:message=>{window.directoryStatus=message;}});
       }else if(config.signaling!=='torrent'){
         await new Promise((resolve,reject)=>{
           const timeout=setTimeout(()=>reject(Error('Named room never appeared in the directory')),18000);
@@ -229,6 +234,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     if(pageUrl){await verifyPage();return;}
     const first=await open('chromium');
     await joinRoom(first,true);
+    if(!tracker)await first.waitForFunction(()=>window.directoryStatus==='A discovery relay accepted this server listing.');
     const second=await open(engine,true);
     await joinRoom(second,false);
     await Promise.all([first,second].map(page=>page.waitForFunction(()=>peers.size===1,null,{timeout:30000})

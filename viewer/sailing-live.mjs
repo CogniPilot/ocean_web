@@ -62,7 +62,7 @@ import {divePacket,gullIndex,vesselNpcNames,npcVesselLimit} from './npc-room.mjs
 import {chooseVehicle} from './fleet-menu.mjs';
 import {oceanVehicles,vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {validRoomName} from './vendor/names.js';
-import {namedRoomId,observeDirectory,privateRoom,publicChannel,publicRoom,validFleetRoom} from './fleet-directory.mjs';
+import {namedRoomId,observeDirectory,restoreFleetHost,privateRoom,publicChannel,publicRoom,validFleetRoom} from './fleet-directory.mjs';
 import {optionalFleetSeat} from './fleet-seat.mjs';
 import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyFleetService,loadHostFleetNetwork} from './fleet-network.mjs';
 import {bindPlayerName} from './fleet-name.mjs';
@@ -828,6 +828,7 @@ async function run(saved=readReset(),carried){
     const name=url.searchParams.get('fleetName');
     namedRoom={id:roomName,name:validRoomName(name)?name:'Named server',channel:roomName};
   }
+  restoreFleetHost(namedRoom);
   const roomField=$('roomName');
   roomField.value=namedRoom?.name??roomName;
   roomField.disabled=Boolean(namedRoom&&!namedRoom.host);
@@ -1275,11 +1276,17 @@ async function run(saved=readReset(),carried){
   let preferredFleet=Number(url.searchParams.get('fleet'));
   if(!Number.isSafeInteger(preferredFleet)||preferredFleet<1||preferredFleet>1000000)preferredFleet=1;
   let seat=carried?.seat,advertising;
+  const listingStatus=$('fleetListingStatus');
   function advertiseFleet(){
     advertising?.abort();advertising=null;
-    if(!remote.connected||(!namedRoom&&roomName!==publicRoom))return;
+    listingStatus.textContent='';
+    if(!remote.connected)return;
+    if(!namedRoom&&roomName!==publicRoom){
+      listingStatus.textContent='Unlisted room. Share the room QR or copy its link. To appear in the server list, choose Host a server from the main menu.';
+      return;
+    }
     advertising=new AbortController();
-    observeDirectory({signal:advertising.signal,getFleet:()=>{
+    observeDirectory({signal:advertising.signal,onStatus:message=>{listingStatus.textContent=message;},getFleet:()=>{
       if(namedRoom&&remote.hasPeers)namedRoom.confirmed=true;
       if(!remote.connected||!remote.npc.host)return null;
       const count=Math.min(10,remote.peerCount+1);
@@ -1293,6 +1300,7 @@ async function run(saved=readReset(),carried){
   function leaveFleet(){
     landingSeat?.leave();landingSeat=null;
     advertising?.abort();advertising=null;
+    listingStatus.textContent='';
     remote.leave();
     seat?.leave();seat=null;
   }
@@ -1455,7 +1463,6 @@ async function run(saved=readReset(),carried){
     const next=normalizeRoom(roomField.value);roomField.value=next;
     if(next===roomName)return;
     roomName=next;preferredFleet=1;
-    if(!secureRoomLink.hidden)secureRoomLink.href=roomInviteUrl().href;
     for(const id of ['invite','chatInvite'])$(id).textContent='Copy room link';
     if($('multiplayer').getAttribute('aria-pressed')==='true'){
       leaveFleet();
