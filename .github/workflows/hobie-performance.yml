@@ -45,6 +45,8 @@ jobs:
         run: |
           node scripts/prepare-world-runtime.mjs build/reference .reference/viewer/fmi3/OceanSailing.fmu OceanSailing
           node scripts/prepare-world-runtime.mjs build/candidate viewer/fmi3/OceanSailing.fmu OceanSailing
+      - name: Check moving mark impacts against the Hobie bows and rig
+        run: node scripts/check-mark-impact.mjs build/candidate
       - name: Compare warmed physics steps on this runner
         run: node scripts/compare-sailing-performance.mjs build/reference build/candidate build/hobie-performance.json
       - uses: actions/upload-artifact@v4
