@@ -1,8 +1,9 @@
+import {rumocaSource} from './rumoca-source.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {fleetLifts,liftPose,subKeel,liftMechanism,portLiftWireframes} from '../viewer/stern-lift.mjs';
 
-const definition=await readFile(new URL('../Wreck/PortLift.mo',import.meta.url),'utf8');
+const definition=await readFile(rumocaSource('Rumoca.Worlds.Ocean.Harbor.PortLift'),'utf8');
 const fittings=definition.match(/fittings\[17,6\]=\[([^\]]+)\]/)[1].split(';').map(row=>row.split(',').map(Number));
 const cradle=liftMechanism(1);
 const alongside=liftMechanism(0);

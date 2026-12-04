@@ -216,6 +216,50 @@ assert.equal(hullRace.get('earlyStart'),0);
 moveHull(2,300.4);
 assert.equal(hullRace.get('stage'),2);
 
+async function checkBowRig(name){
+  const race=await loadInstance(name,{
+    hullStations:Array(7).fill(-15),hullWidths:Array(7).fill(0),hullOffset:1.02,
+    windBearing:0,east:0,north:0,useFleetCourse:1,
+    racerState:[1,0,0,0,0,0,0,0,0,0,0]
+  },read);
+  const buoys=race.get('fleetBuoys');
+  for(let i=0;i<buoys.length;i+=10){buoys[i]=100;buoys[i+1]=100;}
+  // Put the hull sections aft of the fixture. Each load below must come from
+  // the wire being tested, independent of either hull or the trampoline.
+  const port=[2.520,1.016,.2261,2.29,0,.65,.004];
+  const starboard=[2.520,-1.016,.2261,2.29,0,.65,.004];
+  const upper=[2,0,2.5,1,0,4.5,.004];
+  function load(row,wire,mark,velocity=[0,0,0]){
+    const rig=new Float64Array(28);
+    rig.set(wire,7*row);
+    buoys.splice(0,10,...mark,0,0,...velocity,0,0);
+    race.set('fleetBuoys',buoys);
+    race.set('racerBowRig',rig);
+    race.advance(.05);
+    const w=race.get('markWrench').slice(0,12);
+    assert(w.every(Number.isFinite));
+    const [x,y,z]=mark;
+    const [fx,fy,fz]=w;
+    const transfer=[y*fz-z*fy,z*fx-x*fz,x*fy-y*fx];
+    for(let axis=0;axis<3;axis++){
+      assert(Math.abs(w[axis]+w[axis+6])<1e-7,'Paired forces balance');
+      assert(Math.abs(w[axis+3]+w[axis+9]-transfer[axis])<1e-7,'Moments balance about a common origin');
+    }
+    return Math.hypot(fx,fy,fz);
+  }
+  try{
+    assert(load(0,port,[2.52,.8,0])>50);
+    assert(load(1,starboard,[2.52,-.8,0])>50);
+    assert(load(3,upper,[1.55,0,2.6])>50,'An elevated mark can strike the upper forestay');
+    assert.equal(load(3,upper,[1.55,0,.65]),0,'A mark completely below the wire clears it');
+    assert.equal(load(0,port,[2.52,3,0]),0,'Off-axis clearance');
+    const position=[2.8,.4,0];
+    assert(load(0,port,position,[-2,0,0])>load(0,port,position,[2,0,0]),'Moving-mark relative velocity affects the impact');
+  }finally{race.close();}
+}
+await checkBowRig('Regatta');
+await checkBowRig('race/Regatta');
+
 const finishes=fleetFinishes(),awards=[];
 const award=(...winner)=>awards.push(winner);
 finishes.propose(300,390.2,'npc-1','NPC 1',100);

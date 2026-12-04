@@ -25,17 +25,17 @@
     "rumoca-library": {
       "flake": false,
       "locked": {
-        "lastModified": 1796305577,
-        "narHash": "sha256-OrdXVxRf0XY76vI9hnSlBDe8xebtJmeCIEvtruIvwjw=",
+        "lastModified": 1796355452,
+        "narHash": "sha256-//bIBlim15n+JgtHNCi1Q4ZIjh/Bnb9iw0vW5cit854=",
         "owner": "CogniPilot",
         "repo": "rumoca",
-        "rev": "cc58f5896adef5c5c9b404b4d522d288bb4fef47",
+        "rev": "e588568d4a2d2d8ab4322b5fcadf3c3d2b0d3543",
         "type": "github"
       },
       "original": {
         "owner": "CogniPilot",
         "repo": "rumoca",
-        "rev": "cc58f5896adef5c5c9b404b4d522d288bb4fef47",
+        "rev": "e588568d4a2d2d8ab4322b5fcadf3c3d2b0d3543",
         "type": "github"
       }
     }

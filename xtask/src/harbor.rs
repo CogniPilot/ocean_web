@@ -18,7 +18,7 @@ const FMU: &str = "build/harbor-flow/HarborCurrentSolver.fmu";
 const MAX_ITERATIONS: u32 = 1600;
 
 pub fn mesh(destination: &Path) -> io::Result<()> {
-    let modelica = source_root("MODELICA_MODELS", ".deps/rumoca-modelica/modelica");
+    let modelica = source_root("RUMOCA_LIBRARY", ".deps/rumoca-library/modelica");
     let msl = source_root("MSL", ".deps/msl");
     let harbor = Path::new("scripts/harbor-flow");
     let scratch = Scratch::new("harbor-mesh")?;
@@ -29,8 +29,7 @@ pub fn mesh(destination: &Path) -> io::Result<()> {
         msl.join("Complex.mo"),
         msl.join("ModelicaServices/package.mo"),
         msl.join("Modelica/package.mo"),
-        modelica.join("Numerics/package.mo"),
-        modelica.join("Robotics/package.mo"),
+        modelica.join("Rumoca/package.mo"),
         harbor.join("HarborGrid.mo"),
     ] {
         let source = path.canonicalize().map_err(|error| {

@@ -4763,13 +4763,18 @@ async function run(saved=readReset(),carried){
       const boatStepMs=elapsedPhase();
       boatMs+=boatStepMs;
       if(boatStepMs>maxStepMs){maxStepMs=boatStepMs;maxStepTime=stepTime;}
-      if(wakeTicks%5===0){
+      const raceTicks=cat?1:5;
+      if(wakeTicks%raceTicks===0){
         race.set('east',model.get('east'));race.set('north',model.get('north'));
         const [fx,fy,mz]=model.get('committeeReaction');
         const landing=drone?.deckReaction??[0,0,0,0,0,0];
         race.set('landingReaction',[landing[0]+fx,landing[1]+fy,landing[2],landing[3],landing[4],landing[5]+mz]);
+        if(cat&&race.has('racerBowRig')){
+          const rig=model.get('rigContactCapsules');
+          race.set('racerBowRig',[...rig.slice(20*7,22*7),...rig.slice(11*7,13*7)]);
+        }
         race.set('racerState',[1,...model.getMany(['heading','heel','pitch','heave','ve','vn','yawRate','vertical','rollRate','pitchRate'])]);
-        race.set('utc',Date.now()/1000);race.advance(.05);
+        race.set('utc',Date.now()/1000);race.advance(raceTicks*.01);
         regattaMs+=elapsedPhase();
       }
       if(drone && (drone.active||!drone.manual)){

@@ -3,7 +3,7 @@ package Wreck
   constant Real g=9.80665;
   constant Real rho=1025;
   constant Real pi=Modelica.Constants.pi;
-  constant Real piccardDryMass=18, piccardKeel=.09325;
+  constant Real piccardDryMass=18, piccardKeel=PortLift.piccardKeel;
   constant Real piccardDisplacement=.0184 "Assumed total watertight volume including internal buoyancy";
   constant Real piccardWaterlineHalfHeight=.08, piccardInitialTankVolume=.00035;
   constant Real piccardDrag[3]={2,5.75,7.5} "Quadratic hull drag coefficients at the modeled projected areas";
