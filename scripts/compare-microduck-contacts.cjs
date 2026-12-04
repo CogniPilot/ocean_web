@@ -127,6 +127,7 @@ async function main() {
           await new Promise(resolve => setTimeout(resolve, 100));
           return window.rl.data.time === t;
         }, null, { polling: 20 });
+        if (variant === 'reference') await require('./check-microduck-hulls.cjs').checkHulls(page);
         results[variant] = await page.evaluate(measureActions);
         assert(Object.values(results[variant]).every(Number.isFinite));
       } finally {

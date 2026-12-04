@@ -1,3 +1,4 @@
+import {groundParameters} from './microduck-ground.mjs';
 import {islandObstacleSlots} from './island-obstacles.mjs';
 import {requireComponentCoSimulation} from './fmi3/co-simulation.mjs';
 
@@ -86,7 +87,10 @@ async function loadRuntime(terrain,rollers,positionServo){
       try{return await create(options);}
       catch(error){if(positionServo)throw error;console.warn('MicroDuck direct initialization:',error);}
     }
-    return openFmuSession({index,base,...options});
+    const fittedGround=index.variables.some(variable=>variable.name==='plant.leftSoleContact.vertices');
+    const session=await openFmuSession({index,base,...options,parameters:groundParameters(parameters,fittedGround)});
+    session.fittedGround=fittedGround;
+    return session;
   }
   return {open,warm,
     motionPolicy,collisions,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
