@@ -1,3 +1,4 @@
+import {groundParameters} from './microduck-ground.mjs';
 import {coSimulationClock,requireDirectCoSimulation} from './fmi3/co-simulation.mjs';
 
 // The direct browser runtime and the component use the same FMI 3 plant.
@@ -50,10 +51,7 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
   const clock=coSimulationClock('MicroDuck',(time,size)=>wasm._advance(time,size));
   function initialize() {
     check(wasm.ccall('create_instance', 'number', ['string'], [token]), 'create');
-    for (const [name, value] of Object.entries(parameters)) {
-      // The legacy page preset calibrates spheres. The mesh plant declares
-      // its own contact material in Modelica for both native and browser runs.
-      if (fittedGround && /^plant\.\w+Contact\.(k|d|mu|v_eps)$/.test(name)) continue;
+    for (const [name, value] of Object.entries(groundParameters(parameters,fittedGround))) {
       const [, , [reference, kind, shape]] = lookup(name);
       if (kind !== 'Float64' || shape.length) throw Error('Unsupported MicroDuck browser parameter ' + name);
       check(wasm._set_real(reference, value), 'setting ' + name);

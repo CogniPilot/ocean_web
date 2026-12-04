@@ -251,6 +251,10 @@ pub fn world(name: &str) -> io::Result<()> {
             default.into()
         }
     });
+    component_build_options(&mut cmd);
+    run(cmd.arg("--target").arg(target).arg("-o").arg(output))
+}
+fn component_build_options(cmd: &mut Command) {
     let flags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_else(|_| "-Dwarnings".into());
     cmd.env(
         "CARGO_ENCODED_RUSTFLAGS",
@@ -260,8 +264,8 @@ pub fn world(name: &str) -> io::Result<()> {
         "CARGO_PROFILE_RELEASE_OPT_LEVEL",
         env::var("CARGO_PROFILE_RELEASE_OPT_LEVEL").unwrap_or_else(|_| "3".into()),
     );
-    run(cmd.arg("--target").arg(target).arg("-o").arg(output))
 }
+
 pub fn duck_source(site: &Path, path: &Path, variant: &str) -> io::Result<()> {
     let rollers = match variant {
         "island" | "island-position" => false,
@@ -295,7 +299,7 @@ pub fn duck_source(site: &Path, path: &Path, variant: &str) -> io::Result<()> {
     if variant.ends_with("-position") {
         sources::patch_file(&file, "compiler/microduck-position-servo.patch")?;
     }
-    let fitted_ground = variant == "island-position";
+    let fitted_ground = !rollers;
     if fitted_ground {
         sources::patch_file(&file, "compiler/microduck-ground-hulls.patch")?;
     }
@@ -350,20 +354,29 @@ pub fn microduck(kind: &str) -> io::Result<()> {
         if stamp.exists() {
             fs::remove_file(&stamp)?;
         }
-        let mut cmd = Command::new(&compiler);
-        cmd.arg("compile")
-            .arg(file)
-            .args(["--model", "MicroduckWholeSystem", "--target", "fmi3"]);
         let msl = env::var_os("MICRODUCK_MSL").unwrap_or_else(|| sources::MSL.into());
-        roots(
-            &mut cmd,
-            [
-                PathBuf::from(msl),
-                ".deps/rumoca-modelica/modelica".into(),
-                library(),
-            ],
-        );
-        run(cmd.arg("-o").arg(&output))?;
+        let compile = |target: &str, out: &Path| {
+            let mut cmd = Command::new(&compiler);
+            cmd.arg("compile").arg(&file).args([
+                "--model",
+                "MicroduckWholeSystem",
+                "--target",
+                target,
+            ]);
+            roots(
+                &mut cmd,
+                [
+                    PathBuf::from(&msl),
+                    ".deps/rumoca-modelica/modelica".into(),
+                    library(),
+                ],
+            );
+            if target == "fmi-ls-wasm" {
+                component_build_options(&mut cmd);
+            }
+            run(cmd.arg("-o").arg(out))
+        };
+        compile("fmi3", &output)?;
         let mut browser = node("scripts/browser-fmi3.mjs");
         if env::var_os("RUMOCA").filter(|v| !v.is_empty()).is_none() {
             browser.env("RUMOCA_FMI_SOURCE", sources::DUCK_COMPILER);
@@ -379,12 +392,19 @@ pub fn microduck(kind: &str) -> io::Result<()> {
         if variant.ends_with("-position") {
             continue; // This separate plant has no component fallback.
         }
+        let reference = if variant == "island" {
+            // Package the electrical fallback from the same fitted plant as the browser reactor.
+            let component = output.join("component");
+            compile("fmi-ls-wasm", &component)?;
+            let reference = base.join(format!("{archive}.fmu"));
+            fs::copy(component.join("MicroduckWholeSystem.fmu"), &reference)?;
+            reference
+        } else {
+            PathBuf::from(format!("viewer/fmi3/{archive}.fmu"))
+        };
         fs::write(
             stamp,
-            format!(
-                "{:x}\n",
-                Sha256::digest(fs::read(format!("viewer/fmi3/{archive}.fmu"))?)
-            ),
+            format!("{:x}\n", Sha256::digest(fs::read(reference)?)),
         )?;
     }
     Ok(())
