@@ -1805,3 +1805,16 @@ The XL330 bench archive contains 358 physical recordings. Extract it and run `no
 Pollen's graphite-bang recordings s2 and s3 contain 12,195 and 22,355 robot-state samples, respectively. They include the real velstand controller's requested and applied motion, 15 joint targets, angles, velocities, currents, IMU and posture flags. An external camera provides independent pose ground truth. The state streams omit pack voltage. In an exploratory replay, both Ocean plants received the first uninterrupted four seconds of upright walking in each log with absolute requested forward speed above 0.05 m/s. We held the latest recorded target at each 50 Hz tick, initialized the plant at its standard spawn on a flat floor and scored the ten leg joints over the final three seconds. The position/electrical RMS errors were 0.105/0.102 rad in s2 and 0.159/0.156 rad in s3. Both simulated bodies tipped during the open-loop replay. The initial velocities, orientation and contact state differ from the filmed robot, so these numbers cannot establish which plant best reproduces balance. [Hardware sessions, format and ground truth](https://huggingface.co/datasets/pollen-robotics/SLAM_JJ_Salon_with_GT/tree/e09e9f5e48db40baf059c157a12d804c033b6509)
 
 The selectable plants share Ocean's ONNX files, observation order, control clock and terrain. Ocean walks with velstand, 0.9 action scale and filtered targets. The pinned Pollen browser demo walks with BEST_alpha_walking and sends unit-scale action offsets directly. Switching actuators isolates one variable. Matching the entire Pollen browser demo would also require its controller and contact dynamics. [Pollen browser controller](https://huggingface.co/spaces/pollen-robotics/microduck-simulator/blob/efedf47f4d4ae52d17ad2e108a5b8795d41537a3/app/src/game/game.js) · [Published checkpoints and scales](https://huggingface.co/spaces/pollen-robotics/microduck-simulator/blob/efedf47f4d4ae52d17ad2e108a5b8795d41537a3/app/src/game/constants.js)
+
+#### Sit and kick response
+
+On a flat floor, each action started from the standing keyframe with 40 neutral walking ticks at 50 Hz. Sit depth measures trunk descent across a two-second sit command. Kick height measures peak vertical displacement of the kicking ankle from its pre-kick height during a half-second command.
+
+| Plant and controller | Sit depth | Left kick | Right kick |
+| --- | ---: | ---: | ---: |
+| Pollen browser reference | 56.7 mm | 35.7 mm | 32.4 mm |
+| Pollen with only Ocean’s four contact spheres per sole | 20.6 mm | 20.2 mm | 27.5 mm |
+| Ocean position servos, Ocean controller | 20.0 mm | 15.7 mm | 13.7 mm |
+| Ocean position servos, replay of Pollen's motor targets | 57.2 mm | 15.3 mm | 24.3 mm |
+
+Run `node scripts/compare-microduck-contacts.cjs` with Playwright and Chromium installed to repeat the contact substitutions in Pollen’s live demo. A separate substitution of just Ocean’s simplified shins reduced trunk height one second after the stand command from 115.9 to 50.3 mm. The replay row feeds the original policy’s recorded joint targets directly into Ocean. Its sit depth shows that the Ocean plant can reach the pose, while the shallow closed-loop sit depends on how the controller and contacts interact. [Pollen simulator and source](https://huggingface.co/spaces/pollen-robotics/microduck-simulator)
