@@ -31,6 +31,9 @@ jobs:
         with:
           node-version: 24
       - run: npm install --no-save playwright@1.56.1 ws@8.18.3
+      - name: Use the Ubuntu archive for browser and TURN packages
+        if: runner.os == 'Linux'
+        run: sudo find /etc/apt -type f \( -name '*.sources' -o -name '*.list' \) -exec sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
       - run: npx playwright install --with-deps chromium ${{ matrix.engine }}
       - run: node scripts/check-fleet-room.mjs
       - run: node scripts/check-fleet-network.mjs
