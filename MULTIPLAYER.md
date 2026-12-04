@@ -43,7 +43,7 @@ A version 1 catalog lists up to 64 named models. Each entry specifies a relative
 
 Only the selected class's declared sources are read. Include the package declarations and dependency files the class uses, up to 32 additional files, 1 MiB per file and 4 MiB total. GitHub sources all come from the same commit. Libraries can be vendored in the repository.
 
-The host can run three instances at once. Its browser loads the pinned Rumoca compiler on the first spawn (about 51 MiB of uncompressed WebAssembly, internet access required on a cold cache). Each model advances in a dedicated worker on the fleet clock. Public GitHub catalogs resolve to one commit for consistent source reads. Private checkout files stay on the host. Other players receive the model name, primitive shapes and poses.
+The host can run three instances at once. Its browser loads the pinned Rumoca compiler on the first spawn (about 51 MiB of uncompressed WebAssembly, internet access required on a cold cache). Each model advances in a dedicated worker on the fleet clock. The host's Performance panel shows runtime loading, dependency parsing, compilation, and simulation step times for each instance. Public GitHub catalogs resolve to one commit for consistent source reads. Private checkout files stay on the host. Other players receive the model name, primitive shapes and poses.
 
 This interface supports autonomous models that supply their own dynamics. Player controls, contacts with built-in vehicles, and custom meshes are outside this version's contract.
 

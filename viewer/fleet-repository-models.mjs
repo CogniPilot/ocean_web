@@ -1,6 +1,8 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {validName,validPose,validVisual} from './fleet-repository-catalog.mjs';
 
 const limit=3;
+const stepIntervalMs=80;
 const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
 function body(T,row,scene){
   const group=new T.Group();
@@ -72,7 +74,7 @@ export function fleetRepositoryModels(T,initialScene,npc,hasPeers,isMember){
   async function spawn(model,sources,position,onError){
     if(!canHost()||rows.size>=limit)throw Error('The host can spawn up to '+limit+' repository models.');
     if(npc.owner!==owner){clear();owner=npc.owner;}
-    const worker=new Worker(new URL('./fleet-repository-worker.mjs',import.meta.url),{type:'module'});
+    const worker=createProfiledWorker(new URL('./fleet-repository-worker.mjs',import.meta.url),'Repository · '+model.name);
     const id=crypto.randomUUID();
     const row={id,name:model.name,visual:model.visual,worker,busy:true,time:0,epoch:undefined};
     rows.set(id,row);
@@ -96,6 +98,7 @@ export function fleetRepositoryModels(T,initialScene,npc,hasPeers,isMember){
         const pose=data.pose.map((value,i)=>i<3?position[i]+value:value);
         if(!validPose(pose))return fail(Error('Model moved outside the supported world coordinates.'));
         if(first)row.group=body(T,row,scene);
+        row.dirty ||= first||pose.some((value,i)=>value!==row.pose[i]);
         apply(row,pose);row.time=data.time;row.busy=false;
         if(first){row.cancel=undefined;sync();resolve();}
       };
@@ -109,7 +112,7 @@ export function fleetRepositoryModels(T,initialScene,npc,hasPeers,isMember){
     if(!npc.host||!rows.size)return;
     if(now>=nextRoster){sync();nextRoster=now+3000;}
     if(now<nextStep||!Number.isFinite(time))return;
-    nextStep=now+80;
+    nextStep=now+stepIntervalMs;
     const poses=[];
     for(const row of rows.values()){
       if(!row.group)continue;
@@ -118,9 +121,9 @@ export function fleetRepositoryModels(T,initialScene,npc,hasPeers,isMember){
       if(!row.busy&&target>row.time+1e-6){
         row.busy=true;
         row.watchdog=setTimeout(()=>row.fail(Error('Model exceeded its step budget.')),5000);
-        row.worker.postMessage({time:target});
+        row.worker.postMessage({time:target,budgetMs:stepIntervalMs});
       }
-      poses.push([row.id,row.pose]);
+      if(row.dirty){poses.push([row.id,row.pose]);row.dirty=false;}
     }
     if(poses.length&&hasPeers())motion.send(poses).catch(()=>{});
   }

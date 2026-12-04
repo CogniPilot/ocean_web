@@ -1,3 +1,5 @@
+import {beginWorkerJob} from './worker-profile.mjs';
+
 // Pinned files from the Apache-2.0 @cognipilot/rumoca npm release.
 const base='https://unpkg.com/@cognipilot/rumoca@0.11.0/';
 const integrity=['sha384-K0x+Lfbo0sp+xTV9aGRESeHpy1zavF1ltAMCElqav+2HaUnrQfD2Pxgp18DM11u3',
@@ -17,20 +19,30 @@ async function runtime(){
 }
 let session,keys,names;
 self.onmessage=async({data})=>{
+  const job=beginWorkerJob(data.model?'Compile repository model':'Step repository model',data.budgetMs);
   try{
     if(data.model){
       const rumoca=await runtime();
-      if(Object.keys(data.workspace).length)rumoca.sync_workspace_sources(JSON.stringify(data.workspace));
+      job?.phase('Load Rumoca');
+      if(Object.keys(data.workspace).length){
+        rumoca.sync_workspace_sources(JSON.stringify(data.workspace));
+        job?.phase('Parse dependencies');
+      }
       session=rumoca.WasmSimulationSession.withInteractiveConfiguration(data.source,data.model.className,'{}');
+      job?.phase('Compile and initialize');
       keys=data.model.pose;
       names=JSON.stringify(keys.filter(key=>typeof key==='string'));
-    }else session.advance_to(data.time);
+    }else{
+      session.advance_to(data.time);
+      job?.phase('Advance simulation');
+    }
     const values=session.read_values(names);
     let index=0;
     const pose=keys.map(key=>typeof key==='string'?values[index++]:key);
+    job?.phase('Read pose');
     self.postMessage({pose,time:session.time()});
   }catch(error){
     self.postMessage({error:String(error?.message??error).slice(0,500)});
     self.close();
-  }
+  }finally{job?.finish();}
 };
