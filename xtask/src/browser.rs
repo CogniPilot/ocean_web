@@ -3,14 +3,14 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-const STANDALONE: &[&str] = &[
+pub(crate) const STANDALONE: &[&str] = &[
     "Rdd2Telemetry",
     "MicroduckCocktail",
     "HobieTelltales",
     "CompassTelemetry",
     "FishHabitat",
 ];
-const MODELS: &[&str] = &[
+pub(crate) const MODELS: &[&str] = &[
     "OnrtWake",
     "OnrTumblehome",
     "CruiserImagingSonar",

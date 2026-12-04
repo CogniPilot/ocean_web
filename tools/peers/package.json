@@ -2,7 +2,7 @@
   "name": "ocean-web-peer-bundle",
   "version": "1.0.0",
   "scripts": {
-    "build": "bash ../../scripts/build-trystero.sh && npm run build:lobby",
+    "build": "node build.mjs && npm run build:lobby",
     "build:lobby": "esbuild names.mjs --bundle --format=esm --minify --outdir=../../viewer/vendor"
   },
   "license": "Apache-2.0",

@@ -1,0 +1,252 @@
+--- a/MicroduckWholeSystem.mo
++++ b/MicroduckWholeSystem.mo
+@@ -22,6 +22,9 @@
+   parameter Real eps = 1e-4 "Penetration smoothing [m]";
+   parameter Real v_eps = 0.01 "Friction regularization speed [m/s]";
+   input Real v0[3] "Velocity of the frame_a origin, world frame [m/s]";
++  input Real groundHeight=0;
++  input Real selfWrench[6]=zeros(6);
++  output Real worldSpheres[n,4];
+   MultiBodyLie.Interfaces.Frame_a frame_a;
+   MultiBodyLie.Forces.WorldForceAndTorque wrench(resolveInFrame = MultiBodyLie.Types.ResolveInFrameB.world, animation = false);
+   Real f[3] "Total contact force, world frame [N]";
+@@ -29,10 +32,14 @@
+   Real fz "Total normal force [N]";
+ equation
+   connect(frame_a, wrench.frame_b);
+-  (f, tau) = groundWrench(frame_a.r_0, frame_a.R.T, frame_a.R.w, v0, centre, radius, k, d, mu, eps, v_eps);
++  (f, tau) = groundWrench(frame_a.r_0, frame_a.R.T, frame_a.R.w, v0, centre, radius, k, d, mu, eps, v_eps, groundHeight);
+   fz = f[3];
+-  wrench.force = f;
+-  wrench.torque = tau;
++  wrench.force = f + selfWrench[1:3];
++  wrench.torque = tau + selfWrench[4:6];
++  for i in 1:n loop
++    worldSpheres[i,1:3] = frame_a.r_0 + transpose(frame_a.R.T)*centre[i,:];
++    worldSpheres[i,4] = radius[i];
++  end for;
+ end GroundContactBody;
+
+ function groundWrench "Contact force and torque of a body's spheres against the plane z = 0"
+@@ -47,6 +54,7 @@
+   input Real mu;
+   input Real eps;
+   input Real v_eps;
++  input Real groundHeight;
+   output Real f[3] "Force, world [N]";
+   output Real tau[3] "Torque about r0, world [N.m]";
+ protected
+@@ -62,10 +70,10 @@
+   for i in 1:size(centre, 1) loop
+     arm := transpose(T) * centre[i, :];
+     // Broad phase: a sphere more than 50 smoothing lengths above the ground carries no force.
+-    if r0[3] + arm[3] - radius[i] < 50 * eps then
++    if r0[3] + arm[3] - radius[i] - groundHeight < 50 * eps then
+       lowest := arm - {0, 0, radius[i]};
+       v := v0 + cross(transpose(T) * w, lowest);
+-      fn := k * contactSoftplus(-(r0[3] + lowest[3]), eps) * contactSoftplus(1 - d * v[3], 0.05);
++      fn := k * contactSoftplus(groundHeight - (r0[3] + lowest[3]), eps) * contactSoftplus(1 - d * v[3], 0.05);
+       vt := sqrt(v[1] ^ 2 + v[2] ^ 2 + v_eps ^ 2);
+       fi := {-mu * fn * v[1] / vt, -mu * fn * v[2] / vt, fn};
+       f := f + fi;
+@@ -196,7 +204,7 @@
+   C.RightSoleMount rightSole;
+   C.SoleContact leftSoleContact(footLength=footLength,footWidth=footWidth);
+   C.SoleContact rightSoleContact(footLength=footLength,footWidth=footWidth);
+-  C.BodyContact trunkContact(point=trunk.r_CM,radiusValue=0.012);
++  C.ShellContact trunkContact(a={-.018,0,.015},b={-.035,0,-.018},shellRadius=.022);
+   C.BodyContact leftHipYawLinkContact(point=leftHipYawLink.r_CM,radiusValue=0.012);
+   C.BodyContact leftHipRollLinkContact(point=leftHipRollLink.r_CM,radiusValue=0.012);
+   C.BodyContact leftUpperLegContact(point=leftUpperLeg.r_CM,radiusValue=0.012*leftUpperLeg.lengthScale);
+@@ -205,7 +213,7 @@
+   C.BodyContact neckLinkContact(point=neckLink.r_CM,radiusValue=0.012);
+   C.BodyContact headPitchLinkContact(point=headPitchLink.r_CM,radiusValue=0.012);
+   C.BodyContact headYawLinkContact(point=headYawLink.r_CM,radiusValue=0.012);
+-  C.BodyContact headContact(point=head.r_CM,radiusValue=0.012);
++  MicroduckHeadContact.Ground headContact;
+   C.BodyContact rightHipYawLinkContact(point=rightHipYawLink.r_CM,radiusValue=0.012);
+   C.BodyContact rightHipRollLinkContact(point=rightHipRollLink.r_CM,radiusValue=0.012);
+   C.BodyContact rightUpperLegContact(point=rightUpperLeg.r_CM,radiusValue=0.012*rightUpperLeg.lengthScale);
+@@ -1073,6 +1081,12 @@
+       mu=0.8
+     );
+   end BodyContact;
++  model ShellContact
++    parameter Real a[3];
++    parameter Real b[3];
++    parameter Real shellRadius;
++    extends GroundContactBody(n=2, centre={a,b}, radius=fill(shellRadius,2), k=10000, mu=0.8);
++  end ShellContact;
+ end MicroduckComponents;
+
+
+@@ -1904,7 +1918,6 @@
+       parameter Real n_y[3] = {0, 1, 0} "Vector along y-axis of frame_b resolved in frame_a";
+       parameter Integer sequence[3](min = {1, 1, 1}, max = {3, 3, 3}) = {1, 2, 3} "Sequence of rotations";
+       parameter Real angles[3] = {0, 0, 0} "Rotation angles around the axes defined in 'sequence' [deg]";
+-      parameter String shapeType = "cylinder" "Ignored: no animation";
+       parameter Real r_shape[3] = {0, 0, 0} "Ignored: no animation";
+       parameter Real lengthDirection[3] = Modelica.Units.Conversions.to_unit1(r - r_shape) "Ignored: no animation";
+       parameter Real widthDirection[3] = {0, 1, 0} "Ignored: no animation";
+@@ -2466,6 +2479,21 @@
+   output Real positionCommand[15] "Native proposed joint positions, before physical joint limits";
+   output Real normalizedPolicyAction[15];
+   output Real clippedPolicyActions;
++
++  input Real groundHeight[17](each unit="m")=zeros(17) "Support elevation below each contact frame";
++  output Real groundProbe[17,3](each unit="m") "Contact frame origins for terrain queries";
++
++  parameter Real selfContactStiffness(unit="N/m")=2600;
++  output Real groundShapes[23,4] "World ground-contact sphere centres and radii";
++  output Real headGroundWire[MicroduckHeadContact.edgeCount,2,3] "Edges of the head's Modelica collision hull";
++  output Real selfShapes[9,7] "World self-contact capsule endpoints and radii";
++  output Real selfContactStatus[3] "Contact count, maximum compression and load";
++  input Real obstacleBoxes[MicroduckObstacleContact.slots,7]=zeros(MicroduckObstacleContact.slots,7);
++  input Real obstacleCapsules[MicroduckObstacleContact.slots,7]=zeros(MicroduckObstacleContact.slots,7);
++  output Real obstacleContactStatus[3] "Contact count, maximum compression and load from static island solids";
++  final parameter Integer selfPairs[28,2]={{2,7},{2,8},{2,9},{3,7},{3,8},{3,9},{4,7},{4,8},{4,9},{1,3},{1,4},{1,6},{1,8},{1,9},{5,2},{5,3},{5,4},{5,7},{5,8},{5,9},{6,2},{6,3},{6,4},{6,7},{6,8},{6,9},{2,4},{7,9}};
++  Real selfWrenches[9,6],selfOrigins[9,3],selfVelocities[9,3],selfAngularVelocities[9,3];
++  Real internalWrenches[9,6],obstacleWrenches[9,6];
+   MicroduckJawLocked plant(
+     upperLegLength=upperLegLength,
+     lowerLegLength=lowerLegLength,
+@@ -2484,23 +2512,23 @@
+     batteryEnergy=batteryEnergy,
+     goal=goal,
+     // Exact page modelOptions physical overrides, retained in the instance.
+-    leftSoleContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    rightSoleContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    trunkContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    leftHipYawLinkContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    leftHipRollLinkContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    leftUpperLegContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    leftLowerLegContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    leftFootContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    neckLinkContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    headPitchLinkContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    headYawLinkContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    headContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    rightHipYawLinkContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    rightHipRollLinkContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    rightUpperLegContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    rightLowerLegContact(k=510, d=10.7, mu=1, v_eps=0.09),
+-    rightFootContact(k=510, d=10.7, mu=1, v_eps=0.09),
++    leftSoleContact(groundHeight=groundHeight[1], k=510, d=10.7, mu=1, v_eps=0.09),
++    rightSoleContact(groundHeight=groundHeight[2], k=510, d=10.7, mu=1, v_eps=0.09),
++    trunkContact(selfWrench=selfWrenches[1,:], groundHeight=groundHeight[3], k=510, d=10.7, mu=1, v_eps=0.09),
++    leftHipYawLinkContact(groundHeight=groundHeight[4], k=510, d=10.7, mu=1, v_eps=0.09),
++    leftHipRollLinkContact(groundHeight=groundHeight[5], k=510, d=10.7, mu=1, v_eps=0.09),
++    leftUpperLegContact(selfWrench=selfWrenches[2,:], groundHeight=groundHeight[6], k=510, d=10.7, mu=1, v_eps=0.09),
++    leftLowerLegContact(selfWrench=selfWrenches[3,:], groundHeight=groundHeight[7], k=510, d=10.7, mu=1, v_eps=0.09),
++    leftFootContact(selfWrench=selfWrenches[4,:], groundHeight=groundHeight[8], k=510, d=10.7, mu=1, v_eps=0.09),
++    neckLinkContact(selfWrench=selfWrenches[5,:], groundHeight=groundHeight[9], k=510, d=10.7, mu=1, v_eps=0.09),
++    headPitchLinkContact(groundHeight=groundHeight[10], k=510, d=10.7, mu=1, v_eps=0.09),
++    headYawLinkContact(groundHeight=groundHeight[11], k=510, d=10.7, mu=1, v_eps=0.09),
++    headContact(selfWrench=selfWrenches[6,:], groundHeight=groundHeight[12], k=510, d=10.7, mu=1, v_eps=0.09),
++    rightHipYawLinkContact(groundHeight=groundHeight[13], k=510, d=10.7, mu=1, v_eps=0.09),
++    rightHipRollLinkContact(groundHeight=groundHeight[14], k=510, d=10.7, mu=1, v_eps=0.09),
++    rightUpperLegContact(selfWrench=selfWrenches[7,:], groundHeight=groundHeight[15], k=510, d=10.7, mu=1, v_eps=0.09),
++    rightLowerLegContact(selfWrench=selfWrenches[8,:], groundHeight=groundHeight[16], k=510, d=10.7, mu=1, v_eps=0.09),
++    rightFootContact(selfWrench=selfWrenches[9,:], groundHeight=groundHeight[17], k=510, d=10.7, mu=1, v_eps=0.09),
+     action=action,
+     usePolicyPosition=usePolicyPosition,
+     cameraRGB=cameraRGB,
+@@ -2520,6 +2548,98 @@
+     commandAlpha=commandAlpha, actionScale=actionScale,
+     headLowpass=headLowpass, legsLowpass=legsLowpass);
+ equation
++  selfOrigins[1,:]=plant.trunkContact.frame_a.r_0;
++  selfVelocities[1,:]=plant.trunkContact.v0;
++  selfAngularVelocities[1,:]=transpose(plant.trunkContact.frame_a.R.T)*plant.trunkContact.frame_a.R.w;
++  selfShapes[1,1:3]=selfOrigins[1,:]+transpose(plant.trunkContact.frame_a.R.T)*(plant.trunkContact.centre[1,:]);
++  selfShapes[1,4:6]=selfOrigins[1,:]+transpose(plant.trunkContact.frame_a.R.T)*(plant.trunkContact.centre[2,:]);
++  selfShapes[1,7]=plant.trunkContact.radius[1];
++  selfOrigins[2,:]=plant.leftUpperLegContact.frame_a.r_0;
++  selfVelocities[2,:]=plant.leftUpperLegContact.v0;
++  selfAngularVelocities[2,:]=transpose(plant.leftUpperLegContact.frame_a.R.T)*plant.leftUpperLegContact.frame_a.R.w;
++  selfShapes[2,1:3]=selfOrigins[2,:]+transpose(plant.leftUpperLegContact.frame_a.R.T)*({.004,.003,.011}*plant.leftUpperLeg.lengthScale);
++  selfShapes[2,4:6]=selfOrigins[2,:]+transpose(plant.leftUpperLegContact.frame_a.R.T)*({.015,.032,.012}*plant.leftUpperLeg.lengthScale);
++  selfShapes[2,7]=.012*plant.leftUpperLeg.lengthScale;
++  selfOrigins[3,:]=plant.leftLowerLegContact.frame_a.r_0;
++  selfVelocities[3,:]=plant.leftLowerLegContact.v0;
++  selfAngularVelocities[3,:]=transpose(plant.leftLowerLegContact.frame_a.R.T)*plant.leftLowerLegContact.frame_a.R.w;
++  selfShapes[3,1:3]=selfOrigins[3,:]+transpose(plant.leftLowerLegContact.frame_a.R.T)*({0,.008,-.011}*plant.leftLowerLeg.lengthScale);
++  selfShapes[3,4:6]=selfOrigins[3,:]+transpose(plant.leftLowerLegContact.frame_a.R.T)*({0,.041,-.012}*plant.leftLowerLeg.lengthScale);
++  selfShapes[3,7]=.011*plant.leftLowerLeg.lengthScale;
++  selfOrigins[4,:]=plant.leftFootContact.frame_a.r_0;
++  selfVelocities[4,:]=plant.leftFootContact.v0;
++  selfAngularVelocities[4,:]=transpose(plant.leftFootContact.frame_a.R.T)*plant.leftFootContact.frame_a.R.w;
++  selfShapes[4,1:3]=selfOrigins[4,:]+transpose(plant.leftFootContact.frame_a.R.T)*({-.021,-.015,-.017});
++  selfShapes[4,4:6]=selfOrigins[4,:]+transpose(plant.leftFootContact.frame_a.R.T)*({.006,-.015,-.015});
++  selfShapes[4,7]=.013;
++  selfOrigins[5,:]=plant.neckLinkContact.frame_a.r_0;
++  selfVelocities[5,:]=plant.neckLinkContact.v0;
++  selfAngularVelocities[5,:]=transpose(plant.neckLinkContact.frame_a.R.T)*plant.neckLinkContact.frame_a.R.w;
++  selfShapes[5,1:3]=selfOrigins[5,:]+transpose(plant.neckLinkContact.frame_a.R.T)*({0,-.011,.014});
++  selfShapes[5,4:6]=selfOrigins[5,:]+transpose(plant.neckLinkContact.frame_a.R.T)*({0,-.043,.014});
++  selfShapes[5,7]=.012;
++  selfOrigins[6,:]=plant.headContact.frame_a.r_0;
++  selfVelocities[6,:]=plant.headContact.v0;
++  selfAngularVelocities[6,:]=transpose(plant.headContact.frame_a.R.T)*plant.headContact.frame_a.R.w;
++  selfShapes[6,1:3]=selfOrigins[6,:]+transpose(plant.headContact.frame_a.R.T)*({.008,0,-.009});
++  selfShapes[6,4:6]=selfOrigins[6,:]+transpose(plant.headContact.frame_a.R.T)*({.011,0,-.051});
++  selfShapes[6,7]=.029;
++  selfOrigins[7,:]=plant.rightUpperLegContact.frame_a.r_0;
++  selfVelocities[7,:]=plant.rightUpperLegContact.v0;
++  selfAngularVelocities[7,:]=transpose(plant.rightUpperLegContact.frame_a.R.T)*plant.rightUpperLegContact.frame_a.R.w;
++  selfShapes[7,1:3]=selfOrigins[7,:]+transpose(plant.rightUpperLegContact.frame_a.R.T)*({-.004,.003,.011}*plant.rightUpperLeg.lengthScale);
++  selfShapes[7,4:6]=selfOrigins[7,:]+transpose(plant.rightUpperLegContact.frame_a.R.T)*({-.015,.032,.012}*plant.rightUpperLeg.lengthScale);
++  selfShapes[7,7]=.012*plant.rightUpperLeg.lengthScale;
++  selfOrigins[8,:]=plant.rightLowerLegContact.frame_a.r_0;
++  selfVelocities[8,:]=plant.rightLowerLegContact.v0;
++  selfAngularVelocities[8,:]=transpose(plant.rightLowerLegContact.frame_a.R.T)*plant.rightLowerLegContact.frame_a.R.w;
++  selfShapes[8,1:3]=selfOrigins[8,:]+transpose(plant.rightLowerLegContact.frame_a.R.T)*({-.008,0,-.011}*plant.rightLowerLeg.lengthScale);
++  selfShapes[8,4:6]=selfOrigins[8,:]+transpose(plant.rightLowerLegContact.frame_a.R.T)*({-.041,0,-.012}*plant.rightLowerLeg.lengthScale);
++  selfShapes[8,7]=.011*plant.rightLowerLeg.lengthScale;
++  selfOrigins[9,:]=plant.rightFootContact.frame_a.r_0;
++  selfVelocities[9,:]=plant.rightFootContact.v0;
++  selfAngularVelocities[9,:]=transpose(plant.rightFootContact.frame_a.R.T)*plant.rightFootContact.frame_a.R.w;
++  selfShapes[9,1:3]=selfOrigins[9,:]+transpose(plant.rightFootContact.frame_a.R.T)*({.021,-.015,-.017});
++  selfShapes[9,4:6]=selfOrigins[9,:]+transpose(plant.rightFootContact.frame_a.R.T)*({-.006,-.015,-.015});
++  selfShapes[9,7]=.013;
++  (internalWrenches,selfContactStatus)=MicroduckSelfContact.loads(selfShapes,selfPairs,selfOrigins,selfVelocities,selfAngularVelocities,selfContactStiffness);
++  (obstacleWrenches,obstacleContactStatus)=MicroduckObstacleContact.loads(selfShapes,selfOrigins,selfVelocities,selfAngularVelocities,obstacleBoxes,obstacleCapsules);
++  selfWrenches=internalWrenches+obstacleWrenches;
++  groundShapes[1:4,:]=plant.leftSoleContact.worldSpheres;
++  groundShapes[5:8,:]=plant.rightSoleContact.worldSpheres;
++  groundShapes[9:10,:]=plant.trunkContact.worldSpheres;
++  groundShapes[11:11,:]=plant.leftHipYawLinkContact.worldSpheres;
++  groundShapes[12:12,:]=plant.leftHipRollLinkContact.worldSpheres;
++  groundShapes[13:13,:]=plant.leftUpperLegContact.worldSpheres;
++  groundShapes[14:14,:]=plant.leftLowerLegContact.worldSpheres;
++  groundShapes[15:15,:]=plant.leftFootContact.worldSpheres;
++  groundShapes[16:16,:]=plant.neckLinkContact.worldSpheres;
++  groundShapes[17:17,:]=plant.headPitchLinkContact.worldSpheres;
++  groundShapes[18:18,:]=plant.headYawLinkContact.worldSpheres;
++  headGroundWire=plant.headContact.wire;
++  groundShapes[19:19,:]=plant.rightHipYawLinkContact.worldSpheres;
++  groundShapes[20:20,:]=plant.rightHipRollLinkContact.worldSpheres;
++  groundShapes[21:21,:]=plant.rightUpperLegContact.worldSpheres;
++  groundShapes[22:22,:]=plant.rightLowerLegContact.worldSpheres;
++  groundShapes[23:23,:]=plant.rightFootContact.worldSpheres;
++  groundProbe={
++    plant.leftSoleContact.frame_a.r_0,
++    plant.rightSoleContact.frame_a.r_0,
++    plant.trunkContact.frame_a.r_0,
++    plant.leftHipYawLinkContact.frame_a.r_0,
++    plant.leftHipRollLinkContact.frame_a.r_0,
++    plant.leftUpperLegContact.frame_a.r_0,
++    plant.leftLowerLegContact.frame_a.r_0,
++    plant.leftFootContact.frame_a.r_0,
++    plant.neckLinkContact.frame_a.r_0,
++    plant.headPitchLinkContact.frame_a.r_0,
++    plant.headYawLinkContact.frame_a.r_0,
++    plant.headContact.frame_a.r_0,
++    plant.rightHipYawLinkContact.frame_a.r_0,
++    plant.rightHipRollLinkContact.frame_a.r_0,
++    plant.rightUpperLegContact.frame_a.r_0,
++    plant.rightLowerLegContact.frame_a.r_0,
++    plant.rightFootContact.frame_a.r_0};
+   imageCentroid=plant.imageCentroid;
+   imageTargetVisible=plant.imageTargetVisible;
+   nearestObstacle=plant.nearestObstacle;

@@ -6,6 +6,4 @@
 
 The cockpit pivots use the same local axes. `SteeringWheel` rotates about X at the steering hub, with positive rotation clockwise as seen by the driver. `ThrottleLever` rotates about Y at the throttle spindle, with positive rotation toward the bow. `AnchorSwitch` and `BilgeSwitch` rotate about Y at their respective rockers, with positive rotation bringing the lower end toward the driver. The center of travel is zero for all four pivots.
 
-Install FreeCAD and Blender, then run `./export.sh` from this directory. Set `FREECAD_CMD` or `BLENDER` if your installation uses different executable names. The export pulls the latest hull and rail geometry from the FreeCAD document and writes `viewer/assets/boston-whaler-190.glb`. Set `WHALER_UPDATE_BLEND=1` to save the refreshed CAD meshes back into the Blender source before exporting.
-
-`build_freecad.py` defines the original station geometry. From the FreeCAD Python console, use `runpy.run_path` with the script path and `run_name="__main__"` to regenerate the native document from those dimensions. This replaces the existing FreeCAD document on disk.
+The runtime asset is `viewer/assets/boston-whaler-190.glb`. To reproduce it from the source dimensions, use the [pinned FreeCAD and Blender workflow](https://github.com/CogniPilot/ocean_web/tree/59b7035d3455ec6006d44530b943da3d7ae59112/assets-src/boston-whaler-190).

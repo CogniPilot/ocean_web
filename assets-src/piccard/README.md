@@ -2,25 +2,7 @@
 
 [Piccard.blend](Piccard.blend) contains the editable visual assembly with separate parts, bevel modifiers, and cable curves. [Piccard.FCStd](Piccard.FCStd) contains the same rigid part dimensions as editable FreeCAD boxes and cylinders, along with the cable centerlines. Both use X forward, Y port, and Z up. Blender uses metres and FreeCAD uses millimetres.
 
-Export the runtime GLB from the editable Blender file with Blender 5.1.1.
-
-```sh
-blender -b --python-exit-code 1 -P tools/piccard_blender.py -- \
-  --source assets-src/piccard/Piccard.blend
-```
-
-The exporter batches the fixed geometry by material and stores the six Modelica thruster mounts and axes on `PiccardFrame`. The pickup plate remains a separate mesh with its mating face at Z = 0.150 m. The simulator attaches the thrusters, viewport, and survey lights when it loads the GLB.
-
-To change the dimensions consistently across both source files, edit [piccard_design.py](../../tools/piccard_design.py) and regenerate from the repository root. The build reads thruster positions and directions from [the Modelica plant](../../Wreck/package.mo).
-
-```sh
-blender -b --python-exit-code 1 -P tools/piccard_blender.py -- \
-  --editable-output assets-src/piccard/Piccard.blend
-
-printf '%s\n' 'import runpy' \
-  '_ = runpy.run_path("tools/build-piccard-cad.py", run_name="__main__")' \
-  'exit()' | FreeCADCmd -c
-```
+The [pinned FreeCAD and Blender export instructions](https://github.com/CogniPilot/ocean_web/blob/59b7035d3455ec6006d44530b943da3d7ae59112/assets-src/piccard/README.md) reproduce the pressure housing from the original shared dimensions and Modelica thruster mounts. The exporter stores the six mount axes on `PiccardFrame` and maintains the pickup plate as a separate mesh.
 
 Verify the exported shell against the released FMU and the assembled vehicle geometry.
 

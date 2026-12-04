@@ -11,7 +11,7 @@ Ocean Web owns its browser FMU boundaries, vehicle and world assembly, and geome
 
 The library's existing SailMembrane has a different batten layout and parameter interface. PanelSailMembrane preserves the game's per-batten stations and stiffness. The game Sailboat, Hobie16, Regatta, Rdd2Survey and Shore have scene-specific equations and interfaces even where older library examples use the same short names.
 
-The sailing build generates `build/sail-source/SailMembrane.mo` from the pinned PanelSailMembrane using `scripts/prepare-sail-membrane.sh`. The patch connects the main and jib vortex lattices to the membrane while retaining its fabric, water, and contact solver. The FMU input `sailVortexLattice` selects the existing panel model at 0, the steady coupled lattice at 1, or the experimental convected unsteady wake at 2.
+The sailing build generates `build/sail-source/SailMembrane.mo` from the pinned PanelSailMembrane using `cargo xtask prepare-sail`. The patch connects the main and jib vortex lattices to the membrane while retaining its fabric, water, and contact solver. The FMU input `sailVortexLattice` selects the existing panel model at 0, the steady coupled lattice at 1, or the experimental convected unsteady wake at 2.
 
 ### Hobie 16 mast
 

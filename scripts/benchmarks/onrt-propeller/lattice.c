@@ -17,7 +17,10 @@ static void check(int status){if(status>1){fprintf(stderr,"FMI failure %d\n",sta
 static FILE *open_file(const char *name,const char *mode){FILE *f=fopen(name,mode);if(!f){perror(name);exit(1);}return f;}
 static void *allocate(size_t n,size_t bytes){void *p=calloc(n,bytes);if(!p){perror("allocation");exit(1);}return p;}
 
+#include "check-kernel.h"
+
 int main(int argc,char **argv){
+    if(argc==2 && strcmp(argv[1],"--check-kernel")==0)return check_kernel();
     const int startup=argc==8 && strcmp(argv[7],"--startup")==0;
     if(argc<5||(argc>7&&!startup)){fprintf(stderr,"Usage: lattice MASK J RPM REVOLUTIONS [NORMAL_TENSORS [FRAMES_PER_TURN [--startup]]]\n");return 2;}
     FILE *maskfile=open_file(argv[1],"rb");

@@ -1,17 +1,15 @@
-#!/usr/bin/env bash
-set -euo pipefail
-cd "$(dirname "$0")/.."
-work=build/trystero-refresh
-npm install --prefix "$work" --no-save --no-package-lock \
-  esbuild@0.27.4 @trystero-p2p/nostr@0.25.3 @trystero-p2p/torrent@0.25.3 @noble/secp256k1@3.1.0
-turn_patch=tools/peers/trystero-turn-fallback.patch
-turn_dir="$work/node_modules/@trystero-p2p/core/dist"
-if ! git apply --reverse --check --directory "$turn_dir" "$turn_patch" 2>/dev/null; then
-  git apply --directory "$turn_dir" "$turn_patch"
-fi
-node --input-type=module - "$work" <<'JS'
+import {execFileSync,spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
+process.chdir(fileURLToPath(new URL('../..',import.meta.url)));
+const work='build/trystero-refresh';
+execFileSync('npm',['install','--prefix',work,'--no-save','--no-package-lock','esbuild@0.27.4','@trystero-p2p/nostr@0.25.3','@trystero-p2p/torrent@0.25.3','@noble/secp256k1@3.1.0'],{stdio:'inherit'});
+const patchArgs=['--directory',work+'/node_modules/@trystero-p2p/core/dist','tools/peers/trystero-turn-fallback.patch'];
+if(spawnSync('git',['apply','--reverse','--check',...patchArgs]).status!==0){
+  execFileSync('git',['apply',...patchArgs],{stdio:'inherit'});
+}
 import {readFileSync,writeFileSync} from 'node:fs';
-const work=process.argv[2];
+
 function patch(file,edits){
   const path=work+'/node_modules/@trystero-p2p/'+file;
   let source=readFileSync(path,'utf8');
@@ -68,6 +66,6 @@ for(const strategy of ['nostr','torrent']){
 }
 writeFileSync(work+'/entry.mjs',readFileSync('tools/peers/entry.mjs'));
 writeFileSync(work+'/torrent.mjs',"export {joinRoom,selfId,getRelaySockets,closeRelaySockets} from '@trystero-p2p/torrent';\n");
-JS
-"$work/node_modules/.bin/esbuild" "$work/entry.mjs" --bundle --minify --format=esm --external:../fleet-identity.mjs --outfile=viewer/vendor/trystero.mjs
-"$work/node_modules/.bin/esbuild" "$work/torrent.mjs" --bundle --minify --format=esm --external:../fleet-identity.mjs --outfile=viewer/vendor/trystero-torrent.mjs
+for(const [entry,output] of [['entry','trystero'],['torrent','trystero-torrent']]){
+  execFileSync(resolve(work,'node_modules/.bin/esbuild'),[work+'/'+entry+'.mjs','--bundle','--minify','--format=esm','--external:../fleet-identity.mjs','--outfile=viewer/vendor/'+output+'.mjs'],{stdio:'inherit'});
+}

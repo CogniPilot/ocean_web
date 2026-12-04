@@ -131,7 +131,7 @@ Reproduce on a single core with the three native toolchains, Rust, Node and Rumo
 
 ```sh
 COAL_DIR=/path/to/coal/prefix MUJOCO_DIR=/path/to/mujoco/sdk RUMOCA=/path/to/rumoca \
-    tools/collision-benchmark/diver/build.sh /tmp/diver-plane
+    node tools/collision-benchmark/run.mjs planes /tmp/diver-plane
 taskset -c 6 node tools/collision-benchmark/diver/replay.mjs /tmp/diver-plane /path/to/fmi3
 ```
 
@@ -169,9 +169,9 @@ The wrapper exports fixture data with Node, compiles the unmodified Modelica fun
 export MICRODUCK_WEB=/path/to/microduck_web
 export RUMOCA=/path/to/rumoca
 export MODELICA_MODELS=/path/to/modelica_models
-OMP_NUM_THREADS=1 taskset -c 8 tools/collision-benchmark/microduck/run.sh /path/to/mujoco
+OMP_NUM_THREADS=1 taskset -c 8 node tools/collision-benchmark/run.mjs walking /path/to/mujoco
 OMP_NUM_THREADS=8 OMP_PLACES=cores OMP_PROC_BIND=true \
-  taskset -c 8-15 tools/collision-benchmark/microduck/run.sh /path/to/mujoco
+  taskset -c 8-15 node tools/collision-benchmark/run.mjs walking /path/to/mujoco
 ```
 
 ### Newton/Warp GPU on the same walking windows
@@ -197,5 +197,6 @@ The optional comparison requires Python development headers, pybind11, NumPy, Ne
 
 ```sh
 python3 -m pip install newton==1.8.0 warp-lang==1.19.0 numpy pybind11
-NEWTON_TILE_GEMM=1 OMP_NUM_THREADS=8 tools/collision-benchmark/microduck/newton/run.sh /path/to/mujoco /tmp/duck-newton time
+# Set PYBIND11_INCLUDE to the directory containing pybind11/embed.h.
+NEWTON_TILE_GEMM=1 OMP_NUM_THREADS=8 node tools/collision-benchmark/run.mjs newton /path/to/mujoco /tmp/duck-newton time
 ```

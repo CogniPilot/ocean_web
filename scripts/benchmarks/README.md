@@ -90,13 +90,13 @@ the predicted profile is 17.9 mm, closer to the bow than the measured peak.
 With an 8 m periodic domain, the corrected combined peak is 41.5 mm and
 profile RMSE is 10.7 mm.
 
-The independent NumPy straight-tow calculation below holds the domain at
+The independent spectral straight-tow calculation below holds the domain at
 64 m, keeps the same 0.100 s time step, and changes only the number of
 spectral cells. It checks the baseline against all 39 native FMU predictions
 before adding the same local patch to each refinement.
 
 ```sh
-python3 scripts/benchmarks/iihr-5512-resolution.py build/validation/iihr
+node scripts/benchmarks/iihr-5512-resolution.mjs build/validation/iihr
 ```
 
 | Cell width | Combined elevation at Iowa crest | Combined profile RMSE |
@@ -213,16 +213,16 @@ and domain errors. [ITU wave cuts and resistance experiment](https://research.it
 
 The default 3D comparison plays synchronized Rumoca and OpenFOAM startup recordings. Both start in still water, ramp the shaft and inflow over 0.1115 s, and continue through 1.3383 s at J = 0.8. The replay includes 97 tank-frame samples. Turning off Play animation holds the current time. Selecting the reference recording loads the earlier steady rotating-frame OpenFOAM calculation and one recorded Rumoca revolution.
 
-The **Steady operating point** view compares Rumoca's periodically initialized full-speed lattice with steady OpenFOAM MRF at the same blade angle. Pass `--periodic` to `lattice-gpu.py` and export the static result with `export.py --lattice`. Each fixed-point iteration advances the full lattice by one shaft revolution at constant shaft and inlet speeds. Three successive periods must agree within 0.5% in the full population residual (normalized by departure from rest equilibrium), near-wake velocity and mean loads. At J = 0.8 the solve took 17 cycles. Use **Show solver mesh** to inspect the native cells. For OpenFOAM, `cargo xtask export-foam-mesh CASE OUT` exports a shaft section and the full edge set at initial phase. Rumoca draws its uniform lattice directly.
+The **Steady operating point** view compares Rumoca's periodically initialized full-speed lattice with steady OpenFOAM MRF at the same blade angle. Each fixed-point iteration advances the full lattice by one shaft revolution at constant shaft and inlet speeds. Three successive periods must agree within 0.5% in the full population residual (normalized by departure from rest equilibrium), near-wake velocity and mean loads. At J = 0.8 the solve took 17 cycles. Use **Show solver mesh** to inspect the native cells. For OpenFOAM, `cargo xtask export-foam-mesh CASE OUT` exports a shaft section and the full edge set at initial phase. Rumoca draws its uniform lattice directly.
 
 The mesh export and wake comparison use a native VTK reader. With the root flake,
 set `export ONRT_VTK="$(nix build --no-link --print-out-paths .#onrt-vtk)/bin/onrt-vtk"`.
 With a system development installation of VTK, Cargo xtask builds the reader
 through CMake. Use `VTK_DIR` if CMake needs its package configuration location.
 
-The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, use `cargo xtask prepare-transient-propeller STEADY OUT --gpu`, then run `cargo xtask run-propeller OUT`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. Use `export-transient.py` and `node package-recording.mjs` to create the viewer assets.
+The transient OpenFOAM case uses a rigidly rotating 52,953-cell mesh with no-slip blades and k–ω SST. To reproduce the GPU-assisted run, use `cargo xtask prepare-transient-propeller STEADY OUT --gpu`, then run `cargo xtask run-propeller OUT`. OpenFOAM assembles the equations, moves the mesh and runs the GAMG pressure solve on the CPU. The OpenCL solver sends the velocity and turbulence systems to the GPU. The CPU reference uses four MPI ranks. The archived playback exporters produced the supplied viewer frames.
 
-Rumoca uses its generated blade-normal collision function on a double-precision OpenCL device. Run `lattice-gpu.py` with the unpacked FMU, 16-cell/D mask, normal tensor and output directory. The 589,824-cell GPU run reached the three-period settling criterion in 39.9 s on an RTX 3090, including native frame output. For the first 1,342 steps, CPU and GPU took 114.94 s and 6.57 s between frame writes (17.5×). The maximum difference in either load coefficient was below 5 × 10⁻⁹. Export and browser playback times are separate.
+Rumoca uses its generated blade-normal collision function on a double-precision OpenCL device. The 589,824-cell GPU run reached the three-period settling criterion in 39.9 s on an RTX 3090, including native frame output. For the first 1,342 steps, CPU and GPU took 114.94 s and 6.57 s between frame writes (17.5×). The maximum difference in either load coefficient was below 5 × 10⁻⁹. Export and browser playback times are separate.
 
 The following table describes the earlier reference calculations. The benchmark also records the volume no-slip sensitivity runs. Both use the dimensional port propeller from the corrected Wageningen 2025 archive, aligned to the shaft through the two hub-end centres. The shaft coordinate points downstream. Inflow is +0.76468 m/s along that axis and the angular velocity is −56.33923 rad/s. A point at the top of the port blade moves inboard. Both runs use the blade and its integral hub. The separate hub cap, shaft, hull and rudder are excluded. The nominal diameter for nondimensionalization is 0.1066 m and the tessellated tip diameter is 0.1070 m. The IIHR port comparison below matches advance ratio; 538 rpm is the imposed *simulation* speed. [Corrected workshop geometry](https://w2025.nl/news/update-of-onrt-shaft-geometry/) · [IIHR port open-water measurements](https://simman2020.kr/download/propeller_IIHR2%28ONRT%29.zip)
 
@@ -277,10 +277,9 @@ revolution and integrates OpenFOAM pressure and wall shear on the blade and
 hub at iteration 302. Each set of bins sums to its solver's reported axial
 load. Force location within these coarse cells is only accurate to grid scale.
 Generate `wallShearStress` in the running MRF solver so it uses the imposed
-wall velocity. Pass `--annuli PATH_TO_LATTICE_RUN` to `audit-setup.py` to
-repeat the radial comparison.
+wall velocity. The archived annular audit reproduces the radial comparison.
 
-A signed face-velocity audit of the baseline OpenFOAM run recovered −56.33923 rad/s on 1,233 wall faces. Integrating the original pressure field over the patch reproduced the axial pressure force (−4.32444 N) and moment (+0.118796 N·m) in a continuation at iteration 352. The Rumoca audit measures the physical orientation of the rotating mask from its fourth angular harmonic. The collision-kernel test independently computes the stress tensor and momentum exchange in NumPy and compares each output with the compiled FMI function. These checks cover the local operator and shaft conventions.
+A signed face-velocity audit of the baseline OpenFOAM run recovered −56.33923 rad/s on 1,233 wall faces. Integrating the original pressure field over the patch reproduced the axial pressure force (−4.32444 N) and moment (+0.118796 N·m) in a continuation at iteration 352. The Rumoca audit measures the physical orientation of the rotating mask from its fourth angular harmonic. The collision-kernel test independently computes the stress tensor and momentum exchange in the native test and compares each output with the compiled FMI function. These checks cover the local operator and shaft conventions.
 
 The 3D viewer samples the saved stationary-frame solution on a grid spaced at 0.05 propeller diameters. It interpolates threshold surfaces in the fluid cells and can show individual above-threshold samples or an axial cross-section. OpenFOAM vorticity comes from the native mesh velocity gradient. Rumoca vorticity comes from finite differences of the lattice velocity. The OpenFOAM turbulence field is modeled kinetic energy from steady k–ω SST. Neither solution supplies transition intermittency. Blade pressure uses the OpenFOAM patch or a nearby Rumoca lattice sample, respectively. The blade maps share a ±2 kPa scale. At the final aligned phase, over 0.80–0.95R, the area-weighted 5th and 95th percentiles of displayed triangle-mean pressure are −1.41 and +0.59 kPa in OpenFOAM and −0.16 and +0.11 kPa in Rumoca. These are surface visualization samples. The Rumoca solver computes thrust and torque from momentum exchange. Flow-field color limits use per-case 99th percentiles and thresholds use the full sampled range.
 
@@ -288,28 +287,27 @@ An optional final argument to the lattice driver sets the number of sampling int
 
 The lattice loads are averaged over the last complete revolution of 3.5 actual turns including startup. OpenFOAM uses the last 20 iterations of 300 steady SIMPLE iterations with k–ω SST, local mesh refinement and no prism layers. One diameter behind the rotor, disk-mean axial velocity is 1.114 m/s for OpenFOAM and 1.074 m/s for the finer blade-normal run. Pointwise axial RMS difference is 0.234 m/s and mean swirl is −0.254 and −0.387 m/s respectively. Those probes compare one transient field to a steady rotating-frame result at aligned blade phase. The disk average can conceal substantial local errors.
 
-Run the benchmark from the repository root with Python, NumPy, Gmsh, VTK, Docker, an OpenMP C compiler and the Rumoca build toolchain. Set `RUMOCA` to the compiler executable if using a separate checkout. The source build installs the pinned Marine library under `.deps/rumoca-modelica/modelica`. The generated Modelica kernel computes the fluid collision and blade forces. The native driver streams populations between cells and exports the volume. The browser displays the resulting fields.
+Use the v5 dimensional port propeller IGES from the W2025 archive. The case builder checks its SHA-256, asks Gmsh to tessellate it and aligns the mesh to the shaft. It requires Node and Gmsh (set `GMSH` to override its path). The native lattice driver uses OpenMP and the compiled Rumoca FMI kernel. Build the rotor rasterizer alongside the existing native VTK reader.
 
 ```sh
 tools=scripts/benchmarks/onrt-propeller
 case_dir=$(realpath -m build/onrt-open-water)
 lattice_dir=$(realpath -m build/onrt-lattice)
-python3 "$tools/prepare.py" /path/to/w2025-geometry.zip "$case_dir"
+vtk_bin=$(nix build --no-link --print-out-paths .#onrt-vtk)/bin
+node "$tools/prepare.mjs" /path/to/dim/onrt_dim_ps_propeller.igs "$case_dir"
 cargo xtask run-propeller "$case_dir"
 touch "$case_dir/run.foam"
 cargo xtask build-propeller-lattice "$lattice_dir"
-python3 "$tools/check-kernel.py" "$lattice_dir"
-mkdir -p "$case_dir"/{cad,volume,normal}
-python3 "$tools/rotor-mask.py" "$case_dir/constant/triSurface/propeller.stl" "$case_dir/cad/rotor.mask" --resolution 16
-python3 "$tools/rotor-mask.py" "$case_dir/run.foam" "$case_dir/normal/rotor.mask" --normal-tensors "$case_dir/normal/tensors.bin" --resolution 16
-cp "$case_dir/normal/rotor.mask" "$case_dir/volume/rotor.mask"
-(cd "$case_dir/volume" && OMP_NUM_THREADS=8 "$lattice_dir/lattice" rotor.mask .8 538 4)
+"$lattice_dir/lattice" --check-kernel
+mkdir -p "$case_dir/normal" "$case_dir/cad"
+"$vtk_bin/rotor-mask" "$case_dir/constant/triSurface/propeller.stl" "$case_dir/cad/rotor.mask" 16
+"$vtk_bin/rotor-mask" "$case_dir/run.foam" "$case_dir/normal/rotor.mask" 16 "$case_dir/normal/tensors.bin"
 (cd "$case_dir/normal" && OMP_NUM_THREADS=8 "$lattice_dir/lattice" rotor.mask .8 538 4 tensors.bin 24)
-python3 "$tools/audit-setup.py" "$case_dir" "$case_dir/cad/rotor.mask" "$case_dir/volume/rotor.mask" --rotation-run "$case_dir/normal"
 cargo xtask check-propeller-wake "$case_dir" "$case_dir/normal"
 cargo xtask compare-propeller-loads /path/to/Open_Water_EFD.dat "$case_dir" "$case_dir/normal"
-python3 "$tools/export.py" "$case_dir" build/propeller-view
-python3 "$tools/export.py" "$case_dir" build/rumoca-view --lattice "$case_dir/normal"
+cargo xtask export-foam-mesh "$case_dir" build/propeller-view
 ```
+
+The published GPU timing, annular audit and 3D replay used the [archived OpenCL and playback generation tools](https://github.com/CogniPilot/ocean_web/tree/59b7035d3455ec6006d44530b943da3d7ae59112/scripts/benchmarks/onrt-propeller). Use the [recipe from that revision](https://github.com/CogniPilot/ocean_web/tree/59b7035d3455ec6006d44530b943da3d7ae59112/scripts/benchmarks/README.md#isolated-port-propeller) with the same checkout to regenerate those historical outputs.
 
 For the drivable vessel, the independent ITU-AN free-running comparison in `onrt-basin.mjs` prescribes each measured shaft speed. At Froude numbers 0.20 and 0.30, the resulting speed errors were +0.36% and +4.73%. Mean thrust coefficient errors were −5.14% and −1.37%; torque coefficient errors were −3.21% and −4.51%. Both torque errors exceeded the corresponding experimental uncertainty reported in Table 6. The lumped vessel predicts nearly constant advance ratio at both operating points. It uses an open-water curve, fixed wake fraction and predominantly quadratic drag. These integrated vessel results are a separate experiment from the isolated rotor calculation. [Delen and Bal, Ocean Engineering (2024)](https://doi.org/10.1016/j.oceaneng.2024.118230)
