@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {fieldBytes} from './wreck-field-bytes.mjs';
 import {loadCellMesh} from './wreck-cell-mesh.mjs';
 import {cellTracer} from './wreck-trace-cells.mjs';
@@ -93,14 +94,18 @@ function traceField({mesh,offset,incident,seeds},V){
 
 let cached;
 self.onmessage=async({data:{site,speed,bearing}})=>{
+  const job=beginWorkerJob('Recompute current');
   try{
     if(!['satil','yatush'].includes(site)||!Number.isFinite(speed)||speed<0||speed>3.5||
       !Number.isFinite(bearing)||bearing<0||bearing>=360)throw Error('Invalid current settings');
     cached??=await resources(site);
+    job?.phase('Load mesh and responses');
     const {kernel,east,north,mesh}=cached;
     const {V,curl}=kernel.evaluate(east,north,speed,bearing,mesh.cells);
+    job?.phase('Velocity and vorticity');
     const traces=speed?traceField(cached,V):new ArrayBuffer(0);
+    job?.phase('Trace streamlines');
     report('Updating the 3D view',98);
     self.postMessage({V,curl,traces},[V.buffer,curl.buffer,traces]);
-  }catch(error){self.postMessage({error:error.message});}
+  }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

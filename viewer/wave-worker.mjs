@@ -1,6 +1,8 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 let model;
 self.onmessage=async ({data})=>{
+  const job=beginWorkerJob(data.init?'Initialize wave field':'Advance waves',data.init?undefined:100);
   try{
     const started=data.profile?performance.now():0;
     let inputEnd,solveEnd;
@@ -9,8 +11,10 @@ self.onmessage=async ({data})=>{
     }else{
       const {inspect,profile,...inputs}=data;
       for(const [name,value] of Object.entries(inputs))model.set(name,value);
+      job?.phase('Control inputs');
       if(profile)inputEnd=performance.now();
       model.advance(.1);
+      job?.phase('FMI solve');
       if(profile)solveEnd=performance.now();
     }
     const height=Float32Array.from(model.get('height'));
@@ -25,6 +29,7 @@ self.onmessage=async ({data})=>{
         phases:[['Control input',inputEnd-started],['Wave FMI solve¹',solveEnd-inputEnd],
           ['FMI output readback',finished-solveEnd]]};
     }
+    job?.phase('Field readback');
     self.postMessage(result,wake?[height.buffer,wake.buffer]:[height.buffer]);
-  }catch(error){self.postMessage({error:error.message});}
+  }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

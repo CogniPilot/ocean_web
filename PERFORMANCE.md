@@ -19,6 +19,24 @@ optimized V8 compilation. The benchmark measures headless physics and
 readback. Browser rendering, policy inference and phone performance have
 their own measurements.
 
+## MicroDuck walking on the island
+
+Open **Instruments → Performance timeline** to see the main thread and each active
+worker instance. The MicroDuck worker has a 20 ms budget for each policy tick.
+Its last completed job shows the time spent preparing terrain and controls,
+running the walking policy, stepping the FMI plant, and reading the resulting
+pose. The bar for the main thread measures input handling and drawing while
+workers run concurrently. On-demand worker jobs have no periodic deadline.
+
+To reproduce the island plant measurement on Linux, run
+`cargo xtask profile-physics build/pages microduck-island build/duck-profile 600 --require-direct`
+on a packaged site. On a desktop run with 200 warmup ticks, the shipped plant
+averaged 28.36 ms per 20 ms advance (p95 34.02 ms), plus 0.85 ms to read the
+outputs. This gave 0.685× real time before rendering or running the walking
+policy. Memory-copy routines accounted for about 14% of sampled CPU cycles.
+A separate live Chromium sample spent 47.4 ms in the FMI advance and 0.6 ms
+on ONNX inference. These timings depend on the machine and workload.
+
 ## Desktop simulation headroom
 
 In an offline vehicle, open **Settings** and choose **Test simulation headroom (15 s)**. The test advances the vehicle as quickly as possible and includes wildlife throughput when the session has wildlife. With wildlife active, the result uses the slower clock. The regular frame-rate test keeps normal pacing. Changing quality, pausing or hiding the tab interrupts the measurement.

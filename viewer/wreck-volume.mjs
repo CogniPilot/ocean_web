@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 import {loadWreckHull,hullMaterials,wreckRenderer} from './wreck-hull.mjs';
 import {wreckSites,releaseWreck} from './red-sea-sites.mjs';
@@ -311,7 +312,7 @@ compute.onclick=()=>{
     currentStatus.textContent='Recompute failed. '+message+' Showing '+applied+'.';
   }
   try{
-    currentWorker??=new Worker(new URL('./wreck-current-worker.mjs',import.meta.url),{type:'module'});
+    currentWorker??=createProfiledWorker(new URL('./wreck-current-worker.mjs',import.meta.url),"Wreck current");
     currentWorker.onerror=e=>fail(e.message);
     currentWorker.onmessage=({data:result})=>{
       if(result.error){fail(result.error);return;}

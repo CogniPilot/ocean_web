@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {diverTask,diverTrainingView} from './diver-training.mjs';
 import {requestTrainingAdapter} from './diver-training-update.mjs';
 import {trainingChart} from './training-chart.mjs';
@@ -183,7 +184,7 @@ export function modelTraining(signal,controlledSwimmer,updateDronePolicy){
   function start(){
     const task=selected();
     const diver=task===diverTask;
-    const next=new Worker(new URL('./live-training-worker.mjs',import.meta.url),{type:'module'});
+    const next=createProfiledWorker(new URL('./live-training-worker.mjs',import.meta.url),"Policy training");
     worker=next;clearPlots();backendSummary='';
     runBest=null;runEntry=null;runName='Training '+new Date().toLocaleString();
     for(const control of controls)control.disabled=true;
