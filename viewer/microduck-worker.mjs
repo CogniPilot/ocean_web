@@ -4,7 +4,7 @@ import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped} from './mic
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
 
-let session,obstacles,rollers=false,terrain,contactPose;
+let session,obstacles,rollers=false,positionServo=false,terrain,contactPose;
 
 function terrainFor({layout,roof,site,top,obstacles},frame){
   const walk=boardwalkSurfaceFromLayout(layout,roof),start=frame.rig.slice(0,2);
@@ -25,6 +25,7 @@ function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe}){
 
 function publish(frame){
   if(terrain)contactPose={time:frame.time,rig:frame.rig.slice(0,12),probes:frame.probes.slice(),wheelProbe:frame.wheelProbe?.slice()};
+  frame.positionServo=positionServo;
   self.postMessage(frame,Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
 }
 function canContinueWalk({rig}){
@@ -32,12 +33,14 @@ function canContinueWalk({rig}){
   return terrain.top+z>0&&!microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
 }
 async function handle(data){
+  const nextRollers=data.rollers??rollers,nextServo=data.positionServo??positionServo;
+  const switchPlant=nextRollers!==rollers||nextServo!==positionServo;
   try{
-    if(!session||data.rollers!==undefined&&data.rollers!==rollers){
-      const next=await openMicroduck(true,!!data.rollers);
+    if(!session||switchPlant){
+      const next=await openMicroduck(true,nextRollers,nextServo);
       session?.close();
       session=next;
-      rollers=!!data.rollers;
+      rollers=nextRollers;positionServo=nextServo;
       if(obstacles)session.setObstacles(obstacles);
     }
     if(data.twist){
@@ -71,9 +74,9 @@ async function handle(data){
     }
     if(data.warmAlternate){
       const alternate=!rollers;
-      setTimeout(()=>preloadMicroduck(alternate).catch(error=>console.warn('MicroDuck alternate runtime:',error)),750);
+      setTimeout(()=>preloadMicroduck(alternate,positionServo).catch(error=>console.warn('MicroDuck alternate runtime:',error)),750);
     }
-  }catch(error){self.postMessage({error:error.message,recoverable:!!session&&data.rollers!==undefined&&data.rollers!==rollers});}
+  }catch(error){self.postMessage({error:error.message,recoverable:!!session&&switchPlant});}
 }
 
 let queue=Promise.resolve();

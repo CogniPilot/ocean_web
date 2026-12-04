@@ -721,6 +721,11 @@ async function run(saved=readReset(),carried){
     duck.setClockRate(frameTest?.headroom?Infinity:playbackRate);
     duck.attachView({scene,ground:microduckGround,footstep:microduckFootstep,canAdvance:canStepMicroduck,signal,
       mayStep:time=>speedSelect.disabled||time<=offlineProgress.limit(duck)+1e-9,
+      onActuatorChange:enabled=>{
+        if(duck!==microduck)return;
+        duckActuator.value=enabled?'position':'electrical';
+        localStorage.setItem('microduck-actuators',duckActuator.value);
+      },
       reportStep:sample=>{
         offlineProgress.update(duck,sample.time,worldClock.time);
         if(!document.hidden&&running&&sample.dt>0){
@@ -731,6 +736,12 @@ async function run(saved=readReset(),carried){
         }
       }});
   };
+  const duckActuator=$('duckActuator');
+  const servoPreference=url.searchParams.get('duckActuator')??localStorage.getItem('microduck-actuators');
+  duckActuator.value=servoPreference==='electrical'?'electrical':'position';
+  duckActuator.onchange=()=>{
+    microduck?.setPositionServo(duckActuator.value==='position');
+  };
   for(const duck of localDucks.values())attachLocalDuck(duck);
   if(selectedRole==='microduck'){
     const [{playMicroduck},walk]=await Promise.all([import('./microduck-play.mjs'),openMicroduckWalk()]);
@@ -739,11 +750,11 @@ async function run(saved=readReset(),carried){
     if(!microduck){
       const duckInstanceLifetime=new AbortController();
       const duckSignal=AbortSignal.any([duckLifetime.signal,duckInstanceLifetime.signal]);
-      microduck=await playMicroduck(T,scene,islandWalk,walk,microduckGround,microduckFootstep,canStepMicroduck,duckSignal);
+      microduck=await playMicroduck(T,scene,islandWalk,walk,microduckGround,microduckFootstep,canStepMicroduck,duckSignal,null,false,duckActuator.value==='position');
       attachLocalDuck(microduck);
       localDucks.set(microduckId,microduck);
       localDuckLifetimes.set(microduckId,duckInstanceLifetime);
-    }else microduck.setController(null);
+    }else {microduck.setController(null);duckActuator.value=microduck.positionServo?'position':'electrical';}
   }else if(localDucks.size)await openMicroduckWalk();
   else void boardwalk.catch(error=>console.warn('Island boardwalk unavailable',error));
   cleanup(()=>{if(!preserveCruiser)audio.dispose();});
@@ -3439,6 +3450,7 @@ async function run(saved=readReset(),carried){
     if(learned)$('swimKeys').textContent=mobile?'Left stick forward/back and yaw · Center stick strafe and BCD · Right stick pitch and roll · 2× doubles rates':
       'W / S forward / back · A / D yaw · Q / E roll · R / F pitch · Z / C strafe · X flashlight · Shift doubles rates · = / − adjust BCD';
     $('hobieControllerLabel').hidden=!(cat&&boatActive);
+    $('duckActuatorLabel').hidden=!microduck;
     $('sailAeroLabel').hidden=sailingRoom||!(hasSailAero&&boatActive);
     $('helm').hidden=Boolean(cat&&boatActive||animalId||motor||tender||microduck||sub?.seatedOnLift||drone?.active);$('motorPanel').hidden=!(motor||tender)||!!animalId||!!microduck;
     $('helm').disabled=boatActive&&!roomAllowsHelm;

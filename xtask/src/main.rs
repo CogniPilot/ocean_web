@@ -45,8 +45,8 @@ fn run_task() -> io::Result<()> {
             sources::libraries()?;
             sources::sail()
         }
-        ["assemble-microduck", site, out, variant] if matches!(*variant, "island" | "rollers") => {
-            model_build::duck_source(Path::new(site), Path::new(out), *variant == "rollers")
+        ["assemble-microduck", site, out, variant] => {
+            model_build::duck_source(Path::new(site), Path::new(out), variant)
         }
         [
             "clean-wreck-surface",
@@ -138,8 +138,8 @@ fn run_task() -> io::Result<()> {
                 "cargo xtask check-no-scripts\n\
                  cargo xtask build-fmi\n\
                  cargo xtask build-world MODEL\n\
-                 cargo xtask build-microduck all|island|rollers\n\
-                 cargo xtask assemble-microduck SITE OUT island|rollers\n\
+                 cargo xtask build-microduck all|island|rollers|island-position|rollers-position\n\
+                 cargo xtask assemble-microduck SITE OUT island|rollers|island-position|rollers-position\n\
                  cargo xtask prepare-sail\n\
                  cargo xtask clean-wreck-surface SURFACE.json OUT SPACING HALF_THICKNESS\n\
                  cargo xtask prepare-iihr-5512 DATA\n\
