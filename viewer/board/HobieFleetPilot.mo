@@ -80,6 +80,7 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
     gateEast=gateEast,gateNorth=gateNorth,lineLength=lineLength,windBearing=prevailing,tide=background,landingReaction=zeros(6),
     wakeTile=zeros(64,64),backgroundTile=zeros(32,32),driftEast=0,driftNorth=0,swellHeight=0,
     racerState={1,heading,boat.heel,boat.pitch,boat.heave,ve,vn,yawRate,boat.vertical,boat.rollRate,boat.pitchRate},
+    racerBowRig=cat(1,boat.rigContactCapsules[21:22,:],boat.rigContactCapsules[12:13,:]),
     hullStations={-2.520,-1.9,-.9,.15,1.12,1.95,2.520},hullWidths={.09,.156,.185,.184,.155,.093,.009},hullOffset=1.02);
 initial equation
   boat.heave=background+.17+swellSample[1]*incidentSea*

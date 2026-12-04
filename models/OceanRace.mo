@@ -75,6 +75,7 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
     courseBuoyCount=courseBuoyCount,courseLayout=courseLayout,courseLength=courseLength,
     courseRoute=courseRoute,courseFinish=courseFinish,
     mooringWind=windSpeed*{cos(windBearing),sin(windBearing)},mooringCurrent=boatWater.meanFlow[1:2],racerState={1,boat.heading,boat.heel,boat.pitch,boat.heave,boat.ve,boat.vn,boat.yawRate,boat.vertical,boat.rollRate,boat.pitchRate},
+    racerBowRig=cat(1,boat.rigContactCapsules[21:22,:],boat.rigContactCapsules[12:13,:]),
     hullStations=boat.stationX,hullWidths=boat.beamHalf,hullOffset=boat.halfSpacing,seaClockOffset=seaClockOffset,swellK=swellK,swellBearing=swellBearing,swellOmega=swellOmega,landingReaction=committeeLandingWrench+{boat.committeeReaction[1],boat.committeeReaction[2],0,0,0,boat.committeeReaction[3]},driftEast=waves.driftE,driftNorth=waves.driftN,
     tide=boatWater.tide,swellHeight=boat.swellAmplitude,windBearing=prevailingBearing,utc=epoch+time,raceStart=raceStart,finishAllowed=finishAllowed,east=boat.east,north=boat.north,
     bowSources=bowSources,bowFrame=bowFrame,bowSpeed=bowSpeed);

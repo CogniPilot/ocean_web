@@ -57,6 +57,9 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   output Real buoyEast[buoyCapacity],buoyNorth[buoyCapacity],activeBuoys;
   Real depthAt[buoyCapacity,3],buoyLift[buoyCapacity,3],buoyV[buoyCapacity,3];
   input Real racerState[11](each start=0) "Enabled, yaw, roll, pitch, elevation, EN velocity, yaw rate, vertical speed and roll/pitch rates";
+  parameter Real rigMarkStiffness(unit="N/m")=40000 "Effective compression stiffness of an inflated mark against tensioned wire";
+  parameter Real rigMarkDamping(unit="N.s/m")=1400 "Closing-speed damping at the rig contact";
+  input Real racerBowRig[4,7]=zeros(4,7) "Hull-frame capsule endpoints and radii for port/starboard bridles and both live forestay segments";
   input Real hullStations[7],hullWidths[7],hullOffset;
   discrete output Real markWrench[buoyCapacity,12](each start=0,each fixed=true) "Paired contact forces and moments in ENU";
   output Real racerLoad[6] "Total ENU contact load on the racer";
@@ -127,9 +130,51 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
     gap:=max(max(front,bottom),max(left,right));
     face:=if gap==front then 1 elseif gap==left then 2 elseif gap==right then 3 else 4;
   end pyramidFace;
+  function wireMarkContact "Finite wire capsule against a convex triangular mark, in mark axes"
+    input Real a[3],b[3],radius;
+    output Real gap;
+    output Real normal[3],arm[3] "Outward mark normal and capsule surface witness in mark axes";
+  protected
+    constant Real base=1.34, half=base*sqrt(3.0)/2, slope=base/(2*1.75), scale=1/sqrt(1+slope^2);
+    constant Real vertex[4,3]=[0,-base,-.1;half,base/2,-.1;-half,base/2,-.1;0,0,1.65];
+    constant Real face[4,3]=[0,scale,slope*scale;sqrt(3.0)/2*scale,-.5*scale,slope*scale;
+      -sqrt(3.0)/2*scale,-.5*scale,slope*scale;0,0,-1];
+    constant Integer edges[6,2]=[1,2;2,3;3,1;1,4;2,4;3,4];
+    Real axis[3],ab[3],projection[4],pa,pb,d,norm,forward,reverse,clearance;
+    Real t0,t1,h,offset;
+  algorithm
+    ab:=b-a; gap:=-1e9;normal:={0,0,1};
+    // Face normals and wire x edge axes separate the finite segment and tetrahedron.
+    // The 4 mm wire radius dilates each support interval.
+    for i in 1:10 loop
+      if i<=4 then axis:=face[i,:];
+      else axis:=cross(ab,vertex[edges[i-4,2],:]-vertex[edges[i-4,1],:]);end if;
+      norm:=sqrt(axis*axis);
+      if norm>1e-10 then
+        axis:=axis/norm;projection:=vertex*axis;pa:=a*axis;pb:=b*axis;
+        forward:=min(pa,pb)-max(projection);
+        reverse:=min(projection)-max(pa,pb);
+        clearance:=max(forward,reverse)-radius;
+        if clearance>gap then
+          gap:=clearance;normal:=if forward>=reverse then axis else -axis;
+        end if;
+      end if;
+    end for;
+    // Clip the translated axis to find a shared contact point anywhere along the wire.
+    // This also keeps a broadside contact centred instead of choosing a remote endpoint.
+    t0:=0;t1:=1;
+    for i in 1:4 loop
+      offset:=if i==4 then .1 else 1.65*slope*scale;
+      h:=offset+radius-face[i,:]*(a-gap*normal);
+      d:=face[i,:]*ab;
+      if d>1e-12 then t1:=min(t1,h/d);
+      elseif d< -1e-12 then t0:=max(t0,h/d);end if;
+    end for;
+    arm:=a+max(0,min(1,(t0+t1)/2))*ab-radius*normal;
+  end wireMarkContact;
   function markContact "Racer hull and trampoline against the four faces of a triangular buoy"
     input Real delta[3],state[11],stations[7],widths[7],offset;
-    input Real markRoll,markPitch,markVelocity[3],markRates[2];
+    input Real markRoll,markPitch,markVelocity[3],markRates[2],bowRig[4,7],wireK,wireD;
     output Real load[12];
   protected
     constant Real radius=1.34,height=1.75,draft=.10,slope=radius/(2*height),scale=1/sqrt(1+slope^2);
@@ -138,12 +183,14 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
     .Robotics.Collision.Material inflatable(k=6500,d=.55,mu=.18,eps=.0003,v_eps=.06);
     .Robotics.Collision.ContactPoint point;
     Real boatAxes[3,3],markAxes[3,3],local[3],arm[3],p[3],bestArm[3],n[3];
-    Real boatCenterX,boatCenterY,margin;
+    Real boatCenterX,boatCenterY,margin,wireA[3],wireB[3],wireArm[3],wireNormal[3];
+    Real rig[5,7],rigWrench[6],lever[3],normalLoad,wireLoads[5,6],leverArms[5,3],strength[5];
     Real gap,best,x,y,z,alpha,width,v[3],w[3],omega[3],f[3],m[3],fb[3],mb[3];
     Integer panel,face,bestFace,side;
+    Boolean keep;
   algorithm
     load:=zeros(12);
-    if state[1]>.5 and delta*delta<25 then
+    if state[1]>.5 and delta*delta<(if offset>0 then 64 else 25) then
       boatAxes:=hullAxes(state[2],state[3],state[4]);
       markAxes:=hullAxes(0,markRoll,-markPitch);
       v:={state[6],state[7],state[9]};
@@ -152,43 +199,27 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
       boatCenterX:=-delta*boatAxes[1,:]; boatCenterY:=-delta*boatAxes[2,:];
       // Bounding radius of the whole tilted buoy for rejecting distant sections.
       margin:=2.13;
-      for body in 1:(if offset>0 then 6 else 1) loop
+      for body in 1:(if offset>0 then 3 else 1) loop
         best:=0;bestArm:=zeros(3);bestFace:=1;
         for j in 0:24 loop
-          if body>3 then
-            // Sample the two bow bridles and the lower forestay where an inflatable can reach.
-            alpha:=j/24;
-            if body<6 then
-              x:=2.29+alpha*(2.520-2.29);y:=(if body==4 then 1 else -1)*alpha*(offset-.004);
-              z:=.65+alpha*(.2261-.65);
-            else
-              x:=2.29+alpha*(.44-2.29);y:=0;z:=.65+alpha*(5.85-.65);
-            end if;
-            arm:=x*boatAxes[1,:]+y*boatAxes[2,:]+z*boatAxes[3,:];
-            p:=markAxes*(delta+arm);
-            (gap,face):=pyramidFace(p);
-            gap:=gap-.003;
-            if gap<best then best:=gap;bestArm:=arm;bestFace:=face;end if;
-          else
-            panel:=min(6,1+div(j,4));alpha:=(j-4*(panel-1))/4;
-            x:=(1-alpha)*stations[panel]+alpha*stations[panel+1];
-            width:=(1-alpha)*widths[panel]+alpha*widths[panel+1];
-            if body==3 then x:=-1.4+(1.95/24)*j;end if;
-            if abs(x-boatCenterX)<margin and (body==3 or abs((3-2*body)*offset-boatCenterY)<width+margin) then
-              for k in 0:(if body==3 then 8 else 5) loop
-                if body==3 then
-                  y:=offset*(k/4-1);z:=.40;
-                else
-                  side:=mod(k,3)-1;
-                  y:=(3-2*body)*offset+side*width;
-                  z:=if k<3 then -.06 else (if offset>0 then .24 else .07);
-                end if;
-                arm:=x*boatAxes[1,:]+y*boatAxes[2,:]+z*boatAxes[3,:];
-                p:=markAxes*(delta+arm);
-                (gap,face):=pyramidFace(p);
-                if gap<best then best:=gap;bestArm:=arm;bestFace:=face;end if;
-              end for;
-            end if;
+          panel:=min(6,1+div(j,4));alpha:=(j-4*(panel-1))/4;
+          x:=(1-alpha)*stations[panel]+alpha*stations[panel+1];
+          width:=(1-alpha)*widths[panel]+alpha*widths[panel+1];
+          if body==3 then x:=-1.4+(1.95/24)*j;end if;
+          if abs(x-boatCenterX)<margin and (body==3 or abs((3-2*body)*offset-boatCenterY)<width+margin) then
+            for k in 0:(if body==3 then 8 else 5) loop
+              if body==3 then
+                y:=offset*(k/4-1);z:=.40;
+              else
+                side:=mod(k,3)-1;
+                y:=(3-2*body)*offset+side*width;
+                z:=if k<3 then -.06 else (if offset>0 then .24 else .07);
+              end if;
+              arm:=x*boatAxes[1,:]+y*boatAxes[2,:]+z*boatAxes[3,:];
+              p:=markAxes*(delta+arm);
+              (gap,face):=pyramidFace(p);
+              if gap<best then best:=gap;bestArm:=arm;bestFace:=face;end if;
+            end for;
           end if;
         end for;
         if best<0 then
@@ -198,19 +229,56 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
           load:=load+cat(1,f,m,fb,mb);
         end if;
       end for;
+      if offset>0 then
+        rig[1:4,:]:=bowRig;
+        // The bow adjusters connect the bridle pin to the foot of the live forestay.
+        rig[5,:]:=cat(1,bowRig[1,4:6],bowRig[3,1:3],{min(bowRig[1,7],bowRig[3,7])});
+        wireLoads:=zeros(5,6);leverArms:=zeros(5,3);strength:=zeros(5);
+        for i in 1:5 loop
+          if rig[i,7]>0 then
+            wireA:=markAxes*(delta+transpose(boatAxes)*rig[i,1:3]);
+            wireB:=markAxes*(delta+transpose(boatAxes)*rig[i,4:6]);
+            (gap,wireNormal,wireArm):=wireMarkContact(wireA,wireB,rig[i,7]);
+            arm:=transpose(markAxes)*wireArm-delta;
+            wireNormal:=transpose(markAxes)*wireNormal;
+            lever:=arm-.5*gap*wireNormal;
+            point:=.Robotics.Collision.ContactPoint(gap=gap,n=wireNormal,armA=arm,armB=arm-gap*wireNormal);
+            (rigWrench,normalLoad):=.Robotics.Collision.predictedLinearContact(point,-delta,v,markVelocity,w,omega,
+              .01,wireK,wireD,.18,.06,.5,.15,.04);
+            wireLoads[i,:]:=rigWrench;leverArms[i,:]:=lever;strength[i]:=normalLoad;
+          end if;
+        end for;
+        // Both legs can bear on different parts of the mark. Collapse coincident
+        // witnesses at the shared pin to the stronger contact, breaking ties by index.
+        for i in 1:5 loop
+          if strength[i]>0 then
+            keep:=true;
+            for j in 1:5 loop
+              if strength[j]>strength[i] or (j<i and strength[j]==strength[i]) then
+                arm:=leverArms[i,:]-leverArms[j,:];
+                if arm*arm<.06^2 then keep:=false;end if;
+              end if;
+            end for;
+            if keep then
+              fb:=-wireLoads[i,1:3];mb:=cross(delta+leverArms[i,:],fb);
+              load:=load+cat(1,wireLoads[i,:],fb,mb);
+            end if;
+          end if;
+        end for;
+      end if;
     end if;
   end markContact;
   function markContacts "Sample moored marks on the same collision clock"
     input Real east,north,state[11],stations[7],widths[7],offset;
-    input Real markE[:],markN[size(markE,1)],pose[size(markE,1),3],velXY[size(markE,1),2],rates[size(markE,1),3],count;
+    input Real markE[:],markN[size(markE,1)],pose[size(markE,1),3],velXY[size(markE,1),2],rates[size(markE,1),3],count,bowRig[4,7],wireK,wireD;
     output Real wrenches[size(markE,1),12];
   algorithm
     wrenches:=zeros(size(markE,1),12);
     for b in 1:size(markE,1) loop
-      if b<=count and state[1]>.5 and (east-markE[b])^2+(north-markN[b])^2<25 then
+      if b<=count and state[1]>.5 and (east-markE[b])^2+(north-markN[b])^2<(if offset>0 then 64 else 25) then
         wrenches[b,:]:=markContact({east-markE[b],north-markN[b],state[5]-pose[b,1]},
           state,stations,widths,offset,pose[b,2],pose[b,3],
-          {velXY[b,1],velXY[b,2],rates[b,1]},rates[b,2:3]);
+          {velXY[b,1],velXY[b,2],rates[b,1]},rates[b,2:3],bowRig,wireK,wireD);
       end if;
     end for;
   end markContacts;
@@ -427,11 +495,11 @@ equation
   racerLoad={sum(markWrench[:,k]) for k in 1:6};
   // Contact shares the existing 20 Hz race clock and is held through the
   // integrator stages, including both sides of each action/reaction pair.
-  when sample(0,.05) then
+  when sample(0,.01) then
     markWrench=markContacts(east,north,racerState,hullStations,hullWidths,hullOffset,
       buoyEast,buoyNorth,markPose,
       (useFleetCourse*(fleetBuoys[:,6:7])+(1-useFleetCourse)*(markVelocity)),
-      (useFleetCourse*(fleetBuoys[:,8:10])+(1-useFleetCourse)*(buoySpeed)),activeBuoys);
+      (useFleetCourse*(fleetBuoys[:,8:10])+(1-useFleetCourse)*(buoySpeed)),activeBuoys,racerBowRig,rigMarkStiffness,rigMarkDamping);
   end when;
   for b in 1:buoyCapacity loop
     mooringPoint[b,:]={laid[b,1]+markOffset[b,1],laid[b,2]+markOffset[b,2],buoyState[b,1]-pyramidDraft};

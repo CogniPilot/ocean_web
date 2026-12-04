@@ -1,5 +1,6 @@
 import * as T from '../viewer/vendor/three.module.mjs';
 import assert from 'node:assert/strict';
+import {mock} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {fleet} from '../viewer/fleet.mjs';
 import {loadVehicleShell} from '../viewer/vehicle-assets.mjs';
@@ -46,7 +47,15 @@ const remoteScene=new T.Scene();
 const observer=fleet(T,remoteScene,'drone-test');
 const senderTransport=transport('pilot'),receiverTransport=transport('observer');
 transport('legacy');
-pilot.join(senderTransport);observer.join(receiverTransport);
+// Room authority is elected by join time, with peer ID breaking ties.
+// Give the pilot the earlier join even on hosts that run both in one millisecond.
+let joinTime=Date.now();
+const roomClock=mock.method(Date,'now',()=>joinTime++);
+try{
+  pilot.join(senderTransport);observer.join(receiverTransport);
+}finally{
+  roomClock.mock.restore();
+}
 try{
   networks.get('pilot').onPeerJoin('observer');
   networks.get('pilot').onPeerJoin('legacy');
