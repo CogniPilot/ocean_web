@@ -9,6 +9,14 @@ const vector=(element,attribute,fallback)=>{
   return raw===null?fallback:raw.trim().split(/\s+/).map(Number);
 };
 let resources;
+let groundHullAsset;
+function loadGroundHulls(){
+  groundHullAsset??=fetch(new URL('./assets/microduck-collision/hulls.json',import.meta.url)).then(async response=>{
+    if(!response.ok)throw Error('Could not load MicroDuck ground collision geometry');
+    return (await response.json()).shapes.filter(shape=>(shape.contype&1)!==0);
+  }).catch(error=>{groundHullAsset=undefined;throw error;});
+  return groundHullAsset;
+}
 async function loadResources(){
   const [gltf,response]=await Promise.all([new GLTFLoader().loadAsync(new URL('microduck.glb',assets).href),
     fetch(new URL('robot.xml',assets))]);
@@ -78,7 +86,38 @@ export async function loadMicroduckModel(T){
     for(const mesh of jawMeshes){mesh.position.sub(jawPivot.position);jawPivot.add(mesh);}
   }
   let skates;
-  return {group,pose(values,x=0,y=0,z=0){
+  let wires,preparingWires;
+  function drawGroundHulls(painter){
+    if(!wires){
+      preparingWires??=loadGroundHulls().then(shapes=>{
+        wires=shapes.map(({body,site,vertices,faces})=>{
+          const part=bodies[names.indexOf(body)];
+          const sitePose=new T.Matrix4();
+          if(site){
+            const anchor=xml.querySelector('body[name="'+body+'"] > site[name="'+site+'"]');
+            const [w,x,y,z]=vector(anchor,'quat',[1,0,0,0]);
+            sitePose.makeRotationFromQuaternion(new T.Quaternion(x,y,z,w).normalize());
+            sitePose.setPosition(...vector(anchor,'pos',[0,0,0]));
+          }
+          const points=vertices.map(p=>new T.Vector3(...p).applyMatrix4(sitePose).toArray());
+          const edges=new Set(),lines=[];
+          for(const [a,b,c] of faces)for(const [start,end] of [[a,b],[b,c],[c,a]]){
+            const key=Math.min(start,end)*points.length+Math.max(start,end);
+            if(edges.has(key))continue;
+            edges.add(key);
+            lines.push(...points[start],...points[end]);
+          }
+          return {part,lines};
+        });
+      }).catch(error=>console.warn('MicroDuck ground collision overlay:',error));
+      return;
+    }
+    for(const {part,lines} of wires){
+      part.updateWorldMatrix(true,false);
+      painter.lines(part,lines,'#69e2bb');
+    }
+  }
+  return {group,drawGroundHulls,pose(values,x=0,y=0,z=0){
     bodies.forEach((body,i)=>setMicroduckPose(body,matrix,values,i,x,y,z));
     if(jawPivot&&jawSign===undefined){
       const worldAxis=jawAxis.clone().applyQuaternion(jawPivot.parent.quaternion);

@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 
 const reference = 'https://pollen-robotics-microduck-simulator.hf.space/';
 
-function instrumentPage(variant) {
+function instrumentPage({variant, shapes}) {
   const schedule = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = callback => schedule(time => {
     if (!window.pauseDuckFrames) callback(time);
@@ -14,6 +14,21 @@ function instrumentPage(variant) {
   const serialize = XMLSerializer.prototype.serializeToString;
   XMLSerializer.prototype.serializeToString = function (doc) {
     if (doc.documentElement?.tagName === 'mujoco' && doc.querySelector('key[name="STAND"]')) {
+      if (variant === 'fitted') {
+        for (const [index, shape] of shapes.entries()) {
+          const body = doc.querySelector('body[name="' + shape.body + '"]');
+          const geom = body.querySelector(':scope > geom[mesh="' + shape.mesh + '"]:not([class="visual"])');
+          const site = shape.site && body.querySelector('site[name="' + shape.site + '"]');
+          const mesh = doc.createElement('mesh');
+          mesh.setAttribute('name', 'ocean_hull_' + index);
+          mesh.setAttribute('vertex', shape.vertices.flat().join(' '));
+          mesh.setAttribute('face', shape.faces.flat().join(' '));
+          doc.querySelector('asset').appendChild(mesh);
+          geom.setAttribute('mesh', mesh.getAttribute('name'));
+          geom.setAttribute('pos', site ? site.getAttribute('pos') : '0 0 0');
+          geom.setAttribute('quat', site ? site.getAttribute('quat') : '1 0 0 0');
+        }
+      }
       for (const side of ['left', 'right']) {
         if (variant === 'shins') {
           const segment = doc.querySelector('body[name="' + (side === 'left' ? 'leg' : 'leg_2') + '"]');
@@ -98,10 +113,11 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   try {
     const results = {};
-    for (const variant of ['reference', 'soles', 'shins']) {
+    for (const variant of ['reference', 'soles', 'shins', 'fitted']) {
       const page = await browser.newPage();
       try {
-        await page.addInitScript(instrumentPage, variant);
+        const shapes = variant === 'fitted' ? require('../viewer/assets/microduck-collision/hulls.json').shapes : [];
+        await page.addInitScript(instrumentPage, {variant, shapes});
         await page.goto(reference, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.rl?.data && window.inspectedStance, null, { timeout: 90000 });
         await page.evaluate(() => { window.pauseDuckFrames = true; });
@@ -118,6 +134,12 @@ async function main() {
       }
     }
     console.table(results);
+    for (const [metric,toleranceMm] of Object.entries({
+      sitDropMm: 1, trunkAfterRiseMm: 1, leftLiftMm: 2, rightLiftMm: 2,
+    })) {
+      assert(Math.abs(results.fitted[metric]-results.reference[metric]) <= toleranceMm,
+        'Fitted hulls changed '+metric+' by more than '+toleranceMm+' mm');
+    }
   } finally {
     await browser.close();
   }

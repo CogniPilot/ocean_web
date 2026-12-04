@@ -170,11 +170,12 @@ export function microduckCollisionOverlay(T){
   const painter=collisionOverlay(T,'MicroDuck collision shapes',0),frame=new T.Object3D(),wheel=new T.Object3D();
   const wheelRotation=new T.Matrix4();
   frame.add(wheel);
-  return (renderer,camera,{origin,groundShapes,headGroundWire,selfShapes,wheelPose,wheelDimensions})=>{
+  return (renderer,camera,{origin,groundShapes,drawGroundHulls,headGroundWire,selfShapes,wheelPose,wheelDimensions})=>{
     painter.begin();
     frame.position.copy(origin);
     frame.updateMatrixWorld();
-    if(groundShapes)for(let i=0;i<groundShapes.length;i+=4){
+    if(drawGroundHulls)drawGroundHulls(painter);
+    else if(groundShapes)for(let i=0;i<groundShapes.length;i+=4){
       const radius=groundShapes[i+3];
       if(radius>0)painter.sphere(frame,groundShapes.subarray(i,i+3),radius,'#69e2bb');
     }

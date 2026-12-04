@@ -26,6 +26,7 @@ export async function prepareMicroduckDirect(base, files) {
 }
 
 function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
+  const fittedGround = Object.hasOwn(variables, 'plant.leftSoleContact.vertices');
   const lookup = name => {
     const direct = variables[name];
     if (direct) return [name, 0, direct];
@@ -50,6 +51,9 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
   function initialize() {
     check(wasm.ccall('create_instance', 'number', ['string'], [token]), 'create');
     for (const [name, value] of Object.entries(parameters)) {
+      // The legacy page preset calibrates spheres. The mesh plant declares
+      // its own contact material in Modelica for both native and browser runs.
+      if (fittedGround && /^plant\.\w+Contact\.(k|d|mu|v_eps)$/.test(name)) continue;
       const [, , [reference, kind, shape]] = lookup(name);
       if (kind !== 'Float64' || shape.length) throw Error('Unsupported MicroDuck browser parameter ' + name);
       check(wasm._set_real(reference, value), 'setting ' + name);
@@ -125,6 +129,8 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
   }
   reset();
   return {
+    fittedGround,
+    dimensions: name => variables[name]?.[2],
     bind_inputs: bind,
     bind_outputs: bind,
     write_bound: write,

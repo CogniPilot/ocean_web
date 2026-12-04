@@ -103,8 +103,14 @@ export async function preloadMicroduck(rollers,positionServo=false){
 }
 
 export async function openMicroduck(terrain=false,rollers=false,positionServo=false){
-  const {open,motionPolicy,collisions,obstacleInputs,tensor}=await runtimeFor(terrain,rollers,positionServo);
+  const {open,motionPolicy,collisions:componentCollisions,obstacleInputs,tensor}=await runtimeFor(terrain,rollers,positionServo);
   const model=await open();
+  // A direct plant may export a different manifold from the component FMU.
+  const collisions=model.dimensions?componentCollisions.flatMap(([name,names])=>{
+    const shape=model.dimensions(name);
+    if(!shape)return [];
+    return [[name,name==='groundShapes'?flatMatrix(name,...shape):names]];
+  }):componentCollisions;
   let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
   let obstacleBinding,obstacleValues;
   const inputs=new Float64Array(controlNames.length);
@@ -135,6 +141,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     if(!values.every(Number.isFinite))throw Error('Nonfinite MicroDuck pose');
     const sample={rig:values.slice(0,180),fallen:!!values[180],time:model.time()};
     if(terrain){
+      sample.fittedGround=!!model.fittedGround;
       sample.probes=values.slice(181,232);sample.soleForces=values.slice(232,234);
       let offset=234;
       for(const [key,names] of collisions){sample[key]=values.slice(offset,offset+names.length);offset+=names.length;}
