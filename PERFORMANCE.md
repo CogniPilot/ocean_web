@@ -30,12 +30,23 @@ workers run concurrently. On-demand worker jobs have no periodic deadline.
 
 To reproduce the island plant measurement on Linux, run
 `cargo xtask profile-physics build/pages microduck-island build/duck-profile 600 --require-direct`
-on a packaged site. On a desktop run with 200 warmup ticks, the shipped plant
+on a packaged site. On a desktop run with 200 warmup ticks, the original island plant
 averaged 28.36 ms per 20 ms advance (p95 34.02 ms), plus 0.85 ms to read the
 outputs. This gave 0.685× real time before rendering or running the walking
 policy. Memory-copy routines accounted for about 14% of sampled CPU cycles.
 A separate live Chromium sample spent 47.4 ms in the FMI advance and 0.6 ms
-on ONNX inference. These timings depend on the machine and workload.
+on ONNX inference.
+
+Compiling the same walking plant with Clang's cross-file link-time optimization
+and WebAssembly SIMD reduced mean walking service time in four Chromium runs
+on the same desktop. In original, optimized, optimized, original order the means
+were 36.9, 30.7, 27.7, and 33.2 ms. This is a 17% reduction averaged across
+the two runs of each version. Each replay issued 125 steps, including a turn,
+a hold, and a reset. Each timing excluded the first 26 steps and the hold.
+All published pose, contact, and state values matched exactly. A separate
+600-step prescribed-joint replay matched all 19 outputs at each step. The
+uncompressed walking binary grows from 6.7 to 10.5 MiB. The optimized walking
+step still takes longer than its 20 ms budget on this machine.
 
 ## Desktop simulation headroom
 

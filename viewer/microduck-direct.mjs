@@ -16,7 +16,7 @@ export async function prepareMicroduckDirect(base, files) {
   ]);
   requireDirectCoSimulation(metadata,'MicroDuck');
   return async options => {
-    const runtime = await create({instantiateWasm(imports, ready) {
+    const runtime = await create({wasmModule: wasm, instantiateWasm(imports, ready) {
       const instance = new WebAssembly.Instance(wasm, imports);
       ready(instance);
       return instance.exports;

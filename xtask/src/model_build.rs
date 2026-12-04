@@ -341,7 +341,11 @@ pub fn microduck(kind: &str) -> io::Result<()> {
         run(node("scripts/browser-fmi3.mjs")
             .arg(output.join("MicroduckWholeSystem"))
             .arg(dest)
-            .arg("--microduck"))?;
+            .arg(if variant == "island" {
+                "--microduck-island"
+            } else {
+                "--microduck"
+            }))?;
         fs::write(
             stamp,
             format!(
