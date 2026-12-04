@@ -76,6 +76,7 @@ pub fn pages(out: &Path, world: bool, portable: bool) -> io::Result<()> {
 }
 
 fn world_runtimes(out: &Path) -> io::Result<()> {
+    crate::model_build::prepare_library()?;
     run(node("scripts/prepare-microduck.mjs").arg(out.join("microduck")))?;
     for (directory, model) in WORLD_MODELS {
         run(node("scripts/prepare-world-runtime.mjs")
