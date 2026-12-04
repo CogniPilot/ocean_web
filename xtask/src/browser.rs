@@ -18,6 +18,7 @@ const MODELS: &[&str] = &[
     "Hobie16",
     "HobieFleetPilot",
     "HobieCoursePrediction",
+    "HobieRacePlanner",
     "Rdd2Survey",
     "AirflowProbe",
     "CurrentProbe",

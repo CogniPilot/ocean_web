@@ -93,13 +93,16 @@ export async function chooseVehicle(url){
     if(multi){
       launch.textContent=host?'Host server':full?'Fleet full':choice()==='invite'?'Join this fleet':'Join fleet';
       if(count!==undefined)launch.textContent+=' · '+count+'/10';
-    }else launch.textContent=world.value==='basin'?'Open model basin':'Start simulation';
+    }else launch.textContent=world.value==='basin'?'Open model basin':world.value==='tunnel'?'Open wind tunnel':'Start simulation';
     const chooseSpawn=world.value==='ocean'&&mapped.length>0;
     $('entrySpawnFields').hidden=!chooseSpawn;
     spawn.disabled=mapButton.disabled=busy||!chooseSpawn;
-    vehicles.disabled=busy;
+    vehicles.hidden=world.value==='tunnel';
+    dialog.querySelector('label[for="vehicleType"]').hidden=vehicles.hidden;
+    vehicles.disabled=busy||vehicles.hidden;
+    $('entryModelTraining').hidden=vehicles.hidden;
     world.disabled=browser.disabled=$('pickSolo').disabled=busy;
-    $('pickFleet').disabled=busy||world.value==='basin';
+    $('pickFleet').disabled=busy||world.value!=='ocean';
   }
   let directoryRows=[],serviceRows=[];
   function display(){
@@ -153,7 +156,7 @@ export async function chooseVehicle(url){
   }
   function mode(requested){
     discovery?.abort();multi=requested&&world.value==='ocean';listSpawns();
-    world.querySelector('[value="basin"]').disabled=multi;
+    for(const option of world.options)if(option.value!=='ocean')option.disabled=multi;
     $('pickSolo').setAttribute('aria-pressed',String(!multi));$('pickFleet').setAttribute('aria-pressed',String(multi));
     browser.hidden=!multi;
     $('entryPlayerNameLabel').hidden=playerName.disabled=!multi;
@@ -164,8 +167,9 @@ export async function chooseVehicle(url){
   $('pickSolo').onclick=()=>mode(false);$('pickFleet').onclick=()=>mode(true);
   world.onchange=()=>{
     if(world.value==='basin'){
-      oceanVehicle=vehicles.value;vehicles.replaceChildren(tumblehome);
-    }else{
+      if(oceanVehicles.includes(vehicles.selectedOptions[0]))oceanVehicle=vehicles.value;
+      vehicles.replaceChildren(tumblehome);
+    }else if(!oceanVehicles.includes(vehicles.selectedOptions[0])){
       vehicles.replaceChildren(...oceanVehicles);vehicles.value=oceanVehicle;
     }
     $('basinInfo').hidden=world.value!=='basin';mode(multi);

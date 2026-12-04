@@ -1,14 +1,24 @@
 // Export the same closed sail faces as STL or as a conforming Gmsh domain.
 import assert from 'node:assert/strict';
-import {writeFileSync} from 'node:fs';
-import {yruFacilityParts} from '../../viewer/yru-tunnel-geometry.mjs';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {tunnelPoint} from '../../viewer/yru-paper-geometry.mjs';
 
 const output=process.argv[2];
 if(!output)throw Error('Pass an output .stl or .geo path');
-const surfaces=yruFacilityParts().filter(part=>part.group==='sails');
+const trim=process.argv[3]??'G3M2';
+assert.match(trim,/^G[1-4]M[1-4]$/);
+const source=new URL('../../viewer/assets/yru-tunnel/ac33-surfaces.json',import.meta.url);
+const cad=JSON.parse(readFileSync(source,'utf8'));
+function triples(values){
+  return Array.from({length:values.length/3},(_,i)=>values.slice(3*i,3*i+3));
+}
+const surfaces=[trim.slice(0,2),trim.slice(2)].map(key=>({
+  positions:triples(cad[key].positions).map(point=>tunnelPoint(point)),
+  triangles:triples(cad[key].indices),
+}));
 const shells=surfaces.map(({positions,triangles})=>{
-  // The paper bounds the shell thickness below 4 mm. Use 3 mm for the
-  // reconstruction pending the archived solid surfaces.
+  // The published CAD defines skins. The volume mesh assumes a transverse
+  // thickness of 3 mm, within the reported 4 mm bound.
   const n=positions.length,thickness=.003;
   const points=[...positions.map(([x,y,z])=>[x,y-thickness/2,z]),
     ...positions.map(([x,y,z])=>[x,y+thickness/2,z])];

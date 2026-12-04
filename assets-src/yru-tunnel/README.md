@@ -4,8 +4,36 @@ The preview uses the 2011 AC33 pressure rig. The turntable, plate elevation,
 open-jet dimensions, and pressure station count come from the experiment.
 The 47 mainsail and 41 genoa pressure points are documented in the companion
 instrumentation paper. The reconstructed scene draws one PVC tube for each
-point. The tube paths, individual tap coordinates, and sail surfaces are
-reconstructions.
+point in the tubing illustration. The pressure-test view uses the authors’ CAD
+surfaces and pressure workbook. Tube routing in the instrumentation view is
+illustrative.
+
+## Published trim series
+
+Choose G1–G4 and M1–M4 in **Pressure test** to compare all 16 combinations.
+The FreeCAD document contains eight trimmed IGES faces, one for each sail
+setting. G3 and M2 are visible when the document opens. Toggle the named
+parts in FreeCAD to inspect another pair. The browser skin uses the same
+faces tessellated at 0.30 mm chordal deflection and 0.09 rad angular deflection.
+
+The workbook supplies both sides at four heights on each sail. Missing
+readings are preserved. Figure 8 supplies the published VLM comparison for
+G3M2 only. Those curves are digitized approximations, particularly at the
+steep suction peaks. The live Rumoca comparison uses 40 coupled horseshoes
+and thin-sheet pressure recovery with a straight wake. It models steady
+attached flow. It cannot predict viscous separation. The paper presets use
+19° apparent wind and 32.5 Pa dynamic pressure.
+
+- [Original IGES sail surfaces](https://web.archive.org/web/20250905152558id_/https://voilab.eng.ed.ac.uk/sites/voilab.eng.ed.ac.uk/files/attachments/Viola_et_al-IJSCT2010-sheet.igs)
+- [Original pressure workbook](https://web.archive.org/web/20120625020943id_/http://www.ignazioviola.com/ignazio_maria_viola/home_files/Viola_et_al-IJSCT2010.xlsx)
+- [Sheet angles and coordinate conventions in the follow-up study, section 2.1](https://www.pure.ed.ac.uk/ws/files/14072963/Viola_etal_2014CAF.pdf#page=9)
+
+To reproduce the browser geometry, open the IGES in FreeCAD and save as
+FCStd. Unzip the document and the original workbook into separate directories.
+Build `freecad-surface.cc` against Open CASCADE (TKMesh, TKBRep, TKTopAlgo,
+TKMath and TKernel). Run it for each native Shape.brp, saving stdout beside
+the input as Shape.brp.obj. Pass the extracted workbook directory, the parts
+directory and the destination asset directory to `node import-ac33.mjs`.
 
 - [Pressure rig and published curves](https://www.pure.ed.ac.uk/ws/portalfiles/portal/14078555/Viola_etal_2011IJSCT.pdf)
 - [Instrumentation and measurement counts](https://www.flair.monash.edu.au/intranet/proceedings/17afmc_proceedings/PDF/242_Paper.pdf)
@@ -21,7 +49,7 @@ The fan photo reports 50 km/h, and published experiments use different
 speeds depending on sidewall contraction. The blue canopy, bracing and inlet
 finishes follow the facility photos. Deck height, fan-guard details, vane
 count and pitch, and straightener cell pitch are estimated from the photos.
-The wooden frame anchors the suspension lines in the pressure fixture.
+The scene omits the wooden suspension frame and its lines for visibility.
 The pressure test used a uniform inlet, with the vanes hidden by default.
 
 - [AC33 pressure experiment setup, section 2](https://www.pure.ed.ac.uk/ws/portalfiles/portal/11894562/Viola_1.pdf#page=4)
@@ -61,8 +89,9 @@ under `viewer/assets/yru-tunnel/materials`.
   from the Hobie 16 FMU. The UVLM output includes the aged wake rings.
 - `scripts/record-hobie-lifting-line.mjs` runs the shared Modelica
   lifting-line solver on fixed geometry from the same Hobie cases.
-- `rigid-sails.mjs` closes the reconstructed AC33 surfaces for the external
-  flow mesh. `RigidSailVolumeMesh.mo` uses `Meshing.ExternalFlowMesh` from
+- `rigid-sails.mjs` closes the archived AC33 skins for volume meshing.
+  Pass the output path and trim (default G3M2). The previously recorded
+  field used the earlier reconstructed skins. `RigidSailVolumeMesh.mo` uses `Meshing.ExternalFlowMesh` from
   `modelica_models`. The first exported mesh contained 161,887 cells and
   passed `checkMesh -allTopology -allGeometry` in OpenFOAM v2412.
 - `openfoam-case.mjs` supplies the preliminary steady k-omega SST setup.
@@ -89,8 +118,7 @@ under `viewer/assets/yru-tunnel/materials`.
 
 The browser displays a digitized comparison at the lowest genoa section.
 The authors identify the reference plot as G3M4 in the erratum to Figure 4.
-The digitized square markers have raster reading uncertainty. The raw
-workbook was unavailable from the archived download host.
+The digitized square markers have raster reading uncertainty. The separate pressure-test view uses the recovered original workbook.
 Across 11 points per side, the approximate comparison has RMS errors of
 0.42 on the suction side and 0.33 on the pressure side in pressure
 coefficient. The comparison uses reconstructed sample locations.

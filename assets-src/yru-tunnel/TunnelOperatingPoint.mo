@@ -1,0 +1,1 @@
+model TunnelOperatingPoint = Rumoca.Worlds.AucklandTwistedWindTunnel.TunnelOperatingPoint;

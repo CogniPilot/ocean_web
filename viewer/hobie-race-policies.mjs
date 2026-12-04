@@ -33,7 +33,7 @@ export async function raceController(mode,weights){
   const vmg=mode==='vmg';
   if(!Object.hasOwn(hobieControllers,mode))throw Error('Unknown Hobie race controller');
   const actor=rl?await openPolicyActor():null;
-  const predictor=rl||vmg?null:await loadInstance('HobieCoursePrediction',{});
+  const predictor=rl||vmg?null:await loadInstance('HobieRacePlanner',{});
   if(rl)weights=validateWeights(task,weights??await task.pretrained());
   const weatherNoise=normalGenerator(90119),controlNoise=normalGenerator(215609);
   let previousTime=-Infinity,nextPlan=-Infinity,meanDirection,meanLogSpeed,previousPlan,predicting=false;
@@ -99,49 +99,16 @@ export async function raceController(mode,weights){
     const wind=forecasts(direction,speed,meanDirection,meanLogSpeed,weatherNoise);
     predictor.set('state',[goal[0]-pose[0],goal[1]-pose[1],pose[3],pose[7],pose[4]]);
     predictor.set('current',[currentEast,currentNorth]);
-    function cost(plan){
-      predictor.set('bearings',plan.map(headingWithinLeg));
-      let sum=0,worst=-Infinity;
-      for(const sample of wind){
-        predictor.set('forecast',sample);
-        const loss=predictor.get('cost');sum+=loss;worst=Math.max(worst,loss);
-      }
-      return .8*sum/wind.length+.2*worst;
-    }
-    // Start with the tactical course and the edges of the permitted heading
-    // range. The tactical pilot still chooses when to tack.
-    const shifted=previousPlan?.map((v,i,a)=>v+.2*wrap(a[Math.min(i+1,2)]-v));
-    const initial=[reference,reference-Math.sign(fromWind)*towardWind,reference+Math.sign(fromWind)*limit]
-      .map(h=>[h,h,h]);
-    if(shifted)initial.push(shifted);
-    let plan=initial[0],best=Infinity;
-    for(const guess of initial){const value=cost(guess);if(value<best){best=value;plan=guess;}}
-    if(mode==='nmpc'){
-      // Direct shooting, two coordinate-search refinements on three control knots.
-      for(const radius of [.38,.16])for(let i=0;i<plan.length;i++){
-        const center=plan;
-        for(const sign of [-1,1]){
-          const trial=center.slice();trial[i]+=sign*radius;
-          const value=cost(trial);if(value<best){best=value;plan=trial;}
-        }
-      }
-    }else{
-      // Importance-sampled Gaussian controls in the local unwrapped heading
-      // chart. The likelihood correction uses the nominal offset to the VMG plan.
-      const samples=[],sigma=.36,temperature=1.4;
-      const nominal=plan.map(h=>wrap(h-reference));
-      for(let k=0;k<32;k++){
-        const noise=plan.map(()=>sigma*controlNoise());
-        const trial=plan.map((h,i)=>h+noise[i]);
-        const correction=temperature*noise.reduce((v,e,i)=>v+nominal[i]*e/(sigma*sigma),0);
-        samples.push({noise,loss:cost(trial)+correction});
-      }
-      const min=Math.min(...samples.map(s=>s.loss)),delta=[0,0,0];let total=0;
-      for(const {noise,loss} of samples){const w=Math.exp((min-loss)/temperature);total+=w;noise.forEach((v,i)=>delta[i]+=w*v);}
-      plan=plan.map((h,i)=>h+delta[i]/total);
-    }
-    if(!plan.every(Number.isFinite))throw Error('Nonfinite predictive heading');
-    previousPlan=plan.map(headingWithinLeg);
+    predictor.set('forecast',wind.flat());
+    predictor.set('reference',reference);
+    predictor.set('fromWind',fromWind);
+    predictor.set('hasPrevious',previousPlan?1:0);
+    predictor.set('previous',previousPlan??[reference,reference,reference]);
+    predictor.set('useMppi',mode==='mppi'?1:0);
+    predictor.set('exploration',mode==='mppi'?Array.from({length:96},()=>.36*controlNoise()):new Float64Array(96));
+    predictor.advance(.01);
+    previousPlan=Array.from(predictor.get('plan'));
+    if(!previousPlan.every(Number.isFinite))throw Error('Nonfinite predictive heading');
     model.set('predictedHeading',previousPlan[0]);
   }
   return {step,close:()=>predictor?.close()};

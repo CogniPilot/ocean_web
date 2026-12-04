@@ -228,6 +228,7 @@ async function run(saved=readReset(),carried){
   const needsPicker=invited&&(!validFleetRoom(invitedRoom)||(privateRoom(invitedRoom)&&!namedRoom?.channel));
   if(needsPicker||url.searchParams.has('menu')||(packaged&&!['runtime','boat','control','demo'].some(name=>url.searchParams.has(name)))){
     const choice=await chooseVehicle(url);
+    if(choice.world==='tunnel'){location.assign('./yru-tunnel.html');return;}
     if(choice.world==='basin'){location.assign('./onrt.html');return;}
     url=vehicleLink(url,choice.vehicle);
     for(const key of ['room','join','fleet','fleetName','menu','spawn'])url.searchParams.delete(key);

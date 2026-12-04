@@ -33,14 +33,6 @@ export function yruFacilityParts(){
   plate(-half,slot[0],-half,half);plate(slot[1],half,-half,half);
   plate(slot[0],slot[1],-half,slot[2]);plate(slot[0],slot[1],slot[3],half);
   tube('Recessed turntable',[0,0,-.011],[0,0,.004],1.43,'black');
-  for(const x of [-1.12,1.12])for(const y of [-1.11,1.11]){
-    box('Wooden suspension strut',fixture([x,y,t.height/2]),[.047,.028,t.height],'wood',-t.yaw);
-    box('Plate support',fixture([x,y,.30]),[.07,.07,.58],'wood',-t.yaw);
-    box('Strut shoe',fixture([x,y,.024]),[.22,.10,.044],'black',-t.yaw);
-  }
-  for(const x of [-1.12,1.12])for(const z of [.573,t.height-.028])
-    box('Suspension crosspiece',fixture([x,0,z]),[.047,2.32,.045],'wood',-t.yaw);
-  box('Suspension line anchor rail',fixture([0,.11,t.height-.032]),[2.24,.039,.040],'wood',-t.yaw);
   for(const x of [-.63,.56]){
     box('Pressure transducer case',fixture([x,.18,.093]),[.43,.30,.15],'black',-t.yaw, 'stations');
     box('Pressure transducer lid',fixture([x,.18,.174]),[.44,.31,.013],'manifold',-t.yaw,'stations');
@@ -72,9 +64,6 @@ export function yruFacilityParts(){
       }
     }
     parts.push({name:sail.name,positions,triangles,finish:'sail',group:'sails'});
-    const head=point(sail.levels.length-1,0);
-    tube('Head suspension line',head,fixture([sail.luff.at(-1),.11,t.height-.052]),.0013);
-    tube('Leech tie',point(0,1),fixture([1.12,.75,.61]),.0013);
     for(const [section,row] of sail.taps.entries()){
       const tapePoints=[],tapeFaces=[];
       for(let n=0;n<columns;n++){
@@ -102,6 +91,16 @@ export function yruFacilityParts(){
         [endX,endY,.196],
       ];
       parts.push({name:`${sail.name} PVC pressure line ${run+1}`,path:path.map(fixture),radius:.0011,finish:'pvc',group:'stations'});
+    }
+  }
+  // Four bolted steel legs carry the underside of the test plate on the rotary base.
+  const base=.004, underside=t.plateTop-t.plateThickness, shoe=.014,rail=.055;
+  for(const y of [-.76,.76]){
+    box('Platform bearer',fixture([0,y,underside-rail/2]),[1.86,.075,rail],'edge',-t.yaw);
+    for(const x of [-.77,.77]){
+      box('Platform foot',fixture([x,y,base+shoe/2]),[.17,.17,shoe],'manifold',-t.yaw);
+      const bottom=base+shoe,top=underside-rail;
+      box('Platform leg',fixture([x,y,(bottom+top)/2]),[.068,.068,top-bottom],'edge',-t.yaw);
     }
   }
   return parts;

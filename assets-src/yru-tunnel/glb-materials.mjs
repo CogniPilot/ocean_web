@@ -57,7 +57,7 @@ for(const material of document.materials){
     settings.metallicRoughnessTexture=texture(source,'roughness');
     material.normalTexture=texture(source,'normal');
   }
-  if(['housing','blade','screen','vane','sail','sign'].includes(name))material.doubleSided=true;
+  if(['housing','blade','screen','vane','sail','sign','wall'].includes(name))material.doubleSided=true;
   if(name==='sign'){
     const font=execFileSync('fc-match',['-f','%{file}','Liberation Serif'],{encoding:'utf8'});
     const png=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=0xf3eee4:s=1600x96',

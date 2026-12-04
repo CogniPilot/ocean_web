@@ -1,0 +1,1 @@
+{"profile":"fmi3-co-simulation","token":"024796b4-0c2e-46a6-b219-176e7c4a20e4","variables":{"time":[0,"Float64",1],"corners":[1,"Float64",480],"gamma":[2,"Float64",40],"wire":[3,"Float64",8],"jet":[4,"Float64",1],"seed":[5,"Float64",3],"path":[6,"Float64",159],"speed":[7,"Float64",53],"travel":[8,"Float64",53]}}
