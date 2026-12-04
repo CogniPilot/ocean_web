@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {openTrainingUpdate} from './diver-training-update.mjs';
 import {trainingPhysics} from './training-physics.mjs';
 import {calibrateCount} from './training-count.mjs';
@@ -190,9 +191,9 @@ if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
   self.onmessage=({data})=>{
     if(data.type==='stop'){stopAfter=generation;generation++;return;}
     if(data.type!=='start')return;
-    const id=++generation;
-    trainLivePolicy(data,message=>self.postMessage(message),()=>generation===id)
+    const id=++generation,job=beginWorkerJob('Train policy');
+    trainLivePolicy(data,message=>{job?.phase(message.phase??message.type);self.postMessage(message);},()=>generation===id)
       .catch(error=>{if(generation===id)self.postMessage({type:'error',task:data.task,message:error.message});})
-      .finally(()=>{if(stopAfter===id&&generation===id+1)self.postMessage({type:'done',task:data.task});});
+      .finally(()=>{job?.finish();if(stopAfter===id&&generation===id+1)self.postMessage({type:'done',task:data.task});});
   };
 }

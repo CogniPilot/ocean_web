@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {createPlayablePolicy} from './live-policy-actor.mjs';
 import {mantaTask,whaleTask} from './wildlife-training-tasks.mjs';
 import {appendDiverRig} from './diver-frame.mjs';
@@ -19,7 +20,7 @@ const individualModels={manta:'MantaRay',diver:'ScubaDiver'};
 const optionalDiverInputs=new Set(['contactRelativeVelocity','contactMomentArm','contactLink','contactWitness','patrolOrigin','meshCollision','meshSelfContact','vestValve','lateralPilot','verticalPilot','torchEquipped']);
 const outputs=['state','whale','breathAge','swimmerState','wetSections','impact','fish','guidanceMemory','whaleSources','sharkSources','sharkFin','sharkTrunkFlex','sharkBankState','swimReserve','whaleShapeFrames'];
 
-async function advance({actors,environment,steps}){
+async function advance({actors,environment,steps},job){
   const frames=[];
   const active=new Set(actors.map(actor=>actor.id));
   for(const id of models.keys())if(!active.has(id))models.delete(id);
@@ -88,6 +89,7 @@ async function advance({actors,environment,steps}){
       checkpoint=model.swimCheckpoint;
       model.bestSwimPolicy??=createPlayablePolicy(swimTask);
     }
+    job?.phase('Load models and set inputs');
     for(let step=0;step<steps;step++){
       if(swimTask&&model.bestSwimPolicy){
         const applied=model.bestSwimPolicy(model,target,checkpoint);
@@ -102,13 +104,16 @@ async function advance({actors,environment,steps}){
         }
         model.swimController.stroke(model,state);
       }
+      job?.phase('Control and policy');
       model.advance(.01);
+      job?.phase('FMI solve');
       if(model.logSample && model.time+1e-7>=model.nextLogTime){
         model.logSample=model.get('diveLog');
         model.set('priorLog',model.logSample);
         model.nextLogTime+=1;
       }
     }
+    job?.phase('Update model outputs');
     if(individualModels[actor.kind]){
       // A single FMI observation settles algebraic outputs once and gives all
       // channels the same observation instant. Cache the schema per live FMU.
@@ -119,6 +124,7 @@ async function advance({actors,environment,steps}){
       const frame=[state[14],...state,...activity];
       if(actor.kind==='diver')appendDiverRig(frame,model);
       frames.push({id:actor.id,frame,loads:actor.inspect?.map(([id,kind])=>[id,sampleLoads(model,kind)])});
+      job?.phase('Pose and loads');
       continue;
     }
     const hasForebody=model.has('sharkForebody');
@@ -127,18 +133,20 @@ async function advance({actors,environment,steps}){
     const finAngles=actor.inputs.sharkDirect===2?model.getMany(['whiteShark.portAngle','whiteShark.starboardAngle']):[rest[7],rest[7]];
     // The host samples the live sea at the resulting whale position.
     frames.push({id:actor.id,loads:actor.inspect?.map(([id,kind])=>[id,sampleLoads(model,kind)]),attempt:model.get('feedingAttempt'),frame:[...state,...animal,age,0,...rest.flat(),...finAngles,...forebody]});
+    job?.phase('Pose and loads');
   }
   return frames;
 }
 
 self.onmessage=async({data})=>{
+  const job=beginWorkerJob('Advance wildlife',data.steps*10);
   try{
     const start=data.profile?performance.now():0;
-    const frames=await advance(data);
+    const frames=await advance(data,job);
     if(data.profile){
       const end=performance.now();
       self.postMessage({frames,profile:{started:performance.timeOrigin+start,ended:performance.timeOrigin+end}});
     }else self.postMessage({frames});
   }
-  catch(error){self.postMessage({error:error.message});}
+  catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

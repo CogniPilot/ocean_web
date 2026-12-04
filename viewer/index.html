@@ -287,6 +287,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #performanceTimeline output{display:block;color:#a4e4d9;margin:3px 0 6px;font:11px ui-monospace,monospace}
 #performanceTimeline .frame-budget{padding:6px 0 7px;border-bottom:1px solid #63888e66}
 #performanceTimeline .frame-budget header{display:flex;justify-content:space-between;gap:8px;max-width:none;padding:0}
+#performanceTimeline [data-worker-rows] small{display:block}
 #performanceTimeline .frame-budget header span{color:#a4e4d9;font:11px ui-monospace,monospace}
 #performanceTimeline .frame-segments{display:flex;margin:5px 0;height:10px;border-radius:4px;overflow:hidden;background:#092331}
 #performanceTimeline .frame-segments span{display:block;width:var(--share,0%);background:var(--segment)}
@@ -324,13 +325,14 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <div class="performance-heading"><button type="button" data-move aria-label="Move performance timeline" title="Drag to move, or use arrow keys. Home restores the default position.">↕</button><h2 id="performanceTitle">Performance timeline</h2><button type="button" data-close>Close</button></div>
   <output aria-live="off"></output>
   <section class="frame-budget" aria-label="Selected frame time breakdown">
-    <header><strong>Frame time breakdown</strong><span data-frame-total>Waiting for a completed draw</span></header>
+    <header><strong>Main thread · frame time</strong><span data-frame-total>Waiting for a completed draw</span></header>
     <div class="frame-segments" aria-hidden="true"><span data-frame-segment="physics" style="--segment:#f4bd75"></span><span data-frame-segment="npc" style="--segment:#b8a8fe"></span><span data-frame-segment="graphics" style="--segment:#88e0cc"></span><span data-frame-segment="audio" style="--segment:#e79abf"></span><span data-frame-segment="waves" style="--segment:#89baff"></span><span data-frame-segment="network" style="--segment:#ace2a0"></span><span data-frame-segment="hud" style="--segment:#edf4fa"></span><span data-frame-segment="between" style="--segment:#486c80"></span></div>
     <div class="frame-legend"><span style="--segment:#f4bd75">Physics/input <b data-frame-share="physics">—</b></span><span style="--segment:#b8a8fe">NPCs <b data-frame-share="npc">—</b></span><span style="--segment:#88e0cc">Graphics <b data-frame-share="graphics">—</b></span><span style="--segment:#e79abf">Audio <b data-frame-share="audio">—</b></span><span style="--segment:#89baff">Waves/water <b data-frame-share="waves">—</b></span><span style="--segment:#ace2a0">Network <b data-frame-share="network">—</b></span><span style="--segment:#edf4fa">HUD/other <b data-frame-share="hud">—</b></span><span style="--segment:#486c80">Between draws <b data-frame-share="between">—</b></span></div>
-    <small>Main thread and time between draws. Worker and GPU work can overlap.</small>
+    <small>Between draws includes time while workers and the GPU run. Each worker below shows elapsed task time and its own budget.</small>
   </section>
+  <div data-worker-rows aria-label="Worker task timings"></div>
   <figure><figcaption><strong>Frame pacing</strong><div class="performance-metrics"><span>Interval <b data-metric="gapMs">—</b></span><span class="amber">Deadline late <b data-metric="deadlineLateMs">—</b></span><span class="purple">Callback delay <b data-metric="callbackDelayMs">—</b></span><span class="blue">After draw <b data-metric="afterDrawMs">—</b></span></div></figcaption><canvas data-track="cadence" aria-label="Frame pacing line chart with the frame budget in red"></canvas><div class="performance-facts" data-facts="cadence"></div></figure>
-  <figure><figcaption><div class="performance-track-heading"><strong>Physics · per <span data-frame-budget></span> simulated</strong><button type="button" data-inspect-physics aria-controls="performanceSampleDetails" disabled>Inspect latest</button></div><div class="performance-metrics"><span class="blue"><span data-primary-fmu>FMI solve</span> <b data-metric="solveFrameMs">—</b></span><span>Worker <b data-metric="workerFrameMs">—</b></span><span class="amber">Round trip <b data-metric="roundTripFrameMs">—</b></span><span class="purple">Reply delivery <b data-metric="replyFrameMs">—</b></span></div></figcaption><canvas data-track="physics" aria-label="Physics timings per simulated frame. Select a point to inspect the batch."></canvas><div class="performance-facts" data-facts="physics"></div></figure>
+  <figure><figcaption><div class="performance-track-heading"><strong>Physics · per <span data-frame-budget></span> simulated</strong><button type="button" data-inspect-physics aria-controls="performanceSampleDetails" disabled>Inspect latest</button></div><div class="performance-metrics"><span class="blue"><span data-primary-fmu>FMI solve</span> <b data-metric="solveFrameMs">—</b></span><span><span data-physics-source>World worker</span> <b data-metric="workerFrameMs">—</b></span><span class="amber"><span data-physics-trip>World round trip</span> <b data-metric="roundTripFrameMs">—</b></span><span class="purple">Reply delivery <b data-metric="replyFrameMs">—</b></span><span hidden style="color:#f394b6">MicroDuck worker <b data-metric="duckWorkerFrameMs">—</b></span><span hidden style="color:#b9d779">MicroDuck round trip <b data-metric="duckRoundTripFrameMs">—</b></span></div></figcaption><canvas data-track="physics" aria-label="Physics timings per simulated frame. Select a point to inspect the batch."></canvas><div class="performance-facts" data-facts="physics"></div></figure>
   <figure><figcaption><strong>NPCs</strong><div class="performance-metrics"><span>Hobie worker <b data-metric="workerFrameMs">—</b></span><span class="amber">Hobie round trip <b data-metric="vesselRoundTripFrameMs">—</b></span><span class="blue">Vessel draw prep <b data-metric="sceneMs">—</b></span><span class="purple">Wildlife worker <b data-metric="wildlifeWorkerFrameMs">—</b></span><span class="muted">Wildlife draw prep <b data-metric="wildlifeDrawMs">—</b></span></div></figcaption><canvas data-track="npc" aria-label="NPC vessel and wildlife worker and scene update times"></canvas><div class="performance-facts" data-facts="npc"></div></figure>
   <figure><figcaption><strong>Graphics and audio</strong><div class="performance-metrics"><span>Draw callback <b data-metric="durationMs">—</b></span><span class="purple"><span data-gpu>GPU samples</span> <b data-metric="gpuMs">—</b></span><span class="amber">Audio updates <b data-metric="audioMs">—</b></span></div></figcaption><canvas data-track="graphics" aria-label="Draw callback, GPU time, and audio update times"></canvas><div class="performance-facts" data-facts="graphics"></div></figure>
   <figure><figcaption><strong>Water rendering and wave FMU</strong><div class="performance-metrics"><span>Field upload <b data-metric="fieldMs">—</b></span><span class="muted">Foam and caustics <b data-metric="foamMs">—</b></span><span class="blue">Water captures <b data-metric="captureMs">—</b></span><span class="purple"><span data-wave-fmu>Wave FMU</span> <b data-metric="workerFrameMs">—</b></span></div></figcaption><canvas data-track="waves" aria-label="Water rendering times and separate wave FMU time per simulated frame"></canvas><div class="performance-facts" data-facts="waves"></div></figure>
@@ -604,6 +606,17 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <button id="spawnAnimal" type="button">Spawn NPC</button> <button id="spawnHobieRace" type="button" title="Add four Hobie 16s to the same race, one per controller">Race all four controllers</button>
 </div>
 <output id="spawnResult" aria-live="polite"></output>
+<details id="repositoryModels" hidden><summary>Repository models</summary>
+<div class="control-fields">
+<label>Public GitHub repository or folder <input type="url" id="repositoryUrl" placeholder="https://github.com/owner/repo"></label>
+<button type="button" id="repositoryLoad">Load catalog</button>
+<label>Or open a local catalog folder <input type="file" id="repositoryFolder" webkitdirectory multiple></label>
+<label>Model <select id="repositoryModel"></select></label>
+<button type="button" id="repositorySpawn" disabled>Spawn in view</button>
+<label>Running models <select id="repositoryInstances"></select></label>
+<button type="button" id="repositoryRemove" disabled>Remove model</button>
+<output id="repositoryStatus" aria-live="polite"></output>
+</div></details>
 </div></details>
 <details class="control-pane" id="keyboardHelp"><summary>Keyboard shortcuts</summary>
 <div class="control-fields">

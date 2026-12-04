@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 
 export function sectionLayer(scene,onReady,site){
@@ -7,7 +8,7 @@ export function sectionLayer(scene,onReady,site){
   function request(){
     if(!wanted||busy||received===wanted.key)return;
     if(!worker){
-      worker=new Worker(new URL('./wreck-section-worker.mjs',import.meta.url),{type:'module'});
+      worker=createProfiledWorker(new URL('./wreck-section-worker.mjs',import.meta.url),"Wreck section");
       worker.onmessage=({data})=>{
         busy=false;
         if(wanted?.key===data.key){

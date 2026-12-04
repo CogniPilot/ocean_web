@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 
 export function roomView(parent,el,draw,settings){
@@ -41,7 +42,7 @@ export function roomView(parent,el,draw,settings){
     rpm=value;
     const on=el('fan-mode').checked,visible=el('view').value!=='flow'&&!document.hidden;
     mesh.visible=el('room-mesh').checked;arrows.visible=on&&el('room-field').checked;
-    if(!worker&&(on||mesh.visible)){worker=new Worker(new URL('./yru-room-worker.mjs',import.meta.url),{type:'module'});worker.onmessage=e=>field(e.data);}
+    if(!worker&&(on||mesh.visible)){worker=createProfiledWorker(new URL('./yru-room-worker.mjs',import.meta.url),"Tunnel room");worker.onmessage=e=>field(e.data);}
     if(!worker)return;
     const now=performance.now();
     if(force||on!==wasOn||now-lastPost>300){

@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {createPlayablePolicy} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
 import {submarineTask} from './vehicle-training-tasks.mjs';
@@ -136,7 +137,7 @@ export function submarine(T,scene,world,signal,lighting,spawn=wreckApproach()){
     receivedAt=now;frame=data;
   };
   function startWorker(){
-    worker=new Worker(new URL('./sub-worker.mjs',import.meta.url),{type:'module'});
+    worker=createProfiledWorker(new URL('./sub-worker.mjs',import.meta.url),"Piccard");
     worker.onmessage=({data})=>receive(data);
     worker.onerror=e=>{error=e.message;busy=false;};
     (signal??window).addEventListener(signal?'abort':'pagehide',()=>worker.terminate(),{once:true});

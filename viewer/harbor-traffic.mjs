@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {diverWreckStart} from './harbor-sites.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
 import {sharkSegments} from './shark-inertia.mjs';
@@ -330,7 +331,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
     worker=undefined;pending=undefined;started.clear();
   }
   function takeControl(){
-    const owned=new Worker(new URL('./harbor-worker.mjs',import.meta.url),{type:'module'});
+    const owned=createProfiledWorker(new URL('./harbor-worker.mjs',import.meta.url),"Wildlife");
     const sourceSession=room.session;
     worker=owned;
     function failed(message){

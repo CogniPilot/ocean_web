@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 import {readRacerFrame} from './npc-sailing-frame.mjs';
 import {raceBuoyFrameSize} from './regatta.mjs';
@@ -7,6 +8,7 @@ import {sailContactSlots,readSailContact,sailCollisionRank} from './sail-contact
 
 const models=new Map();
 self.onmessage=async({data})=>{
+  const job=beginWorkerJob('Advance racers',data.step*50);
   try{
     const {racers,utc,traffic,step,sea,coursePoints,courseGateEnds,raceInputs,courseFrame,profile}=data;
     const batchStart=profile?performance.now():0;
@@ -32,6 +34,7 @@ self.onmessage=async({data})=>{
         entry={model,pilot,expanded,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
         if(profile)startupMs+=performance.now()-loadStart;
       }
+      job?.phase('Model and policy setup');
       const started=performance.now();
       const {model,pilot,rigSlots}=entry;
       const nearby=new Float64Array(90),attitude=new Float64Array(20);
@@ -62,15 +65,18 @@ self.onmessage=async({data})=>{
       model.set('seaHeight',racer.water);
       model.set('windEast',racer.wind[0]);
       model.set('windNorth',racer.wind[1]);
+      job?.phase('Racer inputs');
       const inputsMs=profile?performance.now()-started:0;
       let controllerMs=0,solveMs=0;
       for(let j=0;j<step;j++){
         model.set('utc',utc-.05*(step-j-1));
         const controlStart=profile?performance.now():0;
         pilot.step(model);
+        job?.phase('Controller');
         const solveStart=profile?performance.now():0;
         if(profile)controllerMs+=solveStart-controlStart;
         model.advance(.05);
+        job?.phase('FMI solve');
         if(profile)solveMs+=performance.now()-solveStart;
       }
       const readbackStart=profile?performance.now():0;
@@ -79,6 +85,7 @@ self.onmessage=async({data})=>{
         rig:rig&&Array.from(rig,value=>Math.round(value*1000)/1000),
         forestay:model.has('boat.forestayPath')?model.get('boat.forestayPath'):undefined,
         mastRotation:model.has('boat.mastRotation')?model.get('boat.mastRotation'):undefined};
+      job?.phase('Pose and rig readback');
       const finished=performance.now();
       frames.push({...frame,computeMs:finished-started,
         ...(profile?{timing:{inputsMs,controllerMs,solveMs,readbackMs:finished-readbackStart}}:{})});
@@ -87,5 +94,5 @@ self.onmessage=async({data})=>{
       const end=performance.now();
       self.postMessage({frames,profile:{started:performance.timeOrigin+batchStart,ended:performance.timeOrigin+end,startupMs}});
     }else self.postMessage({frames});
-  }catch(error){self.postMessage({error:error.message});}
+  }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

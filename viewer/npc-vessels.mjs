@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {deckTwist} from './deck-traffic.mjs';
 import {sailboatMesh,observeBoat,sailingRigFields} from './board/boat.mjs';
 import {readSailPanels,sailPanelFields} from './board/sail-battens.mjs';
@@ -59,7 +60,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       onError(Error('Removed '+vehicleCatalog[row.kind].label+' NPC · '+reason));
   }
   function createPlanner(slot){
-    const worker=new Worker(new URL('./npc-sailing-worker.mjs',import.meta.url),{type:'module'});
+    const worker=createProfiledWorker(new URL('./npc-sailing-worker.mjs',import.meta.url),"Hobie NPC");
     const planner={worker,awaiting:false,time:undefined};
     const fail=error=>{
       if(planners.get(slot)!==planner)return;

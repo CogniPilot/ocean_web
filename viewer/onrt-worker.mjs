@@ -1,7 +1,8 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {createPlayablePolicy} from './live-policy-actor.mjs';
 import {basinTask} from './vehicle-training-tasks.mjs';
 import {createWakeDisplayGrid} from './onrt-wake-display.mjs';
-import {loadBasin,period,bowGaugeElevation} from './onrt-basin.mjs';
+import {loadBasin,period,bowGaugeElevation,wakeStep} from './onrt-basin.mjs';
 import {readHeadSeaTrial,sampleTrial,attachShaftRecord} from './onrt-trial.mjs';
 
 let basin,trial,helmAt,checkpoint,key;
@@ -13,6 +14,7 @@ function frame(state){
   return {state,tile,display:displayGrid(tile,state.east,state.north)};
 }
 self.onmessage=async ({data})=>{
+  const job=beginWorkerJob(data.type,data.type==='step'?data.steps*wakeStep*1000:undefined);
   try {
     if(data.type==='init') {
       if(data.trial){
@@ -35,10 +37,14 @@ self.onmessage=async ({data})=>{
       const frames=[];
       for(let i=0;i<data.steps;i++){
         if(!trial)steer(basin.vessel,target,checkpoint);
-        frames.push(frame(basin.advance(helmAt)));
+        job?.phase('Controls');
+        const state=basin.advance(helmAt);
+        job?.phase('Vessel and wake solve');
+        frames.push(frame(state));
+        job?.phase('Wake readback');
         if(trial&&basin.vessel.time>=trial.end)break;
       }
       postMessage({frames},frames.flatMap(f=>[f.tile.buffer,f.display.buffer]));
     }
-  } catch(error) { postMessage({error:String(error)}); }
+  } catch(error) { postMessage({error:String(error)}); }finally{job?.finish();}
 };

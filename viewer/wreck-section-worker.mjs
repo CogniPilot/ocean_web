@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {loadCellMesh} from './wreck-cell-mesh.mjs';
 let mesh;
 export function section(mesh,normal,height){
@@ -41,9 +42,12 @@ export function section(mesh,normal,height){
   return {positions:Float32Array.from(pos),ids:Uint32Array.from(ids)};
 }
 self.onmessage=async({data})=>{
+  const job=beginWorkerJob('Cut mesh section');
   try{
     mesh??=loadCellMesh(data.site).then(m=>({...m,dist:new Float64Array(m.xyz.length/3)}));
-    const {positions,ids}=section(await mesh,data.normal,data.height);
+    const field=await mesh;job?.phase('Load cell mesh');
+    const {positions,ids}=section(field,data.normal,data.height);
+    job?.phase('Intersect cells');
     self.postMessage({positions,ids,key:data.key},[positions.buffer,ids.buffer]);
-  }catch(error){mesh=null;self.postMessage({error:error.message,key:data.key});}
+  }catch(error){mesh=null;self.postMessage({error:error.message,key:data.key});}finally{job?.finish();}
 };

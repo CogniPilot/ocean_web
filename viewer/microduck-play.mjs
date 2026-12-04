@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import {loadMicroduckModel} from './microduck-model.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
@@ -34,7 +35,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   scene.add(robot.group,subject);
   let viewSignal,mayStep,reportStep;
   const stepping=()=>!viewSignal?.aborted&&canAdvance();
-  const worker=new Worker(new URL('./microduck-worker.mjs',import.meta.url),{type:'module'});
+  const worker=createProfiledWorker(new URL('./microduck-worker.mjs',import.meta.url),"MicroDuck");
   let state,drawnState,start,preparing=false,failure,modeError,next=0,speed=0,requestedAction;
   let behavior='walk',behaviorStart=0,tippedAt,uprightSince,kick='kickLeft';
   let mouth=0,mouthTime,touchForward=0,touchTurn=0;

@@ -57,6 +57,10 @@ fleet-sea-clock.mjs
 fleet-seat.mjs
 fleet-timeline.mjs
 fleet.mjs
+fleet-repository-catalog.mjs
+fleet-repository-menu.mjs
+fleet-repository-models.mjs
+fleet-repository-worker.mjs
 fmi3/AirflowProbe.fmu
 fmi3/AirflowProbe.json
 fmi3/AirflowProbe.mjs
@@ -359,6 +363,7 @@ whaler-training-plant.mjs
 wildlife-loads.mjs
 wildlife-training-tasks.mjs
 wildlife-wake.mjs
+worker-profile.mjs
 world-view.mjs
 wreck-contact.mjs
 wreck-current.mjs

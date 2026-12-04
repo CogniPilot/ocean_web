@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 import {prepareInstance} from './fmi3/instance.mjs';
 
 const factories=new Map(),models=new Map();
@@ -13,7 +14,7 @@ async function evaluate(name,inputs){
   return models.get(name);
 }
 let setup,result,traceKey,tracks,wakeKey,wakeFrames,sliceKey,slice;
-async function solve({panels,jet,readings,wire,showStreams,density,plane,showWake}){
+async function solve({panels,jet,readings,wire,showStreams,density,plane,showWake},job){
   const corners=panels.flat(2),key=JSON.stringify([corners,jet,wire,readings]),start=performance.now();
   if(setup!==key){
     const system=await evaluate('AC33Lattice',{corners,jet,wire});
@@ -23,6 +24,7 @@ async function solve({panels,jet,readings,wire,showStreams,density,plane,showWak
     if(![...lee,...windward,...tapCp,...tapError].every(Number.isFinite))throw Error('Non-finite pressure result');
     setup=key;result={lee,windward,gamma,tapCp,tapError};traceKey=wakeKey=sliceKey=null;
   }
+  job?.phase('Lattice and surface pressure');
   const {gamma,lee,windward}=result;
   if(showStreams&&jet>0&&traceKey!==density){
     tracks=[];
@@ -35,6 +37,7 @@ async function solve({panels,jet,readings,wire,showStreams,density,plane,showWak
     }
     traceKey=density;
   }
+  job?.phase('Streamlines');
   if(showWake&&jet>.05&&wakeKey!==key){
     let oldRows=0,oldGamma=new Float64Array(40),oldWake=new Float64Array(1440),oldStrength=new Float64Array(120);
     wakeFrames=[];
@@ -46,6 +49,7 @@ async function solve({panels,jet,readings,wire,showStreams,density,plane,showWak
     }
     wakeKey=key;
   }
+  job?.phase('Wake');
   const planeKey=JSON.stringify(plane);
   if(plane&&sliceKey!==planeKey){
     const model=await evaluate('AC33Slice',{corners,jet,gamma,wire,...plane});
@@ -61,8 +65,9 @@ self.onmessage=async ({data})=>{
   pending=data;if(busy)return;busy=true;
   while(pending){
     const request=pending;pending=null;
-    try{self.postMessage({id:request.id,...await solve(request)});}
-    catch(error){self.postMessage({id:request.id,error:error.message});setup=null;}
+    const job=beginWorkerJob('Compute sail pressure');
+    try{self.postMessage({id:request.id,...await solve(request,job)});}
+    catch(error){self.postMessage({id:request.id,error:error.message});setup=null;}finally{job?.finish();}
   }
   busy=false;
 };

@@ -21,7 +21,10 @@ pub fn physics(args: &[&str]) -> io::Result<()> {
     run(Command::new("mkfifo").arg(&controls).arg(&ack))?;
     let perf = env::var_os("PERF").unwrap_or_else(|| "perf".into());
     let node = env::var_os("NODE").unwrap_or_else(|| "node".into());
-    let lazy_default = if matches!(role, "submarine" | "sailing") {
+    let lazy_default = if matches!(
+        role,
+        "submarine" | "sailing" | "microduck-island" | "microduck-rollers"
+    ) {
         "1"
     } else {
         "0"

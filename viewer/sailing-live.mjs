@@ -1,3 +1,4 @@
+import {createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 import {preloadCruiserWindshield} from './motorboat.mjs';
 import {createPlayablePolicy} from './live-policy-actor.mjs';
@@ -66,6 +67,7 @@ import {namedRoomId,observeDirectory,restoreFleetHost,privateRoom,publicChannel,
 import {optionalFleetSeat} from './fleet-seat.mjs';
 import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyFleetService,loadHostFleetNetwork} from './fleet-network.mjs';
 import {bindPlayerName} from './fleet-name.mjs';
+import {bindRepositoryMenu} from "./fleet-repository-menu.mjs";
 import {fleet} from "./fleet.mjs";
 const $=id=>document.getElementById(id);
 const renderInterval=1000/30,knotsPerMetrePerSecond=3600/1852;
@@ -384,7 +386,7 @@ async function run(saved=readReset(),carried){
   }
   sailAero.onchange();
   let contactModel,contactLoad;
-  const worker=world?null:new Worker(new URL('./wave-worker.mjs',import.meta.url),{type:'module'});
+  const worker=world?null:createProfiledWorker(new URL('./wave-worker.mjs',import.meta.url),"Wave field");
   let waterFrame,lastWaveFrame,waterError,splitTimer,waveProfileStartedAt;
   cleanup(()=>clearTimeout(splitTimer));
   if(worker){
@@ -931,6 +933,7 @@ async function run(saved=readReset(),carried){
     receive:chatMessage
   };
   const remote=carried?.remote??fleet(T,scene,roomName,$('online'),weather,$('crew'),laps,playImagingHit,chat,audio.finishGun,removedFromFleet);
+  const refreshRepositories=bindRepositoryMenu(remote.repositoryModels,signal,()=>camera.getWorldDirection(new T.Vector3()).multiplyScalar(8).add(camera.position).toArray());
   const playerNameField=$('playerName'),savePlayerName=bindPlayerName(playerNameField,remote.setPlayerName);
   playerNameField.onchange=savePlayerName;
   playerNameField.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();if(savePlayerName())playerNameField.blur();}};
@@ -5835,6 +5838,7 @@ async function run(saved=readReset(),carried){
       const spawnKind=$('spawnKind').value;
       $('spawnAnimal').disabled=!(spawnKind==='microduck'?canSpawnMicroduck():remote.npc.canSpawn(spawnKind));
       $('wildlifeSpawn').hidden=!remote.npc.host;
+      refreshRepositories();
       let diverBrief='';
       if(animalId){
         const a=remote.npc.animals.get(animalId),own=ownsAnimal();

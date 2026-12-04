@@ -1,3 +1,4 @@
+import {beginWorkerJob} from './worker-profile.mjs';
 // Each worker owns independent FMI instances and one copy of the compiled plant.
 import {createFmiTrainingPlant} from './training-physics.mjs';
 
@@ -11,6 +12,7 @@ async function openPlant({module,name,metadata}){
 }
 
 self.onmessage=async({data})=>{
+  const job=beginWorkerJob(data.op);
   try{
     if(data.op==='reset'){
       physics??=await openPlant(data.setup);
@@ -20,12 +22,14 @@ self.onmessage=async({data})=>{
       for(const [index,instance] of instances.entries()){
         for(const [key,value] of Object.entries(data.inputs[index]))instance.set(key,value);
       }
+      job?.phase('Set plant inputs');
       await physics.advance(instances,data.dt,data.outputs);
     }else throw Error('Unknown worker physics operation');
+    job?.phase(data.op==='reset'?'Initialize plants':'Advance plants');
     postMessage({rows:instances.map(instance=>instance.getMany(data.outputs))});
   }catch(error){
     physics?.close();
     instances=[];
     postMessage({error:error.message});
-  }
+  }finally{job?.finish();}
 };
