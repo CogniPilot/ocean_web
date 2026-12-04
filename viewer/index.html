@@ -605,6 +605,17 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <button id="spawnAnimal" type="button">Spawn NPC</button> <button id="spawnHobieRace" type="button" title="Add four Hobie 16s to the same race, one per controller">Race all four controllers</button>
 </div>
 <output id="spawnResult" aria-live="polite"></output>
+<details id="repositoryModels" hidden><summary>Repository models</summary>
+<div class="control-fields">
+<label>Public GitHub repository or folder <input type="url" id="repositoryUrl" placeholder="https://github.com/owner/repo"></label>
+<button type="button" id="repositoryLoad">Load catalog</button>
+<label>Or open a local catalog folder <input type="file" id="repositoryFolder" webkitdirectory multiple></label>
+<label>Model <select id="repositoryModel"></select></label>
+<button type="button" id="repositorySpawn" disabled>Spawn in view</button>
+<label>Running models <select id="repositoryInstances"></select></label>
+<button type="button" id="repositoryRemove" disabled>Remove model</button>
+<output id="repositoryStatus" aria-live="polite"></output>
+</div></details>
 </div></details>
 <details class="control-pane" id="keyboardHelp"><summary>Keyboard shortcuts</summary>
 <div class="control-fields">

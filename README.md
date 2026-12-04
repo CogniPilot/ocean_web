@@ -12,9 +12,13 @@ Choose **Piccard Sub** to explore the Yatush and Satil scans in manual control. 
 
 [Request tracker](TODO.md)
 
+Multiplayer hosts can run their own Modelica models from a GitHub catalog or a local Git checkout. Other players see the host's live simulation, including players who join later. [Repository model guide and example](MULTIPLAYER.md#spawn-models-from-a-git-repository)
+
 ### Modelica sources and attribution
 
 The root Nix flake pins the [Rumoca Library](https://github.com/CogniPilot/rumoca/tree/cc58f5896adef5c5c9b404b4d522d288bb4fef47/modelica/Rumoca) and exposes its Modelica source directory as `RUMOCA_LIBRARY` in the development shell. The Hobie race planner, shared control routines, harbor models and wind tunnel models use the library's Apache-2.0 code. The browser loads precompiled FMI modules from `viewer/fmi3` and `viewer/assets/yru-tunnel`.
+
+The repository-model compiler uses the Apache-2.0 `@cognipilot/rumoca` npm distribution, version 0.11.0. The survey probe example and fleet catalog support are original contributions under this repository's license. [Rumoca source and license](https://github.com/CogniPilot/rumoca) · [Ocean Web license](LICENSE)
 
 The tunnel's CAD, original pressure measurements, digitized curves and reconstructed facility geometry have separate provenance. See the [wind tunnel sources](assets-src/yru-tunnel/README.md), [asset notices](NOTICE) and [shared music and sound recording credits](https://github.com/CogniPilot/rumoca/blob/cc58f5896adef5c5c9b404b4d522d288bb4fef47/modelica/Rumoca/Worlds/Resources/Audio/README.md).
 

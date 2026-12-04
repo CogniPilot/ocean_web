@@ -6,6 +6,77 @@ const {join}=require('node:path');
 const playwright=require('playwright');
 const {WebSocketServer}=require('ws');
 
+async function verifyRepositoryModel(host,guest,packageDir){
+  const catalogDir=join(__dirname,'../examples/fleet-models');
+  const catalog=JSON.parse(await readFile(join(catalogDir,'ocean-models.json'),'utf8'));
+  const html=await readFile(join(__dirname,'../viewer/index.html'),'utf8');
+  const controls=html.match(/<details id="repositoryModels"[\s\S]+?<\/details>/)[0];
+  const hostId=await host.evaluate(()=>fleetId);
+  let downloads=0;
+  await host.context().route('https://unpkg.com/@cognipilot/rumoca@0.11.0/*',async route=>{
+    const file=new URL(route.request().url()).pathname.split('/').pop();
+    assert(['rumoca_bind_wasm.js','rumoca_bind_wasm_bg.wasm'].includes(file));
+    downloads++;
+    await route.fulfill({path:join(packageDir,file),contentType:file.endsWith('.wasm')?'application/wasm':'application/javascript',
+      headers:{'Access-Control-Allow-Origin':'*'}});
+  });
+  for(const page of [host,guest])await page.evaluate(async({hostId,controls})=>{
+    const T=await import('/vendor/three.module.mjs');
+    const {fleetRepositoryModels}=await import('/fleet-repository-models.mjs');
+    const {bindRepositoryMenu}=await import('/fleet-repository-menu.mjs');
+    const {watchWorkers,workerSnapshot}=await import('/worker-profile.mjs');
+    window.testStopProfile=watchWorkers();window.testSnapshot=workerSnapshot;
+    window.testPhases={};
+    const authority={owner:hostId,host:hostId===fleetId};
+    const scene=window.testScene=new T.Scene();
+    const models=window.testModels=fleetRepositoryModels(T,scene,authority,()=>peers.size>0,id=>peers.has(id));
+    const room={makeAction(name,options){
+      const inner=fleet.makeAction(name,options);
+      return {send(data,target){
+        if(name==='model-roster')for(const row of data){
+          if(Object.keys(row).sort().join(',')!=='id,name,pose,visual')throw Error('Unexpected model roster field');
+        }
+        return inner.send(data,target);
+      },set onMessage(handler){inner.onMessage=handler;}};
+    }};
+    models.connect(room);
+    document.body.insertAdjacentHTML('beforeend',controls);
+    const refresh=bindRepositoryMenu(models,new AbortController().signal,()=>[3,4,2]);
+    document.querySelector('#repositoryModels').open=true;
+    window.testTick=setInterval(()=>{
+      for(const {last} of workerSnapshot())if(last)testPhases[last.operation]=last.phases.map(([name])=>name);
+      models.frame(performance.now(),performance.now()/1000);refresh();
+    },40);
+  },{hostId,controls});
+  assert(await guest.locator('#repositoryModels').isHidden());
+  assert.equal(downloads,0);
+  await host.locator('#repositoryFolder').setInputFiles(catalogDir);
+  await host.waitForFunction(()=>document.querySelector('#repositorySpawn').disabled===false);
+  await host.locator('#repositorySpawn').click();
+  await host.waitForFunction(()=>testModels.instances.length===1&&testScene.children.length===1||
+    /error|failed|timed out|invalid/i.test(document.querySelector('#repositoryStatus').value),null,{timeout:60000});
+  assert.equal(await host.locator('#repositoryStatus').textContent(),catalog.models[0].name+' is running.');
+  await guest.waitForFunction(()=>testScene.children[0]?.position.x>3.1);
+  assert.equal(await guest.evaluate(()=>testScene.children[0].children.length),catalog.models[0].visual.length);
+  await host.waitForFunction(()=>testPhases['Step repository model']?.includes('Read pose'));
+  assert.deepEqual(await host.evaluate(()=>testPhases['Compile repository model']),
+    ['Load Rumoca','Parse dependencies','Compile and initialize','Read pose']);
+  assert.deepEqual(await host.evaluate(()=>testPhases['Step repository model']),['Advance simulation','Read pose']);
+  assert.equal(await guest.evaluate(()=>testSnapshot().length),0);
+  assert.equal(downloads,2);
+  // A fresh guest view recovers the initial roster and current pose after the spawn.
+  await guest.evaluate(()=>{testModels.connect(null);});
+  assert.equal(await guest.evaluate(()=>testScene.children.length),0);
+  await guest.evaluate(()=>testModels.connect(fleet));
+  await host.evaluate(()=>testModels.sync([...peers][0]));
+  await guest.waitForFunction(()=>testScene.children[0]?.position.x>3);
+  await assert.rejects(guest.evaluate(()=>testModels.spawn()),/host/);
+  await host.locator('#repositoryRemove').click();
+  await guest.waitForFunction(()=>testModels.instances.length===0);
+  for(const page of [host,guest])await page.evaluate(()=>{clearInterval(testTick);testModels.connect(null);testStopProfile();});
+  console.log('Compiled the local checkout with published Rumoca and replicated motion, late join and removal over WebRTC.');
+}
+
 async function verifyOfflineCopy(archiveUrl){
   const executablePath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
   const browser=await playwright.chromium.launch({executablePath,args:[
@@ -58,7 +129,8 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
   const replacementUrl='wss://community.example.invalid/ocean';
   const reachable=replacement?replacementUrl:new URL(fleetRelays.at(-1)).href;
   const modules=new Set(['/fleet-room.mjs','/fleet-directory.mjs','/fleet-network.mjs','/fleet-identity.mjs',
-    '/vendor/trystero.mjs','/vendor/trystero-torrent.mjs','/vendor/names.js']);
+    '/vendor/trystero.mjs','/vendor/trystero-torrent.mjs','/vendor/names.js','/vendor/three.module.mjs',
+    '/fleet-repository-catalog.mjs','/fleet-repository-worker.mjs','/fleet-repository-models.mjs','/fleet-repository-menu.mjs','/worker-profile.mjs']);
   const turn=turnUrl?{urls:[turnUrl],username:'fleet-test',credential:'fleet-test-password'}:null;
   const server=createServer(async(req,res)=>{
     if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Fleet WebRTC test</title>');return;}
@@ -238,6 +310,8 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     await Promise.all([first,second].map(page=>page.waitForFunction(()=>received.length===1)));
     assert.deepEqual(await first.evaluate(()=>received),[[4,5,6]]);
     assert.deepEqual(await second.evaluate(()=>received),[[1,2,3]]);
+    if(process.env.OCEAN_TEST_RUMOCA_NPM_DIR&&!hasTurn&&!tracker&&!replacement&&engine==='chromium')
+      await verifyRepositoryModel(first,second,process.env.OCEAN_TEST_RUMOCA_NPM_DIR);
     const connectedMs=Math.round(await second.evaluate(()=>handshakeMs));
     if(replacement&&!hasTurn){
       const originalId=await second.evaluate(()=>fleetId);
