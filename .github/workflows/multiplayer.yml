@@ -42,7 +42,12 @@ jobs:
       - run: node scripts/check-fleet-drone.mjs
       - run: node scripts/check-fleet-contact.mjs
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
+      - name: Install the pinned Rumoca browser runtime for repository model tests
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
+        run: npm install --prefix "${{ runner.temp }}/fleet-model-test" --no-save --ignore-scripts @cognipilot/rumoca@0.11.0
       - run: node scripts/check-fleet-browser.cjs ${{ matrix.engine }}
+        env:
+          OCEAN_TEST_RUMOCA_NPM_DIR: ${{ runner.os == 'Linux' && matrix.engine == 'chromium' && format('{0}/fleet-model-test/node_modules/@cognipilot/rumoca', runner.temp) || '' }}
       - name: Verify independent home signaling and TURN credentials
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
         shell: bash

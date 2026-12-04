@@ -33,6 +33,18 @@ node relay/tracker.mjs
 
 The example Caddy configuration exposes the tracker on `wss://relay.example.net/tracker`. The tracker binds to loopback and limits sockets, rooms, frame size and requests. Its packets carry signaling.
 
+## Spawn models from a Git repository
+
+As the room host, open **Settings → Spawn NPC → Repository models**. Paste a public GitHub repository or folder URL and click **Load catalog**. For a private repository or another Git provider, clone it with your usual Git credentials, then choose the local folder containing `ocean-models.json`. To try the included model, select the `examples/fleet-models` folder in an Ocean Web checkout. [Survey probe and its catalog](examples/fleet-models/)
+
+Choose **Survey probe → Spawn in view**. Its origin is eight metres down the camera's line of sight. The probe flies a circle under its own Modelica equations. All players see the motion. Use **Running models → Remove model** to remove a spawn. A host change removes the outgoing host's models.
+
+A version 1 catalog lists up to 64 named models. Each entry specifies a relative, self-contained `.mo` file, the class to instantiate, a six-element `pose` and up to 24 drawable parts. Pose entries are scalar variable names or numeric constants in the order **east, north, up, roll, pitch, yaw**. Positions are metre offsets from spawn, and angles are radians about forward, left and up with Z–Y–X rotation order. Each part declares `shape` (box, sphere or vertical cylinder), full XYZ dimensions in metres (`size`), a body-frame `offset` in metres and a six-digit hex `color`.
+
+The host can run three instances at once. Its browser loads the pinned Rumoca compiler on the first spawn (about 51 MiB of uncompressed WebAssembly, internet access required on a cold cache). Each model advances in a dedicated worker on the fleet clock. Public GitHub catalogs resolve to one commit for consistent source reads. Private checkout files stay on the host. Other players receive the model name, primitive shapes and poses.
+
+This interface supports autonomous models that supply their own dynamics. External Modelica libraries, player controls, contacts with built-in vehicles, and custom meshes are outside this version's contract.
+
 ## Run an optional home TURN relay
 
 Install coturn, Caddy, Node.js 24 and OpenSSL on your relay machine. Use a name that points to a reachable public address and a browser-trusted TLS certificate for that name. A dynamic DNS name can work. Bind services to your LAN address and forward traffic from your router. The instructions use the paths in a portable archive. In the source tree, the credential service is `services/turn-credentials.mjs` and the sample configuration is under `services/home-relay/`. [coturn](https://github.com/coturn/coturn), [Caddy](https://caddyserver.com/docs/).

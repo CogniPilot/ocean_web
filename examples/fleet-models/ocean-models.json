@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "models": [{
+    "name": "Survey probe",
+    "className": "SurveyProbe",
+    "source": "SurveyProbe.mo",
+    "pose": ["east", "north", 0, 0, 0, "heading"],
+    "visual": [
+      {"shape":"sphere", "size":[1.2,0.42,0.42], "offset":[0,0,0], "color":"#f6ac31"},
+      {"shape":"box", "size":[0.3,1.35,0.06], "offset":[0,0,0], "color":"#33476b"},
+      {"shape":"box", "size":[0.3,0.05,0.28], "offset":[-0.42,0,0.14], "color":"#33476b"}
+    ]
+  }]
+}

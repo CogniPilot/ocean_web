@@ -57,6 +57,10 @@ fleet-sea-clock.mjs
 fleet-seat.mjs
 fleet-timeline.mjs
 fleet.mjs
+fleet-repository-catalog.mjs
+fleet-repository-menu.mjs
+fleet-repository-models.mjs
+fleet-repository-worker.mjs
 fmi3/AirflowProbe.fmu
 fmi3/AirflowProbe.json
 fmi3/AirflowProbe.mjs

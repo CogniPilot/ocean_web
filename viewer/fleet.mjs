@@ -3,6 +3,7 @@ import {measuredPoseInCarrier} from './piccard-hoist.mjs';
 import {showInLowWaterCapture} from './render-layers.mjs';
 import {deckTwist,interpolateDeckPose} from './deck-traffic.mjs';
 import {cabinCruiser} from './motorboat.mjs';
+import {fleetRepositoryModels} from './fleet-repository-models.mjs';
 import {npcRoom} from './npc-room.mjs';
 import {joinFleetRoom} from './fleet-room.mjs';
 // Snapshot transport only. Each boat owns its local Rumoca FMU.
@@ -138,6 +139,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     return {slot:order.indexOf(selfId),sent};
   }
   const npc=npcRoom();
+  const repositoryModels=fleetRepositoryModels(T,scene,npc,()=>participants.size>0,id=>participants.has(id));
   let leaderboardHost;
   function clearLeaderboard(){
     if(!lapChannel||!npc.host||!laps)return;
@@ -376,7 +378,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(peer.vehicle.capabilities.peerHullClass){boatCount--;trafficChanged=true;}
       peers.delete(id);}
   }
-  function leave(){lifts.bind(null);resetChannel=null;lastReset=pendingReset=undefined;finishes.clear();finishChannel=null;if(seaClock)retainedOffset=seaClock.offset;const old=room;npc.connect(null);laps?.connect(null);chatChannel=null;lapChannel=null;starterChannel=null;engineChannel=null;starters.clear();engineStates.clear();encounterChannel=null;encounter=undefined;lastEncounterSend=-Infinity;penaltyChannel=null;lastPenaltySend=-Infinity;ourPenalty=0;penalties.clear();lampStates.clear();lamps.length=0;sentLamp=undefined;room=null;action=null;lastPoseTime=lastPoseKind=undefined;seaClock=null;clockChannel=clockPauseChannel=null;lastClockSend=-Infinity;lastWakeStamp=-Infinity;wakeChannel=null;wakeOptOut.clear();weatherChannel=null;weatherRows=null;gustChannel=null;gustReports.clear();lastGustSend=-Infinity;if(old){
+  function leave(){repositoryModels.connect(null);lifts.bind(null);resetChannel=null;lastReset=pendingReset=undefined;finishes.clear();finishChannel=null;if(seaClock)retainedOffset=seaClock.offset;const old=room;npc.connect(null);laps?.connect(null);chatChannel=null;lapChannel=null;starterChannel=null;engineChannel=null;starters.clear();engineStates.clear();encounterChannel=null;encounter=undefined;lastEncounterSend=-Infinity;penaltyChannel=null;lastPenaltySend=-Infinity;ourPenalty=0;penalties.clear();lampStates.clear();lamps.length=0;sentLamp=undefined;room=null;action=null;lastPoseTime=lastPoseKind=undefined;seaClock=null;clockChannel=clockPauseChannel=null;lastClockSend=-Infinity;lastWakeStamp=-Infinity;wakeChannel=null;wakeOptOut.clear();weatherChannel=null;weatherRows=null;gustChannel=null;gustReports.clear();lastGustSend=-Infinity;if(old){
       const closing=old.leave().catch(error=>console.warn('Room cleanup failed',error));
       roomClosing=closing;
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
@@ -494,6 +496,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         remove(id);
       }
     });
+    repositoryModels.connect(room);
     resetChannel=room.makeAction('fleet-reset');
     resetChannel.onMessage=(message,{peerId})=>{
       if(room!==active||npc.owner!==peerId||!participants.has(peerId)||
@@ -711,7 +714,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       nextPoseAt=-Infinity;
       nextEngineStatusAt=-Infinity;
       lastPolicySend=-Infinity;
-      participants.add(id);npc.join(id);lifts.publish(id);
+      participants.add(id);npc.join(id);lifts.publish(id);repositoryModels.sync(id);
       membershipChanged=performance.now();
       if(network.discoveryRelays.length)knownRelays.send(network.discoveryRelays,{target:id}).catch(()=>{});
       if(npc.host&&clockPaused)clockPauseChannel.send(true,{target:id}).catch(()=>{});
@@ -913,6 +916,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       report();
     }
     npc.tick(now);
+    repositoryModels.frame(now,radarTime);
     room?.updateHistory(now);
     if(npc.host&&participants.size>visiblePeerLimit){
       // All links use the existing host moderation protocol so overflow peers
@@ -1334,6 +1338,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   function attachView(bindings){
     ({scene,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked}=bindings);
+    repositoryModels.attachScene(scene);
     for(const peer of peers.values()){
       for(const part of [peer.mesh?.group,peer.sub,peer.drone,peer.motorboat,peer.whaler?.group]){
         if(part)scene.add(part);
@@ -1449,7 +1454,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       room.publishCourse(frame);
     }
   }
-  return {diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
+  return {repositoryModels,diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
     if(ourPenalty!==turns){ourPenalty=turns;lastPenaltySend=-Infinity;}
   },setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
 }
