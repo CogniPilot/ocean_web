@@ -262,7 +262,12 @@ pub fn world(name: &str) -> io::Result<()> {
     );
     run(cmd.arg("--target").arg(target).arg("-o").arg(output))
 }
-pub fn duck_source(site: &Path, path: &Path, rollers: bool) -> io::Result<()> {
+pub fn duck_source(site: &Path, path: &Path, variant: &str) -> io::Result<()> {
+    let rollers = match variant {
+        "island" | "island-position" => false,
+        "rollers" | "rollers-position" => true,
+        _ => return Err(io::Error::other("Unknown MicroDuck variant")),
+    };
     let mut files: Vec<_> = fs::read_dir(site.join("sources"))?
         .map(|e| e.map(|e| e.path()))
         .collect::<io::Result<_>>()?;
@@ -287,6 +292,9 @@ pub fn duck_source(site: &Path, path: &Path, rollers: bool) -> io::Result<()> {
     let file = stage.0.join("MicroduckWholeSystem.mo");
     fs::write(&file, parts.join("\n\n"))?;
     sources::patch_file(&file, "compiler/microduck-island.patch")?;
+    if variant.ends_with("-position") {
+        sources::patch_file(&file, "compiler/microduck-position-servo.patch")?;
+    }
     if rollers {
         sources::patch_file(&file, "compiler/microduck-rollers.patch")?;
     }
@@ -307,8 +315,11 @@ pub fn duck_source(site: &Path, path: &Path, rollers: bool) -> io::Result<()> {
     fs::rename(file, path)
 }
 pub fn microduck(kind: &str) -> io::Result<()> {
-    if !matches!(kind, "all" | "island" | "rollers") {
-        return Err(io::Error::other("Expected all, island or rollers"));
+    if !matches!(
+        kind,
+        "all" | "island" | "rollers" | "island-position" | "rollers-position"
+    ) {
+        return Err(io::Error::other("Unknown MicroDuck build variant"));
     }
     prepare_libraries()?;
     let compiler = sources::microduck_compiler()?;
@@ -318,6 +329,8 @@ pub fn microduck(kind: &str) -> io::Result<()> {
     for (variant, archive) in [
         ("island", "MicroduckIsland"),
         ("rollers", "MicroduckRollers"),
+        ("island-position", "MicroduckIsland"),
+        ("rollers-position", "MicroduckRollers"),
     ] {
         if kind != "all" && kind != variant {
             continue;
@@ -325,7 +338,7 @@ pub fn microduck(kind: &str) -> io::Result<()> {
         let base = Path::new("build/microduck-direct");
         let output = base.join(variant);
         let file = output.join("source/MicroduckWholeSystem.mo");
-        duck_source(&site, &file, variant == "rollers")?;
+        duck_source(&site, &file, variant)?;
         let dest = base.join("browser").join(variant);
         fs::create_dir_all(&dest)?;
         let stamp = dest.join("reference.sha256");
@@ -353,11 +366,14 @@ pub fn microduck(kind: &str) -> io::Result<()> {
         run(browser
             .arg(output.join("MicroduckWholeSystem"))
             .arg(dest)
-            .arg(if variant == "island" {
+            .arg(if variant.starts_with("island") {
                 "--microduck-island"
             } else {
                 "--microduck"
             }))?;
+        if variant.ends_with("-position") {
+            continue; // This separate plant has no component fallback.
+        }
         fs::write(
             stamp,
             format!(

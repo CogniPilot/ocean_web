@@ -20,6 +20,9 @@ async function browserAssets(directory,archive){
     console.warn('MicroDuck '+directory+' will use the FMI component because '+reason+' at '+from);
     return;
   }
+  return readBrowserFiles(from);
+}
+async function readBrowserFiles(from){
   return Promise.all(browserFiles.map(async ([name,extension])=>({
     name,extension,data:await readFile(resolve(from,'MicroduckWholeSystem.'+extension))
   })));
@@ -69,5 +72,14 @@ for(const {directory,archive,browser:assets} of variants){
   await writeBuildFiles(target,runtimeFiles);
   const sha256=createHash('sha256').update(await readFile(resolve(target,indexFile))).digest('hex');
   const browser=await copyBrowser(target,assets);
-  await writeFile(resolve(target,'manifest.json'),JSON.stringify({index:indexFile,sha256,browser})+'\n');
+  const positionDirectory=directory+'-position';
+  let positionFiles;
+  try{positionFiles=await readBrowserFiles(resolve(browserSource,positionDirectory));}
+  catch(error){
+    if(!configuredBrowserSource||error.code!=='ENOENT')throw error;
+    // An electrical-only rebuild can still package the checked-in position plant.
+    positionFiles=await readBrowserFiles(resolve(modelRoot,'microduck-browser',positionDirectory));
+  }
+  const positionServo=await copyBrowser(target,positionFiles);
+  await writeFile(resolve(target,'manifest.json'),JSON.stringify({index:indexFile,sha256,browser,positionServo})+'\n');
 }

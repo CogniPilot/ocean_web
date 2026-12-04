@@ -60,6 +60,8 @@ The Modelica estimator uses its own 36 × 24 grayscale observation at survey tic
 
 Select **MicroDuck** to start on the boardwalk. Follow the wooden footbridge onto the island helipad. Press **W/S** to walk, **A/D** to turn, **C** to sit or stand, **Q/E** to kick left or right, and **Space** to open the mouth. Hold **Shift** to double the walking and turning commands. Footstep sounds follow the simulated sole loads and the surface under each foot. MicroDuck can step off the boardwalk and attempt to get up after landing. Recovery can time out on steep sand. Press **C** to retry or **R** to reset at the boardwalk spawn point.
 
+Use **Controls → MicroDuck actuators** to choose the Pollen browser position servos or the electrical servos with battery sag and winding heating. Changing this setting respawns the robot and keeps the selected feet or skates. Both modes run the same walking policy. [Physical measurements and model comparison](PERFORMANCE.md#microduck-actuators-and-physical-recordings)
+
 **Settings → View & diagnostics → Physics view** shows the island Modelica plant's ground-contact spheres in green and its self-contact capsules in amber. Contact forces act between non-adjacent bodies, with brief compression under load. The flat-floor benchmark uses the pinned reference plant.
 
 ## Combined simulation component
@@ -287,6 +289,7 @@ The editable geometry and export commands for the [Boston Whaler 190](assets-src
 * Depth-specific current data. [NOAA current predictions FAQ](https://tidesandcurrents.noaa.gov/noaacurrents/faq.html)
 * Acoustic navigation sensor reference. [Water Linked DVL A50 datasheet](https://waterlinked.com/datasheets/dvl-a50)
 * Modelica rigid-body dynamics, vision and SLAM algorithms. [Rumoca Modelica libraries](https://github.com/CogniPilot/rumoca/tree/main/modelica)
+* The MicroDuck position-servo variant uses Pollen Robotics’ Apache-2.0 MJCF actuator coefficients. Both WebAssembly plants are generated from the pinned Modelica sources in microduck_web with Ocean contact geometry. The calibration comparison reads externally downloaded hardware recordings. [Pollen model and license](https://github.com/pollen-robotics/microduck_rl/tree/bae39f5900b318f7e87fc485c30a31213cfa14eb) · [Model sources and measurements](PERFORMANCE.md#microduck-actuators-and-physical-recordings)
 * Browser runtime and architecture references. [Rumoca](https://github.com/CogniPilot/rumoca), [slam_web](https://github.com/CogniPilot/slam_web), [microduck_web](https://github.com/CogniPilot/microduck_web)
 
 Original code, shaders and original assets are released under the [Apache License 2.0](LICENSE). Third-party code, models, and audio retain their individual terms. The optional soundtrack features Olivier Bérubé and Kevin MacLeod. [Distribution notices](viewer/licenses/NOTICE.txt)

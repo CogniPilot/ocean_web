@@ -23,7 +23,7 @@ export function boardwalkSurface(group,roof){
   return {...boardwalkSurfaceFromLayout(terrain.layout,roof),terrain};
 }
 
-export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance,signal,controller,rollers=false){
+export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance,signal,controller,rollers=false,positionServo=false){
   const robot=await loadMicroduckModel(T);
   if(rollers){
     try{await robot.prepareRollers(signal);}
@@ -33,7 +33,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   const top=walk.heightAt(site.x,site.y)??walk.deckHeight;
   const subject=new T.Group(),pressed=new Set();
   scene.add(robot.group,subject);
-  let viewSignal,mayStep,reportStep;
+  let viewSignal,mayStep,reportStep,onActuatorChange,requestedServo;
   const stepping=()=>!viewSignal?.aborted&&canAdvance();
   const worker=createProfiledWorker(new URL('./microduck-worker.mjs',import.meta.url),"MicroDuck");
   let state,drawnState,start,preparing=false,failure,modeError,next=0,speed=0,requestedAction;
@@ -60,7 +60,11 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       const wallMs=replyAt-(data.batchIndex>0?lastReplyAt:request?.sentAt??replyAt);
       lastReplyAt=replyAt;
       if(data.error){
-        if(data.recoverable){modeError=data.error;return;}
+        if(data.recoverable){
+          modeError=data.error;
+          if(request?.servoSwitch)onActuatorChange?.(Boolean(state.positionServo));
+          return;
+        }
         failure=data.error;reject(Error(failure));return;
       }
       if(data.skipped){
@@ -74,6 +78,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       }
       speed=dt>0 ? .84*speed+.16*Math.hypot(data.rig[0]-state.rig[0],data.rig[1]-state.rig[1])/dt : 0;
       state=data;
+      if(request?.servoSwitch)onActuatorChange?.(Boolean(data.positionServo));
       if(!start){
         start=data.rig.slice(0,2);
         robot.group.position.set(site.x-start[0],site.y-start[1],top);
@@ -108,10 +113,10 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     worker.onerror=event=>{failure=event.message||'MicroDuck physics worker failed';reject(Error(failure));};
   });
   function send(request,endsAt){
-    requests.push({sentAt:performance.now(),endsAt,steps:request.steps});
+    requests.push({sentAt:performance.now(),endsAt,steps:request.steps,servoSwitch:request.positionServo!==undefined});
     worker.postMessage(request);
   }
-  send({rollers,warmAlternate:!controller,terrain:{...walk.terrain,obstacles:walk.obstacles,site:{x:site.x,y:site.y},top}});
+  send({rollers,positionServo,warmAlternate:!controller,terrain:{...walk.terrain,obstacles:walk.obstacles,site:{x:site.x,y:site.y},top}});
   const clear=()=>{pressed.clear();touchForward=touchTurn=0;};
   window.addEventListener('keydown',event=>{
     if(controller||viewSignal?.aborted||!keys.has(event.code)||event.ctrlKey||event.metaKey||event.altKey||document.querySelector('dialog[open]:not(.ground-station-side)')||
@@ -135,14 +140,16 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     robot.dispose();
   },{once:true});
   await ready;
-  return {subject,setController,setTouchDrive(forward,turn){touchForward=forward;touchTurn=turn;},get rollers(){return Boolean(state.rollers);},get failed(){return Boolean(failure);},clock:()=>state?.time,setClockRate(rate){
+  return {subject,setController,get positionServo(){return Boolean(state.positionServo);},
+    setPositionServo(enabled){requestedServo=enabled;},
+    setTouchDrive(forward,turn){touchForward=forward;touchTurn=turn;},get rollers(){return Boolean(state.rollers);},get failed(){return Boolean(failure);},clock:()=>state?.time,setClockRate(rate){
     if(rate===clockRate)return;
     clockRate=rate;next=0;
     clearTimeout(deadlineTimer);deadlineTimer=undefined;
     if(timer!==undefined)tick();
   },attachView(view){
     ({scene,ground,footstep,canAdvance,signal:viewSignal}=view);
-    ({mayStep,reportStep}=view);
+    ({mayStep,reportStep,onActuatorChange}=view);
     scene.add(robot.group,subject);
     clear();
   },startClock(){
@@ -216,13 +223,19 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   function tick(){
     if(preparing||failure||!stepping()||requests.length>1)return;
     const inFlight=requests[0];
-    const walking=clockRate>1&&behavior==='walk'&&!controller&&!state?.rollers&&tippedAt===undefined&&!requestedAction;
+    if(requestedServo!==undefined){
+      if(inFlight)return;
+      const enabled=requestedServo;
+      requestedServo=undefined;modeError=undefined;
+      if(enabled!==Boolean(state.positionServo)){send({positionServo:enabled});return;}
+    }
+    const walking=behavior==='walk'&&!controller&&!state?.rollers&&tippedAt===undefined&&!requestedAction;
     // Queue one continuation while the worker finishes the current walk batch.
     // Wait until at most two steps remain, then reserve under the same clock limit.
     if(inFlight&&(!walking||inFlight.endsAt===undefined||inFlight.endsAt-state.time>2*microduckDt+1e-9))return;
     const now=performance.now();
     if(now<next){
-      if(clockRate>1&&deadlineTimer===undefined)deadlineTimer=setTimeout(()=>{
+      if(deadlineTimer===undefined)deadlineTimer=setTimeout(()=>{
         deadlineTimer=undefined;tick();
       },next-now);
       return;
@@ -259,7 +272,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     let steps=1;
     // Accelerated manual walking can reuse the same helm input for a short run.
     // Terrain and obstacle inputs are still sampled from every committed pose.
-    if(walking){
+    if(walking&&clockRate>1){
       while(steps<microduckWalkingBatch&&(!mayStep||mayStep(from+(steps+1)*microduckDt)))steps++;
     }
     const endsAt=from+steps*microduckDt;
