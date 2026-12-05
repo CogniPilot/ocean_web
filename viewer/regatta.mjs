@@ -731,7 +731,7 @@ export function raceAudio(T){
   let preloadHobie=false;
   let exhaleBuffer,loadingExhale;
   async function recordingBytes(file){
-    const response=await fetch(new URL('./assets/audio/'+file,import.meta.url));
+    const response=await fetch(new URL(file,new URL('./assets/audio/',import.meta.url)));
     if(!response.ok)throw Error('Audio HTTP '+response.status);
     return response.arrayBuffer();
   }
@@ -1191,6 +1191,32 @@ export function raceAudio(T){
     engines??=inboardMixer(audio,effects,decodeRecording);
     engines(local,peers,camera,underwater,running,throttle,simulationRate);
   }
+  const cueBuffers=new Map();
+  async function playCue(file,gainValue=.34,panValue=0){
+    if(!enabled||!level||audio.state!=='running')return;
+    const key=file.href;
+    try{
+      if(!cueBuffers.has(key))cueBuffers.set(key,decodeRecording(key));
+      const buffer=await cueBuffers.get(key);
+      if(!enabled||!level||audio.state!=='running')return;
+      const source=audio.createBufferSource(),gain=audio.createGain(),pan=audio.createStereoPanner();
+      source.buffer=buffer;gain.gain.value=gainValue;pan.pan.value=panValue;
+      source.connect(gain).connect(pan).connect(effects);
+      source.onended=()=>{source.disconnect();gain.disconnect();pan.disconnect();};
+      source.start();
+    }catch(error){
+      cueBuffers.delete(key);
+      console.warn('Sound effect unavailable',file.href,error);
+    }
+  }
+  const glassCue=new URL('./assets/island/glass-breaking.wav',import.meta.url);
+  function glassImpact([x,y,z],camera){
+    const dx=x-camera.position.x,dy=y-camera.position.y,dz=z-camera.position.z,distance=Math.hypot(dx,dy,dz);
+    if(distance>22)return;
+    const right=camera.matrixWorld.elements;
+    const pan=Math.max(-1,Math.min(1,(dx*right[0]+dy*right[1]+dz*right[2])/Math.max(distance,.1)));
+    return playCue(glassCue,.65/(1+(distance/3)**2),pan);
+  }
   function footstep([x,y,z],wood,load,camera){
     if(!enabled||!level||audio.state!=='running')return;
     const dx=x-camera.position.x,dy=y-camera.position.y,dz=z-camera.position.z;
@@ -1220,7 +1246,7 @@ export function raceAudio(T){
       if(audio&&audio.state!=='closed')void audio.close().catch(()=>{});
     }};
   let outputFailed=false;
-  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,prepareHobieSplash,footstep};
+  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,prepareHobieSplash,footstep,glassImpact,playCue};
   for(const [name,mix] of Object.entries(effectsMethods)){
     mixer[name]=(...args)=>{
       if(outputFailed)return;

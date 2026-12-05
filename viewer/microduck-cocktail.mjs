@@ -2,7 +2,7 @@ import {worldContactCapsules} from './model-contacts.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 const inputsPerSphere=7,sphereCount=52;
 
-export function loadCocktail(anchor,surfaceHeight){
+export function loadCocktail(anchor,surfaceHeight,onImpact){
   const port=createProfiledWorker(new URL('./boardwalk-contact.mjs',import.meta.url),'Boardwalk cocktail','Boardwalk cocktail');
   const spheres=new Float64Array(sphereCount*inputsPerSphere);
   const history=new WeakMap(),floor=new Float64Array(6);
@@ -16,6 +16,7 @@ export function loadCocktail(anchor,surfaceHeight){
   port.onmessage=({data})=>{
     if(data.error){fail(data.error);return;}
     pending=false;frame=data.frame;shapes??=data.shapes;
+    if(data.impact)onImpact?.(frame.position);
   };
   port.onerror=event=>fail(event.message);
   port.onmessageerror=()=>fail("Invalid contact frame");

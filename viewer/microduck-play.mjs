@@ -131,7 +131,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     requests.push({sentAt:performance.now(),endsAt,steps:request.steps,servoSwitch:request.positionServo!==undefined});
     worker.postMessage(request);
   }
-  send({rollers,positionServo,warmAlternate:!controller,terrain:{...walk.terrain,obstacles:walk.obstacles,site:{x:site.x,y:site.y},top}});
+  send({rollers,positionServo,warmAlternate:!controller,terrain:{...walk.terrain,shelfSamples:globalThis.harborBed?.shelf.samples,obstacles:walk.obstacles,site:{x:site.x,y:site.y},top}});
   const clear=()=>{pressed.clear();touchForward=touchTurn=0;};
   window.addEventListener('keydown',event=>{
     if(controller||viewSignal?.aborted||!keys.has(event.code)||event.ctrlKey||event.metaKey||event.altKey||document.querySelector('dialog[open]:not(.ground-station-side)')||

@@ -1,5 +1,5 @@
 import {registerModelContacts,visitNearbyModelContacts} from './model-contacts.mjs';
-import {towelOrigin,towelRise,towelWidth,towelLength,towelColumns,towelRows,towelVertexHeight,towelYaw} from './boardwalk-towel.mjs';
+import {towelOrigin,towelRise,towelWidth,towelLength,towelColumns,towelRows,towelPositions,towelYaw} from './boardwalk-towel.mjs';
 import {mistCloud} from './whale-effects.mjs';
 import {showInLowWaterCapture} from './render-layers.mjs';
 import {loadCocktail} from './microduck-cocktail.mjs';
@@ -73,13 +73,26 @@ function towel(T,parent,origin,z){
       ctx.drawImage(logo,0,0,logo.naturalWidth,symbolHeight,
         (printWidth-logoWidth)/2,(printHeight-logoHeight)/2,logoWidth,logoHeight);
     }
-    ctx.strokeStyle='#e4f3eb';ctx.lineWidth=2;ctx.setLineDash([3,4]);ctx.strokeRect(6,6,printWidth-12,printHeight-12);
+    // Printed dyes share the same loop pile. The end bands have a tighter ribbed weave.
+    const pixels=ctx.getImageData(0,0,printWidth,printHeight),rgba=pixels.data;
     let seed=851;
-    const random=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
-    for(let i=0;i<22000;i++){
-      ctx.fillStyle=i%2?'#ffffff1f':'#31505814';
-      ctx.fillRect(printWidth*random(),printHeight*random(),1.2+random()*2,1.2+random());
+    for(let py=0;py<printHeight;py++)for(let px=0;px<printWidth;px++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const edge=Math.min(px,printWidth-1-px);
+      const thread=edge<72?(px%4<2?.025:-.025):(((px+(py>>1))%3)-1)*.013;
+      const shade=1+thread+(seed/4294967296-.5)*.092;
+      const offset=4*(py*printWidth+px);
+      for(let c=0;c<3;c++)rgba[offset+c]*=shade;
     }
+    ctx.putImageData(pixels,0,0);
+    // Paired rows of hemstitching across the ribbed dobby bands at both ends.
+    for(const x of [11,16,printWidth-16,printWidth-11]){
+      ctx.fillStyle='rgba(255,255,241,.50)';ctx.fillRect(x,0,1,printHeight);
+      ctx.fillStyle='rgba(68,69,48,.35)';
+      for(let y=1;y<printHeight;y+=4)ctx.fillRect(x+1,y,1,2);
+    }
+    ctx.strokeStyle='#897f6370';ctx.lineWidth=1;ctx.setLineDash([3,3]);
+    for(const inset of [4,7])ctx.strokeRect(inset,inset,printWidth-2*inset,printHeight-2*inset);
     texture.needsUpdate=true;
   }
   paint();
@@ -89,9 +102,29 @@ function towel(T,parent,origin,z){
   const group=new T.Group();group.position.set(x,y,z);group.rotation.z=towelYaw;parent.add(group);
   group.name='CogniPilot beach towel';
   const geometry=new T.PlaneGeometry(width,length,towelColumns,towelRows),p=geometry.attributes.position;
-  for(let i=0;i<p.count;i++)p.setZ(i,towelVertexHeight(i));
+  p.array.set(towelPositions);
   geometry.computeVertexNormals();
-  place(T,group,geometry,new T.MeshStandardMaterial({map:texture,roughness:1,side:T.DoubleSide}));
+  // Cotton nap catches the light differently on the two sides of each wrinkle.
+  // Keep this low-frequency cue legible when the fine weave is mipmapped away.
+  const normals=geometry.attributes.normal,tones=new Float32Array(3*p.count);
+  for(let i=0;i<p.count;i++){
+    const fold=normals.getX(i)*.78+normals.getY(i)*.55;
+    const tone=T.MathUtils.clamp(.95+1.4*fold,.78,1.06);
+    tones.set([tone,tone,tone],3*i);
+  }
+  geometry.setAttribute('color',new T.BufferAttribute(tones,3));
+  const pile=document.createElement('canvas');pile.width=pile.height=64;
+  const yarn=pile.getContext('2d');
+  yarn.fillStyle='#808080';yarn.fillRect(0,0,64,64);
+  for(let row=-1;row<17;row++)for(let col=-1;col<17;col++){
+    const x=4*col+2*(row&1),y=4*row;
+    yarn.fillStyle='#575757';yarn.fillRect(x,y+1,3,2);
+    yarn.fillStyle='#bcbcbc';yarn.fillRect(x,y,2,2);
+  }
+  const relief=new T.CanvasTexture(pile);
+  relief.wrapS=relief.wrapT=T.RepeatWrapping;relief.repeat.set(width/.032,length/.032);
+  relief.anisotropy=4;
+  place(T,group,geometry,new T.MeshStandardMaterial({map:texture,vertexColors:true,bumpMap:relief,bumpScale:.00035,roughness:1,side:T.DoubleSide}));
   return (px,py)=>z+towelRise(origin,px,py);
 }
 
@@ -343,13 +376,13 @@ function tikiFlame(T,parent,geometry,x,y,z,phase){
   return mesh;
 }
 
-export function boardwalkProps(T,scene,site,deck,ground,floor){
+export function boardwalkProps(T,scene,site,deck,ground,floor,onGlassImpact){
   const group=new T.Group();group.name='Island boardwalk accessories';scene.add(group);
   const deckCenter=new T.Vector3(site.x,site.y,deck);
   const clothHeight=towel(T,group,towelOrigin(site),deck);
   const glassStart=[site.x+.33,site.y+.35,deck];
   const drink=cocktail(T,group,...glassStart,.235,clothHeight);
-  const simulation=loadCocktail(glassStart,floor);
+  const simulation=loadCocktail(glassStart,floor,onGlassImpact);
   const glass=drink.glass;
   const unregister=registerModelContacts(scene,glass,{frame:glass,center:glass.position,radius:.22,
     capsules:()=>drink.capsuleAxes(simulation.shapes),spheres:()=>simulation.shapes?.foot});
@@ -417,7 +450,7 @@ export function boardwalkProps(T,scene,site,deck,ground,floor){
       object.geometry?.dispose();if(object.material)materials.add(object.material);
     });
     for(const material of materials){
-      for(const surface of Array.isArray(material)?material:[material]){surface.map?.dispose();surface.dispose();}
+      for(const surface of Array.isArray(material)?material:[material]){surface.map?.dispose();surface.bumpMap?.dispose();surface.dispose();}
     }
   }};
 }

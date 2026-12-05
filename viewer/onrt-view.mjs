@@ -17,7 +17,8 @@ import {createWakePlayback} from './onrt-playback.mjs';
 
 const $=id=>document.getElementById(id);
 const canvas=$('view');
-createMusicRadio($('theme')).mount();
+const radio=createMusicRadio($('theme'));
+radio.mount();
 async function start() {
   const filter=$('crtFilter');
   try{filter.checked=localStorage.getItem('ocean-crt-filter')!=='off';}catch{filter.checked=true;}
@@ -30,7 +31,21 @@ async function start() {
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(44,1,.025,220);
   const lifetime=new AbortController();
   window.addEventListener('pagehide',event=>{if(!event.persisted)lifetime.abort();},{signal:lifetime.signal});
-  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,lifetime.signal,'y');
+  const spawnAudio=new Audio();
+  spawnAudio.preload='none';
+  radio.connectEffects(muted=>{spawnAudio.muted=muted;},lifetime.signal);
+  lifetime.signal.addEventListener('abort',()=>spawnAudio.pause(),{once:true});
+  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,lifetime.signal,'y',cue=>{
+    if(radio.muted||document.hidden)return;
+    let volume=100;
+    try{volume=Number(localStorage.getItem('ocean_web.effectsVolume')??100);}catch{}
+    spawnAudio.volume=.34*Math.min(1,Math.max(0,Number.isFinite(volume)?volume/100:1));
+    if(!spawnAudio.volume)return;
+    spawnAudio.src=cue.href;
+    void spawnAudio.play().catch(error=>{
+      if(error.name!=='NotAllowedError'&&error.name!=='AbortError')console.warn('Spawn sound unavailable',error);
+    });
+  });
   scene.background=new T.Color(0xb8d4dd);
   scene.fog=new T.FogExp2(0xc5cecd,.009);
 

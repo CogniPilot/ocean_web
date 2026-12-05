@@ -342,7 +342,7 @@ async function run(saved=readReset(),carried){
   renderer.setPixelRatio(Math.min(mobile ? .8 : 1,devicePixelRatio));renderer.toneMapping=T.ACESFilmicToneMapping;
   cleanup(()=>{renderer.dispose();renderer.forceContextLoss();});
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(52,1,.045,objectDrawRange);camera.up.set(0,0,1);
-  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,signal);
+  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,signal,'z',cue=>audio.playCue(cue));
   const clouds=harborClouds(T,scene);
   await loadVehicleShell('island/harbor-island');
   const island=coast(T,scene,vehicleShell('island/harbor-island'),renderer.capabilities.isWebGL2 || renderer.extensions.has('ANGLE_instanced_arrays'));
@@ -718,7 +718,7 @@ async function run(saved=readReset(),carried){
   }
   void Promise.all([import('./island-boardwalk-props.mjs'),openMicroduckWalk()]).then(([{boardwalkProps},walk])=>{
     if(!signal.aborted)islandDress=boardwalkProps(T,scene,islandWalk,walk.deckHeight,microduckGround,
-      (x,y)=>walk.heightAt(x,y)??microduckGround(x,y));
+      (x,y)=>walk.heightAt(x,y)??microduckGround(x,y),point=>audio.glassImpact(point,camera));
   }).catch(error=>console.warn('Island boardwalk accessories unavailable',error));
   const attachLocalDuck=duck=>{
     registeredDucks.add(duck);

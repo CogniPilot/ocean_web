@@ -53,8 +53,17 @@ harborBed.shelf={
     return {height:a+gx*u+gy*v,normal:[nx/length,ny/length,1/length]};
   }
 };
-harborBed.surfaceHeight=function(east,north){
-  return Math.max(this.height(east,north),this.shelf.plane(east,north)?.height??-Infinity);
+harborBed.surfaceHeight=function(east,north,slope){
+  const bottom=this.height(east,north),shelf=this.shelf.plane(east,north);
+  if(shelf&&shelf.height>=bottom){
+    if(slope){slope[0]=-shelf.normal[0]/shelf.normal[2];slope[1]=-shelf.normal[1]/shelf.normal[2];}
+    return shelf.height;
+  }
+  if(slope){
+    slope[0]=(this.height(east+.001,north)-bottom)/.001;
+    slope[1]=(this.height(east,north+.001)-bottom)/.001;
+  }
+  return bottom;
 };
 if(typeof module!=='undefined')module.exports=harborBed;
 if(typeof module==="undefined")globalThis.harborBed=harborBed;

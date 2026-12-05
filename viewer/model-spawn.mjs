@@ -1,4 +1,5 @@
 // Register the visual root separately from scenery, camera targets and collision meshes.
+const spawnCue=new URL('./assets/audio/magic-smite.mp3',import.meta.url);
 const scenes=new WeakMap();
 const revealed=new WeakSet();
 const originalMaterials=new WeakMap();
@@ -17,20 +18,20 @@ export function addSpawnedModel(scene,root){
     for(const overlay of overlays)overlay.removeFromParent();
   }
   scene.add(root);
-  if(!revealed.has(root))scenes.get(scene)?.set(root,{roots:[root]});
+  if(!revealed.has(root))scenes.get(scene)?.set(root,{roots:[root],cue:spawnCue});
   return root;
 }
 
 // Equipment may follow several independently articulated links. Scan the union
 // of those parts at one height without reparenting any physics-driven mesh.
-export function revealEquipment(scene,roots){
+export function revealEquipment(scene,roots,cue){
   const models=scenes.get(scene);
   if(!models||!roots.length)return;
   models.get(roots[0])?.effect?.dispose();
-  models.set(roots[0],{roots});
+  models.set(roots[0],{roots,cue});
 }
 
-export function modelSpawnEffects(T,scene,renderer,signal,upAxis='z'){
+export function modelSpawnEffects(T,scene,renderer,signal,upAxis='z',playCue){
   const models=new Map();
   scenes.set(scene,models);
   const previousClipping=renderer.localClippingEnabled;
@@ -159,7 +160,10 @@ export function modelSpawnEffects(T,scene,renderer,signal,upAxis='z'){
       if(!root.visible)continue;
       const next=begin(roots);
       if(!next&&roots.length>1){models.delete(root);continue;}
-      if(next){clipping=true;revealed.add(root);next.start=now;next.update(0);entry.effect=next;}
+      if(next){
+        clipping=true;revealed.add(root);next.start=now;next.update(0);entry.effect=next;
+        if(entry.cue)playCue?.(entry.cue);
+      }
     }
     renderer.localClippingEnabled=clipping;
   };

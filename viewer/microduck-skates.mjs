@@ -1,4 +1,5 @@
 import {revealEquipment} from './model-spawn.mjs';
+const equipCue=new URL('./microduck/Resources/Audio/skate-level-up.mp3',import.meta.url);
 const files=['ankle_l_v1','ankle_r_v1','roller_blade','tire','rim'];
 let skateGeometry;
 
@@ -67,6 +68,6 @@ export async function attachSkates(T,group,feet,signal){
       wheel.visible=!!values;
       if(values)setMicroduckPose(wheel,matrix,values,i);
     });
-    if(values&&revealScene)revealEquipment(revealScene,parts);
+    if(values&&revealScene)revealEquipment(revealScene,parts,equipCue);
   },dispose(){materials.forEach(material=>material.dispose());}};
 }

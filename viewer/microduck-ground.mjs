@@ -24,7 +24,8 @@ export function boardwalkSurfaceFromLayout(layout,roof){
   }
   if(helipadSpurBounds)rectangle(...helipadSpurBounds,deckHeight);
   if(roof)rectangle(roof.x-roof.width/2,roof.x+roof.width/2,roof.y-roof.length/2,roof.y+roof.length/2,roof.height);
-  function deckAt(x,y){
+  function deckAt(x,y,slope){
+    if(slope)slope.fill(0);
     if(roof&&Math.abs(x-roof.x)<=roof.width/2&&Math.abs(y-roof.y)<=roof.length/2)return roof.height;
     if(helipadSpurBounds){
       const [west,east,south,north]=helipadSpurBounds;
@@ -36,22 +37,28 @@ export function boardwalkSurfaceFromLayout(layout,roof){
       const {x:sx,y:sy,z,dx,dy,dz,lengthSquared}=segment,rx=x-sx,ry=y-sy;
       const u=Math.min(1,Math.max(0,(rx*dx+ry*dy)/lengthSquared)),ex=rx-u*dx,ey=ry-u*dy;
       const d=ex*ex+ey*ey;
-      if(d<=nearest){nearest=d;height=z+u*dz;}
+      if(d<=nearest){
+        nearest=d;height=z+u*dz;
+        if(slope){
+          const rate=u>0&&u<1?dz/lengthSquared:0;
+          slope[0]=rate*dx;slope[1]=rate*dy;
+        }
+      }
     }
     return height;
   }
-  function heightAt(x,y){
-    const deck=deckAt(x,y);
-    return deck===null||!layout.towel?deck:deck+towelRise(layout.towel,x,y);
+  function heightAt(x,y,slope){
+    const deck=deckAt(x,y,slope);
+    return deck===null||!layout.towel?deck:deck+towelRise(layout.towel,x,y,slope);
   }
   return {deckHeight,heightAt,centerline:points,wire,contains:(x,y)=>heightAt(x,y)!==null};
 }
 
-export function microduckSurface(walk,ground,site,start,top,localX,localY,localZ){
+export function microduckSurface(walk,ground,site,start,top,localX,localY,localZ,slope){
   const x=site.x+localX-start[0],y=site.y+localY-start[1];
-  const support=walk.heightAt(x,y);
+  const support=walk.heightAt(x,y,slope);
   const elevated=support!==null&&top+localZ>=support-.055;
-  const worldHeight=elevated?support:ground(x,y);
+  const worldHeight=elevated?support:ground(x,y,slope);
   return {x,y,height:worldHeight-top,worldHeight,wood:elevated};
 }
 
@@ -96,6 +103,13 @@ export function microduckEquipmentFrame(previous, initial, groundHeight) {
   }
   return {
     groundHeight,
+    localPlane(intercept,slope){
+      // z_world = groundHeight + z_plant and xy_world = translation + R * xy_plant.
+      const [gx,gy]=slope;
+      slope[0]=c*gx+s*gy;
+      slope[1]=-s*gx+c*gy;
+      return intercept+gx*dx+gy*dy-groundHeight;
+    },
     place(frame){
       frame.time+=dt;
       toWorld(frame.rig,12,true);

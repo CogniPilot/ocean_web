@@ -122,6 +122,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   let obstacleBinding,obstacleValues;
   const inputs=new Float64Array(controlNames.length);
   const directInputs=new Float64Array(17);
+  const flatSkateGround=rollers?new Float64Array(29):null;
   const encode=names=>JSON.stringify(names);
   function bindValues(){
     bind=model.bind_inputs(encode(controlNames));
@@ -131,7 +132,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     poses=model.bind_outputs(encode([...bodyNames,'fallen',...(terrain?[...probeNames,...contactForces]:[]),
       ...collisions.flatMap(([,names])=>names)]));
     if(terrain){
-      ground=model.bind_inputs(encode([...indexed('groundHeight',17),...(rollers?indexed('wheelGroundHeight',4):[])]));
+      ground=model.bind_inputs(encode([...indexed('groundHeight',17),...(rollers?[...indexed('wheelGroundHeight',4),...flatMatrix('wheelGroundSlope',4,2)]:[])]));
       if(obstacleInputs.length)obstacleBinding=model.bind_inputs(encode(obstacleInputs));
       if(obstacleBinding!==undefined&&obstacleValues)model.write_bound(obstacleBinding,obstacleValues);
       direct=model.bind_inputs(encode([...indexed('policyPosition',15),'usePolicyController','usePolicyPosition']));
@@ -201,7 +202,11 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     obstacleValues=values;
     if(obstacleBinding!==undefined)model.write_bound(obstacleBinding,values);
   },async advance(twist,heights,motion='walk',job){
-    if(ground!==undefined)model.write_bound(ground,heights);
+    if(ground!==undefined){
+      // A caller supplying only the 17 pad and four wheel heights describes level patches.
+      if(flatSkateGround&&heights?.length===21){flatSkateGround.set(heights);heights=flatSkateGround;}
+      model.write_bound(ground,heights);
+    }
     if(rollers&&motion==='walk')motion='roller';
     if(terrain&&motion!=='walk'){
       await moveDirect(motion,twist,job);
