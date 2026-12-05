@@ -2,7 +2,7 @@
 
 ## Reporting a model worker in the live timing panel
 
-Create the worker with `createProfiledWorker(url, name)` from `viewer/worker-profile.mjs`. Inside the worker, open each task with `beginWorkerJob(operation, budgetMs)`. The budget is the wall time available for that task. Omit it for on-demand work. Each call to `phase` records the time since the previous checkpoint. Record a phase after the last piece of work, including publishing the result, so that no time is left as `other`. Finish the job even if it fails. A worker's bar appears in the panel once the worker has started a task.
+Create the worker with `createProfiledWorker(url, name)` from `viewer/worker-profile.mjs`. Inside the worker, open each task with `beginWorkerJob(operation, budgetMs)`. The budget is the wall time available for that task. Omit it for on-demand work. Each call to `phase` records the time since the previous checkpoint. Record a phase after the last piece of work, including publishing the result, so that no time is left as `other`. Finish the job even if it fails. A worker's bar appears in the panel once the worker has started a task. **Clear** removes it until the worker's next task.
 
 ```js
 const job = beginWorkerJob('Advance model', 20);
@@ -19,6 +19,8 @@ try {
 ```
 
 Choose a category from the exported `timingCategories` registry. Use `input` for setup and inputs, `control` for controllers and policy inference, `solve` for general physics or numerical work, `waves` for water and wave computations, `graphics` for rendering and UI, `audio` for audio, and `io` for readback and network traffic. Model authors choose their own phase names. Phases without a recognized category and time awaiting a checkpoint appear as `other`. Every bar uses the same category order, colors, and patterns. A budgeted bar fills at its deadline. An on-demand bar shows the proportions of its elapsed time.
+
+`node scripts/check-timing-panel.mjs SITE [VEHICLE...]` opens each vehicle in Chromium, opens the panel and requires a bar for the vehicle's physics worker with a deadline, with input, solve and readback phases, with at most a tenth of its time unattributed, and no bar for a worker that has run no task. `SITE` is a packaged site directory or the address of a running one. The Pages workflow runs it for the Hobie 16, Piccard and MicroDuck before deploying, and the Timing panel workflow runs it for every vehicle on the published site each night.
 
 ## Per-model CI benchmark
 
