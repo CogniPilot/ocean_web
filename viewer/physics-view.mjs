@@ -751,7 +751,8 @@ export function physicsView(T,canvas,status,viewport,select,signal){
       if(shapes?.drawGroundHulls)captions.push('Green · Pollen ground collision hulls');
       else if(shapes?.groundShapes)captions.push('Green · '+shapes.groundShapes.length/4+' ground-contact spheres'+
         (shapes.headGroundWire?' and fitted head hull':''));
-      if(shapes?.selfShapes)captions.push('Amber · '+shapes.selfShapes.length/7+' self-contact capsules');
+      if(shapes?.selfShapes)captions.push('Amber · '+shapes.selfShapes.length/7+
+        (shapes.drawGroundHulls?' capsules for self-contact and island obstacles':' self-contact capsules'));
       if(shapes?.status?.[0]>0)captions.push('Self-contact · '+shapes.status[0]+' pairs · '+(1000*shapes.status[1]).toFixed(1)+' mm compression');
       const caption=captions.join(' | ');
       if(status.textContent!==caption)status.textContent=caption;

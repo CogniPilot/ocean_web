@@ -99,14 +99,16 @@ export async function loadMicroduckModel(T){
             sitePose.makeRotationFromQuaternion(new T.Quaternion(x,y,z,w).normalize());
             sitePose.setPosition(...vector(anchor,'pos',[0,0,0]));
           }
-          const points=vertices.map(p=>new T.Vector3(...p).applyMatrix4(sitePose).toArray());
-          const edges=new Set(),lines=[];
-          for(const [a,b,c] of faces)for(const [start,end] of [[a,b],[b,c],[c,a]]){
-            const key=Math.min(start,end)*points.length+Math.max(start,end);
-            if(edges.has(key))continue;
-            edges.add(key);
-            lines.push(...points[start],...points[end]);
-          }
+          // Draw the hull's creases. Diagonals on a flat contact face carry no
+          // shape information and used to obscure the ankle and head outlines.
+          const hull=new T.BufferGeometry();
+          hull.setAttribute('position',new T.Float32BufferAttribute(vertices.flat(),3));
+          hull.setIndex(faces.flat());
+          const edges=new T.EdgesGeometry(hull,8);
+          edges.applyMatrix4(sitePose);
+          const lines=edges.getAttribute('position').array;
+          edges.dispose();
+          hull.dispose();
           return {part,lines};
         });
       }).catch(error=>console.warn('MicroDuck ground collision overlay:',error));
