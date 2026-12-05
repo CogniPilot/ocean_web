@@ -34,12 +34,6 @@ const signalScript = fileURLToPath(new URL('fleet-matrix-signal.mjs', here));
 // maxGapMs, where set, also bounds the largest gap between two poses from a
 // peer inside a fresh run, which catches stalls shorter than the 1 s status period.
 const fresh = {joinWithin: 30, freshFor: 10, maxAgeMs: 1000};
-// Behind NAT routers the relayed connection forms, then the relay stops forwarding to one
-// peer within a second: in symmetric-nat-turn on Chromium, coturn's log shows it deleting the
-// permission for that peer's address just after binding a channel to it. The cause is not known
-// yet. The peers never stay fresh for ten seconds, whether they connect briefly or not at all.
-const relayStallGap = {reason: 'the relay stops forwarding to a peer just after the connection checks',
-  failure: /^initial: not fresh .* consecutive fresh seconds per client: \d, \d$/};
 const recover = within => ({expect: 'fresh', within});
 const scenarios = {
   // Two clients meet, and each receives the other's poses within a second for ten seconds.
@@ -50,14 +44,12 @@ const scenarios = {
   'symmetric-nat': {clients: 2, ...fresh, symmetric: [1, 2], netnsOnly: true,
     knownGap: {reason: 'no default TURN relay', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
   // The same with a configured TURN relay: they meet through it.
-  'symmetric-nat-turn': {clients: 2, ...fresh, symmetric: [1, 2], turn: true, expectRoute: /(^|\/)relay\//, netnsOnly: true,
-    knownGap: relayStallGap},
+  'symmetric-nat-turn': {clients: 2, ...fresh, symmetric: [1, 2], turn: true, expectRoute: /(^|\/)relay\//, netnsOnly: true},
   // Only TCP leaves either network. Without TURN, WebRTC has no path.
   'udp-blocked': {clients: 2, ...fresh, blockUdp: [1, 2], netnsOnly: true,
     knownGap: {reason: 'no default TURN relay over TCP', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
   // With TURN over TCP configured, both reach the relay.
-  'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/[a-z]+\/tcp$/, netnsOnly: true,
-    knownGap: relayStallGap},
+  'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/[a-z]+\/tcp$/, netnsOnly: true},
   // Both clients use relayed candidates only, with nothing else in the way: the both-ends-relayed
   // path alone, which connects on loopback. Compared with udp-blocked-turn it separates that path
   // from the networks around it.
