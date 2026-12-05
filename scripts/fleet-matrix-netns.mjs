@@ -4,12 +4,19 @@
 // configuration in one place rather than a shell program.
 //
 //   public 10.99.0.0/24 (namespace fm-pub, bridge fm-br):
-//     signal 10.99.0.10, STUN/TURN 10.99.0.20, router uplinks 10.99.0.1N
-//   router fm-rN: uplink 10.99.0.1N, LAN 10.10.N.1/24, masquerades the LAN
+//     signal 10.99.0.10, STUN/TURN 10.99.0.20, router uplinks 10.99.0.1N,
+//     default route via the core
+//   core fm-wan: 10.99.0.1, drops everything it would forward
+//   router fm-rN: uplink 10.99.0.1N, LAN 10.10.N.1/24, masquerades the LAN,
+//     default route via the core
 //   client fm-cN: 10.10.N.10, default route via its router
 //
-// The public namespace has no route into the LANs, so a client is reachable
-// only through its router's NAT, as behind a home or carrier router.
+// The public network has no route into the LANs, so a client is reachable
+// only through its router's NAT, as behind a home or carrier router. Traffic
+// to any other address, such as a peer's private address, goes to the core
+// and is lost there, as on the internet. Without a default route the sender
+// gets 'network unreachable' instead, and coturn stops relaying for an
+// allocation after one such send.
 import {execFileSync, spawn} from 'node:child_process';
 import {createWriteStream, writeFileSync} from 'node:fs';
 
@@ -18,6 +25,7 @@ const inNs = (ns, ...args) => sudo('ip', 'netns', 'exec', ns, ...args);
 export const PUBLIC = 'fm-pub';
 export const SIGNAL_IP = '10.99.0.10';
 export const RELAY_IP = '10.99.0.20';
+const CORE = 'fm-wan', CORE_IP = '10.99.0.1';
 export const routerNs = n => 'fm-r' + n;
 export const clientNs = n => 'fm-c' + n;
 export const clientIp = n => '10.10.' + n + '.10';
@@ -39,6 +47,17 @@ export function buildTopology({routers = 2, symmetric = []} = {}) {
   up(PUBLIC, 'fm-br', '10.99.0.254/24');
   // Services listen on addresses of the bridge itself.
   for (const ip of [SIGNAL_IP, RELAY_IP]) inNs(PUBLIC, 'ip', 'addr', 'add', ip + '/24', 'dev', 'fm-br');
+  sudo('ip', 'netns', 'add', CORE);
+  up(CORE, 'lo');
+  link('wan', CORE, 'brw', PUBLIC);
+  inNs(PUBLIC, 'ip', 'link', 'set', 'brw', 'master', 'fm-br');
+  up(PUBLIC, 'brw');
+  up(CORE, 'wan', CORE_IP + '/24');
+  // Forwarding on with every forwarded packet dropped: a lost packet, with no error back.
+  inNs(CORE, 'sysctl', '-q', '-w', 'net.ipv4.ip_forward=1');
+  inNs(CORE, 'iptables', '-P', 'FORWARD', 'DROP');
+  inNs(CORE, 'iptables', '-P', 'INPUT', 'DROP');
+  inNs(PUBLIC, 'ip', 'route', 'add', 'default', 'via', CORE_IP);
   for (let n = 1; n <= routers; n++) {
     const router = routerNs(n), client = clientNs(n);
     sudo('ip', 'netns', 'add', router);
@@ -53,6 +72,7 @@ export function buildTopology({routers = 2, symmetric = []} = {}) {
     up(router, 'lan' + n, '10.10.' + n + '.1/24');
     up(client, 'eth0', clientIp(n) + '/24');
     inNs(client, 'ip', 'route', 'add', 'default', 'via', '10.10.' + n + '.1');
+    inNs(router, 'ip', 'route', 'add', 'default', 'via', CORE_IP);
     inNs(router, 'sysctl', '-q', '-w', 'net.ipv4.ip_forward=1');
     // Port-preserving masquerade by default; --random-fully gives a symmetric NAT.
     inNs(router, 'iptables', '-t', 'nat', '-A', 'POSTROUTING', '-o', 'up' + n, '-j', 'MASQUERADE',
@@ -85,6 +105,8 @@ export function netem(n, profile) {
 /** Bring a router's uplink down or up (a link drop). */
 export function uplink(n, on) {
   inNs(routerNs(n), 'ip', 'link', 'set', 'up' + n, on ? 'up' : 'down');
+  // Taking the link down removed the default route through it.
+  if (on) inNs(routerNs(n), 'ip', 'route', 'replace', 'default', 'via', CORE_IP);
 }
 
 /**
