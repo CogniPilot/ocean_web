@@ -51,11 +51,19 @@ async function readPanel(expected) {
     budgetMs: job?.budgetMs, elapsedMs: elapsed, unattributedMs: unattributed, problems};
 }
 
+/** The vehicle's simulation did not start in time. The panel was never examined. */
+export class StartTimeout extends Error {}
+
 /** Open `vehicle` in `page`, open the Performance timeline and require a complete bar for its physics. */
 export async function expectTimingPanel(page, site, vehicle, {startMs = 240000, settleMs = 90000} = {}) {
   await page.goto(vehiclePage(site, vehicle), {waitUntil: 'domcontentloaded', timeout: 60000});
-  await page.waitForFunction(() => document.querySelector('#startupScreen')?.hidden && Number(document.body.dataset.simTime) > 0,
-    null, {timeout: startMs});
+  try {
+    await page.waitForFunction(() => document.querySelector('#startupScreen')?.hidden && Number(document.body.dataset.simTime) > 0,
+      null, {timeout: startMs});
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+    throw new StartTimeout(vehicle.label + ' did not start within ' + startMs / 1000 + ' s');
+  }
   await page.evaluate(() => document.querySelector('#performanceInstrument').click());
   const expected = physicsBar(vehicle), deadline = Date.now() + settleMs;
   let panel;
@@ -87,15 +95,21 @@ async function main() {
   const failures = [];
   try {
     for (const vehicle of vehicles) {
-      const context = await browser.newContext({viewport: {width: 1280, height: 900}});
-      try {
-        const panel = await expectTimingPanel(await context.newPage(), site, vehicle);
-        console.log(vehicle.label + ': ' + physicsBar(vehicle) + ' · ' + panel.elapsedMs.toFixed(1) + ' / ' + panel.budgetMs + ' ms · ' + panel.phases.join(', '));
-      } catch (error) {
-        failures.push(vehicle.label);
-        console.error(String(error.message ?? error).split('\n')[0]);
-      } finally {
-        await context.close();
+      // A slow runner can miss the start limit. That alone earns one more try. A panel that was
+      // read and found incomplete is a result and is never retried.
+      for (let attempt = 1; ; attempt++) {
+        const context = await browser.newContext({viewport: {width: 1280, height: 900}});
+        try {
+          const panel = await expectTimingPanel(await context.newPage(), site, vehicle);
+          console.log(vehicle.label + ': ' + physicsBar(vehicle) + ' · ' + panel.elapsedMs.toFixed(1) + ' / ' + panel.budgetMs + ' ms · ' + panel.phases.join(', '));
+        } catch (error) {
+          console.error(String(error.message ?? error).split('\n')[0]);
+          if (error instanceof StartTimeout && attempt === 1) { console.error('Trying ' + vehicle.label + ' once more.'); continue; }
+          failures.push(vehicle.label);
+        } finally {
+          await context.close();
+        }
+        break;
       }
     }
   } finally {

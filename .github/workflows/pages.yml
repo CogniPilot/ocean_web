@@ -48,16 +48,32 @@ jobs:
           OCEAN_ELECTRODE_URL: /${{ github.event.repository.name }}/electrode/
           OCEAN_LOBBY_ENDPOINT: ${{ vars.OCEAN_LOBBY_ENDPOINT }}
           OCEAN_TURN_ENDPOINT: ${{ vars.OCEAN_TURN_ENDPOINT }}
-      - run: npm install --no-save playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
-      - name: Check the timing panel for three vehicles before deploying
-        run: node scripts/check-timing-panel.mjs build/pages hobie sub microduck
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/pages
-  deploy:
+  # The browser check runs on Ubuntu 24.04, which the pinned Playwright supports. The site is built once.
+  timing-panel:
+    name: Check the timing panel before deploying
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: build/pages-artifact
+      - run: mkdir build/pages && tar -xf build/pages-artifact/artifact.tar -C build/pages
+      - run: npm install --no-save playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Check the timing panel for three vehicles
+        run: node scripts/check-timing-panel.mjs build/pages hobie sub microduck
+  deploy:
+    needs: [build, timing-panel]
     concurrency:
       group: github-pages
       cancel-in-progress: false
