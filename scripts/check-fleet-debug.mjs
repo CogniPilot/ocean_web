@@ -33,10 +33,11 @@ await withFleetBrowser(engine, async open => {
   for (const page of pages) {
     await page.waitForFunction(() => [/ connected via /, /connections prepared so far/].every(step => oceanMultiplayerLog.some(line => step.test(line))));
     const log = await page.evaluate(() => oceanMultiplayerLog.join('\n'));
+    // The route is host to host on one machine and can be peer-reflexive on a hosted runner.
     for (const step of [/signaling nostr · relays 127\.0\.0\.1:\d+ · STUN 0/, /relay 127\.0\.0\.1:\d+ open/,
       /relay 127\.0\.0\.1:\d+ accepted the first event/, /room joined as \w{6}/, /connections prepared so far/,
       /pc\d+ local (offer|answer) · \d+ bytes · data channel/, /pc\d+ remote (offer|answer) · \d+ bytes · data channel/,
-      /pc\d+ ICE connected/, /pc\d+ connected via host ↔ host/, /peer joined \w{6}/])
+      /pc\d+ ICE connected/, /pc\d+ connected via \w+ ↔ \w+ \(\w+\)/, /peer joined \w{6}/])
       assert.match(log, step);
     assert.doesNotMatch(log, /NO DATA CHANNEL|REJECTED|JOIN ERROR|ERROR|FAILED/, 'The join logs no failure');
     assert.doesNotMatch(log, /a=candidate|candidate:\d| typ \w+|ice-ufrag|ice-pwd|fingerprint/, 'No candidate address or session secret is logged');
