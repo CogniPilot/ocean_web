@@ -306,6 +306,12 @@ async function main() {
     if (oceanLinks) {
       const capsules = compareFolds(referenceFolds, results.oceanCapsules.folded);
       console.log({capsules});
+      // Upper limits measured for the eight active links at 40db938. A closer
+      // fit can pass with fewer errors. These are checks on shape substitution
+      // in MuJoCo; the Ocean walking replay separately exercises the dynamics.
+      assert(capsules.missed <= 185, 'Ocean shapes missed more reference contacts deeper than 1 mm');
+      assert(capsules.added <= 2, 'Ocean shapes introduced more contacts deeper than 1 mm');
+      assert(capsules.worstDepthErrorMm <= 23.28, 'Ocean self-contact penetration error exceeded the measured baseline');
     }
     assert(worstDepthErrorMm <= 1, 'Fitted pair penetration differs by more than 1 mm');
     assert.equal(missed, 0, 'Fitted geometry missed reference overlaps deeper than 1 mm');

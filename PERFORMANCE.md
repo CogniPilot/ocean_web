@@ -1853,6 +1853,10 @@ Counting pair/pose overlaps deeper than 1 mm that appeared in only one model, th
 
 To repeat the walking benchmark, run `node scripts/profile-microduck-boardwalk.cjs http://127.0.0.1:8075/` against a built Ocean site with Playwright and Chromium installed. Pass `--actuator electrical` to measure the electrical plant, or multiple site URLs to compare builds. The fixture records the boardwalk surface and obstacles at the Ocean island spawn. The worker stands for nine control updates, then receives a 0.3 m/s forward command for 270 updates. Timing excludes the first 50 updates, rendering and the test harness. The reported digest covers every numeric frame array at spawn and after each of the 279 updates, including the warm-up. A second digest covers only the 15 body positions and orientations, so it can compare the motion of builds that export different debug geometry.
 
+Pass `--phases` to collect the same worker timings as the in-game performance panel. On the position-servo boardwalk replay at `40db938`, 30.15 ms of a 33.67 ms update went to the FMI solve. Policy inference took 0.52 ms and pose readback took 1.54 ms. These are wall times on a shared desktop. Each update advances 20 ms of simulation, so the full worker budget at 20× speed is 1 ms.
+
+An instrumented build of that plant counted 269.7 derivative evaluations and 20.9 event-scan intervals per update over the 229 measured updates. The accepted endpoints settled the algebraic coordinates and checked assertions on every interval. Root evaluation itself averaged 0.24 ms per update. The instrumented replay reproduced the original frame digest.
+
 To sample the same warmed interval with Linux perf and include Chromium's WebAssembly symbols, run the following from the repository root. The two FIFOs let the replay wait for perf to start after update 50 and stop after update 279. The worker's timing and motion digest still come from the same replay.
 
 ```sh
