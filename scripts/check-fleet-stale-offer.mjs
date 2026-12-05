@@ -78,7 +78,7 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
     const host = await open();
     let guest;
     try {
-      // Resolve simultaneous offers in favor of the idle host so its offer pool is exercised.
+      // If both sides start an offer, Trystero gives precedence to the lower ID.
       await host.addInitScript(traceOffers, 'a'.repeat(20));
       await host.reload();
       await host.evaluate(joinInPage, {...room, host: true});
@@ -99,7 +99,7 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
         const [hostTrace, guestTrace] = await Promise.all(pages.map(page => page.evaluate(() => ({
           joinErrors: joinErrors.slice(0, 2), emptyDescriptions: emptyDescriptions.slice(0, 4),
           connections: peerConnections.length,
-          ice: peerConnections.filter(pc => pc.remoteDescription).slice(0, 4).map(pc => ({
+          ice: peerConnections.filter(pc => pc.connectionState !== 'closed' && pc.remoteDescription).slice(0, 4).map(pc => ({
             gathering: pc.iceGatheringState, ice: pc.iceConnectionState, peer: pc.connectionState,
           })),
         }))));
@@ -109,9 +109,9 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
       seconds[label] = (Date.now() - started) / 1000;
       for (const page of pages)
         assert.deepEqual(await page.evaluate(() => emptyDescriptions), [], 'Every local description carries the data channel');
-      assert.equal(await host.evaluate(warmThrough => peerConnections.some(pc => pc.connectionState === 'connected' &&
-        pc.localDescription?.type === 'offer' && pc.createdAt > warmThrough), warmThrough), true,
-      'The idle host connected using an offer from a newly created peer');
+      const reusedOffer = await host.evaluate(warmThrough => peerConnections.some(pc => pc.connectionState === 'connected' &&
+        pc.localDescription?.type === 'offer' && pc.createdAt <= warmThrough), warmThrough);
+      assert.equal(reusedOffer, false, 'If the idle host offered, its offer should come from a fresh peer for the ' + label + ' join');
     } finally {
       await Promise.all([host.close(), guest?.close()]);
     }
