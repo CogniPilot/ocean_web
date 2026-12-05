@@ -59,6 +59,10 @@ export function buildTopology({routers = 2, symmetric = []} = {}) {
     // Port-preserving masquerade by default; --random-fully gives a symmetric NAT.
     inNs(router, 'iptables', '-t', 'nat', '-A', 'POSTROUTING', '-o', 'up' + n, '-j', 'MASQUERADE',
       ...(symmetric.includes(n) ? ['--random-fully'] : []));
+    // Like a consumer router, drop unsolicited traffic to the router itself instead of
+    // answering it. A port-unreachable reply to a peer's first connectivity check, sent
+    // before this side has punched its own mapping, makes some browsers give up on the pair.
+    inNs(router, 'iptables', '-A', 'INPUT', '-i', 'up' + n, '-j', 'DROP');
   }
 }
 

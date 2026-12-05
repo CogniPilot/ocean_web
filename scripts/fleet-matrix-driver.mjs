@@ -53,7 +53,8 @@ try {
     window.fleet = joinFleetRoom(transport, {
       appId: 'ocean-fleet-matrix', relayConfig: {urls: config.discoveryRelays, warnOnRelayFailure: false},
       rtcConfig: {iceServers: config.stunServers.map(urls => ({urls}))},
-      loadTurnServers: () => loader.load(),
+      // Undefined when no TURN provider is configured, as in the game.
+      loadTurnServers: loader.load,
     }, channel, {onJoinError({error}) { window.joinErrors.push(String(error)); }});
     window.lastPose = new Map();
     fleet.onPeerJoin = id => lastPose.set(id, null);
