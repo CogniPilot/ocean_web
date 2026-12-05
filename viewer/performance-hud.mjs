@@ -89,6 +89,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   const freeze=panel.querySelector('[data-freeze]');
   const move=panel.querySelector('[data-move]');
   const frameTotal=panel.querySelector('[data-frame-total]');
+  const slowStage=panel.querySelector('[data-slowest-stage]');
   const shares=Array.from(panel.querySelectorAll('[data-frame-share]'),element=>({
     key:element.dataset.frameShare,segment:panel.querySelector('[data-frame-segment="'+element.dataset.frameShare+'"]'),element,
   }));
@@ -317,6 +318,10 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     const label=breakdown?ms(work)+' / '+ms(targetMs)+(work>targetMs?' · '+ms(work-targetMs)+' over':'')+
       (complete?' · '+ms(complete.gapMs)+' interval':''):'Waiting for a completed draw';
     frameTotal.closest('.frame-budget').classList.toggle('at-deadline',work>=targetMs);
+    const stage=work>targetMs && draw.stages.reduce((worst,s)=>!worst||s.wallMs>worst.wallMs?s:worst,undefined);
+    const detail=stage?'Longest draw stage · '+stage.name+' '+ms(stage.wallMs):'';
+    slowStage.hidden=!stage;
+    if(slowStage.textContent!==detail)slowStage.textContent=detail;
     if(frameTotal.textContent!==label)frameTotal.textContent=label;
     for(const {key,segment,element} of shares){
       const value=breakdown?.shares[key];

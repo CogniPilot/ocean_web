@@ -294,7 +294,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #performanceTimeline .at-deadline .frame-segments{outline:2px solid #ff9c8a;outline-offset:1px}
 #performanceTimeline .frame-segments span{display:block;width:var(--share,0%);background:var(--segment)}
 #performanceTimeline .frame-legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:2px 8px}
-#performanceTimeline .frame-legend span{white-space:nowrap;font:10px/1.55 ui-monospace,monospace}
+#performanceTimeline [data-worker-rows] .frame-legend{display:flex;flex-wrap:wrap;column-gap:12px}
+#performanceTimeline .frame-legend span{max-width:100%;overflow-wrap:anywhere;font:10px/1.55 ui-monospace,monospace}
 #performanceTimeline .frame-legend span::before{content:"";display:inline-block;width:6px;height:6px;margin-right:4px;background:var(--segment)}
 #performanceTimeline figure{margin:7px 0}
 #performanceTimeline figcaption strong{font-weight:600;color:#e3efed}
@@ -331,6 +332,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
     <header><strong>Main thread · frame time</strong><span data-frame-total>Waiting for a completed draw</span></header>
     <div class="frame-segments" aria-hidden="true"><span data-frame-segment="physics" style="--segment:#f4bd75"></span><span data-frame-segment="npc" style="--segment:#b8a8fe"></span><span data-frame-segment="graphics" style="--segment:#88e0cc"></span><span data-frame-segment="audio" style="--segment:#e79abf"></span><span data-frame-segment="waves" style="--segment:#89baff"></span><span data-frame-segment="network" style="--segment:#ace2a0"></span><span data-frame-segment="hud" style="--segment:#edf4fa"></span><span data-frame-segment="between" style="--segment:#486c80"></span></div>
     <div class="frame-legend"><span style="--segment:#f4bd75">Physics/input <b data-frame-share="physics">—</b></span><span style="--segment:#b8a8fe">NPCs <b data-frame-share="npc">—</b></span><span style="--segment:#88e0cc">Graphics <b data-frame-share="graphics">—</b></span><span style="--segment:#e79abf">Audio <b data-frame-share="audio">—</b></span><span style="--segment:#89baff">Waves/water <b data-frame-share="waves">—</b></span><span style="--segment:#ace2a0">Network <b data-frame-share="network">—</b></span><span style="--segment:#edf4fa">HUD/other <b data-frame-share="hud">—</b></span><span style="--segment:#486c80">Between draws <b data-frame-share="between">—</b></span></div>
+    <small data-slowest-stage hidden></small>
     <small>Between draws includes time while workers and the GPU run. Each worker bar fills at its deadline. Blue-gray is unused time.</small>
   </section>
   <div data-worker-rows aria-label="Worker task timings"></div>
