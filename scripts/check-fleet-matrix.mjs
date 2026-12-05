@@ -34,9 +34,11 @@ const signalScript = fileURLToPath(new URL('fleet-matrix-signal.mjs', here));
 // maxGapMs, where set, also bounds the largest gap between two poses from a
 // peer inside a fresh run, which catches stalls shorter than the 1 s status period.
 const fresh = {joinWithin: 30, freshFor: 10, maxAgeMs: 1000};
-// With both ends relayed, one peer closes its relayed connection within a second of
-// allocating it while the other keeps sending into the relay, so they never meet.
-const bothRelayedGap = {reason: 'one peer drops its relayed connection when both ends need a relay',
+// The TURN fallback starts only once a direct offer has been answered and has not connected
+// within 7.5 s. When the direct attempt fails at once, as in Firefox with no usable candidate,
+// no answer comes and the fallback does not start; the peers re-announce until one attempt
+// happens to go out with TURN, about 40 s in, past the join window.
+const bothRelayedGap = {reason: 'the TURN fallback does not start when the direct attempt fails at once',
   failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/};
 const recover = within => ({expect: 'fresh', within});
 const scenarios = {
@@ -60,7 +62,9 @@ const scenarios = {
   // Both clients use relayed candidates only, with nothing else in the way: the both-ends-relayed
   // path alone, which connects on loopback. Compared with udp-blocked-turn it separates that path
   // from the networks around it.
-  'relay-only-turn': {clients: 2, ...fresh, turn: true, relayOnly: true, expectRoute: /^relay\/relay\//, netnsOnly: true},
+  'relay-only-turn': {clients: 2, ...fresh, turn: true, relayOnly: true, expectRoute: /^relay\/relay\//, netnsOnly: true,
+    // Firefox's direct attempt fails at once without a relay, so its fallback starts late.
+    knownGap: {engines: ['firefox'], ...bothRelayedGap}},
   // A mobile link on one side: 150 ms ± 40 ms each way, 1 % loss, 2 Mbit/s.
   'netem-mobile': {clients: 2, ...fresh, maxAgeMs: 1500, maxGapMs: 1000, netns: {netem: {1: ['delay', '150ms', '40ms', 'loss', '1%', 'rate', '2mbit']}},
     netnsOnly: true},
