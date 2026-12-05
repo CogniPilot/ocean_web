@@ -22,10 +22,10 @@ self.onmessage=async({data})=>{
       for(const [index,instance] of instances.entries()){
         for(const [key,value] of Object.entries(data.inputs[index]))instance.set(key,value);
       }
-      job?.phase('Set plant inputs');
+      job?.phase('Set plant inputs', 'input');
       await physics.advance(instances,data.dt,data.outputs);
     }else throw Error('Unknown worker physics operation');
-    job?.phase(data.op==='reset'?'Initialize plants':'Advance plants');
+    job?.phase(data.op==='reset'?'Initialize plants':'Advance plants', data.op==='reset'?'input':'solve');
     postMessage({rows:instances.map(instance=>instance.getMany(data.outputs))});
   }catch(error){
     physics?.close();

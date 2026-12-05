@@ -1,3 +1,4 @@
+import {groundParameters} from './microduck-ground.mjs';
 import {coSimulationClock,requireDirectCoSimulation} from './fmi3/co-simulation.mjs';
 
 // The direct browser runtime and the component use the same FMI 3 plant.
@@ -26,6 +27,7 @@ export async function prepareMicroduckDirect(base, files) {
 }
 
 function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
+  const fittedGround = Object.hasOwn(variables, 'plant.leftSoleContact.vertices');
   const lookup = name => {
     const direct = variables[name];
     if (direct) return [name, 0, direct];
@@ -49,7 +51,7 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
   const clock=coSimulationClock('MicroDuck',(time,size)=>wasm._advance(time,size));
   function initialize() {
     check(wasm.ccall('create_instance', 'number', ['string'], [token]), 'create');
-    for (const [name, value] of Object.entries(parameters)) {
+    for (const [name, value] of Object.entries(groundParameters(parameters,fittedGround))) {
       const [, , [reference, kind, shape]] = lookup(name);
       if (kind !== 'Float64' || shape.length) throw Error('Unsupported MicroDuck browser parameter ' + name);
       check(wasm._set_real(reference, value), 'setting ' + name);
@@ -95,8 +97,13 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
       }
     }
     for (const {reference, kind, size, offsets} of binding.other) {
-      if (kind !== 'Boolean' || size !== 1) throw Error('Unsupported MicroDuck browser FMI input ' + reference);
-      check(wasm._set_boolean(reference, incoming[offsets[0][1]]), 'setting ' + reference);
+      if (kind !== 'Boolean' || offsets.length !== size) throw Error('Unsupported MicroDuck browser FMI input ' + reference);
+      if (size === 1) check(wasm._set_boolean(reference, incoming[offsets[0][1]]), 'setting ' + reference);
+      else {
+        const scratch = buffer();
+        for (const [offset,index] of offsets) scratch[offset] = incoming[index];
+        check(wasm._set_booleans(reference,size), 'setting ' + reference);
+      }
     }
   }
   function read(binding) {
@@ -125,6 +132,8 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
   }
   reset();
   return {
+    fittedGround,
+    dimensions: name => variables[name]?.[2],
     bind_inputs: bind,
     bind_outputs: bind,
     write_bound: write,

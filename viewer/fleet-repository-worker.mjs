@@ -23,23 +23,23 @@ self.onmessage=async({data})=>{
   try{
     if(data.model){
       const rumoca=await runtime();
-      job?.phase('Load Rumoca');
+      job?.phase('Load Rumoca', 'input');
       if(Object.keys(data.workspace).length){
         rumoca.sync_workspace_sources(JSON.stringify(data.workspace));
-        job?.phase('Parse dependencies');
+        job?.phase('Parse dependencies', 'input');
       }
       session=rumoca.WasmSimulationSession.withInteractiveConfiguration(data.source,data.model.className,'{}');
-      job?.phase('Compile and initialize');
+      job?.phase('Compile and initialize', 'input');
       keys=data.model.pose;
       names=JSON.stringify(keys.filter(key=>typeof key==='string'));
     }else{
       session.advance_to(data.time);
-      job?.phase('Advance simulation');
+      job?.phase('Advance simulation', 'solve');
     }
     const values=session.read_values(names);
     let index=0;
     const pose=keys.map(key=>typeof key==='string'?values[index++]:key);
-    job?.phase('Read pose');
+    job?.phase('Read pose', 'io');
     self.postMessage({pose,time:session.time()});
   }catch(error){
     self.postMessage({error:String(error?.message??error).slice(0,500)});

@@ -1,59 +1,61 @@
+import {worldContactCapsules} from './model-contacts.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 const inputsPerSphere=7,sphereCount=52;
 
-export function loadCocktail(anchor,surfaceHeight){
-  const worker=createProfiledWorker(new URL('./microduck-cocktail-worker.mjs',import.meta.url),"Cocktail contact");
+export function loadCocktail(anchor,surfaceHeight,onImpact){
+  const port=createProfiledWorker(new URL('./boardwalk-contact.mjs',import.meta.url),'Boardwalk cocktail','Boardwalk cocktail');
   const spheres=new Float64Array(sphereCount*inputsPerSphere);
-  const priorSpheres=spheres.slice(),floor=new Float64Array(6);
-  let frame,shapes,lastTime,priorCollision,collisionTime,pending=true,failed=false;
+  const history=new WeakMap(),floor=new Float64Array(6);
+  let frame,shapes,lastTime,hadContacts=false,pending=true,failed=false;
   function fail(message){
     failed=true;
-    worker.terminate();
+
+    port.terminate();
     console.warn('Island cocktail physics unavailable',message);
   }
-  worker.onmessage=({data})=>{
+  port.onmessage=({data})=>{
     if(data.error){fail(data.error);return;}
     pending=false;frame=data.frame;shapes??=data.shapes;
+    if(data.impact)onImpact?.(frame.position);
   };
-  worker.onerror=event=>fail(event.message);
-  worker.postMessage({anchor});
+  port.onerror=event=>fail(event.message);
+  port.onmessageerror=()=>fail("Invalid contact frame");
+  port.postMessage({anchor});
 
-  function setColliders(collision,time){
-    if(collision===priorCollision)return false;
-    priorSpheres.set(spheres);
+  function setColliders(neighbors,time){
+    if(!neighbors.size&&!hadContacts)return false;
+    hadContacts=neighbors.size>0;
     spheres.fill(0);
-    const stamp=collision?.time??time,elapsed=stamp-collisionTime;
-    const velocitySamples=priorCollision?.origin===collision?.origin&&elapsed>0&&elapsed<.20;
-    let offset=0;
-    function push(x,y,z,radius){
-      if(offset===spheres.length)return;
-      spheres[offset]=x+collision.origin.x-anchor[0];
-      spheres[offset+1]=y+collision.origin.y-anchor[1];
-      spheres[offset+2]=z+collision.origin.z-anchor[2];
-      spheres[offset+3]=radius;
-      if(velocitySamples&&priorSpheres[offset+3]===radius){
-        for(let i=0;i<3;i++)spheres[offset+4+i]=(spheres[offset+i]-priorSpheres[offset+i])/elapsed;
+    const candidates=[];
+    for(const [body,source] of neighbors){
+      const stamp=source.time?.()??time,previous=history.get(body);
+      let sample=previous;
+      if(stamp!==previous?.stamp){
+        const rows=worldContactCapsules(source,true),points=[];
+        const dt=stamp-previous?.stamp;
+        function add(x,y,z,r){
+          const prior=previous?.points[points.length];
+          const track=prior&&prior[3]===r&&dt>0&&dt<.2;
+          points.push([x,y,z,r,track?(x-prior[0])/dt:0,track?(y-prior[1])/dt:0,track?(z-prior[2])/dt:0]);
+        }
+        for(let i=0;i<rows.length;i+=7){
+          const [x,y,z,X,Y,Z,r]=rows.slice(i,i+7);
+          add((x+X)/2,(y+Y)/2,(z+Z)/2,r);
+          if(x!==X||y!==Y||z!==Z){add(x,y,z,r);add(X,Y,Z,r);}
+        }
+        sample={stamp,points};history.set(body,sample);
       }
-      offset+=inputsPerSphere;
-    }
-    if(collision?.groundShapes){
-      const rows=collision.groundShapes;
-      for(let i=0;i<rows.length;i+=4)push(rows[i],rows[i+1],rows[i+2],rows[i+3]);
-    }
-    if(collision?.selfShapes){
-      const rows=collision.selfShapes;
-      // Represent every capsule before filling the remaining slots with endpoints.
-      for(let i=0;i<rows.length;i+=7){
-        const [x,y,z,X,Y,Z,radius]=rows.subarray(i,i+7);
-        push((x+X)/2,(y+Y)/2,(z+Z)/2,radius);
-      }
-      for(let i=0;i<rows.length;i+=7){
-        const [x,y,z,X,Y,Z,radius]=rows.subarray(i,i+7);
-        push(x,y,z,radius);
-        push(X,Y,Z,radius);
+      for(const point of sample.points){
+        const gap=Math.hypot(point[0]-frame.position[0],point[1]-frame.position[1],point[2]-frame.position[2]) - point[3];
+        candidates.push({point,gap});
       }
     }
-    priorCollision=collision;collisionTime=stamp;
+    candidates.sort((a,b)=>a.gap-b.gap);
+    for(let i=0;i<Math.min(candidates.length,sphereCount);i++){
+      const offset=i*inputsPerSphere,{point}=candidates[i];
+      spheres.set(point,offset);
+      for(let axis=0;axis<3;axis++)spheres[offset+axis]-=anchor[axis];
+    }
     return true;
   }
 
@@ -63,7 +65,7 @@ export function loadCocktail(anchor,surfaceHeight){
 
   return {
     get shapes(){return shapes;},
-    advance(time,collision){
+    advance(time,neighbors){
       if(pending||failed)return frame;
       const elapsed=time-lastTime;
       lastTime=time;
@@ -72,9 +74,9 @@ export function loadCocktail(anchor,surfaceHeight){
       for(let i=0;i<4;i++)floor[i+1]=floorAt(frame.pieces,i*7);
       floor[5]=frame.puddle[3]>.0001?floorAt(frame.puddle):floor[0];
       pending=true;
-      worker.postMessage({dt:Math.min(.08,elapsed),floor,spheres:setColliders(collision,time)?spheres:undefined});
+      port.postMessage({dt:Math.min(.08,elapsed),floor,spheres:setColliders(neighbors,time)?spheres:undefined});
       return frame;
     },
-    close:()=>worker.terminate()
+    close(){port.terminate();}
   };
 }

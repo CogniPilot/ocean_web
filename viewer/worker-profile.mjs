@@ -1,12 +1,20 @@
+// Shared wire identifiers for the main thread and model workers.
+export const timingCategories = Object.freeze({
+  input: 'Setup & inputs', control: 'Control & AI', solve: 'Physics & solvers',
+  waves: 'Water & waves', graphics: 'Graphics & UI', audio: 'Audio',
+  io: 'Readback & network', other: 'Other work',
+});
+
 // A private port per dedicated worker keeps telemetry out of application message
 // handlers and preserves the identity of individual workers in nested pools.
-const children = new Map();
-const instances = new Map();
-const sequence = new Map();
-const localJobs = new Map();
-const listeners = new Set();
-let upstream, remoteEnabled = false, serial = 0;
-const enabled = () => remoteEnabled || listeners.size > 0;
+// Packaged and dynamically loaded models can import different cache revisions
+// of this module. A browsing context has one worker tree and one control port.
+const registry = globalThis[Symbol.for('ocean.workerProfile')] ??= {
+  children: new Map(), instances: new Map(), sequence: new Map(), localJobs: new Map(),
+  listeners: new Set(), serial: 0, remoteEnabled: false
+};
+const {children, instances, sequence, localJobs, listeners} = registry;
+const enabled = () => registry.remoteEnabled || listeners.size > 0;
 const now = () => performance.timeOrigin + performance.now();
 
 function event(id, name, change) {
@@ -20,20 +28,21 @@ function event(id, name, change) {
       row = { id, name, created: now(), active: new Map(), completed: [] };
       instances.set(id, row);
     }
+    if (change.type === 'label') row.name = name;
     if (change.type === 'begin') row.active.set(change.job.token, change.job);
     if (change.type === 'end') {
       row.active.delete(change.job.token);
       row.completed.push(change.job);
-      if (row.completed.length > 128) row.completed.shift();
+      while (row.completed.length > 1 && change.job.end - row.completed[0].end > 12000) row.completed.shift();
     }
   }
-  if (remoteEnabled || change.type === 'add' || change.type === 'remove') {
-    upstream?.postMessage({ id, name, change });
+  if (registry.remoteEnabled || change.type === 'add' || change.type === 'label' || change.type === 'remove') {
+    registry.upstream?.postMessage({ id, name, change });
   }
 }
 
 function publishJob(type, job) {
-  upstream?.postMessage({ id: '', change: { type, job } });
+  registry.upstream?.postMessage({ id: '', change: { type, job } });
 }
 
 function configure() {
@@ -45,37 +54,44 @@ function configure() {
 }
 
 function setRemoteEnabled(value) {
-  if (remoteEnabled === value) return;
-  remoteEnabled = value;
-  if (remoteEnabled) {
+  if (registry.remoteEnabled === value) return;
+  registry.remoteEnabled = value;
+  if (registry.remoteEnabled) {
     for (const job of localJobs.values()) publishJob('begin', job);
   }
   configure();
 }
 
-if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof DedicatedWorkerGlobalScope) {
+if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof DedicatedWorkerGlobalScope && !registry.listening) {
+  registry.listening = true;
   self.addEventListener('message', e => {
     if (e.data?.oceanWorkerTelemetry !== 1 || !e.ports[0]) return;
     e.stopImmediatePropagation();
-    upstream = e.ports[0];
-    for (const {id, name} of instances.values()) upstream.postMessage({id, name, change: {type: 'add'}});
+    registry.upstream = e.ports[0];
+    for (const {id, name} of instances.values()) registry.upstream.postMessage({id, name, change: {type: 'add'}});
     setRemoteEnabled(e.data.enabled);
-    upstream.onmessage = ({data}) => setRemoteEnabled(data.enabled);
+    registry.upstream.onmessage = ({data}) => setRemoteEnabled(data.enabled);
   }, {capture: true});
 }
 
-export function createProfiledWorker(url, name) {
+export function createProfiledWorker(url, name, displayName) {
   const number = (sequence.get(name) ?? 0) + 1;
   sequence.set(name, number);
   const label = name + ' #' + number;
-  const worker = new Worker(url, {type: 'module', name: label});
+  const worker = new Worker(url, {type: 'module', name: displayName ?? label});
   const {port1, port2} = new MessageChannel();
   children.set(label, port1);
-  event(label, label, {type: 'add'});
+  let currentName = displayName ?? label;
+  event(label, currentName, {type: 'add'});
+  worker.setProfileName = value => {
+    if (value === currentName) return;
+    currentName = value;
+    event(label, currentName, {type: 'label'});
+  };
   port1.onmessage = ({data}) => {
-    const structural = data.change.type === 'add' || data.change.type === 'remove';
+    const structural = data.change.type === 'add' || data.change.type === 'label' || data.change.type === 'remove';
     if (!structural && !enabled()) return;
-    event(data.id ? label + '/' + data.id : label, data.id ? label + ' / ' + data.name : label, data.change);
+    event(data.id ? label + '/' + data.id : label, data.id ? data.name : currentName, data.change);
   };
   worker.postMessage({oceanWorkerTelemetry: 1, enabled: enabled()}, [port2]);
   const terminate = worker.terminate.bind(worker);
@@ -102,13 +118,29 @@ export function clearWorkerSamples() {
   for (const row of instances.values()) row.completed.length = 0;
 }
 
-export function workerSnapshot(at = now()) {
+export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0) {
   return Array.from(instances.values()).filter(row => row.created <= at).map(row => {
     const jobs = row.completed.filter(job => job.end <= at);
     const active = [...row.active.values(), ...row.completed.filter(job => job.end > at)].findLast(job => job.start <= at);
-    const recent = jobs.filter(job => at - job.end <= 2000 && job.budgetMs > 0);
+    const recent = jobs.filter(job => at - job.end <= (windowMs || peakWindowMs || 2000) && job.budgetMs > 0);
     const last = jobs.at(-1);
-    return {name: row.name, id: row.id, job: active ?? last, last, running: !!active, at,
+    let job = active ?? last;
+    if (windowMs) {
+      const window = jobs.filter(sample => at - sample.end <= windowMs);
+      const timed = window.filter(sample => sample.budgetMs > 0);
+      const score = sample => (sample.end - sample.start) / (sample.budgetMs || 1);
+      job = (timed.length ? timed : window).reduce((worst, sample) =>
+        !worst || score(sample) >= score(worst) ? sample : worst, undefined);
+    }
+    let peakRatio = 0;
+    if (peakWindowMs > 0) {
+      for (let i = jobs.length - 1; i >= 0 && jobs[i].end >= at - peakWindowMs; i--) {
+        const sample = jobs[i];
+        if (sample.budgetMs) peakRatio = Math.max(peakRatio, (sample.end - sample.start) / sample.budgetMs);
+      }
+      if (active?.budgetMs) peakRatio = Math.max(peakRatio, (at - active.start) / active.budgetMs);
+    }
+    return {name: row.name, id: row.id, job, last, peakRatio, running: !windowMs && !!active, at,
       measured: recent.length, late: recent.filter(job => job.end - job.start > job.budgetMs).length};
   });
 }
@@ -116,24 +148,25 @@ export function workerSnapshot(at = now()) {
 export function beginWorkerJob(operation, budgetMs) {
   // Periodic work will be observed on its next tick. Keep long on-demand jobs
   // discoverable when someone opens the instrument in the middle of a solve.
-  if (!remoteEnabled && budgetMs > 0) return;
+  if (!registry.remoteEnabled && budgetMs > 0) return;
   const job = {operation, budgetMs: Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : undefined,
-    token: ++serial, start: now(), phases: []};
+    token: ++registry.serial, start: now(), phases: []};
   localJobs.set(job.token, job);
   let checkpoint = job.start;
-  if (remoteEnabled) publishJob('begin', job);
+  if (registry.remoteEnabled) publishJob('begin', job);
   return {
-    phase(name) {
+    phase(name, category = 'other') {
+      if (!Object.hasOwn(timingCategories, category)) category = 'other';
       const end = now();
-      const existing = job.phases.find(pair => pair[0] === name);
+      const existing = job.phases.find(pair => pair[0] === name && pair[2] === category);
       if (existing) existing[1] += end - checkpoint;
-      else job.phases.push([name, end - checkpoint]);
+      else job.phases.push([name, end - checkpoint, category]);
       checkpoint = end;
     },
     finish() {
       job.end = now();
       localJobs.delete(job.token);
-      if (remoteEnabled) publishJob('end', job);
+      if (registry.remoteEnabled) publishJob('end', job);
     },
   };
 }

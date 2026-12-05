@@ -1,3 +1,5 @@
+import {radioSpectrum} from './radio-spectrum.mjs';
+import {addSpawnedModel} from './model-spawn.mjs';
 import {inboardMixer} from './inboard-audio.mjs';
 import {droneMixer} from './drone-audio.mjs';
 import {piccardImpactDetector,piccardKnock,piccardMixer} from './piccard-audio.mjs';
@@ -200,7 +202,7 @@ export function raceCourseFrame(race,{following=false}={}){
 
 export function createWhaler(T,scene){
   const group=new T.Group();
-  group.name='Boston Whaler 190';scene.add(group);
+  group.name='Boston Whaler 190';addSpawnedModel(scene,group);
   const shell=vehicleShell('boston-whaler-190');
   const outboard=shell.getObjectByName('Outboard'),propeller=shell.getObjectByName('Propeller');
   const wheel=shell.getObjectByName('SteeringWheel'),lever=shell.getObjectByName('ThrottleLever');
@@ -709,8 +711,9 @@ export function raceAudio(T){
       y.value=vector.y;
       z.value=vector.z;
     }
-    return (emitter,camera)=>{
-      emitter.getWorldPosition(position);
+    const emitterPosition=new T.Vector3();let measure;
+    function place(emitter,camera){
+      emitter.getWorldPosition(position);emitterPosition.copy(position);
       if(speaker.positionX)coordinates(speaker.positionX,speaker.positionY,speaker.positionZ,position);
       else speaker.setPosition(position.x,position.y,position.z);
       camera.getWorldDirection(direction);
@@ -722,7 +725,12 @@ export function raceAudio(T){
         coordinates(listener.forwardX,listener.forwardY,listener.forwardZ,direction);
         coordinates(listener.upX,listener.upY,listener.upZ,up);
       }else listener.setOrientation(direction.x,direction.y,direction.z,up.x,up.y,up.z);
+    }
+    place.spectrum=()=>{
+      if(media.paused||audio.state!=='running')return;
+      measure??=radioSpectrum(audio,trebleCut);return {...measure(),position:emitterPosition,source:media.currentSrc};
     };
+    return place;
   }
   const loading=new Set(),gullCalls=['1','2','4','5','6'].map(take=>'gull-'+take+'.mp3');
   const gullRecordings=new Map();
@@ -730,7 +738,7 @@ export function raceAudio(T){
   let preloadHobie=false;
   let exhaleBuffer,loadingExhale;
   async function recordingBytes(file){
-    const response=await fetch(new URL('./assets/audio/'+file,import.meta.url));
+    const response=await fetch(new URL(file,new URL('./assets/audio/',import.meta.url)));
     if(!response.ok)throw Error('Audio HTTP '+response.status);
     return response.arrayBuffer();
   }
@@ -1190,6 +1198,32 @@ export function raceAudio(T){
     engines??=inboardMixer(audio,effects,decodeRecording);
     engines(local,peers,camera,underwater,running,throttle,simulationRate);
   }
+  const cueBuffers=new Map();
+  async function playCue(file,gainValue=.34,panValue=0){
+    if(!enabled||!level||audio.state!=='running')return;
+    const key=file.href;
+    try{
+      if(!cueBuffers.has(key))cueBuffers.set(key,decodeRecording(key));
+      const buffer=await cueBuffers.get(key);
+      if(!enabled||!level||audio.state!=='running')return;
+      const source=audio.createBufferSource(),gain=audio.createGain(),pan=audio.createStereoPanner();
+      source.buffer=buffer;gain.gain.value=gainValue;pan.pan.value=panValue;
+      source.connect(gain).connect(pan).connect(effects);
+      source.onended=()=>{source.disconnect();gain.disconnect();pan.disconnect();};
+      source.start();
+    }catch(error){
+      cueBuffers.delete(key);
+      console.warn('Sound effect unavailable',file.href,error);
+    }
+  }
+  const glassCue=new URL('./assets/island/glass-breaking.wav',import.meta.url);
+  function glassImpact([x,y,z],camera){
+    const dx=x-camera.position.x,dy=y-camera.position.y,dz=z-camera.position.z,distance=Math.hypot(dx,dy,dz);
+    if(distance>22)return;
+    const right=camera.matrixWorld.elements;
+    const pan=Math.max(-1,Math.min(1,(dx*right[0]+dy*right[1]+dz*right[2])/Math.max(distance,.1)));
+    return playCue(glassCue,.65/(1+(distance/3)**2),pan);
+  }
   function footstep([x,y,z],wood,load,camera){
     if(!enabled||!level||audio.state!=='running')return;
     const dx=x-camera.position.x,dy=y-camera.position.y,dz=z-camera.position.z;
@@ -1208,7 +1242,7 @@ export function raceAudio(T){
     source.onended=()=>{for(const node of [source,band,gain,pan])node.disconnect();};
     source.start(t,Math.random()*Math.max(0,noise.duration-duration),duration);
   }
-  const mixer={get enabled(){return enabled;},get audible(){return enabled&&level>0;},
+  const mixer={get choraleOutput(){return enabled&&level&&audio.state==='running'?effects:null;},get enabled(){return enabled;},get audible(){return enabled&&level>0;},
     timing(){return {state:audio?.state??'inactive',audible:mixer.audible,
       baseMs:Number.isFinite(audio?.baseLatency)?audio.baseLatency*1000:undefined,
       outputMs:Number.isFinite(audio?.outputLatency)?audio.outputLatency*1000:undefined};},
@@ -1219,7 +1253,7 @@ export function raceAudio(T){
       if(audio&&audio.state!=='closed')void audio.close().catch(()=>{});
     }};
   let outputFailed=false;
-  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,prepareHobieSplash,footstep};
+  const effectsMethods={update,water,signal,finishGun,thunder,wildlife,imagingHit,motorSound,droneSound,submarineSound,hoistWater,structureImpact,floodSound,whaleSong,waterSlap,prepareHobieSplash,footstep,glassImpact,playCue};
   for(const [name,mix] of Object.entries(effectsMethods)){
     mixer[name]=(...args)=>{
       if(outputFailed)return;

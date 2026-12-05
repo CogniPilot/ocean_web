@@ -99,12 +99,12 @@ self.onmessage=async({data:{site,speed,bearing}})=>{
     if(!['satil','yatush'].includes(site)||!Number.isFinite(speed)||speed<0||speed>3.5||
       !Number.isFinite(bearing)||bearing<0||bearing>=360)throw Error('Invalid current settings');
     cached??=await resources(site);
-    job?.phase('Load mesh and responses');
+    job?.phase('Load mesh and responses', 'input');
     const {kernel,east,north,mesh}=cached;
     const {V,curl}=kernel.evaluate(east,north,speed,bearing,mesh.cells);
-    job?.phase('Velocity and vorticity');
+    job?.phase('Velocity and vorticity', 'waves');
     const traces=speed?traceField(cached,V):new ArrayBuffer(0);
-    job?.phase('Trace streamlines');
+    job?.phase('Trace streamlines', 'waves');
     report('Updating the 3D view',98);
     self.postMessage({V,curl,traces},[V.buffer,curl.buffer,traces]);
   }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}

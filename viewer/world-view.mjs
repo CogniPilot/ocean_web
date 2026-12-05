@@ -47,7 +47,8 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const powered=Boolean(capabilities?.engine),hasCabin=Boolean(capabilities?.sternLift),wake=capabilities?.wake;
  const workerUrl=new URL('./'+(options.raceCourse?'race-':'')+mode+'/ocean-world-worker.mjs',import.meta.url);
  workerUrl.search=new URL(import.meta.url).search;
- const worker=createProfiledWorker(workerUrl,'World '+mode);
+ const worldName=mode==='habitat'?'Ocean habitat':mode==='world'?'Ocean world':vehicle?.label??mode;
+ const worker=createProfiledWorker(workerUrl,worldName,worldName);
  let id=0,error,time=0;
  const pending=new Map();
  const state=new Map();

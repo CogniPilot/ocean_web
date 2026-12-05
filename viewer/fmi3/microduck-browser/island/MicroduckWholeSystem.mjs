@@ -22,6 +22,6 @@ export default async function create({locateFile,wasmBinary,wasmModule}={}){
       new Uint8Array(e.memory.buffer,e.buffer(),text.length).set(text);
       return e.create_instance(e.buffer());
     }};
-  for(const name of ["current_instance","select_instance","release_instance","create_instance","initialize","set_real","set_reals","read_real","read_integer","advance","buffer","reference_buffer","read_batch","set_boolean","read_boolean","free_current_instance"])api['_'+name]=e[name];
+  for(const name of ["current_instance","select_instance","release_instance","create_instance","initialize","set_real","set_reals","read_real","read_integer","advance","buffer","reference_buffer","read_batch","set_boolean","set_booleans","read_boolean","free_current_instance"])api['_'+name]=e[name];
   return api;
 }

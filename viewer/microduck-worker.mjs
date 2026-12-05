@@ -1,26 +1,46 @@
 import {beginWorkerJob} from './worker-profile.mjs';
 import {microduckDt,microduckWalkingBatch,openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
-import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped} from './microduck-ground.mjs';
+import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
 
-let session,obstacles,rollers=false,positionServo=false,terrain,contactPose;
+let session,obstacles,rollers=false,positionServo=false,terrain,contactPose,equipment;
 
-function terrainFor({layout,roof,site,top,obstacles},frame){
+function terrainFor({layout,roof,site,top,obstacles,shelfSamples},frame){
+  if(shelfSamples)globalThis.harborBed.shelf.samples=shelfSamples;
   const walk=boardwalkSurfaceFromLayout(layout,roof),start=frame.rig.slice(0,2);
-  const ground=(x,y)=>globalThis.harborBed.surfaceHeight(x,y);
-  const surface=(x,y,z)=>microduckSurface(walk,ground,site,start,top,x,y,z);
-  const nearby=islandObstacleInput(obstacles,{x:site.x-start[0],y:site.y-start[1],z:top});
-  return {surface,nearby,top};
+  const ground=(x,y,slope)=>globalThis.harborBed.surfaceHeight(x,y,slope);
+  let transport;
+  const surface=(x,y,z,slope)=>{
+    const sample=microduckSurface(walk,ground,site,start,top,x,y,z,slope);
+    const deck=taxiDeckHeight(transport?.deck,sample.x,sample.y);
+    if(transport?.support!==undefined){slope?.fill(0);return {...sample,height:transport.support,worldHeight:top+transport.support};}
+    if(deck!==undefined&&deck>sample.worldHeight&&top+z>=deck-.08){slope?.set(transport.deck.slice(4,6));return {...sample,height:deck-top,worldHeight:deck};}
+    return sample;
+  };
+  const origin={x:site.x-start[0],y:site.y-start[1],z:top};
+  const nearby=islandObstacleInput(obstacles,origin);
+  return {surface,nearby,get top(){return top;},place(next){
+    if(!next)return;
+    const [x,y,z]=next.base;
+    origin.x=x;origin.y=y;origin.z=z;
+    site.x=start[0]+x;site.y=start[1]+y;top=z;transport=next;
+  }};
 }
 
-function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe}){
-  const pads=new Float64Array((probes.length+(wheelProbe?.length??0))/3);
-  for(let j=0;j<probes.length;j+=3)pads[j/3]=surface(probes[j],probes[j+1],probes[j+2]).height;
-  if(wheelProbe)for(let j=0;j<wheelProbe.length;j+=3)
-    pads[(probes.length+j)/3]=surface(wheelProbe[j],wheelProbe[j+1],wheelProbe[j+2]).height;
+function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsules,equipment){
+  const padCount=probes.length/3,wheelCount=wheelProbe?.length/3||0;
+  const pads=new Float64Array(padCount+3*wheelCount);
+  for(let j=0;j<probes.length;j+=3)pads[j/3]=surface(probes[j],probes[j+1],probes[j+2]).height-(equipment?.groundHeight??0);
+  for(let i=0;i<wheelCount;i++){
+    const slopeOffset=padCount+wheelCount+2*i,slope=pads.subarray(slopeOffset,slopeOffset+2);
+    const x=wheelProbe[3*i],y=wheelProbe[3*i+1],z=wheelProbe[3*i+2];
+    const {height}=surface(x,y,z,slope);
+    const intercept=height-slope[0]*x-slope[1]*y;
+    pads[padCount+i]=equipment?equipment.localPlane(intercept,slope):intercept;
+  }
   const {x,y}=surface(rig[0],rig[1],rig[2]);
-  return {pads,nearby:nearby({x,y,z:top+rig[2]+.05})};
+  return {pads,nearby:nearby({x,y,z:top+rig[2]+.05},modelCapsules)};
 }
 
 function publish(frame){
@@ -36,14 +56,22 @@ async function handle(data){
   const nextRollers=data.rollers??rollers,nextServo=data.positionServo??positionServo;
   const switchPlant=nextRollers!==rollers||nextServo!==positionServo;
   try{
+    if(data.tof){session?.setTof(data.tof);return;}
     if(!session||switchPlant){
       const next=await openMicroduck(true,nextRollers,nextServo);
+      let registration;
+      try{
+        const nextFrame=next.frame();
+        registration=contactPose&&terrain?microduckEquipmentFrame(contactPose,nextFrame,terrain.surface(...contactPose.rig.subarray(0,3)).height):undefined;
+        if(obstacles)next.setObstacles(registration?registration.obstacles(obstacles):obstacles);
+      }catch(error){next.close();throw error;}
       session?.close();
+      equipment=registration;
       session=next;
       rollers=nextRollers;positionServo=nextServo;
-      if(obstacles)session.setObstacles(obstacles);
     }
     if(data.twist){
+      terrain?.place(data.transport);
       const steps=data.steps??1;
       if(!Number.isSafeInteger(steps)||steps<1||steps>microduckWalkingBatch||steps>1&&!terrain)throw Error('Invalid MicroDuck batch length');
       if(data.continueAt!==undefined&&(!terrain||!(Math.abs(contactPose.time-data.continueAt)<=1e-9)||!canContinueWalk(contactPose))){
@@ -53,12 +81,14 @@ async function handle(data){
       for(let i=0;i<steps;i++){
         const job=beginWorkerJob(data.motion??'walk',microduckDt*1000);
         try{
-          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose):null;
+          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose,data.modelCapsules,equipment):null;
           const nearby=inputs?.nearby??data.obstacles;
-          if(nearby){obstacles=nearby;session.setObstacles(obstacles);}
-          job?.phase('Terrain and obstacle inputs');
-          const frame=await session.advance(data.twist,inputs?.pads??data.heights,data.motion,job);
-          job?.phase('Pose readback');
+          if(nearby){obstacles=nearby;session.setObstacles(equipment?equipment.obstacles(obstacles):obstacles);}
+          job?.phase('Terrain and obstacle inputs', 'input');
+          const pads=inputs?.pads??data.heights;
+          const frame=await session.advance(data.twist,pads,data.motion,job);
+          equipment?.place(frame);
+          job?.phase('Pose readback', 'io');
           const more=i+1<steps&&canContinueWalk(frame);
           frame.serviceMs=performance.now()-start;frame.motion=data.motion;
           frame.batchMore=more;frame.batchIndex=i;
@@ -67,8 +97,9 @@ async function handle(data){
         }finally{job?.finish();}
       }
     }else{
-      if(data.obstacles){obstacles=data.obstacles;session.setObstacles(obstacles);}
-      const frame=data.reset?session.reset():session.frame();
+      if(data.obstacles){obstacles=data.obstacles;session.setObstacles(equipment?equipment.obstacles(obstacles):obstacles);}
+      const frame=session.frame();
+      equipment?.place(frame);
       if(data.terrain)terrain=terrainFor(data.terrain,frame);
       publish(frame);
     }

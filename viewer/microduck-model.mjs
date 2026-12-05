@@ -9,6 +9,14 @@ const vector=(element,attribute,fallback)=>{
   return raw===null?fallback:raw.trim().split(/\s+/).map(Number);
 };
 let resources;
+let groundHullAsset;
+function loadGroundHulls(){
+  groundHullAsset??=fetch(new URL('./assets/microduck-collision/hulls.json',import.meta.url)).then(async response=>{
+    if(!response.ok)throw Error('Could not load MicroDuck ground collision geometry');
+    return (await response.json()).shapes.filter(shape=>(shape.contype&1)!==0);
+  }).catch(error=>{groundHullAsset=undefined;throw error;});
+  return groundHullAsset;
+}
 async function loadResources(){
   const [gltf,response]=await Promise.all([new GLTFLoader().loadAsync(new URL('microduck.glb',assets).href),
     fetch(new URL('robot.xml',assets))]);
@@ -77,15 +85,70 @@ export async function loadMicroduckModel(T){
     reference.parent.add(jawPivot);
     for(const mesh of jawMeshes){mesh.position.sub(jawPivot.position);jawPivot.add(mesh);}
   }
+  const singingJoints=['neck','neck_pitch','yaw_roll_motion','jaw_soft'].map(name=>names.indexOf(name));
+  const headAxis=new T.Vector3(),headRotation=new T.Quaternion();
+  function setSingingHead(values,angles){
+    // The solver exports independent world-frame body poses. Rotate each
+    // joint and its descendants about the MJCF hinge in the measured pose.
+    for(const index of singingJoints)setMicroduckPose(bodies[index],matrix,values,index);
+    for(const [i,index] of singingJoints.entries()){
+      const pivot=bodies[index];
+      headAxis.set(0,0,1).applyQuaternion(pivot.quaternion);
+      headRotation.setFromAxisAngle(headAxis,angles[i]);
+      for(let j=i;j<singingJoints.length;j++){
+        const child=bodies[singingJoints[j]];
+        if(j!==i)child.position.sub(pivot.position).applyQuaternion(headRotation).add(pivot.position);
+        child.quaternion.premultiply(headRotation);
+      }
+    }
+  }
+  const tofSite=xml.querySelector('site[name="tof"]'),tofMount=new T.Object3D();
+  const [w,x,y,z]=vector(tofSite,'quat',[1,0,0,0]);
+  tofMount.position.fromArray(vector(tofSite,'pos',[0,0,0]));
+  tofMount.quaternion.set(x,y,z,w).normalize();
+  bodies[names.indexOf(tofSite.closest('body').getAttribute('name'))].add(tofMount);
   let skates;
-  return {group,pose(values,x=0,y=0,z=0){
+  let wires,preparingWires;
+  function drawGroundHulls(painter){
+    if(!wires){
+      preparingWires??=loadGroundHulls().then(shapes=>{
+        wires=shapes.map(({body,site,vertices,faces})=>{
+          const part=bodies[names.indexOf(body)];
+          const sitePose=new T.Matrix4();
+          if(site){
+            const anchor=xml.querySelector('body[name="'+body+'"] > site[name="'+site+'"]');
+            const [w,x,y,z]=vector(anchor,'quat',[1,0,0,0]);
+            sitePose.makeRotationFromQuaternion(new T.Quaternion(x,y,z,w).normalize());
+            sitePose.setPosition(...vector(anchor,'pos',[0,0,0]));
+          }
+          // Draw the hull's creases. Diagonals on a flat contact face carry no
+          // shape information and used to obscure the ankle and head outlines.
+          const hull=new T.BufferGeometry();
+          hull.setAttribute('position',new T.Float32BufferAttribute(vertices.flat(),3));
+          hull.setIndex(faces.flat());
+          const edges=new T.EdgesGeometry(hull,8);
+          edges.applyMatrix4(sitePose);
+          const lines=edges.getAttribute('position').array;
+          edges.dispose();
+          hull.dispose();
+          return {part,lines};
+        });
+      }).catch(error=>console.warn('MicroDuck ground collision overlay:',error));
+      return;
+    }
+    for(const {part,lines} of wires){
+      part.updateWorldMatrix(true,false);
+      painter.lines(part,lines,'#69e2bb');
+    }
+  }
+  return {group,tofMount,setSingingHead,drawGroundHulls,pose(values,x=0,y=0,z=0){
     bodies.forEach((body,i)=>setMicroduckPose(body,matrix,values,i,x,y,z));
     if(jawPivot&&jawSign===undefined){
       const worldAxis=jawAxis.clone().applyQuaternion(jawPivot.parent.quaternion);
       jawSign=worldAxis.y<0?-1:1;
     }
   },setMouth(open){if(jawPivot)jawPivot.quaternion.setFromAxisAngle(jawAxis,.32*(jawSign??1)*open);},
-  async prepareRollers(signal){skates??=await attachSkates(T,group,[bodies[5],bodies[14]],signal);},
-  rollerPose(values){skates?.pose(values);},
+  async prepareRollers(signal){skates??=await attachSkates(T,[bodies[5],bodies[14]],signal);},
+  rollerPose(values,revealScene){skates?.pose(values,revealScene);},
   dispose(){materials.forEach(material=>material.dispose());fallback.dispose();skates?.dispose();}};
 }

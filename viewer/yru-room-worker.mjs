@@ -15,7 +15,7 @@ function step(){
     do{
       model.set('prior',field);model.advance(dt);model.get('field',field);time+=dt;
     }while(performance.now()-start<35);
-    job?.phase('Room flow solver');
+    job?.phase('Room flow solver', 'solve');
     if(!field.every(Number.isFinite))throw Error('Unstable room field');
     const snapshot=Float32Array.from(field);self.postMessage({field:snapshot,time},[snapshot.buffer]);
     timer=setTimeout(step,5);

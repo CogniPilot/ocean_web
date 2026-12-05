@@ -10,6 +10,10 @@ Spectral synthesis reference: Jerry Tessendorf, Simulating Ocean Water.
 https://people.computing.clemson.edu/~jtessen/reports/papers_files/simdoc.pdf
 
 Three.js r160, including the browser GLTFLoader, MIT. See viewer/vendor/THREE-LICENSE.
+three-mesh-bvh, copyright (c) 2018 Garrett Johnson, MIT, supplies the triangle
+ray intersection code used by the head rangefinder. The browser distribution
+retains the license at viewer/vendor/MESH-BVH-LICENSE.
+https://github.com/gkjohnson/three-mesh-bvh
 Trystero core, Nostr and WebTorrent signaling, and the bundled noble-secp256k1 are MIT.
 See viewer/licenses/Trystero.txt and viewer/licenses/Noble-secp256k1.txt.
 
@@ -24,6 +28,21 @@ retains the notices from the earlier full-web compiler distribution.
 FMI interface headers, Modelica Association Project FMI, BSD-2-Clause. See viewer/licenses/FMI.txt.
 Emscripten runtime components are documented in viewer/licenses/Emscripten.txt, viewer/licenses/musl.txt
 and viewer/licenses/LLVM.txt.
+Pollen Robotics' MicroDuck robotd chorale, beacon protocol, sounds synthesizer,
+and original scores Duck Strut and Wistful, Apache-2.0. Ocean Web adapted
+the state machine to a browser clock and compiled it and the live synthesizer
+to WebAssembly from revision 600d1236da80cde78352cdf07cb6efb3da3f2020.
+The model's Resources/chorale directory includes SOURCE.md, LICENSE,
+DEPENDENCY-LICENSES.txt.gz, RUST-COPYRIGHT.html.gz, and reference recordings.
+https://github.com/pollen-robotics/microduck/tree/600d1236da80cde78352cdf07cb6efb3da3f2020
+
+MicroduckPerception adapts the ambient sound sentry in Pollen Robotics'
+Apache-2.0 pet-detect/src/worker.rs and follows the tofd head-sensor frame
+format at the same revision. MicroduckSingalong uses the major/minor key
+profiles of Carol L. Krumhansl and Edward J. Kessler (1982).
+https://github.com/pollen-robotics/microduck/blob/600d1236da80cde78352cdf07cb6efb3da3f2020/pet-detect/src/worker.rs
+https://doi.org/10.1037/0033-295X.89.4.334
+
 microduck_web, Apache-2.0, supplies the browser FMI session modules and the
 CRT styling adapted from site/pollen/scene.css.
 The Pages release ships its license in each installed vehicle runtime.
@@ -166,3 +185,15 @@ A square seamless tileable grayscale coverage mask for dissipating ocean whiteca
 
 Breaking crest generation prompt
 Create a square grayscale coverage texture for the fresh breaking lip of an offshore whitecap in a sailing simulator. Based on the shape of a wind-driven ocean spilling breaker seen at sea: a long irregular crest runs left to right in a shallow curving arc, with a dense rolling white edge, a few higher frothy tufts and feathered ends. View directly overhead in orthographic projection, flatten the real photographed shape into a grayscale opacity mask over pure black. Make ONE horizontal band centered vertically, about one fifth the image height. Carry its irregular centerline across both left and right edges so it tiles horizontally. Water on either side pure black. Rich natural scale variation along the crest, connected bright core with some thin gaps, lumpy asymmetrical edge with fine spindrift locally. This is a coverage mask for surface foam, flat unlit, black to white. No fish scales, cell outlines, horizon, visible blue water, drawn lines or text.
+
+The orange model materialization effect is inspired by Pollen Robotics’ MicroDuck simulator.
+https://huggingface.co/spaces/pollen-robotics/microduck-simulator/blob/main/app/src/game/fx/fx-wireframe.js
+
+Island boardwalk glass sound
+viewer/assets/island/glass-breaking.wav is Glass Break by Till Behrend, submitted by TinyWorlds.
+Source: https://opengameart.org/content/glass-break
+License: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+
+Model spawn and MicroDuck skate equipment recordings
+* Model spawns play *Magic Smite* by spookymodem, encoded as MP3. [Recording](https://opengameart.org/content/magic-smite) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+* Equipping and removing the MicroDuck skates plays *Rise03* and *Downer01* respectively, by WobbleBoxx Workshop. Both recordings were encoded as MP3. [Level Up, Power Up, Coin Get sound pack](https://opengameart.org/content/level-up-power-up-coin-get-13-sounds) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)

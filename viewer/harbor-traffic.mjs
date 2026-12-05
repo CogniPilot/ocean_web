@@ -1,3 +1,4 @@
+import {addSpawnedModel} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 import {diverWreckStart} from './harbor-sites.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
@@ -7,6 +8,7 @@ import {diverObstacles} from './diver-contact.mjs';
 import {diverContactRig} from './scuba-diver.mjs';
 import {whaleCameraGuard} from './whale-camera.mjs';
 import {mantaVisual,swimmerObservation,wildlifeObservations,wildlifeActorId} from './manta.mjs';
+import {vehicleCatalog} from './vehicle-catalog.mjs';
 import {divePacket,gullIndex,individualSwimmer,sharkForebodyOffset,writeAnimalContacts} from './npc-room.mjs';
 import {whaleEffects} from './whale-effects.mjs';
 import {emitReentrySpray,surfaceSpray,waterStreaks} from './water-spray.mjs';
@@ -226,9 +228,10 @@ export async function marineAnimal(T,name,length,caustics,tideUniform){
 
 export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tideUniform,gullEnvironment,signal,otherActors,sampleBed,fishWaterLimits,sampleActorCurrents,sampleMappedCurrent,diagnostics){
   let perceived=[],lastPerception=-Infinity,diverPhysics;
-  const room=fleet.npc,feeding=feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurface,signal,()=>perceived,fishWaterLimits,sampleMappedCurrent);
+  const room=fleet.npc,feeding=feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurface,signal,()=>perceived,fishWaterLimits,sampleMappedCurrent,fleet.fleetNumber);
   const visuals=new Map(),started=new Set();
-  let worker,pending,session,lastTime,lastEnvironment,acc=0,gullDebt=0;
+  const workers=new Map();
+  let pending,session,lastTime,lastEnvironment,acc=0,gullDebt=0;
   let current,lastPacket,arrival=0,interval=100;
   let localActor,localVessel,breakwater,loadingBreakwater,breakwaterState,mouthOverride;
   const breakwaterRig=new Float64Array(203);
@@ -241,7 +244,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
         breakwater=visual;
         visual.group.name='Breakwater';
         visual.group.visible=Boolean(breakwaterState?.[0]);
-        scene.add(visual.group);
+        addSpawnedModel(scene,visual.group);
       }).catch(error=>console.warn('Great white encounter model unavailable',error));
     }
     if(!breakwater)return;
@@ -277,7 +280,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
         entry.visual=visual;
         if(whale)entry.effects=whaleEffects(T,scene,sampleSurface,playSound);
         visual.group.visible=false;
-        scene.add(visual.group);
+        addSpawnedModel(scene,visual.group);
       }).catch(console.error);
     }
   }
@@ -327,31 +330,43 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
     };
   }
   function stopWorker(){
-    worker?.terminate();
-    worker=undefined;pending=undefined;started.clear();
+    for(const worker of workers.values())worker.terminate();
+    workers.clear();pending=undefined;started.clear();
   }
-  function takeControl(){
-    const owned=createProfiledWorker(new URL('./harbor-worker.mjs',import.meta.url),"Wildlife");
-    const sourceSession=room.session;
-    worker=owned;
-    function failed(message){
-      if(worker!==owned)return;
-      stopWorker();console.error('Harbor simulation:',message);
-    }
-    owned.onerror=event=>failed(event.message);
-    owned.onmessage=({data})=>{
-      if(worker!==owned||room.session!==sourceSession||!room.host||!room.animals.size||!pending)return;
+  function actorName(id){
+    const ids=id==='harbor'?['whale','shark'].filter(key=>room.animals.has(key)):[id];
+    return ids.map(key=>{
+      const a=room.animals.get(key);
+      return vehicleCatalog[a.kind].label+' #'+fleet.fleetNumber(key)+' · '+(a.seat&&!a.auto?'Manual':'Autonomous patrol');
+    }).join(' / ')||'HarborTraffic';
+  }
+  function actorWorker(id){
+    const name=actorName(id);
+    let worker=workers.get(id);
+    if(worker){worker.setProfileName(name);return worker;}
+    worker=createProfiledWorker(new URL('./harbor-worker.mjs',import.meta.url),'Harbor model',name);
+    workers.set(id,worker);
+    const failed=message=>{
+      if(workers.get(id)!==worker)return;
+      stopWorker();console.error(name,message);
+    };
+    worker.onerror=event=>failed(event.message);
+    worker.onmessage=({data})=>{
+      if(workers.get(id)!==worker||!room.host||session!==room.session||!pending?.waiting.has(id))return;
       if(data.error){failed(data.error);return;}
-      const {steps,swimmers,sentAt}=pending;
-      pending=undefined;
+      pending.waiting.delete(id);
+      pending.frames.push(...data.frames);
       if(data.profile&&diagnostics?.active()){
         const endMs=performance.now(),{started,ended}=data.profile;
-        diagnostics.record({type:'wildlife-batch',endMs,wildlifeWorkerMs:ended-started,wallMs:endMs-sentAt,
-          requestMs:Math.max(0,started-performance.timeOrigin-sentAt),
-          replyMs:Math.max(0,performance.timeOrigin+endMs-ended),simulatedMs:steps*10,models:data.frames.length});
+        diagnostics.record({type:'wildlife-batch',endMs,wildlifeWorkerMs:ended-started,wallMs:endMs-pending.sentAt,
+          requestMs:Math.max(0,started-performance.timeOrigin-pending.sentAt),
+          replyMs:Math.max(0,performance.timeOrigin+endMs-ended),simulatedMs:pending.steps*10,models:1});
       }
+      if(pending.waiting.size)return;
+      const {frames,steps,swimmers}=pending;
+      pending=undefined;
       let base;
-      for(const {id,frame,attempt,loads} of data.frames){
+      for(const {id,frame,attempt,loads} of frames){
         if(loads)for(const [animalId,values] of loads)room.publishLoads(animalId,values);
         const member=room.animals.get(id);
         if(individualSwimmer(member?.kind)){if(member===swimmers.get(id))member.frame=frame;continue;}
@@ -375,6 +390,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
         room.publish(base);
       }
     };
+    return worker;
   }
   (signal??window).addEventListener(signal?'abort':'pagehide',stopWorker,{once:true});
 
@@ -413,7 +429,7 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
     const elapsed=Math.min(.35,Math.max(0,time-(lastTime??time)));
     lastTime=time;
     const needsWorker=room.host&&room.animals.size>0;
-    if(!needsWorker&&worker)stopWorker();
+    if(!needsWorker&&workers.size)stopWorker();
     if(!room.host||!room.hasWildlife){acc=0;gullDebt=0;return;}
 
     const {wind,level,flow}=lastEnvironment;
@@ -437,9 +453,8 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
       room.publish();
       return;
     }
-    if(!worker)takeControl();
     const observed=perceived;
-    const mainHarbor=[...room.animals.values()].some(a=>!individualSwimmer(a.kind));
+    const mainHarbor=room.animals.has('whale')||room.animals.has('shark');
     const inputs={sharkDirect:0,...pilotInputs(room.animals.get('whale'),frame),...pilotInputs(room.animals.get('shark'),frame),
       observerIds:[wildlifeActorId('whale'),wildlifeActorId('shark')],
       ...wildlifeObservations(observed,new Set(),frame?.slice(9,12),false,frame?.slice(17,20))};
@@ -588,11 +603,12 @@ export function harborTraffic(T,scene,fleet,sampleSurface,playSound,caustics,tid
       if(requested.length)actor.inspect=requested.map(id=>[id,room.animals.get(id).kind]);
     }
     started.clear();for(const actor of actors)started.add(actor.id);
-    pending={steps,swimmers:new Map(actors.filter(a=>individualSwimmer(a.kind)).map(a=>[a.id,room.animals.get(a.id)]))};
+    for(const [id,worker] of workers)if(!started.has(id)){worker.terminate();workers.delete(id);}
+    pending={steps,waiting:new Set(started),frames:[],swimmers:new Map(actors.filter(a=>individualSwimmer(a.kind)).map(a=>[a.id,room.animals.get(a.id)]))};
     const profile=Boolean(diagnostics?.active());
     if(profile)pending.sentAt=performance.now();
-    worker.postMessage({actors,steps,profile,environment:{currentVelocity:flow,wind,waterLevel:level,
-      npcTraffic:contacts(),npcArticulation:animalJoints}});
+    const environment={currentVelocity:flow,wind,waterLevel:level,npcTraffic:contacts(),npcArticulation:animalJoints};
+    for(const actor of actors)actorWorker(actor.id).postMessage({actors:[actor],steps,profile,environment});
   }
   function update(time,now,wind,level,local,flow,localHull){
     localVessel=local;

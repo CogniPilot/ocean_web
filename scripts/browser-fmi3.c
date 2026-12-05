@@ -36,6 +36,12 @@ int set_boolean(unsigned vr, int value) {
     const fmi3Boolean boolean = value != 0;
     return fmi3SetBoolean(instance, &vr, 1, &boolean, 1);
 }
+int set_booleans(unsigned vr, unsigned n) {
+    if (!n || n > sizeof(values)/sizeof(*values)) return fmi3Error;
+    fmi3Boolean booleans[n];
+    for (unsigned i=0;i<n;i++) booleans[i] = values[i] != 0;
+    return fmi3SetBoolean(instance, &vr, 1, booleans, n);
+}
 int read_boolean(unsigned vr) {
     fmi3Boolean boolean;
     const int status = fmi3GetBoolean(instance, &vr, 1, &boolean, 1);

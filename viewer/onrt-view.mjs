@@ -1,3 +1,4 @@
+import {addSpawnedModel,modelSpawnEffects} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 import {createMusicRadio} from './music-radio.mjs';
@@ -16,7 +17,8 @@ import {createWakePlayback} from './onrt-playback.mjs';
 
 const $=id=>document.getElementById(id);
 const canvas=$('view');
-createMusicRadio($('theme')).mount();
+const radio=createMusicRadio($('theme'));
+radio.mount();
 async function start() {
   const filter=$('crtFilter');
   try{filter.checked=localStorage.getItem('ocean-crt-filter')!=='off';}catch{filter.checked=true;}
@@ -27,6 +29,23 @@ async function start() {
   const renderer=new T.WebGLRenderer({canvas,antialias:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(44,1,.025,220);
+  const lifetime=new AbortController();
+  window.addEventListener('pagehide',event=>{if(!event.persisted)lifetime.abort();},{signal:lifetime.signal});
+  const spawnAudio=new Audio();
+  spawnAudio.preload='none';
+  radio.connectEffects(muted=>{spawnAudio.muted=muted;},lifetime.signal);
+  lifetime.signal.addEventListener('abort',()=>spawnAudio.pause(),{once:true});
+  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,lifetime.signal,'y',cue=>{
+    if(radio.muted||document.hidden)return;
+    let volume=100;
+    try{volume=Number(localStorage.getItem('ocean_web.effectsVolume')??100);}catch{}
+    spawnAudio.volume=.34*Math.min(1,Math.max(0,Number.isFinite(volume)?volume/100:1));
+    if(!spawnAudio.volume)return;
+    spawnAudio.src=cue.href;
+    void spawnAudio.play().catch(error=>{
+      if(error.name!=='NotAllowedError'&&error.name!=='AbortError')console.warn('Spawn sound unavailable',error);
+    });
+  });
   scene.background=new T.Color(0xb8d4dd);
   scene.fog=new T.FogExp2(0xc5cecd,.009);
 
@@ -61,7 +80,7 @@ async function start() {
   const pmrem=new T.PMREMGenerator(renderer);
   scene.environment=pmrem.fromCubemap(capture.texture).texture;
   capture.dispose();pmrem.dispose();
-  const {ship,meshes,rudders,props}=await loadBasinShip(T,finishes.material);scene.add(ship);
+  const {ship,meshes,rudders,props}=await loadBasinShip(T,finishes.material);addSpawnedModel(scene,ship);
   const propellerMidpoint=props[0].parent.position.clone().lerp(props[1].parent.position,.5);
   const ghost=new T.Group();
   // A depth prepass keeps the technical overlay at one opacity through overlapping
@@ -482,6 +501,7 @@ async function start() {
       const showGhost=ghost.visible,showGuide=turnGuide.visible;ghost.visible=false;turnGuide.visible=false;water.visible=false;renderer.clippingPlanes=clipWater;renderer.setRenderTarget(reflection);
       renderer.render(scene,mirror);renderer.setRenderTarget(null);renderer.clippingPlanes=[];water.visible=true;ghost.visible=showGhost;turnGuide.visible=showGuide;
     }
+    drawSpawnEffects(now);
     renderer.render(scene,camera);requestAnimationFrame(frame);
   }
   reset();requestAnimationFrame(frame);

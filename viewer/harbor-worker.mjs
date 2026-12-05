@@ -89,7 +89,7 @@ async function advance({actors,environment,steps},job){
       checkpoint=model.swimCheckpoint;
       model.bestSwimPolicy??=createPlayablePolicy(swimTask);
     }
-    job?.phase('Load models and set inputs');
+    job?.phase('Load models and set inputs', 'input');
     for(let step=0;step<steps;step++){
       if(swimTask&&model.bestSwimPolicy){
         const applied=model.bestSwimPolicy(model,target,checkpoint);
@@ -104,16 +104,16 @@ async function advance({actors,environment,steps},job){
         }
         model.swimController.stroke(model,state);
       }
-      job?.phase('Control and policy');
+      job?.phase('Control and policy', 'control');
       model.advance(.01);
-      job?.phase('FMI solve');
+      job?.phase('FMI solve', 'solve');
       if(model.logSample && model.time+1e-7>=model.nextLogTime){
         model.logSample=model.get('diveLog');
         model.set('priorLog',model.logSample);
         model.nextLogTime+=1;
       }
     }
-    job?.phase('Update model outputs');
+    job?.phase('Update model outputs', 'io');
     if(individualModels[actor.kind]){
       // A single FMI observation settles algebraic outputs once and gives all
       // channels the same observation instant. Cache the schema per live FMU.
@@ -124,7 +124,7 @@ async function advance({actors,environment,steps},job){
       const frame=[state[14],...state,...activity];
       if(actor.kind==='diver')appendDiverRig(frame,model);
       frames.push({id:actor.id,frame,loads:actor.inspect?.map(([id,kind])=>[id,sampleLoads(model,kind)])});
-      job?.phase('Pose and loads');
+      job?.phase('Pose and loads', 'io');
       continue;
     }
     const hasForebody=model.has('sharkForebody');
@@ -133,7 +133,7 @@ async function advance({actors,environment,steps},job){
     const finAngles=actor.inputs.sharkDirect===2?model.getMany(['whiteShark.portAngle','whiteShark.starboardAngle']):[rest[7],rest[7]];
     // The host samples the live sea at the resulting whale position.
     frames.push({id:actor.id,loads:actor.inspect?.map(([id,kind])=>[id,sampleLoads(model,kind)]),attempt:model.get('feedingAttempt'),frame:[...state,...animal,age,0,...rest.flat(),...finAngles,...forebody]});
-    job?.phase('Pose and loads');
+    job?.phase('Pose and loads', 'io');
   }
   return frames;
 }

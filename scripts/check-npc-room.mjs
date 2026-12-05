@@ -65,6 +65,22 @@ assert(Number.isFinite(host.peerPingMs('b')));
 assert.equal(host.peerPingMs('a'),undefined);
 assert.equal(host.peerPingMs('b',performance.now()+10000),undefined);
 
+const guestDuck={slot:0,beak:[36,36.9,3.3],beakHeight:.22,grab:true};
+guest.reportDucks([guestDuck]);flush();
+assert.deepEqual(host.peerDucks.get('b').rows,[guestDuck]);
+assert.equal(host.spawn('drone',1),'npc-1');flush();
+const taxi=host.habitat.vessels[0];
+const flight={east:36,north:36.9,height:4.85,heading:0,ve:0,vn:0,vu:0,speed:0,rope:1.55,orbit:4,entered:8,launched:1,phase:4,roll:0,pitch:0,yawRate:0,passenger:'b/0'};
+host.publishFlight(taxi.raceId,flight);flush();
+assert.deepEqual(guest.flights.get(taxi.raceId),flight);
+guest.publishFlight(taxi.raceId,{...flight,phase:8});flush();
+assert.equal(host.flights.get(taxi.raceId).phase,4);
+const note={slot:0,position:[36,37,3],midi:60,level:.4,open:.6};
+guest.singNotes([note]);flush();assert.deepEqual(host.peerNotes.get('b').rows,[note]);
+guest.singNotes([]);flush();assert.equal(host.peerNotes.has('b'),false);
+assert(host.removeVessel(taxi));flush();
+assert(!host.flights.has(taxi.raceId));
+
 assert.deepEqual(host.habitat.vessels,[]);
 assert.equal(guest.spawn('motorboat',1),undefined);
 assert.equal(host.spawn('hobie',2),'npc-1');

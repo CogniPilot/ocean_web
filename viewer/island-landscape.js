@@ -57,7 +57,21 @@ function drawLifeguardStand(T,pad,site,bed){
 }
 
 // Low coastal scrub is clustered behind the open beach.
-function islandScrub(T,land,terrain){
+function islandScrub(T,land,boardwalk){
+  const {center,height:terrain}=land.userData.chartTerrain;
+  let survey;
+  boardwalk.traverse(node=>{if(node.userData.centerline)survey=node.userData;});
+  const points=JSON.parse(survey.centerline);
+  const [west,east,south,north]=survey.helipadSpurBounds;
+  function overlapsDeck(x,y,radius){
+    if(Math.hypot(Math.max(west-x,0,x-east),Math.max(south-y,0,y-north))<=radius)return true;
+    const clearance=survey.halfWidth+radius+.02; // Include the irregular plank ends.
+    return points.some(([ax,ay],i)=>{
+      const [bx,by]=points[(i+1)%points.length],dx=bx-ax,dy=by-ay;
+      const t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy)));
+      return (x-ax-t*dx)**2+(y-ay-t*dy)**2<=clearance**2;
+    });
+  }
   const positions=[],indices=[],colors=[];
   let seed=714;
   const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
@@ -94,6 +108,9 @@ function islandScrub(T,land,terrain){
     const x=-13+26*random(),y=.6+7.6*random()-1.6*(x/13)**2,z=terrain(x,y);
     if(z<1.0)continue;
     const radius=.60+.58*random(),height=.40+.87*random();
+    // Keep whole shrubs outside the walk, including outer branches and leaves.
+    const extent=1.06*radius+.085+.34*(.7+.3*height);
+    const clear=!overlapsDeck(center[0]+x,center[1]+y,extent);
     for(let branch=0;branch<10;branch++){
       const az=branch*2.39996+random(),reach=radius*(.52+.54*random());
       const dx=Math.cos(az)*reach,dy=Math.sin(az)*reach;
@@ -102,7 +119,7 @@ function islandScrub(T,land,terrain){
       let previous=branchPoint(0);
       for(let segment=1;segment<=5;segment++){
         const point=branchPoint(segment/5);
-        stem(previous,point,.017-.0029*(segment-1),.017-.0029*segment,bark);
+        if(clear)stem(previous,point,.017-.0029*(segment-1),.017-.0029*segment,bark);
         previous=point;
       }
       for(let j=0;j<11;j++){
@@ -114,8 +131,11 @@ function islandScrub(T,land,terrain){
         const base=branchPoint(segment/5).map((value,k)=>value+fraction*(branchPoint((segment+1)/5)[k]-value));
         const length=.02+.065*random();
         const attach=[base[0]+length*Math.cos(angle),base[1]+length*Math.sin(angle),base[2]+.024*random()];
-        stem(base,attach,.0037,.0018,olive);
-        leaf(...attach,angle,size,size*(.25+.16*random()),size*(random()-.47),tone);
+        const width=size*(.25+.16*random()),tilt=size*(random()-.47);
+        if(clear){
+          stem(base,attach,.0037,.0018,olive);
+          leaf(...attach,angle,size,width,tilt,tone);
+        }
       }
     }
   }

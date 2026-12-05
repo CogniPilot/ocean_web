@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {copyFile,mkdir,readFile,stat,writeFile} from 'node:fs/promises';
+import {cp,copyFile,mkdir,readFile,stat,writeFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -54,6 +54,7 @@ const files=[
   'policies/velstand.onnx','policies/LICENSE','policies/DOWNLOADS.json',
   ...['ort.js','ort-wasm-simd-threaded.js','ort-wasm-simd-threaded.wasm','LICENSE'].map(name=>'vendor/onnxruntime-1.31.1/'+name)
 ];
+await cp(new URL('../models/Microduck/Resources/',import.meta.url),resolve(output,'Resources'),{recursive:true});
 const copies=files.map(name=>[name,name]);
 copies.push(['pollen/microduck.glb','microduck.glb'],['pollen/MESH-LICENSE.txt','MESH-LICENSE.txt'],
   ['pollen/SOURCE.json','SOURCE.json'],['third_party/microduck_rl/LICENSE-MODELS.md','LICENSE-MODELS.md']);

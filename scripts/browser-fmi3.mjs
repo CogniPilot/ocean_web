@@ -22,7 +22,7 @@ const optimizationFlags = flags[0] === '--microduck-island'
 const symbols = ['current_instance', 'select_instance', 'release_instance',
   'create_instance', 'initialize', 'set_real', 'set_reals', 'read_real', 'read_integer',
   'advance', 'buffer', 'reference_buffer', 'read_batch'];
-if (microduck) symbols.push('set_boolean', 'read_boolean', 'free_current_instance');
+if (microduck) symbols.push('set_boolean', 'set_booleans', 'read_boolean', 'free_current_instance');
 const sources = (await readdir(c)).filter(name => name.endsWith('.c')).sort().map(name => join(c, name));
 const wasm = modelName + '.wasm';
 const compiler = process.env.WASI_CC ?? 'wasm32-unknown-wasi-clang';

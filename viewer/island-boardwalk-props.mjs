@@ -1,3 +1,5 @@
+import {registerModelContacts,visitNearbyModelContacts} from './model-contacts.mjs';
+import {towelOrigin,towelRise,towelWidth,towelLength,towelColumns,towelRows,towelPositions,towelYaw} from './boardwalk-towel.mjs';
 import {mistCloud} from './whale-effects.mjs';
 import {showInLowWaterCapture} from './render-layers.mjs';
 import {loadCocktail} from './microduck-cocktail.mjs';
@@ -53,8 +55,8 @@ function paperCanopy(T,glass,standard){
   return umbrella;
 }
 
-function towel(T,parent,x,y,z){
-  const width=1.38,length=.64;
+function towel(T,parent,origin,z){
+  const {x,y}=origin,width=towelWidth,length=towelLength;
   const cloth=document.createElement('canvas');cloth.width=1024;cloth.height=Math.round(cloth.width*length/width);
   const {width:printWidth,height:printHeight}=cloth;
   const ctx=cloth.getContext('2d'),texture=new T.CanvasTexture(cloth);
@@ -71,56 +73,59 @@ function towel(T,parent,x,y,z){
       ctx.drawImage(logo,0,0,logo.naturalWidth,symbolHeight,
         (printWidth-logoWidth)/2,(printHeight-logoHeight)/2,logoWidth,logoHeight);
     }
-    ctx.strokeStyle='#e4f3eb';ctx.lineWidth=2;ctx.setLineDash([3,4]);ctx.strokeRect(6,6,printWidth-12,printHeight-12);
+    // Printed dyes share the same loop pile. The end bands have a tighter ribbed weave.
+    const pixels=ctx.getImageData(0,0,printWidth,printHeight),rgba=pixels.data;
     let seed=851;
-    const random=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
-    for(let i=0;i<22000;i++){
-      ctx.fillStyle=i%2?'#ffffff1f':'#31505814';
-      ctx.fillRect(printWidth*random(),printHeight*random(),1.2+random()*2,1.2+random());
+    for(let py=0;py<printHeight;py++)for(let px=0;px<printWidth;px++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const edge=Math.min(px,printWidth-1-px);
+      const thread=edge<72?(px%4<2?.025:-.025):(((px+(py>>1))%3)-1)*.013;
+      const shade=1+thread+(seed/4294967296-.5)*.092;
+      const offset=4*(py*printWidth+px);
+      for(let c=0;c<3;c++)rgba[offset+c]*=shade;
     }
+    ctx.putImageData(pixels,0,0);
+    // Paired rows of hemstitching across the ribbed dobby bands at both ends.
+    for(const x of [11,16,printWidth-16,printWidth-11]){
+      ctx.fillStyle='rgba(255,255,241,.50)';ctx.fillRect(x,0,1,printHeight);
+      ctx.fillStyle='rgba(68,69,48,.35)';
+      for(let y=1;y<printHeight;y+=4)ctx.fillRect(x+1,y,1,2);
+    }
+    ctx.strokeStyle='#897f6370';ctx.lineWidth=1;ctx.setLineDash([3,3]);
+    for(const inset of [4,7])ctx.strokeRect(inset,inset,printWidth-2*inset,printHeight-2*inset);
     texture.needsUpdate=true;
   }
   paint();
   const image=new Image(),url=new URL('./assets/island/cognipilot-logo.png',import.meta.url);
   url.search=new URL(import.meta.url).search;
   image.onload=()=>paint(image);image.src=url.href;
-  const group=new T.Group();group.position.set(x,y,z+.003);group.rotation.z=.037;parent.add(group);
+  const group=new T.Group();group.position.set(x,y,z);group.rotation.z=towelYaw;parent.add(group);
   group.name='CogniPilot beach towel';
-  const geometry=new T.PlaneGeometry(width,length,44,24),p=geometry.attributes.position;
-  function clothPoint(u,v){
-    const edge=(2*v/length)**6,end=(2*u/width)**8;
-    const crease=.010*Math.exp(-28*((u+.32)**2+1.7*(v-.17)**2))*Math.sin(24*u+12*v)**2;
-    const hemLift=.018*end*Math.sin(10*v+3*u)**4;
-    const fold=u+.07+.37*v+.055*Math.sin(9*v);
-    const ridge=.026*Math.exp(-((fold/.082)**2))*(.62+.38*Math.cos(5*v));
-    const creaseAtWing=u-.27-.28*v;
-    const wingFold=.017*Math.exp(-((creaseAtWing/.10)**2))*Math.exp(-((v/.30)**2));
-    const gather=-.033*Math.tanh(fold/.14)*Math.exp(-((fold/.29)**2));
-    return [u+gather-.009*end*Math.sin(8*v),
-      v+.018*Math.sin(5.1*u+3*v)+.017*edge*Math.sin(9*u)+.009*end*Math.cos(4*v),
-      crease+ridge+wingFold+hemLift+.0018*Math.sin(28*u+6*v)**2];
-  }
-  for(let i=0;i<p.count;i++)p.setXYZ(i,...clothPoint(p.getX(i),p.getY(i)));
+  const geometry=new T.PlaneGeometry(width,length,towelColumns,towelRows),p=geometry.attributes.position;
+  p.array.set(towelPositions);
   geometry.computeVertexNormals();
-  place(T,group,geometry,new T.MeshStandardMaterial({map:texture,roughness:1,side:T.DoubleSide}));
-  const c=Math.cos(group.rotation.z),s=Math.sin(group.rotation.z);
-  return (px,py)=>{
-    const dx=px-x,dy=py-y,u=c*dx+s*dy,v=-s*dx+c*dy;
-    const drape=.025;
-    if(Math.abs(u)>width/2+.043+drape||Math.abs(v)>length/2+.045+drape)return -Infinity;
-    let restU=u,restV=v;
-    for(let i=0;i<5;i++){
-      const edgeU=T.MathUtils.clamp(restU,-width/2,width/2),edgeV=T.MathUtils.clamp(restV,-length/2,length/2);
-      const [drawnU,drawnV]=clothPoint(edgeU,edgeV);
-      restU=edgeU+u-drawnU;restV=edgeV+v-drawnV;
-    }
-    const edgeU=T.MathUtils.clamp(restU,-width/2,width/2),edgeV=T.MathUtils.clamp(restV,-length/2,length/2);
-    const overhang=Math.hypot(restU-edgeU,restV-edgeV);
-    if(overhang>=drape)return -Infinity;
-    // Let liquid descend over the hem without cutting through raised cloth at the edge.
-    const height=group.position.z-z+clothPoint(edgeU,edgeV)[2];
-    return z+height*(1-T.MathUtils.smoothstep(overhang,0,drape));
-  };
+  // Cotton nap catches the light differently on the two sides of each wrinkle.
+  // Keep this low-frequency cue legible when the fine weave is mipmapped away.
+  const normals=geometry.attributes.normal,tones=new Float32Array(3*p.count);
+  for(let i=0;i<p.count;i++){
+    const fold=normals.getX(i)*.78+normals.getY(i)*.55;
+    const tone=T.MathUtils.clamp(.95+1.4*fold,.78,1.06);
+    tones.set([tone,tone,tone],3*i);
+  }
+  geometry.setAttribute('color',new T.BufferAttribute(tones,3));
+  const pile=document.createElement('canvas');pile.width=pile.height=64;
+  const yarn=pile.getContext('2d');
+  yarn.fillStyle='#808080';yarn.fillRect(0,0,64,64);
+  for(let row=-1;row<17;row++)for(let col=-1;col<17;col++){
+    const x=4*col+2*(row&1),y=4*row;
+    yarn.fillStyle='#575757';yarn.fillRect(x,y+1,3,2);
+    yarn.fillStyle='#bcbcbc';yarn.fillRect(x,y,2,2);
+  }
+  const relief=new T.CanvasTexture(pile);
+  relief.wrapS=relief.wrapT=T.RepeatWrapping;relief.repeat.set(width/.032,length/.032);
+  relief.anisotropy=4;
+  place(T,group,geometry,new T.MeshStandardMaterial({map:texture,vertexColors:true,bumpMap:relief,bumpScale:.00035,roughness:1,side:T.DoubleSide}));
+  return (px,py)=>z+towelRise(origin,px,py);
 }
 
 function floorSpill(T,parent,clothHeight){
@@ -257,7 +262,7 @@ function cocktail(T,parent,x,y,z,mouthHeight,clothHeight){
     drawSpill(frame.puddle);
   }
   let axes;
-  function colliders(painter,shapes){
+  function capsuleAxes(shapes){
     if(!shapes)return;
     if(!axes){
       axes=new Float32Array(7*shapes.capsules.length/3);
@@ -266,8 +271,12 @@ function cocktail(T,parent,x,y,z,mouthHeight,clothHeight){
         axes.set([0,0,center-half,0,0,center+half,radius],7*i/3);
       }
     }
+    return axes;
+  }
+  function colliders(painter,shapes){
+    if(!shapes)return;
     glass.updateWorldMatrix(true,false);
-    painter.rigCapsules(glass,axes,'#ffc067');
+    painter.rigCapsules(glass,capsuleAxes(shapes),'#ffc067');
     for(let i=0;i<shapes.foot.length;i+=4)painter.sphere(glass,shapes.foot.slice(i,i+3),shapes.foot[i+3],'#ffc067');
     painter.points(glass,shapes.lip,'#ffc067');
     for(const [i,piece] of pieces.entries()){
@@ -276,7 +285,7 @@ function cocktail(T,parent,x,y,z,mouthHeight,clothHeight){
       painter.sphere(null,center,shapes.pieces[i],'#81e9d6');
     }
   }
-  return {draw,colliders};
+  return {draw,colliders,glass,capsuleAxes};
 }
 
 function tikiBurner(T,torch,height,metal,wickMaterial,cane){
@@ -367,13 +376,17 @@ function tikiFlame(T,parent,geometry,x,y,z,phase){
   return mesh;
 }
 
-export function boardwalkProps(T,scene,site,deck,ground,floor){
+export function boardwalkProps(T,scene,site,deck,ground,floor,onGlassImpact){
   const group=new T.Group();group.name='Island boardwalk accessories';scene.add(group);
   const deckCenter=new T.Vector3(site.x,site.y,deck);
-  const clothHeight=towel(T,group,site.x-.45,site.y+.23,deck);
+  const clothHeight=towel(T,group,towelOrigin(site),deck);
   const glassStart=[site.x+.33,site.y+.35,deck];
   const drink=cocktail(T,group,...glassStart,.235,clothHeight);
-  const simulation=loadCocktail(glassStart,floor);
+  const simulation=loadCocktail(glassStart,floor,onGlassImpact);
+  const glass=drink.glass;
+  const unregister=registerModelContacts(scene,glass,{frame:glass,center:glass.position,radius:.22,
+    capsules:()=>drink.capsuleAxes(simulation.shapes),spheres:()=>simulation.shapes?.foot});
+  const neighbors=new Map();
   const cane=new T.MeshStandardMaterial({color:0xa47f48,roughness:.84});
   const binding=new T.MeshStandardMaterial({color:0x62482d,roughness:.94});
   const burner=new T.MeshStandardMaterial({color:0x33312d,metalness:.40,roughness:.62});
@@ -402,10 +415,13 @@ export function boardwalkProps(T,scene,site,deck,ground,floor){
   let cocktailTime;
   return {colliders(painter,eye){
     if(eye.distanceToSquared(deckCenter)<64)drink.colliders(painter,simulation.shapes);
-  },draw(time,wind,eye,collision){
+  },draw(time,wind,eye){
     const visible=Math.hypot(eye.x-site.x,eye.y-site.y)<80;
-    if(time!==cocktailTime&&(collision||eye.distanceToSquared(deckCenter)<36)){
-      drink.draw(time,simulation.advance(time,collision));cocktailTime=time;
+    if(time!==cocktailTime){
+      neighbors.clear();
+      visitNearbyModelContacts(scene,glass,glass.position,.25,(body,source)=>neighbors.set(body,source));
+      if(neighbors.size||eye.distanceToSquared(deckCenter)<36)drink.draw(time,simulation.advance(time,neighbors));
+      cocktailTime=time;
     }
     smoke.mesh.visible=visible;
     const windX=Math.tanh(wind[0]*.17),windY=Math.tanh(wind[1]*.17);
@@ -427,14 +443,14 @@ export function boardwalkProps(T,scene,site,deck,ground,floor){
     });
     if(visible)smoke.update(smokeData);
   },dispose(){
-    simulation.close();
+    unregister();simulation.close();
     smoke.dispose();
     group.removeFromParent();
     const materials=new Set();group.traverse(object=>{
       object.geometry?.dispose();if(object.material)materials.add(object.material);
     });
     for(const material of materials){
-      for(const surface of Array.isArray(material)?material:[material]){surface.map?.dispose();surface.dispose();}
+      for(const surface of Array.isArray(material)?material:[material]){surface.map?.dispose();surface.bumpMap?.dispose();surface.dispose();}
     }
   }};
 }

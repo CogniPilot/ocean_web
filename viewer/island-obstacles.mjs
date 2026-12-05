@@ -27,11 +27,13 @@ export function islandObstacleInput({boxes=[],caps=[]}={},origin){
   const worldOffset=[origin.x,origin.y,origin.z];
   const values=new Float64Array(2*islandObstacleSlots*7);
   const cellLength=.35;
-  let previousCell;
-  return position=>{
+  let previousCell,hadModels=false;
+  return (position,modelCapsules)=>{
     const cell=[position.x,position.y,position.z].map(value=>Math.floor(value/cellLength));
-    if(previousCell?.every((value,index)=>value===cell[index]))return;
-    previousCell=cell;
+    const moved=worldOffset[0]!==origin.x||worldOffset[1]!==origin.y||worldOffset[2]!==origin.z;
+    if(moved){worldOffset[0]=origin.x;worldOffset[1]=origin.y;worldOffset[2]=origin.z;}
+    if(!moved&&!hadModels&&!modelCapsules?.length&&previousCell?.every((value,index)=>value===cell[index]))return;
+    previousCell=cell;hadModels=Boolean(modelCapsules?.length);
     const centre=cell.map(value=>(value+.5)*cellLength);
     values.fill(0);
     lists.forEach((shapes,kind)=>{
@@ -40,6 +42,18 @@ export function islandObstacleInput({boxes=[],caps=[]}={},origin){
         const distanceSquared=centre.reduce((sum,value,axis)=>
           sum+Math.max(0,bounds[axis]-value,value-bounds[axis+3])**2,0);
         if(distanceSquared<.8**2)candidates.push({row,distanceSquared});
+      }
+      if(kind===1&&modelCapsules?.length){
+        // Rank against the receiver itself. A coarse static cache cell can be
+        // wider than an entire robot and would select limbs on the far side.
+        for(let i=0;i<modelCapsules.length;i+=7){
+          const row=modelCapsules.slice(i,i+7);
+          const dx=row[3]-row[0],dy=row[4]-row[1],dz=row[5]-row[2];
+          const x=position.x-row[0],y=position.y-row[1],z=position.z-row[2];
+          const t=Math.max(0,Math.min(1,(dx*x+dy*y+dz*z)/(dx*dx+dy*dy+dz*dz||1)));
+          const gap=Math.max(0,Math.hypot(x-dx*t,y-dy*t,z-dz*t)-row[6]);
+          candidates.push({row,distanceSquared:gap*gap});
+        }
       }
       candidates.sort((a,b)=>a.distanceSquared-b.distanceSquared);
       candidates.slice(0,islandObstacleSlots).forEach(({row},index)=>{

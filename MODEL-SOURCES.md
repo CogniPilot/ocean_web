@@ -115,3 +115,28 @@ A scored evaluation should record the concrete plant and component redeclaration
 During migration preserve existing public class paths through short aliases and retain thin browser FMU names where saved controllers depend on them. The upstream Marine.Sailing.Hobie16 and Ocean Web's Hobie16 have different dynamics and controls. Explicit comparison of interfaces and trajectories is required before sharing a single implementation.
 
 The reference shape, body-local attachment frames, collision surfaces and asset licenses belong with the supported model in its Modelica library. Use a package resource URI such as `modelica://Marine/Resources/Shapes/Hobie16/Hull.glb` for a portable visual asset. A physics variant can reference its own collision mesh and inertia data while several variants share one visual mesh. Record units, axis conventions, mesh-to-body transform and mesh revision. Rendering LOD, shaders and scene effects belong to the consuming viewer. Keep a headless build free of rendering dependencies. [Modelica package resources](https://specification.modelica.org/maint/3.6/packages.html#external-resources)
+
+## MicroDuck perception and accompaniment
+
+| Model | Host inputs | Model outputs |
+|---|---|---|
+| `MicroduckPerception.rangeFrame` | 64 first-surface slant ranges in metres, 64 unit normal deviates and the range limit | Per-zone millimetres and status. The default simulated range is 0–4 m. Status 5 denotes a return and 255 denotes a miss. |
+| `MicroduckPerception.listen` | Frame RMS and the previous five detector values | Ambient floor, active/quiet counters, cooldown, audible hold and the current noise or voice event. |
+| `MicroduckSingalong.analyse` | 60 linear semitone amplitudes from C2 through B6, previous chroma, elapsed time and RMS | Updated chroma, tonic, major/minor mode, best correlation, margin over the second-best key, ordered MIDI pitches and amplitude. |
+
+The browser range adapter uses first intersections with scene triangles. The Modelica sensor supplies the 64 directions across a 45° square angular grid, with its origin and axes attached to the head mount. Its range perturbation has a standard deviation of 3 mm at zero range, rising to 23 mm at 4 m. These geometric returns omit surface reflectance, ambient infrared and multipath. The browser microphone adapter supplies synthesized in-world voice levels and measured radio audio. Its detector uses Pollen’s 512-sample frame timing at 16 kHz. It freezes the floor during an event and classifies durations of up to 12 active frames as noise. Longer events can register as voice. Continuous noise above 94 frames updates the floor. [Pollen sensor daemon](https://github.com/pollen-robotics/microduck/tree/600d1236da80cde78352cdf07cb6efb3da3f2020/tof) · [Pollen sound sentry](https://github.com/pollen-robotics/microduck/blob/600d1236da80cde78352cdf07cb6efb3da3f2020/pet-detect/src/worker.rs) · [Triangle intersections and license](https://github.com/gkjohnson/three-mesh-bvh)
+
+Singalong selects the best of 24 rotated Krumhansl–Kessler key profiles. Its three-second exponential memory estimates the key, while the current frame selects a diatonic chord within that key. The four slots voice the chord in ascending order. The correlation reports agreement with the key template. The method has been checked numerically on transpositions of both published profiles. Real recordings with weak or ambiguous tonality can yield unstable estimates. [Key-profile research](https://doi.org/10.1037/0033-295X.89.4.334) · [Pollen voice synthesis](models/Microduck/Resources/chorale/SOURCE.md)
+
+### Embedded export
+
+The browser loads FMI 3.0 Co-Simulation models and supplies the previous frame explicitly. For embedded use, the three fixed-rate Modelica wrappers schedule the same functions. `MicroduckMicTick` and `MicroduckSingerTick` run every 32 ms and retain their own history. `MicroduckRangeTick` accepts one simulated range scan every 1/15 s. The canonical library classes are `Rumoca.Systems.Humanoid.Microduck.Perception`, `Singalong`, `MicrophoneTick`, `SingalongTick` and `RangeTick`. [Rumoca export documentation](https://cognipilot.github.io/rumoca/user-guide/codegen/galec-efmi.html)
+
+Run from the repository root with Node, Rumoca 0.11.0 and a C99 compiler. The second command generates a separate eFMU for each clocked model under `build/microduck-efmi`, then compiles and runs their emitted float32 C99 on the host. Set `RUMOCA` or `CC` to select a compiler.
+
+```sh
+node scripts/check-microduck-perception.mjs
+node scripts/check-microduck-efmi.mjs
+```
+
+Both the GALEC Algorithm Code and Production Code representations exported successfully. The C99 checks exercise all 24 major/minor keys, four-part voicings, muting, the 12/13-frame microphone event boundary, cooldown and two 64-zone scans. A firmware integration still needs the target’s acquisition, spectrum front end, clock scheduling, output mixer and hardware validation. Physical ToF hardware already supplies measured ranges and statuses.

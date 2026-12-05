@@ -45,9 +45,9 @@ self.onmessage=async({data})=>{
   const job=beginWorkerJob('Cut mesh section');
   try{
     mesh??=loadCellMesh(data.site).then(m=>({...m,dist:new Float64Array(m.xyz.length/3)}));
-    const field=await mesh;job?.phase('Load cell mesh');
+    const field=await mesh;job?.phase('Load cell mesh', 'input');
     const {positions,ids}=section(field,data.normal,data.height);
-    job?.phase('Intersect cells');
+    job?.phase('Intersect cells', 'solve');
     self.postMessage({positions,ids,key:data.key},[positions.buffer,ids.buffer]);
   }catch(error){mesh=null;self.postMessage({error:error.message,key:data.key});}finally{job?.finish();}
 };

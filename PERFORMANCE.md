@@ -1,5 +1,25 @@
 # Ocean simulator performance
 
+## Reporting a model worker in the live timing panel
+
+Create the worker with `createProfiledWorker(url, name)` from `viewer/worker-profile.mjs`. Inside the worker, open each task with `beginWorkerJob(operation, budgetMs)`. The budget is the wall time available for that task. Omit it for on-demand work. Each call to `phase` records the time since the previous checkpoint. Finish the job even if it fails.
+
+```js
+const job = beginWorkerJob('Advance model', 20);
+try {
+  applyInputs();
+  job?.phase('Apply actuator targets', 'input');
+  advance();
+  job?.phase('Integrate dynamics', 'solve');
+  publishPose();
+  job?.phase('Publish pose', 'io');
+} finally {
+  job?.finish();
+}
+```
+
+Choose a category from the exported `timingCategories` registry. Use `input` for setup and inputs, `control` for controllers and policy inference, `solve` for general physics or numerical work, `waves` for water and wave computations, `graphics` for rendering and UI, `audio` for audio, and `io` for readback and network traffic. Model authors choose their own phase names. Phases without a recognized category and time awaiting a checkpoint appear as `other`. Every bar uses the same category order, colors, and patterns. A budgeted bar fills at its deadline. An on-demand bar shows the proportions of its elapsed time.
+
 ## Per-model CI benchmark
 
 The **Physics performance** workflow compares the PR and its base commit with
@@ -1818,3 +1838,53 @@ On a flat floor, each action started from the standing keyframe with 40 neutral 
 | Ocean position servos, replay of Pollen's motor targets | 57.2 mm | 15.3 mm | 24.3 mm |
 
 Run `node scripts/compare-microduck-contacts.cjs` with Playwright and Chromium installed to repeat the contact substitutions in Pollen’s live demo. A separate substitution of just Ocean’s simplified shins reduced trunk height one second after the stand command from 115.9 to 50.3 mm. The replay row feeds the original policy’s recorded joint targets directly into Ocean. Its sit depth shows that the Ocean plant can reach the pose, while the shallow closed-loop sit depends on how the controller and contacts interact. [Pollen simulator and source](https://huggingface.co/spaces/pollen-robotics/microduck-simulator)
+
+### MicroDuck ground collision geometry
+
+The island walking plants use the same ten convex ground colliders from Pollen’s robot. Run `node scripts/compare-microduck-contacts.cjs` to check the Modelica vertices, contact regions, body and sole frames, and collision masks against the fitted assets and Pollen’s running simulator. Each fitted hull lies inside its reference convex mesh. The greatest distance from an original hull vertex to the fitted surface is under 0.5 mm. The feet use separate left and right sole-site frames. The jaw and two head shells remain separate colliders. The eleventh reference mesh, the power support, has collision mask 2 and does not contact the floor. Ocean still uses capsules for contact between body parts and with island obstacles.
+
+The sole models retain 154 left and 155 right vertices from Pollen. Each of the four regions on each foot preserves its lowest reference vertex on a level floor. The geometry test checks support height at 315 combinations of pitch (−50° to 50°) and roll (−35° to 35°) against a 0.251 mm tolerance. The previous whole-sole fit passed its surface check but missed one region’s level-floor height by 1.17 mm.
+
+The battery, hips, shins and three head pieces also apply ground forces independently in four regions. Each source mesh is split along its longest axis, then each half is split along the second-longest axis using that half’s extent. The fit retains original Pollen vertices in each region. The test reads the regions from the Modelica model and compares their support heights with the source mesh along the six axes and 512 directions distributed over the sphere. On the latter directions the previous right-shin vertices missed the support height of one region by 6.82 mm. The revised vertices bring the largest difference on either shin to 0.47 mm.
+
+The ground solver averages sole vertices within 0.1 mm of the support plane in each region, weighting them by a cubic smoothstep. This keeps the load point continuous as the foot rolls between nearly level vertices. The other hulls use the lowest vertex in each region. It applies a compliant normal force and regularized friction at those points. The normal stiffness of 4,000 N/m and friction regularization speed of 0.04 m/s were selected against the reference simulator. The table records closed-loop tests on a flat surface, in millimetres. Kick lift is measured at the kicking ankle relative to its pre-kick height. Recovery height is measured one simulated second after the stand command.
+
+| Plant | Sit depth | Trunk height after rising | Left kick lift | Right kick lift |
+| --- | ---: | ---: | ---: | ---: |
+| Pollen, original meshes | 56.7 | 115.9 | 35.7 | 32.4 |
+| Pollen, fitted hulls | 56.8 | 116.0 | 37.0 | 33.6 |
+| Ocean position servo, fitted hulls | 56.9 | 116.4 | 32.0 | 26.4 |
+
+In Pollen’s simulator, both soles and both shins touched the floor during the sit/stand sequence. Only the soles touched during the two kicks. Replacing the original meshes with the fitted hulls preserved those sets of contacting links. The comparison samples MuJoCo’s contacts after every 5 ms physics step and also checks for contact between links on the robot. Neither geometry produced self-contact during these three actions.
+
+To exercise self-contact separately, the test places the robot above the floor and samples 512 reproducible joint configurations within Pollen’s hinge ranges. With the original and fitted geometry in the same MuJoCo simulator, 16 distinct body pairs touched. The largest difference in penetration depth was 0.478 mm, and every overlap deeper than 1 mm appeared in both runs. This measures the hull fit independently of Ocean’s capsule-based self-contact.
+
+Replaying Pollen’s recorded joint targets open-loop in Ocean produced a different recovery (46.3 mm trunk height). The closed-loop sit result therefore does not establish dynamics parity. With the earlier 72/68-vertex soles, the recorded Ocean boardwalk walk covered 0.74 m in 279 control updates. On a Ryzen 9 5950X in desktop Chromium the baseline fitted build used 27.3 ms per 20 ms update. A build using ordered WebAssembly assignment schedules matched all 280 exported state snapshots and averaged 22.6 ms during profiling. It evaluated derivatives 278 times per update on average, with about 21 adaptive integrations and 32 algebraic refreshes. The 43 event indicators triggered no root refinements during the measured walking interval. These timings exclude rendering.
+
+With those earlier soles, both actuator modes were replayed with the same 279 boardwalk commands in Chromium. The position servo advanced 0.736 m along the boardwalk and used 23.5 ms per 20 ms update on average. The electrical model advanced 0.704 m and used 25.3 ms. The hip correction preserved trunk position and the vertical component of the trunk’s up axis on every position-servo update. The skates retain their wheel-contact model.
+
+With the refined soles, the 279-command replay stayed on the boardwalk for every update. The position servo traveled 0.702 m and the electrical servo traveled 0.661 m. In an alternating desktop Chromium benchmark, the position-servo worker averaged 23.8 and 24.0 ms per 20 ms update with the refined soles and 23.4 and 22.5 ms with the earlier soles. Means exclude the first 50 updates and rendering. The electrical model averaged 31.6 ms in a separate run. These are desktop timings.
+
+A separate trial on the position-servo plant used a fixed 1 ms explicit trapezoidal step. The mean worker time dropped from 22.9 to 14.6 ms, but the trunk trajectory differed by up to 30 mm horizontally on the same commands. The shipped plants use the adaptive integrator.
+
+The barefoot island plant uses the eight links with active geometry in Pollen’s walking MJCF for self-contact and collisions with island obstacles. The hip-roll links carry capsules fitted in their own body frames. Direct parent-child contacts are excluded, leaving 26 eligible pairs. To check the compiled plant against the live reference, run `node scripts/compare-microduck-contacts.cjs --ocean http://127.0.0.1:8075/`. This reads the plant’s contact frames and pair table and evaluates its exported capsules in Pollen’s simulator at the same 512 folded poses.
+
+Counting pair/pose overlaps deeper than 1 mm that appeared in only one model, the previous capsules added 109 contacts and missed 263. The revised capsules added 2 and missed 185. Their worst penetration-depth error was 23.27 mm. The fitted convex hulls in the same reference test missed and added zero such contacts. In the boardwalk replay, each of the 280 articulated poses matched the previous build bit for bit for both the position and electrical models. The recorded sit and kick trajectories also matched.
+
+To repeat the walking benchmark, run `node scripts/profile-microduck-boardwalk.cjs http://127.0.0.1:8075/` against a built Ocean site with Playwright and Chromium installed. Pass `--actuator electrical` to measure the electrical plant, or multiple site URLs to compare builds. The fixture records the boardwalk surface and obstacles at the Ocean island spawn. The worker stands for nine control updates, then receives a 0.3 m/s forward command for 270 updates. Timing excludes the first 50 updates, rendering and the test harness. The reported digest covers every numeric frame array at spawn and after each of the 279 updates, including the warm-up. A second digest covers only the 15 body positions and orientations, so it can compare the motion of builds that export different debug geometry.
+
+Pass `--phases` to collect the same worker timings as the in-game performance panel. On the position-servo boardwalk replay at `40db938`, 30.15 ms of a 33.67 ms update went to the FMI solve. Policy inference took 0.52 ms and pose readback took 1.54 ms. These are wall times on a shared desktop. Each update advances 20 ms of simulation, so the full worker budget at 20× speed is 1 ms.
+
+An instrumented build of that plant counted 269.7 derivative evaluations and 20.9 event-scan intervals per update over the 229 measured updates. The accepted endpoints settled the algebraic coordinates and checked assertions on every interval. Root evaluation itself averaged 0.24 ms per update. The instrumented replay reproduced the original frame digest.
+
+To sample the same warmed interval with Linux perf and include Chromium's WebAssembly symbols, run the following from the repository root. The two FIFOs let the replay wait for perf to start after update 50 and stop after update 279. The worker's timing and motion digest still come from the same replay.
+
+```sh
+profile_dir=$(mktemp -d)
+mkfifo "$profile_dir/control" "$profile_dir/ack"
+perf record -o "$profile_dir/walk.perf" -e cpu-clock:u -F 849 --delay=-1 \
+  --control="fifo:$profile_dir/control,$profile_dir/ack" -- \
+  node scripts/profile-microduck-boardwalk.cjs --perf-control "$profile_dir/control" \
+  --perf-ack "$profile_dir/ack" http://127.0.0.1:8075/
+perf report -i "$profile_dir/walk.perf" --stdio --sort comm,symbol
+```

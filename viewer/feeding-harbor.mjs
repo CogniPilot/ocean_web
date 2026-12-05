@@ -1,12 +1,11 @@
+import {addSpawnedModel} from './model-spawn.mjs';
 import {waterStreaks} from './water-spray.mjs';
 import {harborSchools} from './fish-schools.mjs';
-import {createPlayablePolicy} from './live-policy-actor.mjs';
+import {createProfiledWorker} from './worker-profile.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
-import {gullTask} from './wildlife-training-tasks.mjs';
 import {birdMesh,GullTrack} from './gull.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 
-import {sampleLoads} from './wildlife-loads.mjs';
 
 // Manta frames contain world velocity followed by yaw and nose-up pitch.
 export function mantaFiltering(frame){
@@ -23,7 +22,7 @@ export function creditPrey(animal,inside,restock,time){
   }
 }
 
-export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurface,signal,nearbyActors,fishWaterLimits,sampleMappedCurrent){
+export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurface,signal,nearbyActors,fishWaterLimits,sampleMappedCurrent,fleetNumber){
   let school,loadingSchool,positions,stamp,hostModels,hostSession,lastSequence,authority,initialSounds;
   const soundPos=new T.Vector3(),birds=[];
   let footSpray,gullProperties,gullCount=0;
@@ -68,9 +67,14 @@ export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurfa
     school.set('pose',manta?[...row.slice(1,4),...row.slice(7,10)]:[row[i],row[i+1],row[i+2],row[i+3],row[whale?21:67]??0,whale?row[35]:0]);
     school.set('feedAge',a.feedAt==null?-1:time-a.feedAt);
   }
+  function stopGulls(){
+    if(hostModels)for(const slot of hostModels.values())slot.worker.terminate();
+    hostModels=undefined;
+  }
+  signal?.addEventListener('abort',stopGulls,{once:true});
   function resetHostModels(){
     if(hostSession===room.session)return;
-    hostModels=undefined;
+    stopGulls();
     lastAnimalFrames.clear();
     hostSession=room.session;
   }
@@ -79,49 +83,56 @@ export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurfa
     const h=room.habitat;
     const models=hostModels??=new Map(),actors=nearbyActors?.()??[];
     const keys=h.gulls.map((_,i)=>room.gullKey(i));
-    for(const key of models.keys())if(!keys.includes(key))models.delete(key);
+    for(const [key,slot] of models)if(!keys.includes(key)){slot.worker.terminate();models.delete(key);}
     h.gulls.forEach((row,i)=>{
       const key=keys[i];
       const {wind,gust,windGradient,seaLevel,waterSlope}=gullEnvironment(row[0],row[1],row[2]);
       const local=[0,0,0],current=sampleMappedCurrent?.([row[0],row[1],0],local)?local.slice(0,2):background;
       let slot=models.get(key);
+      const id='gull-'+(i+1),policy=room.seat(id)?'Manual':'Autonomous patrol';
+      const name='Herring gull #'+fleetNumber(id)+' · '+policy;
+      let seed;
       if(!slot){
         const state=row.slice(0,8),c=Math.cos(state[3]),n=Math.sin(state[3]);
         const legacy=row.length<=25;
         if(legacy)state[4]+=wind[0]*c+wind[1]*n;
-        slot={level:seaLevel};models.set(key,slot);
-        loadInstance('HerringGull',{offset:i%3,startState:state,startSide:legacy?-wind[0]*n+wind[1]*c:row[85],wind,gust,windGradient,seaLevel,waterSlope,waterCurrent:current,
+        const worker=createProfiledWorker(new URL('./gull-worker.mjs',import.meta.url),'Herring gull',name);
+        slot={worker,debt:0,busy:false};models.set(key,slot);
+        const fail=error=>{console.error(name,error);worker.terminate();if(models.get(key)===slot)models.delete(key);};
+        worker.onerror=e=>fail(e.message);
+        worker.onmessage=({data})=>{
+          slot.busy=false;
+          if(data.error){fail(data.error);return;}
+          if(!room.host||models!==hostModels||hostSession!==room.session)return;
+          const index=room.habitat.gulls.findIndex((_,n)=>room.gullKey(n)===key);
+          if(index<0)return;
+          room.habitat.gulls[index]=data.pose;
+          if(data.loads)room.publishLoads('gull-'+(index+1),data.loads);
+        };
+        seed={offset:i%3,startState:state,startSide:legacy?-wind[0]*n+wind[1]*c:row[85],wind,gust,windGradient,seaLevel,waterSlope,waterCurrent:current,
           startWaterMode:row[22]??(row[19]>.45||row[2]<seaLevel+.07?2:0),
           ...(row.length>=98?{startTail:row.slice(93,98)}:{}),
           ...(row.length>=92?{startWake:row[91]}:{}),
           ...(row.length>=89?{startPaddle:row.slice(86,89)}:{}),
           ...(row.length>=86?{startJoints:row.slice(25,37),startFlow:row.slice(37,85)}:{}),
-          ...(row.length>=19?{startMemory:row.slice(12,19)}:{})})
-          .then(m=>{slot.model=m;}).catch(e=>{console.error(e);models.delete(key);});
+          ...(row.length>=19?{startMemory:row.slice(12,19)}:{})};
       }
-      const m=slot.model;
-      if(!m||steps===0)return;
-      m.set('windGradient',windGradient);m.set('wind',wind);m.set('gust',gust);m.set('waterSlope',waterSlope);m.set('waterCurrent',current);
-      const delta=seaLevel-slot.level;
-      m.set('surfaceVerticalSpeed',Math.max(-2,Math.min(2,delta/(.01*steps))));
-      const id='gull-'+(i+1);
+      slot.worker.setProfileName(name);
+      slot.debt+=steps;
+      if(slot.busy||!slot.debt)return;
+      const ticks=Math.min(35,slot.debt);
+      let scenario,pilot,checkpoint=null;
       if(room.seat(id)){
         const {axes:[turn,climb,flap],bank}=room.command(id);
         const bankTarget=Math.max(-1,Math.min(1,turn-bank));
-        const checkpoint=room.seat(id)===room.self&&row[2]>seaLevel+1.5?getAppliedPolicy('gull'):null;
-        slot.flyPolicy??=createPlayablePolicy(gullTask);
-        if(!slot.flyPolicy(m,{climb,bank:bankTarget,speed:13+2*flap},checkpoint))m.set('pilot',[1,climb,bankTarget,flap]);
-      }else{
-        const escape=gullEscape(actors,id,row,seaLevel,slot,steps*.01);
-        m.set('pilot',escape);
-      }
-      for(let j=1;j<=steps;j++){
-        m.set('seaLevel',slot.level+j*delta/steps);
-        m.advance(.01);
-      }
-      slot.level=seaLevel;
-      if(room.wantsLoads(id))room.publishLoads(id,sampleLoads(m,'gull'));
-      h.gulls[i]=m.getMany(['x','wings','memory','surfaceMotion','joints','flowMemory','lateralSpeed','paddleState','webSpread','launchWakePower','tailState']).flat();
+        checkpoint=room.seat(id)===room.self&&row[2]>seaLevel+1.5?getAppliedPolicy('gull'):null;
+        scenario={climb,bank:bankTarget,speed:13+2*flap};
+        pilot=[1,climb,bankTarget,flap];
+      }else pilot=gullEscape(actors,id,row,seaLevel,slot,ticks*.01);
+      slot.busy=true;slot.debt-=ticks;
+      slot.worker.postMessage({seed,inputs:{windGradient,wind,gust,waterSlope,waterCurrent:current},seaLevel,
+        steps:ticks,scenario,pilot,...(checkpoint!==slot.checkpoint?{checkpoint}:{}),inspect:room.wantsLoads(id)});
+      slot.checkpoint=checkpoint;
     });
   }
   function step(t,row,previous){
@@ -161,7 +172,8 @@ export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurfa
   }
   const lastAnimalFrames=new Map();
   function draw(time,now){
-    if(!room.host){hostModels=undefined;lastAnimalFrames.clear();}
+    if(!room.host||!room.habitat.gulls.length)stopGulls();
+    if(!room.host)lastAnimalFrames.clear();
     const h=room.habitat;
     if(gullCount>h.gulls.length)for(const bird of birds){bird.track.clear();bird.reset();}
     gullCount=h.gulls.length;
@@ -169,7 +181,7 @@ export function feedingHarbor(T,scene,room,playSound,gullEnvironment,sampleSurfa
       const bird=birdMesh(T,birds.length);
       gullProperties??=loadInstance('HerringGull',{}).then(m=>({bodies:[...m.get('bodyProperties'),...m.get('tailProperties')],products:m.get('wingProducts')}));
       gullProperties.then(({bodies,products})=>bird.setBodyProperties(bodies,products)).catch(error=>console.warn('Gull inertia',error));
-      bird.track=new GullTrack();birds.push(bird);scene.add(bird.group);
+      bird.track=new GullTrack();birds.push(bird);addSpawnedModel(scene,bird.group);
     }
     for(let i=0;i<birds.length;i++){
       const b=birds[i],next=h.gulls[i];

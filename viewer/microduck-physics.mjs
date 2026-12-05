@@ -1,3 +1,4 @@
+import {groundParameters} from './microduck-ground.mjs';
 import {islandObstacleSlots} from './island-obstacles.mjs';
 import {requireComponentCoSimulation} from './fmi3/co-simulation.mjs';
 
@@ -86,10 +87,20 @@ async function loadRuntime(terrain,rollers,positionServo){
       try{return await create(options);}
       catch(error){if(positionServo)throw error;console.warn('MicroDuck direct initialization:',error);}
     }
-    return openFmuSession({index,base,...options});
+    const fittedGround=index.variables.some(variable=>variable.name==='plant.leftSoleContact.vertices');
+    const session=await openFmuSession({index,base,...options,parameters:groundParameters(parameters,fittedGround)});
+    session.fittedGround=fittedGround;
+    return session;
+  }
+  function collisionBindings(model){
+    if(!model.dimensions)return collisions;
+    return extras.flatMap(name=>{
+      const shape=model.dimensions(name);
+      return shape?[[name,scalarNames(name,shape)]]:[];
+    });
   }
   return {open,warm,
-    motionPolicy,collisions,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
+    motionPolicy,collisionBindings,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
 }
 
 function runtimeFor(terrain,rollers,positionServo){
@@ -103,14 +114,19 @@ export async function preloadMicroduck(rollers,positionServo=false){
 }
 
 export async function openMicroduck(terrain=false,rollers=false,positionServo=false){
-  const {open,motionPolicy,collisions,obstacleInputs,tensor}=await runtimeFor(terrain,rollers,positionServo);
+  const {open,motionPolicy,collisionBindings,obstacleInputs,tensor}=await runtimeFor(terrain,rollers,positionServo);
   const model=await open();
+  // A direct plant may export a different manifold from the component FMU.
+  const collisions=collisionBindings(model);
   let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
-  let obstacleBinding,obstacleValues;
+  let obstacleBinding,obstacleValues,tofBinding;
+  const tofValues=new Float64Array(129);
   const inputs=new Float64Array(controlNames.length);
   const directInputs=new Float64Array(17);
+  const flatSkateGround=rollers?new Float64Array(29):null;
   const encode=names=>JSON.stringify(names);
   function bindValues(){
+    tofBinding=undefined;
     bind=model.bind_inputs(encode(controlNames));
     observe=model.bind_outputs(encode(indexed('policyObservation',61)));
     actionBinding=model.bind_inputs(encode(indexed('policyAction',14)));
@@ -118,7 +134,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     poses=model.bind_outputs(encode([...bodyNames,'fallen',...(terrain?[...probeNames,...contactForces]:[]),
       ...collisions.flatMap(([,names])=>names)]));
     if(terrain){
-      ground=model.bind_inputs(encode([...indexed('groundHeight',17),...(rollers?indexed('wheelGroundHeight',4):[])]));
+      ground=model.bind_inputs(encode([...indexed('groundHeight',17),...(rollers?[...indexed('wheelGroundHeight',4),...flatMatrix('wheelGroundSlope',4,2)]:[])]));
       if(obstacleInputs.length)obstacleBinding=model.bind_inputs(encode(obstacleInputs));
       if(obstacleBinding!==undefined&&obstacleValues)model.write_bound(obstacleBinding,obstacleValues);
       direct=model.bind_inputs(encode([...indexed('policyPosition',15),'usePolicyController','usePolicyPosition']));
@@ -135,6 +151,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     if(!values.every(Number.isFinite))throw Error('Nonfinite MicroDuck pose');
     const sample={rig:values.slice(0,180),fallen:!!values[180],time:model.time()};
     if(terrain){
+      sample.fittedGround=!!model.fittedGround;
       sample.probes=values.slice(181,232);sample.soleForces=values.slice(232,234);
       let offset=234;
       for(const [key,names] of collisions){sample[key]=values.slice(offset,offset+names.length);offset+=names.length;}
@@ -167,27 +184,40 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
       const observation=model.read_bound(observe);
       observation.set(motion==='roller'?[Math.max(-.5,Math.min(.6,twist[0])),0,Math.max(-.3,Math.min(.3,twist[2]))]:twist,
         policyCommandOffset);
-      job?.phase('Control inputs and observation');
+      job?.phase('Control inputs and observation', 'input');
       const actions=await infer(motion,observation);
-      job?.phase('ONNX inference');
+      job?.phase('ONNX inference', 'control');
       // Pollen's simulator uses unit-scale radians relative to the standing pose.
       // The FMU still computes the servo drive, joint stops and contact response.
       for(let joint=0;joint<policyJoint.length;joint++)directInputs[policyJoint[joint]]=homes[joint]+actions[joint];
       inputs.set(actions,3);
     }
     model.write_bound(direct,directInputs);
-    job?.phase('Command mapping');
+    job?.phase('Command mapping', 'control');
     step();
-    job?.phase('FMI solve');
+    job?.phase('FMI solve', 'solve');
     inputs.set(directInputs.subarray(0,15),21);
     inputs[20]=1;
   }
   try{bindValues();}catch(error){model.free();throw error;}
-  return {frame,reset(){model.reset();bindValues();return frame();},setObstacles(values){
+  return {frame,setTof({distance_mm,status,t_ns}){
+    tofBinding??=model.bind_inputs(encode([...flatMatrix('lidarRange',8,8),...flatMatrix('lidarValid',8,8),'lidarTimestamp']));
+    for(let i=0;i<64;i++){
+      const valid=status[i]===5;
+      tofValues[i]=valid?distance_mm[i]/1000:4;
+      tofValues[64+i]=valid?1:0;
+    }
+    tofValues[128]=t_ns*1e-9;
+    model.write_bound(tofBinding,tofValues);
+  },reset(){model.reset();bindValues();return frame();},setObstacles(values){
     obstacleValues=values;
     if(obstacleBinding!==undefined)model.write_bound(obstacleBinding,values);
   },async advance(twist,heights,motion='walk',job){
-    if(ground!==undefined)model.write_bound(ground,heights);
+    if(ground!==undefined){
+      // A caller supplying only the 17 pad and four wheel heights describes level patches.
+      if(flatSkateGround&&heights?.length===21){flatSkateGround.set(heights);heights=flatSkateGround;}
+      model.write_bound(ground,heights);
+    }
     if(rollers&&motion==='walk')motion='roller';
     if(terrain&&motion!=='walk'){
       await moveDirect(motion,twist,job);
@@ -201,15 +231,15 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     inputs.set(twist,0);
     model.write_bound(bind,inputs);
     const observation=model.read_bound(observe);
-    job?.phase('Control inputs and observation');
+    job?.phase('Control inputs and observation', 'input');
     const actions=await infer('walk',observation);
-    job?.phase('ONNX inference');
+    job?.phase('ONNX inference', 'control');
     inputs.set(actions,36);
     model.write_bound(actionBinding,inputs.subarray(36,50));
     const mapped=model.read_bound(commands);
-    job?.phase('Command mapping');
+    job?.phase('Command mapping', 'control');
     step();
-    job?.phase('FMI solve');
+    job?.phase('FMI solve', 'solve');
     inputs.set(actions,3);inputs.set(mapped.subarray(0,3),17);
     inputs[20]=1;inputs.set(mapped.subarray(3),21);
     return frame();
