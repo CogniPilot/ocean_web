@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
   pull_request:
     types: [opened, reopened, synchronize, closed]
-    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
   push:
     branches: [main]
-    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
 permissions:
   contents: read
 concurrency:
