@@ -68,7 +68,7 @@ function traceOffers(peerId) {
  * whose saved network settings name a reachable signaling relay. Exercise the link and server
  * directory joins in separate sessions, each with one host that waits `waitMs` before a guest joins.
  */
-export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs, connectMs = 30000} = {}) {
+export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs, connectMs = 30000, guestEngine} = {}) {
   const paths = [
     {label: 'link', listed: false, id: 'stale-' + randomUUID().slice(0, 8)},
     {label: 'server list', listed: true, id: 'fleet-o-' + randomUUID().replaceAll('-', ''), name: 'Stale offer'},
@@ -87,7 +87,7 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
       const warmThrough = await host.evaluate(() => performance.now());
       await new Promise(resolve => setTimeout(resolve, waitMs));
 
-      guest = await open();
+      guest = await open('', guestEngine);
       await guest.addInitScript(traceOffers, 'z'.repeat(20));
       await guest.reload();
       const started = Date.now();
@@ -122,6 +122,7 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
 /**
  * Serve viewer/ with a local signaling relay, start `engine` and call `run(open)`. `open(query)`
  * returns a page in an independent browser process whose saved network settings name that relay.
+ * Pass `open(query, peerEngine)` to test a different engine on one side of the same connection.
  */
 export async function withFleetBrowser(engine, run) {
   const {default: playwright} = await import('playwright');
@@ -142,14 +143,13 @@ export async function withFleetBrowser(engine, run) {
   const origin = 'http://127.0.0.1:' + server.address().port;
   const settings = JSON.stringify({discoveryRelays: ['ws://127.0.0.1:' + server.address().port + '/signal'], stunServers: []});
   const browsers = [];
-  const launchOptions = {
-    executablePath: engine === 'chromium' ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE : undefined,
-    ...(engine === 'chromium' ? {args: ['--disable-features=WebRtcHideLocalIpsWithMdns']} : {}),
-    ...(engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
-  };
   try {
-    const open = async (query = '') => {
-      const browser = await playwright[engine].launch(launchOptions);
+    const open = async (query = '', peerEngine = engine) => {
+      const browser = await playwright[peerEngine].launch({
+        executablePath: peerEngine === 'chromium' ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE : undefined,
+        ...(peerEngine === 'chromium' ? {args: ['--disable-features=WebRtcHideLocalIpsWithMdns']} : {}),
+        ...(peerEngine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
+      });
       browsers.push(browser);
       const page = await browser.newPage();
       await page.addInitScript(settings => localStorage.setItem('ocean-web-network-v1', settings), settings);
@@ -166,8 +166,10 @@ export async function withFleetBrowser(engine, run) {
 
 async function main() {
   const engine = process.argv[2] ?? 'chromium';
-  const seconds = await withFleetBrowser(engine, open => expectJoinAfterStaleOffer(open));
-  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a guest joined by link in ' +
+  // WebKit can rely on the other peer for a usable host address when local mDNS is unavailable.
+  const guestEngine = engine === 'webkit' ? 'chromium' : engine;
+  const seconds = await withFleetBrowser(engine, open => expectJoinAfterStaleOffer(open, {guestEngine}));
+  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a ' + guestEngine + ' guest joined by link in ' +
     seconds.link.toFixed(1) + ' s and from the server list in ' + seconds['server list'].toFixed(1) + ' s.');
 }
 
