@@ -83,6 +83,7 @@ jobs:
           sparse-checkout: |
             viewer/fmi3
             viewer/microduck-direct.mjs
+            viewer/microduck-ground.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/checkout@v4

@@ -125,6 +125,42 @@ async function measureActions() {
   return {metrics: output, contacts};
 }
 
+// Replay identical joint configurations in the air. The policies normally avoid
+// self-collision, so ordinary walking and sitting cannot exercise these pairs.
+function foldedContacts() {
+  const {model, data, mujoco} = window.rl;
+  const root = model.body('trunk_base').id;
+  const belongs = id => model.body_rootid[id] === root;
+  const joints = Array.from({length: model.njnt}, (_, i) => i).filter(i =>
+    belongs(model.jnt_bodyid[i]) && model.jnt_range[2*i] < model.jnt_range[2*i+1] &&
+    model.jnt_type[i] === mujoco.mjtJoint.mjJNT_HINGE.value);
+  const bodies = Array.from(model.geom_bodyid, id => belongs(id) ? model.body(id).name : null);
+  const poses = [];
+  let seed = 235;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  mujoco.mj_resetDataKeyframe(model, data, model.key('STAND').id);
+  data.qpos[2] += 1;
+  for (let i = 0; i < 512; i++) {
+    for (const j of joints) {
+      const lo = model.jnt_range[2*j], hi = model.jnt_range[2*j+1];
+      data.qpos[model.jnt_qposadr[j]] = lo + (hi-lo)*random();
+    }
+    mujoco.mj_forward(model, data);
+    const depths = {};
+    for (let k = 0; k < data.ncon; k++) {
+      const c = data.contact.get(k), a = bodies[c.geom1], b = bodies[c.geom2];
+      if (!a || !b || c.dist >= 0) continue;
+      const pair = [a,b].sort().join(' / ');
+      depths[pair] = Math.max(depths[pair] ?? 0, -c.dist);
+    }
+    poses.push(depths);
+  }
+  return poses;
+}
+
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   try {
@@ -146,6 +182,9 @@ async function main() {
         if (variant === 'reference') await require('./check-microduck-hulls.cjs').checkHulls(page);
         results[variant] = await page.evaluate(measureActions);
         assert(Object.values(results[variant].metrics).every(Number.isFinite));
+        if (variant === 'reference' || variant === 'fitted') {
+          results[variant].folded = await page.evaluate(foldedContacts);
+        }
       } finally {
         await page.close();
       }
@@ -153,6 +192,23 @@ async function main() {
     console.table(Object.fromEntries(Object.entries(results).map(([name, run]) => [name, run.metrics])));
     console.table(Object.entries(results.reference.contacts).map(([action, {floorLinks, selfPairs}]) =>
       ({action, floorLinks: floorLinks.join(', '), selfPairs: selfPairs.join(', ')})));
+    const referenceFolds = results.reference.folded, fittedFolds = results.fitted.folded;
+    let worstDepthError = 0, missed = 0, added = 0;
+    const pairs = new Set();
+    referenceFolds.forEach((ref, i) => {
+      const fit = fittedFolds[i];
+      for (const pair of new Set([...Object.keys(ref), ...Object.keys(fit)])) {
+        pairs.add(pair);
+        worstDepthError = Math.max(worstDepthError, Math.abs((fit[pair] ?? 0) - (ref[pair] ?? 0)));
+        if (!fit[pair] && ref[pair] > .001) missed++;
+        if (!ref[pair] && fit[pair] > .001) added++;
+      }
+    });
+    assert(pairs.size > 0, 'Folded poses must exercise self-contact');
+    console.log({foldedPoses: referenceFolds.length, selfPairs: pairs.size, worstDepthErrorMm: 1000*worstDepthError, missed, added});
+    assert(worstDepthError <= .001, 'Fitted pair penetration differs by more than 1 mm');
+    assert.equal(missed, 0, 'Fitted geometry missed reference overlaps deeper than 1 mm');
+    assert.equal(added, 0, 'Fitted geometry added overlaps deeper than 1 mm');
     for (const {floorLinks} of Object.values(results.reference.contacts)) {
       assert(floorLinks.length > 0, 'Expected MicroDuck floor contacts in every reference action');
     }
