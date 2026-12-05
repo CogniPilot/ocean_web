@@ -1,3 +1,4 @@
+import {addSpawnedModel} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 import {validName,validPose,validVisual} from './fleet-repository-catalog.mjs';
 
@@ -14,7 +15,7 @@ function body(T,row,scene){
     mesh.scale.fromArray(part.size);mesh.position.fromArray(part.offset);
     group.add(mesh);
   }
-  scene.add(group);
+  addSpawnedModel(scene,group);
   return group;
 }
 export function fleetRepositoryModels(T,initialScene,npc,hasPeers,isMember){

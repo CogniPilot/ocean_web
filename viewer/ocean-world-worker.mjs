@@ -1,11 +1,9 @@
-import {attachBoardwalkContact} from '../boardwalk-contact.mjs';
-import {beginWorkerJob} from '../worker-profile.mjs';
+import {beginWorkerJob,createProfiledWorker} from '../worker-profile.mjs';
 // Each worker owns one world and its FMI clock. Controls and observations use
 // modelDescription variable names (including one-based Modelica array indices).
 import {openFmuSession} from './fmu-session.js';
 
 import {scalarNames} from './fmu-page-contract.js';
-import {loadInstance} from '../fmi3/instance.mjs';
 import {requireComponentCoSimulation} from '../fmi3/co-simulation.mjs';
 
 let updateMappedCurrent;
@@ -251,21 +249,18 @@ async function handle(request,job){
     const values=bowSnapshot.subarray(sources.offset,sources.offset+sources.count);
     const velocity=bowSnapshot.subarray(speed.offset,speed.offset+speed.count);
     if(bowField||values.some(v=>v!==0)){
-      bowField??=await loadInstance('BowWavePatch',breakingBows?{breakingBows:1,length:bowLength,...(singleBow?{singleBow:1}:{})}:{});
-      const fmiStarted=profile?performance.now():0;
-      bowField.set('sources',values);bowField.set('relativeSpeed',velocity);
-      bowField.advance(.01);
-      const [coarse,foam,jets]=breakingBows?
-        bowField.getMany(['height','foamCoverage','sprayRelease']):[bowField.get('height')];
-      if(profile)profile.waveFmu={modelName:'BowWavePatch',wallMs:performance.now()-fmiStarted,
-        simulatedMs:sampledGroups[bowFields.index].interval*10};
-      bowHeight=Float32Array.from(coarse);
+      const parameters=breakingBows?{breakingBows:1,length:bowLength,...(singleBow?{singleBow:1}:{})}:{};
+      const budgetMs=sampledGroups[bowFields.index].interval*10;
+      bowField??=createProfiledWorker(new URL('../bow-wave-worker.mjs',import.meta.url),'BowWavePatch','Bow wave patch');
+      const result=await new Promise((resolve,reject)=>{
+        bowField.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+        bowField.onerror=event=>reject(Error(event.message));
+        bowField.postMessage({parameters,sources:values,speed:velocity,budgetMs});
+      });
+      ({bowHeight,bowFoam,bowSpray}=result);
+      if(profile)profile.waveFmu={modelName:'BowWavePatch',wallMs:result.wallMs,simulatedMs:budgetMs};
       transfer.push(bowHeight.buffer);
-      if(foam){
-        bowFoam=Uint8Array.from(foam,value=>Math.round(255*value));
-        bowSpray=Float32Array.from(jets);
-        transfer.push(bowFoam.buffer,bowSpray.buffer);
-      }
+      if(bowFoam)transfer.push(bowFoam.buffer,bowSpray.buffer);
     }
   }
   const mapStarted=profile?performance.now():0;
@@ -305,7 +300,6 @@ async function handle(request,job){
 // Opening the guest is asynchronous. Process later control packets in order.
 let queue=Promise.resolve();
 self.onmessage=({data})=>{
-  if(data.boardwalkPort){attachBoardwalkContact(data.boardwalkPort);return;}
   queue=queue.then(async()=>{
     const job=beginWorkerJob(data.type,data.steps*10);
     try{await handle(data,job);}finally{job?.finish();}

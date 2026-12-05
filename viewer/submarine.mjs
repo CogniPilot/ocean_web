@@ -1,3 +1,4 @@
+import {addSpawnedModel} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 import {createPlayablePolicy} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
@@ -79,7 +80,7 @@ export function submarinePilot(axis,mode=0,pitchCommand=0,fastTravel=false){
 }
 
 export function submarine(T,scene,world,signal,lighting,spawn=wreckApproach()){
-  const mesh=surveyVehicle(T,vehicleShell('survey-pressure-housing'));scene.add(mesh);
+  const mesh=surveyVehicle(T,vehicleShell('survey-pressure-housing'));addSpawnedModel(scene,mesh);
   mesh.position.fromArray(spawn.position);mesh.rotation.z=spawn.heading;
   mesh.traverse(part=>{if(part.isMesh)showInLowWaterCapture(part);});
   const bubbles=bubbleWake(T,scene,mesh,showInLowWaterCapture,lighting), map=sonarMap(T,scene);

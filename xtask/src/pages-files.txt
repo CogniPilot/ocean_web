@@ -229,6 +229,8 @@ harbor-map.mjs
 harbor-sites.mjs
 harbor-traffic.mjs
 harbor-worker.mjs
+gull-worker.mjs
+vessel-patrol-worker.mjs
 hobie-race-policies.mjs
 imaging-sonar.mjs
 inboard-audio.mjs
@@ -250,6 +252,9 @@ manta.mjs
 marine-snow.mjs
 mast-camera.mjs
 boardwalk-contact.mjs
+boardwalk-towel.mjs
+bow-wave-worker.mjs
+microduck-chorale.mjs
 microduck-cocktail.mjs
 microduck-direct.mjs
 microduck-ground.mjs
@@ -260,6 +265,8 @@ microduck-play.mjs
 microduck-skates.mjs
 microduck-training.mjs
 microduck-worker.mjs
+model-spawn.mjs
+model-contacts.mjs
 model-training-paths.mjs
 model-training.mjs
 motorboat.mjs

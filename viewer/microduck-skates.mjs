@@ -1,3 +1,4 @@
+import {revealEquipment} from './model-spawn.mjs';
 const files=['ankle_l_v1','ankle_r_v1','roller_blade','tire','rim'];
 let skateGeometry;
 
@@ -56,7 +57,8 @@ export async function attachSkates(T,group,feet,signal){
     group.add(wheel);
     return wheel;
   });
-  return {pose(values){
+  const parts=[...ankles.map(ankle=>ankle.replacement),...wheels];
+  return {pose(values,revealScene){
     for(const {shell,replacement} of ankles){
       if(shell)shell.visible=!values;
       replacement.visible=!!values;
@@ -65,5 +67,6 @@ export async function attachSkates(T,group,feet,signal){
       wheel.visible=!!values;
       if(values)setMicroduckPose(wheel,matrix,values,i);
     });
+    if(values&&revealScene)revealEquipment(revealScene,parts);
   },dispose(){materials.forEach(material=>material.dispose());}};
 }

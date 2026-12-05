@@ -594,15 +594,20 @@ export function npcRoom(){
       habitat.sounds.push([++habitat.sequence,time,kind,...position,gain]);
       if(habitat.sounds.length>16)habitat.sounds.shift();
     },
-    canSpawn(kind){
-      if(owner!==self)return false;
+    spawnRestriction(kind,count=1){
+      if(owner!==self)return 'Only the host can spawn NPCs in this room.';
+      let used,limit,group;
       switch(vehicleCatalog[kind]?.capabilities.npc){
-        case 'vessel':return habitat.vessels.length<npcVesselLimit;
-        case 'gull':return habitat.gulls.length<maxGulls;
-        case 'animal':return animals.size<npcAnimalLimit;
-        default:return false;
+        case 'vessel':used=habitat.vessels.length;limit=npcVesselLimit;group='vessel';break;
+        case 'gull':used=habitat.gulls.length;limit=maxGulls;group='gull';break;
+        case 'animal':used=animals.size;limit=npcAnimalLimit;group='swimmer';break;
+        default:return 'This model does not support NPC spawning.';
       }
+      if(used+count<=limit)return '';
+      return count===1?'All '+limit+' '+group+' slots are occupied. Remove one in the fleet roster to spawn another.':
+        'The race needs '+count+' '+group+' slots. '+(limit-used)+' of '+limit+' are free.';
     },
+    canSpawn(kind){return !this.spawnRestriction(kind);},
     spawn(kind,started=0,raceAt,raceWind,site,controller='vmg',weights,policyName){
       if(!this.canSpawn(kind))return;
       const {npc,npcRace}=vehicleCatalog[kind].capabilities;

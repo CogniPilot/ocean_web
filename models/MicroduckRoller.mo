@@ -10,6 +10,7 @@ package MicroduckRoller "Passive Pollen inline skate wheels for the island Micro
     MB.Interfaces.Frame_a ankle;
     MB.Parts.FixedRotation axle(r=axlePosition,n={0,1,0},angle=axleRotation,animation=false);
     MB.Joints.Revolute bearing(n={0,0,1},armature=1e-4,phi(fixed=true),w(fixed=true),animation=false);
+    Modelica.Mechanics.Rotational.Components.Damper bearingLoss(d=1.0e-4) "Estimated bearing loss, about one second of unloaded spin-down per e-fold";
     MB.Parts.Body tire(m=0.00447401,I_11=2.8556e-7,I_22=2.8556e-7,I_33=5.3687e-7,I_31=-6e-12,
         animation=false);
     MB.Forces.WorldForceAndTorque contact(animation=false);
@@ -21,6 +22,8 @@ package MicroduckRoller "Passive Pollen inline skate wheels for the island Micro
   equation
     connect(ankle,axle.frame_a);
     connect(axle.frame_b,bearing.frame_a);
+    connect(bearingLoss.flange_a,bearing.axis);
+    connect(bearingLoss.flange_b,bearing.support);
     connect(bearing.frame_b,tire.frame_a);
     connect(tire.frame_a,contact.frame_b);
     toWorld=transpose(tire.frame_a.R.T);

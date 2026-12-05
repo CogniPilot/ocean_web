@@ -392,16 +392,11 @@ pub fn microduck(kind: &str) -> io::Result<()> {
         if variant.ends_with("-position") {
             continue; // This separate plant has no component fallback.
         }
-        let reference = if variant == "island" {
-            // Package the electrical fallback from the same fitted plant as the browser reactor.
-            let component = output.join("component");
-            compile("fmi-ls-wasm", &component)?;
-            let reference = base.join(format!("{archive}.fmu"));
-            fs::copy(component.join("MicroduckWholeSystem.fmu"), &reference)?;
-            reference
-        } else {
-            PathBuf::from(format!("viewer/fmi3/{archive}.fmu"))
-        };
+        // Build the fallback from the same electrical plant as its browser reactor.
+        let component = output.join("component");
+        compile("fmi-ls-wasm", &component)?;
+        let reference = base.join(format!("{archive}.fmu"));
+        fs::copy(component.join("MicroduckWholeSystem.fmu"), &reference)?;
         fs::write(
             stamp,
             format!("{:x}\n", Sha256::digest(fs::read(reference)?)),

@@ -28,6 +28,7 @@ function event(id, name, change) {
       row = { id, name, created: now(), active: new Map(), completed: [] };
       instances.set(id, row);
     }
+    if (change.type === 'label') row.name = name;
     if (change.type === 'begin') row.active.set(change.job.token, change.job);
     if (change.type === 'end') {
       row.active.delete(change.job.token);
@@ -35,7 +36,7 @@ function event(id, name, change) {
       while (row.completed.length > 1 && change.job.end - row.completed[0].end > 12000) row.completed.shift();
     }
   }
-  if (registry.remoteEnabled || change.type === 'add' || change.type === 'remove') {
+  if (registry.remoteEnabled || change.type === 'add' || change.type === 'label' || change.type === 'remove') {
     registry.upstream?.postMessage({ id, name, change });
   }
 }
@@ -73,18 +74,24 @@ if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof Dedicat
   }, {capture: true});
 }
 
-export function createProfiledWorker(url, name) {
+export function createProfiledWorker(url, name, displayName) {
   const number = (sequence.get(name) ?? 0) + 1;
   sequence.set(name, number);
   const label = name + ' #' + number;
-  const worker = new Worker(url, {type: 'module', name: label});
+  const worker = new Worker(url, {type: 'module', name: displayName ?? label});
   const {port1, port2} = new MessageChannel();
   children.set(label, port1);
-  event(label, label, {type: 'add'});
+  let currentName = displayName ?? label;
+  event(label, currentName, {type: 'add'});
+  worker.setProfileName = value => {
+    if (value === currentName) return;
+    currentName = value;
+    event(label, currentName, {type: 'label'});
+  };
   port1.onmessage = ({data}) => {
-    const structural = data.change.type === 'add' || data.change.type === 'remove';
+    const structural = data.change.type === 'add' || data.change.type === 'label' || data.change.type === 'remove';
     if (!structural && !enabled()) return;
-    event(data.id ? label + '/' + data.id : label, data.id ? label + ' / ' + data.name : label, data.change);
+    event(data.id ? label + '/' + data.id : label, data.id ? data.name : currentName, data.change);
   };
   worker.postMessage({oceanWorkerTelemetry: 1, enabled: enabled()}, [port2]);
   const terminate = worker.terminate.bind(worker);
@@ -115,7 +122,7 @@ export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0) {
   return Array.from(instances.values()).filter(row => row.created <= at).map(row => {
     const jobs = row.completed.filter(job => job.end <= at);
     const active = [...row.active.values(), ...row.completed.filter(job => job.end > at)].findLast(job => job.start <= at);
-    const recent = jobs.filter(job => at - job.end <= (windowMs || 2000) && job.budgetMs > 0);
+    const recent = jobs.filter(job => at - job.end <= (windowMs || peakWindowMs || 2000) && job.budgetMs > 0);
     const last = jobs.at(-1);
     let job = active ?? last;
     if (windowMs) {

@@ -1,3 +1,5 @@
+import {registerModelContacts} from './model-contacts.mjs';
+import {addSpawnedModel,modelSpawnEffects} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 import {preloadCruiserWindshield} from './motorboat.mjs';
@@ -20,8 +22,9 @@ import {harborMap} from './harbor-map.mjs';
 import {chartNavigation} from './harbor-map-input.mjs';
 import {loadHarborCurrent,loadVehicleCurrent} from './harbor-current.mjs';
 import {physicsView,sampleAirflow,sampleCurrent,currentVelocities,hullInspectionFields,refinedHullInspectionFields,cruiserInspectionFields,battenInspectionFields} from './physics-view.mjs';
+import {duckSlots,microduckChorale} from './microduck-chorale.mjs';
 import {collisionOverlay,microduckCollisionOverlay,drawAnimalCollision,drawVesselContacts,hullWires,pontoonWires,compoundHullWires} from './collision-view.mjs';
-import {readSailContact,drawSailContact} from './sail-contact-data.mjs';
+import {readSailContact,drawSailContact,rigCapsuleValues} from './sail-contact-data.mjs';
 import {cruiserInertia,inertiaOverlay,sailingInertia,subInertia} from './inertia-view.mjs';
 import {surfaceCollisionShapes} from './surface-collision-view.mjs';
 import {subCollisionShapes} from './sub-collision-view.mjs';
@@ -339,6 +342,7 @@ async function run(saved=readReset(),carried){
   renderer.setPixelRatio(Math.min(mobile ? .8 : 1,devicePixelRatio));renderer.toneMapping=T.ACESFilmicToneMapping;
   cleanup(()=>{renderer.dispose();renderer.forceContextLoss();});
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(52,1,.045,objectDrawRange);camera.up.set(0,0,1);
+  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,signal);
   const clouds=harborClouds(T,scene);
   await loadVehicleShell('island/harbor-island');
   const island=coast(T,scene,vehicleShell('island/harbor-island'),renderer.capabilities.isWebGL2 || renderer.extensions.has('ANGLE_instanced_arrays'));
@@ -440,7 +444,7 @@ async function run(saved=readReset(),carried){
     model.has('blockStack')?model.get('blockStack'):undefined,
     model.has('travelerMounts')?model.get('travelerMounts'):undefined,
     model.has('forestayCordAnchor')?model.get('forestayCordAnchor'):undefined):null;
-  if(boat)scene.add(boat.group);
+  if(boat)addSpawnedModel(scene,boat.group);
   const compassWind=$('compassWind'),compassDetails=$('compassDetails');
   try{compassDetails.checked=saved?.fields.compassDetails??(localStorage.getItem('ocean-compass-details')==='on');}catch{}
   compassDetails.onchange=()=>{
@@ -545,11 +549,11 @@ async function run(saved=readReset(),carried){
 
   const motor=mode==='motorboat'?cabinCruiser(T,$('cruiserSonarCanvas'),$('cruiserChartCanvas'),world.get('driveGeometry')):null;
   const backgroundCruiser=backgroundCruiserWorld?cabinCruiser(T,undefined,undefined,backgroundCruiserWorld.get('driveGeometry')):null;
-  if(backgroundCruiser)scene.add(backgroundCruiser.group);
+  if(backgroundCruiser)addSpawnedModel(scene,backgroundCruiser.group);
   let remoteEncounterCruiser;
   cleanup(()=>{motor?.dispose();backgroundCruiser?.dispose();remoteEncounterCruiser?.dispose();});
   if(motor){
-    scene.add(motor.group);
+    addSpawnedModel(scene,motor.group);
     const cameraDepth=$('cameraDepth');
     for(const [title,id] of [['Helm','motorHelm'],['Cabin','motorCabin'],['Aft cockpit','motorCockpit']]){
       cameraDepth.add(new Option(title,id));
@@ -706,7 +710,7 @@ async function run(saved=readReset(),carried){
     microduckWalkLoading??=Promise.all([import('./microduck-play.mjs'),import('./island-obstacles.mjs'),boardwalk])
       .then(([{boardwalkSurface},{boardwalkObstacleBoxes},shell])=>{
         const roof=shorePad.getObjectByName('Island helipad roof').geometry.parameters;
-        const walk=boardwalkSurface(shell,{x:islandPad.x,y:islandPad.y,width:roof.width,length:roof.height,height:islandTop});
+        const walk=boardwalkSurface(shell,{x:islandPad.x,y:islandPad.y,width:roof.width,length:roof.height,height:islandTop},islandWalk);
         walk.obstacles={boxes:boardwalkObstacleBoxes(shell),caps:island.userData.palmTrunkCapsules??[]};
         return microduckWalk=walk;
       }).catch(error=>{microduckWalkLoading=undefined;throw error;});
@@ -714,8 +718,7 @@ async function run(saved=readReset(),carried){
   }
   void Promise.all([import('./island-boardwalk-props.mjs'),openMicroduckWalk()]).then(([{boardwalkProps},walk])=>{
     if(!signal.aborted)islandDress=boardwalkProps(T,scene,islandWalk,walk.deckHeight,microduckGround,
-      (x,y)=>walk.heightAt(x,y)??microduckGround(x,y),
-      world?world.connectBoardwalk:port=>worker.postMessage({boardwalkPort:port},[port]));
+      (x,y)=>walk.heightAt(x,y)??microduckGround(x,y));
   }).catch(error=>console.warn('Island boardwalk accessories unavailable',error));
   const attachLocalDuck=duck=>{
     registeredDucks.add(duck);
@@ -946,6 +949,9 @@ async function run(saved=readReset(),carried){
     receive:chatMessage
   };
   const remote=carried?.remote??fleet(T,scene,roomName,$('online'),weather,$('crew'),laps,playImagingHit,chat,audio.finishGun,removedFromFleet);
+  const chorale=microduckChorale(remote.duckRadio,()=>audio.choraleOutput,signal);
+  const duckSong=$('duckSong');
+  duckSong.checked=false;
   const refreshRepositories=bindRepositoryMenu(remote.repositoryModels,signal,()=>camera.getWorldDirection(new T.Vector3()).multiplyScalar(8).add(camera.position).toArray());
   const playerNameField=$('playerName'),savePlayerName=bindPlayerName(playerNameField,remote.setPlayerName);
   playerNameField.onchange=savePlayerName;
@@ -1250,7 +1256,7 @@ async function run(saved=readReset(),carried){
     }
     const parkedPose=remote.npc.host?undefined:encounterFrame?.[7];
     if(parkedPose){
-      if(!remoteEncounterCruiser){remoteEncounterCruiser=cabinCruiser(T);scene.add(remoteEncounterCruiser.group);}
+      if(!remoteEncounterCruiser){remoteEncounterCruiser=cabinCruiser(T);addSpawnedModel(scene,remoteEncounterCruiser.group);}
       remoteEncounterCruiser.group.visible=true;
       remoteEncounterCruiser.group.position.fromArray(parkedPose);
       remoteEncounterCruiser.group.rotation.set(parkedPose[3],parkedPose[4],parkedPose[5],'ZYX');
@@ -1700,6 +1706,8 @@ async function run(saved=readReset(),carried){
     }
     return localSailRig;
   }
+  if(cat&&boat)cleanup(registerModelContacts(scene,boat.group,{frame:boat.group,center:boat.group.position,radius:10,
+    capsules:()=>readLocalSailRig()?.slice(0,rigCapsuleValues),time:()=>model.time}));
   const hasSailRigInput=prefix=>Boolean(cat&&(world?world.hasControl(prefix+'RigCapsules'):model?.has(prefix+'RigCapsules')));
   let boardwalkCollisionDrawn=false;
   let committeeWire,committeeLoad,droneWire,piccardGuards,liftWire;
@@ -3022,9 +3030,11 @@ async function run(saved=readReset(),carried){
       addAnimal(seat,'gull',id,!seat?moderate('Remove','gull-'+key,()=>removeGull(i,key)):undefined);
     }
     for(const [id,duck] of localDucks){
+      const policy=duck===microduck?'Player':duck.choraleActivity??(duck.rollers?'Autonomous skating':'Autonomous patrol');
+      duck.setProfileName(duckLabel(id)+' · '+policy);
       if(duck!==microduck){
         const action=host?moderate('Remove','duck-'+rosterKey(duck),()=>removeLocalDuck(id,duck)):undefined;
-        addNpc(id,'microduck',[duckLabel(id),fleetModels.microduck,undefined,false,duck.rollers?'Autonomous skating':'Autonomous patrol',id,action],
+        addNpc(id,'microduck',[duckLabel(id),fleetModels.microduck,undefined,false,duck.choraleActivity??(duck.rollers?'Autonomous skating':'Autonomous patrol'),id,action],
           ()=>duck.subject);
       }
     }
@@ -3213,25 +3223,41 @@ async function run(saved=readReset(),carried){
     return {tile,tide:world.get('boatWater.tide'),swell:[...swell,omega]};
   }
   const npcError=reason=>{if(!signal.aborted)showSpawnResult('error',reason.message);};
-  function duckLabel(id){return id==='microduck'?'MicroDuck':'MicroDuck 2';}
-  const canSpawnMicroduck=()=>!localDucks.has('microduck-patrol')&&!loadingNpcMicroduck;
+  function duckLabel(id){const slot=duckSlots.indexOf(id);return slot>0?'MicroDuck '+(slot+1):'MicroDuck';}
+  const nextPatrol=()=>duckSlots.slice(1).find(id=>!localDucks.has(id));
+  function spawnRestriction(kind,count=1){
+    if(kind!=='microduck')return remote.npc.spawnRestriction(kind,count);
+    if(!remote.npc.host)return 'Only the host can spawn NPCs in this room.';
+    if(loadingNpcMicroduck)return 'A MicroDuck is loading. Wait for it to appear before adding another.';
+    return nextPatrol()?'':'All '+(duckSlots.length-1)+' MicroDuck patrol slots are occupied. Remove a patrol in the fleet roster to spawn another.';
+  }
+  function updateSpawnAvailability(){
+    const kind=$('spawnKind').value,reason=spawnRestriction(kind);
+    const raceReason=kind==='hobie'?spawnRestriction(kind,4):'';
+    const notice=$('spawnWarning'),message=reason||raceReason;
+    $('spawnAnimal').disabled=Boolean(reason);
+    $('spawnHobieRace').disabled=Boolean(raceReason);
+    if(notice.textContent!==message)notice.textContent=message;
+    notice.hidden=!message;
+  }
   async function addMicroduckPatrol(rollers){
-    if(!canSpawnMicroduck())return;
-    loadingNpcMicroduck=true;
+    if(spawnRestriction('microduck')){updateSpawnAvailability();return;}
+    const id=nextPatrol();
+    loadingNpcMicroduck=true;updateSpawnAvailability();
     const patrolLifetime=new AbortController();
     try{
       const [{spawnBoardwalkPatrol},walk]=await Promise.all([import('./microduck-patrol.mjs'),openMicroduckWalk()]);
       const patrol=await spawnBoardwalkPatrol(T,scene,walk,microduckGround,microduckFootstep,canStepMicroduck,
-        AbortSignal.any([duckLifetime.signal,patrolLifetime.signal]),rollers);
+        AbortSignal.any([duckLifetime.signal,patrolLifetime.signal]),rollers,duckSlots.indexOf(id));
       if(signal.aborted){patrolLifetime.abort();return;}
       attachLocalDuck(patrol);
-      localDucks.set('microduck-patrol',patrol);
-      localDuckLifetimes.set('microduck-patrol',patrolLifetime);
+      localDucks.set(id,patrol);
+      localDuckLifetimes.set(id,patrolLifetime);
       patrol.startClock();
-      cameraMenu.add(new Option(duckLabel('microduck-patrol'),'microduck-patrol'));
+      cameraMenu.add(new Option(duckLabel(id),id));
       showSpawnResult('added',rollers?'MicroDuck is skating on the island boardwalk':'MicroDuck is patrolling the island boardwalk');
     }catch(reason){patrolLifetime.abort();npcError(reason);}
-    finally{loadingNpcMicroduck=false;}
+    finally{loadingNpcMicroduck=false;updateSpawnAvailability();}
   }
   function syncNpcVessels(rows){
     const menu=$('cameraDepth');
@@ -3273,6 +3299,8 @@ async function run(saved=readReset(),carried){
     $('npcDiveSiteLabel').hidden=$('spawnKind').value!=='diver';
     $('npcMicroduckModeLabel').hidden=$('spawnKind').value!=='microduck';
     if(hobie)syncHobieChoices();
+    $('spawnResult').textContent='';
+    updateSpawnAvailability();
   };
   on(trainer.dialog,'close',showNpcDiveSite);
   $('spawnKind').onchange=showNpcDiveSite;showNpcDiveSite();
@@ -3296,7 +3324,8 @@ async function run(saved=readReset(),carried){
     const weights=kind==='hobie'&&controller==='rl'?(choice?.checkpoint??getAppliedPolicy('hobie16'))?.weights:undefined;
     const id=remote.npc.spawn(kind,remote.seaTime(world?.time??model.time,performance.now()),boundary,$('wind').valueAsNumber,
       site?entryPose(site).diverSpawn:undefined,controller,weights,choice?.name);
-    if(!id)return;
+    if(!id){showSpawnResult('error',spawnRestriction(kind)||'Spawn failed. Check the selected controller and wait for the simulation clock to start.');return;}
+    updateSpawnAvailability();
     if(id.startsWith('gull-'))syncGullViews();
     if(id.startsWith('npc-'))syncNpcVessels(remote.npc.habitat.vessels);
     showSpawnResult('added',$('spawnKind').selectedOptions[0].text+(site?' patrolling at '+site.label:' added'));
@@ -3452,7 +3481,7 @@ async function run(saved=readReset(),carried){
     if(learned)$('swimKeys').textContent=mobile?'Left stick forward/back and yaw · Center stick strafe and BCD · Right stick pitch and roll · 2× doubles rates':
       'W / S forward / back · A / D yaw · Q / E roll · R / F pitch · Z / C strafe · X flashlight · Shift doubles rates · = / − adjust BCD';
     $('hobieControllerLabel').hidden=!(cat&&boatActive);
-    $('duckActuatorLabel').hidden=!microduck;
+    $('duckSongLabel').hidden=$('duckActuatorLabel').hidden=!microduck;
     $('sailAeroLabel').hidden=sailingRoom||!(hasSailAero&&boatActive);
     $('helm').hidden=Boolean(cat&&boatActive||animalId||motor||tender||microduck||sub?.seatedOnLift||drone?.active);$('motorPanel').hidden=!(motor||tender)||!!animalId||!!microduck;
     $('helm').disabled=boatActive&&!roomAllowsHelm;
@@ -3633,6 +3662,7 @@ async function run(saved=readReset(),carried){
   let duckPatrolFactory;
   function releaseMicroduck(){
     if(!microduck)return;
+    duckSong.checked=false;
     const duck=microduck,route=microduckWalk.centerline,makePatrol=duckPatrolFactory;
     let patrol,rollers;
     duck.setController(frame=>{
@@ -4428,7 +4458,7 @@ async function run(saved=readReset(),carried){
     event.stopPropagation();
   });
   function cycleCamera(){
-    const views=microduck?['microduck','islandTowel','microduck-patrol']:animalId?(animalKind()==='diver'?['diver','diverEyes']:[]):sub?.active?['deck','onboard']:drone?.active?['deck','fpv']:
+    const views=microduck?['microduck','islandTowel',...duckSlots.slice(1)]:animalId?(animalKind()==='diver'?['diver','diverEyes']:[]):sub?.active?['deck','onboard']:drone?.active?['deck','fpv']:
       motor?['deck',...Object.keys(cruiserViews)]:['deck','ballast','line','keel'];
     const candidates=views.filter(view=>[...cameraMenu.options].some(option=>option.value===view&&!option.hidden&&!option.disabled));
     if(candidates.length<2)return false;
@@ -5848,10 +5878,7 @@ async function run(saved=readReset(),carried){
       syncGullViews();
       restoreCamera();
       refreshTakeover();
-      $('spawnHobieRace').disabled=!remote.npc.canSpawn('hobie')||remote.npc.habitat.vessels.length+4>npcVesselLimit;
-      const spawnKind=$('spawnKind').value;
-      $('spawnAnimal').disabled=!(spawnKind==='microduck'?canSpawnMicroduck():remote.npc.canSpawn(spawnKind));
-      $('wildlifeSpawn').hidden=!remote.npc.host;
+      updateSpawnAvailability();
       refreshRepositories();
       let diverBrief='';
       if(animalId){
@@ -6183,6 +6210,7 @@ async function run(saved=readReset(),carried){
       if(motor&&cruiserViews[$('cameraDepth').value])placeCruiserCamera(camera,$('cameraDepth').value);
       const view=$('cameraDepth').value;
       for(const duck of localDucks.values())duck.draw(now);
+      if(!starting)drawSpawnEffects(now);
       if(microduck)$('readout').textContent=microduck.status();
       const towelView=view==='islandTowel'&&Number.isFinite(towelDeckHeight);
       const npcSubject=npcTraffic?.subject(view);
@@ -6231,10 +6259,7 @@ async function run(saved=readReset(),carried){
           onDeck?microduckWalk.deckHeight+.025:-Infinity);
         updateFreeCamera(view,frameSeconds);
       }
-      const closeToGlass=actor=>actor?Math.hypot(actor.subject.position.x-islandWalk.x-.33,actor.subject.position.y-islandWalk.y-.35):Infinity;
-      let glassActor;
-      for(const duck of localDucks.values())if(closeToGlass(duck)<closeToGlass(glassActor))glassActor=duck;
-      islandDress?.draw(t,wind,camera.position,glassActor?.subject.userData.microduckCollision);
+      islandDress?.draw(t,wind,camera.position);
       subject?.userData.guardCamera?.(camera);
       const loadSubject=subjectId&&visitors.cameraSubject(subjectId)?subjectId:animalId;
       const loadId=loadSubject==='gull'?'gull-1':loadSubject;
@@ -6330,6 +6355,7 @@ async function run(saved=readReset(),carried){
       if(radio&&!radio.paused&&radioCruiser?.group.visible)placeRadio(radioCruiser.cabinObjects.get('radio'),camera);
       const engineBoats=[...litBoats,...remote.whalers,...(npcTraffic?.cruisers??[])];
       const wetSound=underwaterMix(eyeHeight);
+      chorale.update(performance.now(),localDucks,duckSong.checked?microduckId:undefined,camera,remote.hasPeers,running&&!starting&&!document.hidden);
       audio.hoistWater(motor?remote.lifts.local:null,remote.lifts.remote,ocean.sampleSurface,camera,wetSound,running&&!document.hidden);
       audio.motorSound(motor??tender,engineBoats,camera,wetSound,running,shaftCommand,playbackRate);
       audio.droneSound(drone,remote.drones,camera,wetSound,running);

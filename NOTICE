@@ -24,6 +24,12 @@ retains the notices from the earlier full-web compiler distribution.
 FMI interface headers, Modelica Association Project FMI, BSD-2-Clause. See viewer/licenses/FMI.txt.
 Emscripten runtime components are documented in viewer/licenses/Emscripten.txt, viewer/licenses/musl.txt
 and viewer/licenses/LLVM.txt.
+Pollen Robotics’ MicroDuck sounds crate and its original scores Duck Strut and
+Wistful, Apache-2.0. Ocean Web rendered the four separately seeded voices and
+beak cues from revision 600d1236da80cde78352cdf07cb6efb3da3f2020. The model
+package includes microduck/Resources/chorale/SOURCE.md and LICENSE.
+https://github.com/pollen-robotics/microduck/tree/600d1236da80cde78352cdf07cb6efb3da3f2020/sounds
+
 microduck_web, Apache-2.0, supplies the browser FMI session modules and the
 CRT styling adapted from site/pollen/scene.css.
 The Pages release ships its license in each installed vehicle runtime.
@@ -166,3 +172,6 @@ A square seamless tileable grayscale coverage mask for dissipating ocean whiteca
 
 Breaking crest generation prompt
 Create a square grayscale coverage texture for the fresh breaking lip of an offshore whitecap in a sailing simulator. Based on the shape of a wind-driven ocean spilling breaker seen at sea: a long irregular crest runs left to right in a shallow curving arc, with a dense rolling white edge, a few higher frothy tufts and feathered ends. View directly overhead in orthographic projection, flatten the real photographed shape into a grayscale opacity mask over pure black. Make ONE horizontal band centered vertically, about one fifth the image height. Carry its irregular centerline across both left and right edges so it tiles horizontally. Water on either side pure black. Rich natural scale variation along the crest, connected bright core with some thin gaps, lumpy asymmetrical edge with fine spindrift locally. This is a coverage mask for surface foam, flat unlit, black to white. No fish scales, cell outlines, horizon, visible blue water, drawn lines or text.
+
+The orange model materialization effect is inspired by Pollen Robotics’ MicroDuck simulator.
+https://huggingface.co/spaces/pollen-robotics/microduck-simulator/blob/main/app/src/game/fx/fx-wireframe.js

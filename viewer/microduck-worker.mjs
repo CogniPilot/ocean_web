@@ -1,10 +1,10 @@
 import {beginWorkerJob} from './worker-profile.mjs';
 import {microduckDt,microduckWalkingBatch,openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
-import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped} from './microduck-ground.mjs';
+import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
 
-let session,obstacles,rollers=false,positionServo=false,terrain,contactPose;
+let session,obstacles,rollers=false,positionServo=false,terrain,contactPose,equipment;
 
 function terrainFor({layout,roof,site,top,obstacles},frame){
   const walk=boardwalkSurfaceFromLayout(layout,roof),start=frame.rig.slice(0,2);
@@ -14,13 +14,13 @@ function terrainFor({layout,roof,site,top,obstacles},frame){
   return {surface,nearby,top};
 }
 
-function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe}){
+function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsules){
   const pads=new Float64Array((probes.length+(wheelProbe?.length??0))/3);
   for(let j=0;j<probes.length;j+=3)pads[j/3]=surface(probes[j],probes[j+1],probes[j+2]).height;
   if(wheelProbe)for(let j=0;j<wheelProbe.length;j+=3)
     pads[(probes.length+j)/3]=surface(wheelProbe[j],wheelProbe[j+1],wheelProbe[j+2]).height;
   const {x,y}=surface(rig[0],rig[1],rig[2]);
-  return {pads,nearby:nearby({x,y,z:top+rig[2]+.05})};
+  return {pads,nearby:nearby({x,y,z:top+rig[2]+.05},modelCapsules)};
 }
 
 function publish(frame){
@@ -38,10 +38,16 @@ async function handle(data){
   try{
     if(!session||switchPlant){
       const next=await openMicroduck(true,nextRollers,nextServo);
+      let registration;
+      try{
+        const nextFrame=next.frame();
+        registration=contactPose&&terrain?microduckEquipmentFrame(contactPose,nextFrame,terrain.surface(...contactPose.rig.subarray(0,3)).height):undefined;
+        if(obstacles)next.setObstacles(registration?registration.obstacles(obstacles):obstacles);
+      }catch(error){next.close();throw error;}
       session?.close();
+      equipment=registration;
       session=next;
       rollers=nextRollers;positionServo=nextServo;
-      if(obstacles)session.setObstacles(obstacles);
     }
     if(data.twist){
       const steps=data.steps??1;
@@ -53,11 +59,14 @@ async function handle(data){
       for(let i=0;i<steps;i++){
         const job=beginWorkerJob(data.motion??'walk',microduckDt*1000);
         try{
-          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose):null;
+          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose,data.modelCapsules):null;
           const nearby=inputs?.nearby??data.obstacles;
-          if(nearby){obstacles=nearby;session.setObstacles(obstacles);}
+          if(nearby){obstacles=nearby;session.setObstacles(equipment?equipment.obstacles(obstacles):obstacles);}
           job?.phase('Terrain and obstacle inputs', 'input');
-          const frame=await session.advance(data.twist,inputs?.pads??data.heights,data.motion,job);
+          const pads=inputs?.pads??data.heights;
+          if(pads&&equipment)for(let i=0;i<pads.length;i++)pads[i]-=equipment.groundHeight;
+          const frame=await session.advance(data.twist,pads,data.motion,job);
+          equipment?.place(frame);
           job?.phase('Pose readback', 'io');
           const more=i+1<steps&&canContinueWalk(frame);
           frame.serviceMs=performance.now()-start;frame.motion=data.motion;
@@ -67,8 +76,9 @@ async function handle(data){
         }finally{job?.finish();}
       }
     }else{
-      if(data.obstacles){obstacles=data.obstacles;session.setObstacles(obstacles);}
-      const frame=data.reset?session.reset():session.frame();
+      if(data.obstacles){obstacles=data.obstacles;session.setObstacles(equipment?equipment.obstacles(obstacles):obstacles);}
+      const frame=session.frame();
+      equipment?.place(frame);
       if(data.terrain)terrain=terrainFor(data.terrain,frame);
       publish(frame);
     }

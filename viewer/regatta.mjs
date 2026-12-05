@@ -1,3 +1,4 @@
+import {addSpawnedModel} from './model-spawn.mjs';
 import {inboardMixer} from './inboard-audio.mjs';
 import {droneMixer} from './drone-audio.mjs';
 import {piccardImpactDetector,piccardKnock,piccardMixer} from './piccard-audio.mjs';
@@ -200,7 +201,7 @@ export function raceCourseFrame(race,{following=false}={}){
 
 export function createWhaler(T,scene){
   const group=new T.Group();
-  group.name='Boston Whaler 190';scene.add(group);
+  group.name='Boston Whaler 190';addSpawnedModel(scene,group);
   const shell=vehicleShell('boston-whaler-190');
   const outboard=shell.getObjectByName('Outboard'),propeller=shell.getObjectByName('Propeller');
   const wheel=shell.getObjectByName('SteeringWheel'),lever=shell.getObjectByName('ThrottleLever');
@@ -1208,7 +1209,7 @@ export function raceAudio(T){
     source.onended=()=>{for(const node of [source,band,gain,pan])node.disconnect();};
     source.start(t,Math.random()*Math.max(0,noise.duration-duration),duration);
   }
-  const mixer={get enabled(){return enabled;},get audible(){return enabled&&level>0;},
+  const mixer={get choraleOutput(){return enabled&&level&&audio.state==='running'?effects:null;},get enabled(){return enabled;},get audible(){return enabled&&level>0;},
     timing(){return {state:audio?.state??'inactive',audible:mixer.audible,
       baseMs:Number.isFinite(audio?.baseLatency)?audio.baseLatency*1000:undefined,
       outputMs:Number.isFinite(audio?.outputLatency)?audio.outputLatency*1000:undefined};},

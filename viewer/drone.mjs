@@ -1,3 +1,4 @@
+import {addSpawnedModel} from './model-spawn.mjs';
 import {pilotSticks} from './keyboard-sticks.mjs';
 import {droneInertia} from './inertia-view.mjs';
 import {GLTFLoader} from './vendor/gltf-loader.mjs';
@@ -79,7 +80,7 @@ export async function surveyDrone(T,scene,world,spawnOnPad=false,localOrigin){
   const {group,props}=assembleAirframe(T,model,hubs);
   const updateLights=nightLights(T,group);
   updateLights(false,false,0);
-  scene.add(group);
+  addSpawnedModel(scene,group);
   const hasNavigation=flight.has('estimatedPosition'),hasRotorSpeeds=flight.has('rotorSpeed');
   const maxRotorSpeed=flight.has('aircraft.omegaMax')?flight.get('aircraft.omegaMax'):0;
   const base=Array.from(flight.get('position'));

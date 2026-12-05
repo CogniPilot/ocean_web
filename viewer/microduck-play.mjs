@@ -1,3 +1,6 @@
+import {registerModelContacts,nearbyModelCapsules} from './model-contacts.mjs';
+import {towelOrigin} from './boardwalk-towel.mjs';
+import {addSpawnedModel} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 import {loadMicroduckModel} from './microduck-model.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
@@ -6,20 +9,20 @@ import {walkCommand,walkFeatures} from './microduck-training.mjs';
 import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped} from './microduck-ground.mjs';
 
-const actionKeys={KeyC:'sit',KeyT:'sit',KeyK:'kick',KeyQ:'kickLeft',KeyE:'kickRight',KeyZ:'rollers',KeyR:'reset'};
+const actionKeys={KeyC:'sit',KeyT:'sit',KeyK:'kick',KeyQ:'kickLeft',KeyE:'kickRight',KeyZ:'rollers'};
 const fastKeys=['ShiftLeft','ShiftRight'];
 const keys=new Set(['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',...fastKeys,...Object.keys(actionKeys)]);
-const behaviorLabels={falling:'MicroDuck fell',settle:'Waiting to stand',stand:'Getting up',down:'MicroDuck is down · C retry · R reset',
-  rollerDown:'MicroDuck fell · R reset · Z walk',wet:'MicroDuck is in the water · R reset',balance:'Preparing to sit',
-  sit:'Sitting · C stand',rise:'Standing up',kick:'Kicking',crouch:'Crouch-glide'};
-const behaviorMotions={falling:'hold',settle:'hold',stand:'stand',down:'hold',rollerDown:'hold',wet:'hold',
-  balance:'sit',sit:'sit',rise:'sit',crouch:'crouch'};
+const behaviorLabels={falling:'MicroDuck fell',settle:'Waiting to stand',stand:'Getting up',down:'Resting before another stand-up attempt',
+  wet:'MicroDuck is in the water · Menu → Respawn',balance:'Preparing to sit',
+  sit:'Sitting · C stand',rise:'Standing up',skateSeat:'Crouched on skates',kick:'Kicking',crouch:'Crouch-glide'};
+const behaviorMotions={falling:'hold',settle:'hold',stand:'stand',down:'hold',wet:'hold',
+  balance:'sit',sit:'sit',rise:'sit',crouch:'crouch',skateSeat:'crouch'};
 
-export function boardwalkSurface(group,roof){
+export function boardwalkSurface(group,roof,site){
   let layout;
   group.traverse(object=>{if(object.userData.centerline)layout=object.userData;});
   const {centerline,deckHeight,halfWidth,helipadSpurBounds,deckNormals}=layout;
-  const terrain={layout:{centerline,deckHeight,halfWidth,helipadSpurBounds,deckNormals},roof};
+  const terrain={layout:{centerline,deckHeight,halfWidth,helipadSpurBounds,deckNormals,towel:site&&towelOrigin(site)},roof};
   return {...boardwalkSurfaceFromLayout(terrain.layout,roof),terrain};
 }
 
@@ -32,12 +35,20 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   if(signal.aborted){robot.dispose();throw signal.reason;}
   const top=walk.heightAt(site.x,site.y)??walk.deckHeight;
   const subject=new T.Group(),pressed=new Set();
-  scene.add(robot.group,subject);
+  addSpawnedModel(scene,robot.group);scene.add(subject);
   let viewSignal,mayStep,reportStep,onActuatorChange,requestedServo;
   const stepping=()=>!viewSignal?.aborted&&canAdvance();
   const worker=createProfiledWorker(new URL('./microduck-worker.mjs',import.meta.url),"MicroDuck");
   let state,drawnState,start,preparing=false,failure,modeError,next=0,speed=0,requestedAction;
   let behavior='walk',behaviorStart=0,tippedAt,uprightSince,kick='kickLeft';
+  let singingMouth=0,singingPart,choraleTarget,choraleSlot,seatedNear;
+  let unregisterContacts;
+  function joinContacts(){
+    unregisterContacts?.();
+    unregisterContacts=registerModelContacts(scene,subject,{frame:robot.group,center:subject.position,radius:.34,capsules:()=>state?.selfShapes,
+      spheres:()=>state?.groundShapes,time:()=>state?.time});
+  }
+  joinContacts();
   let mouth=0,mouthTime,touchForward=0,touchTurn=0;
   const planted=[false,false],lastStrike=[-Infinity,-Infinity];
   let policyActor,loadingPolicy;
@@ -46,6 +57,8 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   function setController(next){
     pressed.clear();touchForward=touchTurn=0;
     requestedAction=undefined;
+    leaveChoraleSeat();
+    seatedNear=choraleTarget=undefined;
     controller=next;
     if(controller&&['balance','sit','crouch'].includes(behavior))enter(behavior==='crouch'?'walk':'rise');
     if(!controller&&!loadingPolicy)loadingPolicy=openPolicyActor().then(value=>{policyActor=value;})
@@ -114,6 +127,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     worker.onerror=event=>{failure=event.message||'MicroDuck physics worker failed';reject(Error(failure));};
   });
   function send(request,endsAt){
+    if(request.twist)request.modelCapsules=nearbyModelCapsules(scene,subject,subject.position,.36);
     requests.push({sentAt:performance.now(),endsAt,steps:request.steps,servoSwitch:request.positionServo!==undefined});
     worker.postMessage(request);
   }
@@ -137,11 +151,21 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   signal.addEventListener('abort',()=>{
     clearInterval(timer);
     clearTimeout(deadlineTimer);
-    worker.terminate();scene.remove(robot.group,subject);
+    unregisterContacts?.();worker.terminate();scene.remove(robot.group,subject);
     robot.dispose();
   },{once:true});
   await ready;
-  return {subject,setController,get positionServo(){return Boolean(state.positionServo);},
+  return {subject,setController,setProfileName:worker.setProfileName,setSingingMouth(value,part){singingMouth=value;singingPart=part;},
+    get choraleActivity(){return singingPart?'Singing '+singingPart:choraleTarget?'Approaching singer':undefined;},
+    setChoraleTarget(target,slot){
+      choraleTarget=controller?target:undefined;
+      choraleSlot=slot;
+      if(seatedNear&&(!choraleTarget||Math.hypot(target.x-seatedNear.x,target.y-seatedNear.y)>.48)){
+        leaveChoraleSeat();
+      }
+    },
+    get seatedForChorale(){return !!seatedNear&&(behavior==='sit'||behavior==='skateSeat')&&state.time-behaviorStart>.65;},
+    get positionServo(){return Boolean(state.positionServo);},
     setPositionServo(enabled){requestedServo=enabled;},
     setTouchDrive(forward,turn){touchForward=forward;touchTurn=turn;},get rollers(){return Boolean(state.rollers);},get failed(){return Boolean(failure);},clock:()=>state?.time,setClockRate(rate){
     if(rate===clockRate)return;
@@ -151,25 +175,34 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   },attachView(view){
     ({scene,ground,footstep,canAdvance,signal:viewSignal}=view);
     ({mayStep,reportStep,onActuatorChange}=view);
-    scene.add(robot.group,subject);
+    addSpawnedModel(scene,robot.group);scene.add(subject);joinContacts();
     clear();
   },startClock(){
     if(timer===undefined)timer=setInterval(tick,8);
   },draw(now){
     if(state!==drawnState){
       robot.pose(state.rig);
-      robot.rollerPose(state.wheelPose);
+      robot.rollerPose(state.wheelPose,drawnState&&!drawnState.rollers&&state.rollers?scene:undefined);
       drawnState=state;
     }
-    const dt=Math.min(.10,(now-(mouthTime??now))/1000),target=Number(pressed.has('Space'));
+    const dt=Math.min(.10,(now-(mouthTime??now))/1000),target=Math.max(singingMouth,Number(pressed.has('Space')));
     mouthTime=now;
     mouth+=(target-mouth)*-Math.expm1(-dt/(target?.026:.038));
     robot.setMouth(mouth);
   },status(){
-    const keys=state.rollers?'W/S skate · A/D turn · C crouch · Space mouth · Z walk · R reset':
-      'W/S walk · A/D turn · Shift 2× · C sit · Q/E kick · Space mouth · Z skates · R reset';
-    return failure??modeError??behaviorLabels[behavior]??speed.toFixed(2)+' m/s · '+keys;
+    const keys=state.rollers?'W/S skate · A/D turn · C crouch · Space mouth · Z walk':
+      'W/S walk · A/D turn · Shift 2× · C sit · Q/E kick · Space mouth · Z skates';
+    if(failure||modeError)return failure??modeError;
+    const activity=behaviorLabels[behavior]??keys;
+    if(singingPart)return 'Singing '+singingPart+' · '+activity;
+    return behaviorLabels[behavior]??speed.toFixed(2)+' m/s · '+keys;
   }};
+  function leaveChoraleSeat(){
+    if(!seatedNear)return;
+    seatedNear=undefined;
+    if(behavior==='balance'||behavior==='sit')enter('rise');
+    if(behavior==='skateSeat')enter('walk');
+  }
   function enter(nextBehavior){
     behavior=nextBehavior;
     behaviorStart=state.time;
@@ -179,9 +212,10 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const time=state.time,elapsed=time-behaviorStart,aboveGround=z-support.height;
     const tipped=microduckTipped(up,aboveGround,['walk','kick','kickPause'].includes(behavior));
     if(top+z<=0){if(behavior!=='wet')enter('wet');return;}
-    if(behavior==='wet'||behavior==='down'||behavior==='rollerDown')return;
+    if(behavior==='wet')enter('falling');
+    if(behavior==='down'){if(elapsed>=2)enter('settle');return;}
     if(behavior==='falling'){
-      if(aboveGround<.16&&support.height+top>0)enter('settle');
+      if(aboveGround<.16||state.soleForces.some(load=>load>.5))enter('settle');
     }else if(behavior==='settle'){
       if(elapsed>=.30){uprightSince=undefined;enter('stand');}
     }else if(behavior==='stand'){
@@ -193,7 +227,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     }else{
       if(tipped)tippedAt??=time;
       else tippedAt=undefined;
-      if(tippedAt!==undefined&&time-tippedAt>=.2)enter(state.rollers?'rollerDown':'falling');
+      if(tippedAt!==undefined&&time-tippedAt>=.2)enter('falling');
       else if(behavior==='balance'&&elapsed>=.8)enter('sit');
       else if(behavior==='rise'&&elapsed>=2)enter('walk');
       else if(behavior==='kick'&&elapsed>=.5){kick=kick==='kickLeft'?'kickRight':'kickLeft';enter('kickPause');}
@@ -207,7 +241,12 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   function walkTwist(){
     if(controller){
       const heading=Math.atan2(state.rig[6],state.rig[3]);
-      return controller({position:subject.position,heading,time:state.time});
+      return controller({position:subject.position,heading,time:state.time,choraleTarget,choraleSlot,
+        sitNearby(){
+          if(behavior!=='walk'||!choraleTarget)return;
+          seatedNear={x:choraleTarget.x,y:choraleTarget.y};
+          enter(state.rollers?'skateSeat':'balance');
+        }});
     }
     const up=pressed.has('KeyW')||pressed.has('ArrowUp'),back=pressed.has('KeyS')||pressed.has('ArrowDown');
     const left=pressed.has('KeyA')||pressed.has('ArrowLeft'),right=pressed.has('KeyD')||pressed.has('ArrowRight');
@@ -243,8 +282,8 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     }
     const action=requestedAction;
     requestedAction=undefined;
-    if(action==='reset'){modeError=undefined;send({reset:true});return;}
     if(action==='rollers'){
+      if(behavior!=='walk'||tippedAt!==undefined||state.rig[11]<.85)return;
       modeError=undefined;
       if(state.rollers){send({rollers:false});return;}
       preparing=true;

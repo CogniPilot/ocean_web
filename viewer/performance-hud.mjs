@@ -168,7 +168,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
 
   const workerViews=new Map();
   function drawWorkers(rows){
-    const windowSeconds=Number(barWindow.value)/1000;
+    const windowSeconds=(Number(barWindow.value)||Number(peakWindow.value)||2000)/1000;
     for(const [id,view] of workerViews){
       if(!rows.some(row=>row.id===id)){
         view.block.remove();
@@ -180,28 +180,28 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       if(!view){
         const block=document.createElement('section');
         block.className='frame-budget';
-        block.innerHTML='<header><strong></strong><span></span></header><small></small>'+
+        block.innerHTML='<header><strong></strong><span data-misses></span><span></span></header>'+
           '<div class="frame-segments" aria-hidden="true"></div>';
-        const [header,status,bar]=block.children;
-        header.firstChild.textContent=name;
-        view={block,total:header.lastChild,status,bar,segments:createSegments(bar)};
+        const [header,bar]=block.children;
+
+        view={block,heading:header.firstChild,total:header.lastChild,misses:header.children[1],bar,segments:createSegments(bar)};
         workerViews.set(id,view);
         workerPanel.append(block);
       }
-      const {block,total,status,bar,segments}=view;
+      const {block,heading,total,misses,bar,segments}=view;
+      if(heading.textContent!==name)heading.textContent=heading.title=name;
       const elapsed=job?(running?at:job.end)-job.start:0;
       const budget=job?.budgetMs;
       const atDeadline=budget>0 && elapsed>=budget;
-      const timing=job?ms(elapsed)+(budget?' / '+ms(budget):' · on demand')+
-        (atDeadline?(elapsed>budget?' · '+ms(elapsed-budget)+' over':' · at deadline'):''):'—';
+      const timing=job?elapsed.toFixed(1)+(budget?' / '+ms(budget):' ms · on demand'):'—';
       if(total.textContent!==timing)total.textContent=timing;
       block.classList.toggle('at-deadline',atDeadline);
       bar.style.visibility=job?'visible':'hidden';
       drawPeak(bar,budget && peakRatio);
-      const state=windowSeconds?'Worst in '+windowSeconds+' s':running?'Running':'Last task';
-      const description=job?state+' · '+job.operation+(measured?' · '+late+'/'+measured+' over budget in '+(windowSeconds||2)+' s':''):
-        windowSeconds?'No completed task in window':'Waiting for work';
-      if(status.textContent!==description)status.textContent=status.title=description;
+      const count=late+'/'+measured+' over · '+windowSeconds+' s';
+      if(misses.textContent!==count)misses.textContent=count;
+      misses.title='Completed tasks over deadline / measured in the selected interval';
+      misses.classList.toggle('has-misses',late>0);
 
       const durations={};
       let recorded=0;

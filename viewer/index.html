@@ -149,6 +149,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #setup #physicsLayers label{white-space:normal}
 #online{margin:0;overflow-wrap:anywhere}
 #spawnAnimal[data-state="added"]{background:#3a785d;border-color:#a3e5bd;color:#fff}
+#spawnWarning{color:#ffd391}
 #spawnAnimal[data-state="error"]{background:#714b2d;border-color:#efbc8b;color:#fff}
 @media(max-width:580px){
   :root{--hud-gutter:6px}
@@ -302,7 +303,14 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #performanceTimeline .frame-segments[data-peak="over"]::after{background:#ffdc76;border-color:#172634;width:5px;left:calc(100% - 5px)}
 #performanceTimeline .frame-budget{padding:6px 0 7px;border-bottom:1px solid #63888e66}
 #performanceTimeline .frame-budget header{display:flex;justify-content:space-between;gap:8px;max-width:none;padding:0}
-#performanceTimeline [data-worker-rows] small{display:block;min-height:1.35em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#performanceTimeline [data-worker-rows]{max-height:min(36dvh,16rem);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-inline:3px}
+#performanceTimeline [data-worker-rows] .frame-budget{padding:3px 0}
+#performanceTimeline [data-worker-rows] .frame-segments{margin:3px 0;height:8px}
+#performanceTimeline [data-worker-rows] header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:baseline;gap:6px}
+#performanceTimeline [data-worker-rows] header strong{white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+#performanceTimeline [data-worker-rows] header span{font-size:10px}
+#performanceTimeline [data-misses]{color:#bfced3}
+#performanceTimeline [data-misses].has-misses{color:#ffdc76}
 #performanceTimeline .frame-budget header strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #performanceTimeline .frame-budget header span{white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:500px){#performanceTimeline .frame-budget:has([data-frame-total]) header{display:block}#performanceTimeline [data-frame-total]{display:block}}
@@ -338,7 +346,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
     <header><strong>Main thread · frame time</strong><span data-frame-total>Waiting for a completed draw</span></header>
     <div class="frame-segments" aria-hidden="true"></div>
   </section>
-  <div data-worker-rows aria-label="Worker task timings"></div>
+  <div data-worker-rows tabindex="0" role="region" aria-label="Worker task timings"></div>
   <div class="performance-actions"><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>
 </section>
 <svg id="diverMaskRim" aria-hidden="true" hidden viewBox="0 0 1000 600" preserveAspectRatio="none" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none">
@@ -404,6 +412,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label class="control-select"><span>Model</span><select id="controlTarget" disabled></select></label>
 <label class="control-select"><span>Camera</span><select id="cameraDepth"><option value="deck">Orbit</option><option value="line">Waterline</option><option value="keel">Under hull</option><option hidden id="droneFpvOption" value="fpv">Drone FPV</option><option hidden id="droneDownOption" value="droneDown">Downward camera</option><option hidden id="onboardOption" value="onboard">Piccard Sub FPV</option><option value="gull" hidden disabled>Gull cam</option><option value="whale" hidden disabled>Whale cam</option><option value="shark" hidden disabled>Shark cam</option><option value="manta" hidden disabled>Manta cam</option><option value="diver" hidden disabled>Diver orbit</option><option value="diverEyes" hidden disabled>Diver first person</option></select></label>
 <label class="control-select" id="hobieControllerLabel" hidden><span>Helm controller</span><select id="hobieController"><option value="manual">Manual</option><option value="vmg">VMG autopilot</option><option value="rl">RL policy</option></select></label>
+<label class="control-check" id="duckSongLabel" hidden><input type="checkbox" id="duckSong"><span>Sing with nearby MicroDucks</span></label>
 <label class="control-select" id="duckActuatorLabel" hidden><span>MicroDuck actuators (respawns robot)</span><select id="duckActuator"><option value="position">Pollen browser position servos</option><option value="electrical">Electrical servos and battery</option></select></label>
 <label class="control-select" id="sailAeroLabel" hidden><span>Sail aerodynamics</span><select id="sailAero"><option value="0">Panel model</option><option value="1">Steady vortex lattice</option><option value="2">Unsteady vortex lattice (experimental)</option></select><output id="sailAeroStatus" hidden></output></label>
 <label class="control-select" id="diverModeLabel" hidden><span>Dive mode</span><select id="diverMode"><option value="manual">Manual</option><option value="learned">Learned swim</option><option value="auto">Auto patrol</option></select></label>
@@ -605,6 +614,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label class="control-select" id="npcMicroduckModeLabel" hidden><span>MicroDuck movement</span><select id="npcMicroduckMode"><option value="walk">Walk</option><option value="rollers">Roller skate</option></select></label>
 <button id="spawnAnimal" type="button">Spawn NPC</button> <button id="spawnHobieRace" type="button" title="Add four Hobie 16s to the same race, one per controller">Race all four controllers</button>
 </div>
+<output id="spawnWarning" aria-live="polite" hidden></output>
 <output id="spawnResult" aria-live="polite"></output>
 <details id="repositoryModels" hidden><summary>Repository models</summary>
 <div class="control-fields">
