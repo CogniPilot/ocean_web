@@ -96,7 +96,7 @@
    parameter Real selfContactStiffness(unit="N/m")=2600;
 -  output Real groundShapes[23,4] "World ground-contact sphere centres and radii";
 -  output Real headGroundWire[MicroduckHeadContact.edgeCount,2,3] "Edges of the head's Modelica collision hull";
-+  output Real groundShapes[28,4] "Four selected hull support vertices per body; xyz in world coordinates, radius zero";
++  output Real groundShapes[28,4] "Four ground load points per body; xyz in world coordinates, radius zero";
    output Real selfShapes[9,7] "World self-contact capsule endpoints and radii";
    output Real selfContactStatus[3] "Contact count, maximum compression and load";
 @@ -2481,21 +2482,21 @@
