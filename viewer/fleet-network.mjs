@@ -88,7 +88,7 @@ export function suggestFleetRelays(values){
 }
 
 function hostFleetService(kind){
-  const address=globalThis.document?.querySelector('meta[name="ocean-'+kind+'-endpoint"]')?.content;
+  const address=globalThis.document?.querySelector?.('meta[name="ocean-'+kind+'-endpoint"]')?.content;
   if(!address)return undefined;
   try{return endpoint(address,'https:','http:');}catch{return undefined;}
 }
