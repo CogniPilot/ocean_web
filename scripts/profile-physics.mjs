@@ -54,6 +54,10 @@ const cases={
 const scenario=cases[role];
 assert(scenario||robot,'Unknown vehicle '+role);
 const dt=robot ? .02 : step;
+// One step that takes this long is a failure in its own right. It ends the run with the step named.
+const stepLimitMs=5000;
+const requireTimelyStep=(phase,tick,ms)=>assert(ms<=stepLimitMs,
+  `${role}: ${phase} step ${tick+1} took ${(ms/1000).toFixed(1)} s for ${dt} s of simulated time`);
 
 async function openRobot(){
   const rollers=role==='microduck-rollers';
@@ -149,7 +153,9 @@ function perf(command){
 const vehicle=await openVehicle();
 try{
   for(let tick=0;tick<warmup;tick++){
+    const start=performance.now();
     vehicle.advance();
+    requireTimelyStep('warmup',tick,performance.now()-start);
     assert(vehicle.observe().every(Number.isFinite));
   }
   if(perfControl){
@@ -163,6 +169,7 @@ try{
     const start=performance.now();
     vehicle.advance();
     const advanced=performance.now();
+    requireTimelyStep('timed',tick,advanced-start);
     const pose=vehicle.observe();
     const observed=performance.now();
     assert(pose.every(Number.isFinite),role+' step '+tick);

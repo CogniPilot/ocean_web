@@ -28,6 +28,13 @@ readbacks. Each scenario discards 200 warmup ticks and measures 400 ticks in
 three alternating pairs. The median paired step-cost increase must stay within
 25%. The workflow reports throughput and p95 step time and uploads the raw JSON.
 
+The comparison also stops at the first run that is far too slow, and names it.
+A single step may take 5 s of wall time and a whole run 120 s. Healthy runs on
+the hosted runners take about 4 s to 35 s, estimated from the duration of the
+comparison step before the MicroDuck regression. A step past its limit is
+reported with its number and duration. When the slow run is the base commit's, the report says
+that the cost was there before the PR.
+
 The Hobie retains its two Swell cases with wakes on and off. The remaining
 jobs cover the coupled world, the isolated sailing, motorboat, flight,
 submarine and habitat runtimes, the ONR vessel, the physical race worker

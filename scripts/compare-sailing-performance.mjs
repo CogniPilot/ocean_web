@@ -10,12 +10,24 @@ const sailing = roles.length === 0;
 const profile = fileURLToPath(new URL(sailing ? './profile-world.mjs' : './profile-physics.mjs', import.meta.url));
 const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const limit = 1.25;
+// A healthy run ends well inside a minute. One that passes this limit fails the comparison at once,
+// so that slow physics is reported by name and does not run out the job's time.
+const runLimitSeconds = 120;
 const report = {cpu: cpus()[0].model, arch: arch(), platform: platform(), node: process.version,
-  ticks: 400, pairs: 3, maximumCostRatio: limit, modes: {}};
+  ticks: 400, pairs: 3, maximumCostRatio: limit, runLimitSeconds, modes: {}};
 const summary = [sailing ? '## Hobie physics performance in Swell' : '## Physics performance by model', '',
   `| ${sailing ? 'Wakes' : 'Model'} | Reference speed | Candidate speed | Median paired step-cost ratio | Candidate p95 step |`,
   '| --- | ---: | ---: | ---: | ---: |'];
 let passed = true;
+function stop(mode, build, reason) {
+  const message = `${mode}: the ${build} build ${reason}.` +
+    (build === 'reference' ? ' The reference is the base of this comparison, so the fault was there before this change.' : '');
+  console.error(message);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n');
+  report.stopped = {mode, build, reason};
+  writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
+  process.exit(1);
+}
 for (const mode of sailing ? ['off', 'on'] : roles) {
   // Avoid V8's TurboFan zone OOM compiling the large MicroDuck roller kernel.
   // Both releases use the baseline tier for the corresponding comparison.
@@ -33,8 +45,16 @@ for (const mode of sailing ? ['off', 'on'] : roles) {
       // long physics kernel between baseline and optimized code mid-sample.
       const args = [...flags, profile, dir,
         ...(sailing ? [String(report.ticks), '--swell', ...(mode === 'off' ? ['--low'] : [])] : [mode, String(report.ticks)])];
-      console.log('%s, pair %d, %s', sailing ? 'Wakes ' + mode : mode, round + 1, build);
-      pair[build] = JSON.parse(execFileSync(process.execPath, args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit']}));
+      const label = sailing ? 'Wakes ' + mode : mode;
+      console.log('%s, pair %d, %s', label, round + 1, build);
+      try {
+        pair[build] = JSON.parse(execFileSync(process.execPath, args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+          timeout: runLimitSeconds * 1000, killSignal: 'SIGKILL'}));
+      } catch (error) {
+        if (error.code === 'ETIMEDOUT') stop(label, build, `did not finish ${report.ticks} timed steps within ${runLimitSeconds} s`);
+        if (!error.status) throw error;
+        stop(label, build, 'failed its run with the error above');
+      }
     }
     // Include the bound pose read that the worker needs after stepping.
     const stepCost = run => sailing ? run.milliseconds.all.mean + run.milliseconds.readPose.mean :
