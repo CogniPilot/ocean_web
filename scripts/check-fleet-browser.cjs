@@ -4,7 +4,6 @@ const {readFile}=require('node:fs/promises');
 const {randomUUID}=require('node:crypto');
 const {join}=require('node:path');
 const playwright=require('playwright');
-const {WebSocketServer}=require('ws');
 
 async function verifyRepositoryModel(host,guest,packageDir){
   const catalogDir=join(__dirname,'../examples/fleet-models');
@@ -148,29 +147,8 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     res.end(await readFile(join(__dirname,'../viewer',req.url)));
   });
   // Run the production Nostr client against a deterministic signaling relay.
-  const relay=new WebSocketServer({server,path:'/signal'});
-  const subscriptions=new Map();
-  function deliver(socket,id,filter,event){
-    if(filter.kinds.includes(event.kind)&&event.created_at>=(filter.since??0)&&
-      event.tags.some(([type,tag])=>type==='x'&&filter['#x'].includes(tag)))
-      socket.send(JSON.stringify(['EVENT',id,event]));
-  }
-  relay.on('connection',socket=>{
-    const filters=new Map();subscriptions.set(socket,filters);
-    socket.on('close',()=>subscriptions.delete(socket));
-    socket.on('message',data=>{
-      const [action,value,filter]=JSON.parse(data);
-      if(action==='REQ'){
-        filters.set(value,filter);
-        socket.send(JSON.stringify(['EOSE',value]));
-      }else if(action==='CLOSE')filters.delete(value);
-      else if(action==='EVENT'){
-        socket.send(JSON.stringify(['OK',value.id,true,'']));
-        for(const [client,topics] of subscriptions)
-          for(const [id,filter] of topics)deliver(client,id,filter,value);
-      }
-    });
-  });
+  const {attachSignalRelay}=await import('./fleet-signal-relay.mjs');
+  const relay=attachSignalRelay(server);
   await new Promise(resolve=>server.listen(tracker?43809:0,'127.0.0.1',resolve));
   const host='127.0.0.1:'+server.address().port,browsers=[];
   const id='fleet-p-'+randomUUID().replaceAll('-',''),password=randomUUID(),name='Sailing class';
