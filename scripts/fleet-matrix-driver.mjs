@@ -1,8 +1,10 @@
 // One client of the multiplayer network matrix. It opens a browser on the
 // signal service, joins a room through the production fleet modules, sends a
-// pose every 100 ms and records each peer's freshest pose age. It writes one
-// JSON event per line to --log; the orchestrator reads only that file, so the
-// client needs no control network that WebRTC could use as a shortcut.
+// pose every 100 ms and records each peer's freshest pose age and the route of
+// each live connection. It writes one JSON event per line to --log and reads
+// commands (one per line: leave, join, stop) from --commands; the orchestrator
+// uses only those two files, so the client needs no control network that
+// WebRTC could use as a shortcut.
 //
 //   node scripts/fleet-matrix-driver.mjs --spec SPEC.json
 //
@@ -26,6 +28,65 @@ const browser = await engine.launch({
   ...(spec.engine === 'chromium' ? {args: ['--mute-audio', '--disable-features=WebRtcHideLocalIpsWithMdns']} : {}),
   ...(spec.engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
 });
+
+// Runs in the page: join the room through the production modules.
+async function joinInPage({room, password, name, host}) {
+  const {joinFleetRoom} = await import('/fleet-room.mjs');
+  const {namedRoomChannel, observeDirectory} = await import('/fleet-directory.mjs');
+  const {fleetNetwork, fleetTurnLoader, fleetSignaling} = await import('/fleet-network.mjs');
+  const config = fleetNetwork();
+  const transport = await fleetSignaling(config);
+  window.matrixDirectory?.abort();
+  window.matrixDirectory = new AbortController();
+  if (host) observeDirectory({signal: window.matrixDirectory.signal, getFleet: () => ({id: room, name, count: 1}),
+    onStatus: message => { window.directoryStatus = message; }});
+  const channel = await namedRoomChannel(room, password);
+  const loader = fleetTurnLoader(config);
+  window.fleet = joinFleetRoom(transport, {
+    appId: 'ocean-fleet-matrix', relayConfig: {urls: config.discoveryRelays, warnOnRelayFailure: false},
+    rtcConfig: {iceServers: config.stunServers.map(urls => ({urls}))},
+    // Undefined when no TURN provider is configured, as in the game.
+    loadTurnServers: loader.load,
+  }, channel, {onJoinError({error}) { window.joinErrors.push(String(error)); }});
+  window.lastPose = new Map();
+  // The largest gap between two poses from each peer since the last status, so a
+  // stall shorter than the 1 s status period is still seen.
+  window.maxGap = new Map();
+  fleet.onPeerJoin = id => { lastPose.set(id, null); peerEvents.push(['peer-join', id]); };
+  fleet.onPeerLeave = id => { lastPose.delete(id); maxGap.delete(id); peerEvents.push(['peer-leave', id]); };
+  const pose = fleet.makeAction('sail-pose', {latest: true});
+  pose.onMessage = (_data, meta) => {
+    const now = performance.now(), last = lastPose.get(meta.peerId);
+    if (last) maxGap.set(meta.peerId, Math.max(maxGap.get(meta.peerId) ?? 0, now - last));
+    lastPose.set(meta.peerId, now);
+  };
+  clearInterval(window.poseTimer);
+  window.poseTimer = setInterval(() => pose.send(Float32Array.of(1, performance.now() / 1000)), 100);
+}
+
+// Runs in the page: what this client sees now.
+async function statusInPage() {
+  const now = performance.now();
+  const routes = [];
+  for (const pc of matrixConnections) {
+    if (pc.connectionState !== 'connected') continue;
+    try {
+      const stats = [...(await pc.getStats()).values()];
+      const byId = new Map(stats.map(row => [row.id, row]));
+      const pair = byId.get(stats.find(row => row.type === 'transport')?.selectedCandidatePairId) ??
+        stats.find(row => row.type === 'candidate-pair' && row.nominated && row.state === 'succeeded');
+      const near = byId.get(pair?.localCandidateId), far = byId.get(pair?.remoteCandidateId);
+      if (near && far) routes.push([near.candidateType, far.candidateType, near.relayProtocol ?? near.protocol].join('/'));
+    } catch {}
+  }
+  const peers = window.fleet ? [...lastPose].map(([id, at]) => ({id, age: at === null ? null : Math.round(now - at),
+    // A stall still running counts as a gap too.
+    gap: Math.round(Math.max(maxGap.get(id) ?? 0, at === null ? 0 : now - at))})) : [];
+  maxGap.clear();
+  return {peers,
+    routes, errors: joinErrors.splice(0), events: peerEvents.splice(0)};
+}
+
 let exitCode = 0;
 try {
   const context = await browser.newContext({ignoreHTTPSErrors: true});
@@ -36,42 +97,44 @@ try {
     // Tabs on one origin would otherwise meet over BroadcastChannel, not the network.
     globalThis.BroadcastChannel = undefined;
     localStorage.setItem('ocean-web-network-v1', JSON.stringify(network));
+    globalThis.joinErrors = [];
+    globalThis.peerEvents = [];
+    const connections = globalThis.matrixConnections = new Set();
+    const Native = globalThis.RTCPeerConnection;
+    globalThis.RTCPeerConnection = class extends Native {
+      constructor(config) {
+        super(config);
+        connections.add(this);
+        this.addEventListener('connectionstatechange', () => {
+          if (['closed', 'failed'].includes(this.connectionState)) connections.delete(this);
+        });
+      }
+    };
   }, {discoveryRelays: [spec.relay], stunServers: spec.stunServers ?? [],
     turnProviders: spec.turnProvider ? [new URL('/ice', spec.base).href] : []});
   await page.goto(spec.base);
-  await page.evaluate(async ({room, password, name, host}) => {
-    const {joinFleetRoom} = await import('/fleet-room.mjs');
-    const {namedRoomChannel, observeDirectory} = await import('/fleet-directory.mjs');
-    const {fleetNetwork, fleetTurnLoader, fleetSignaling} = await import('/fleet-network.mjs');
-    const config = fleetNetwork();
-    const transport = await fleetSignaling(config);
-    if (host) observeDirectory({signal: new AbortController().signal, getFleet: () => ({id: room, name, count: 1}),
-      onStatus: message => { window.directoryStatus = message; }});
-    const channel = await namedRoomChannel(room, password);
-    const loader = fleetTurnLoader(config);
-    window.joinErrors = [];
-    window.fleet = joinFleetRoom(transport, {
-      appId: 'ocean-fleet-matrix', relayConfig: {urls: config.discoveryRelays, warnOnRelayFailure: false},
-      rtcConfig: {iceServers: config.stunServers.map(urls => ({urls}))},
-      // Undefined when no TURN provider is configured, as in the game.
-      loadTurnServers: loader.load,
-    }, channel, {onJoinError({error}) { window.joinErrors.push(String(error)); }});
-    window.lastPose = new Map();
-    fleet.onPeerJoin = id => lastPose.set(id, null);
-    fleet.onPeerLeave = id => lastPose.delete(id);
-    const pose = fleet.makeAction('sail-pose', {latest: true});
-    pose.onMessage = (_data, meta) => lastPose.set(meta.peerId, performance.now());
-    window.poseTimer = setInterval(() => pose.send(Float32Array.of(1, performance.now() / 1000)), 100);
-  }, spec);
+  await page.evaluate(joinInPage, spec);
   record('joined', {host: Boolean(spec.host)});
   const deadline = started + spec.seconds * 1000;
+  let done = 0;
   while (Date.now() < deadline) {
-    if (spec.commands && existsSync(spec.commands) && readFileSync(spec.commands, 'utf8').includes('stop')) break;
-    const status = await page.evaluate(() => {
-      const now = performance.now();
-      return {peers: [...lastPose].map(([id, at]) => ({id, age: at === null ? null : Math.round(now - at)})),
-        errors: joinErrors.splice(0)};
-    });
+    const commands = spec.commands && existsSync(spec.commands)
+      ? readFileSync(spec.commands, 'utf8').split('\n').map(line => line.trim()).filter(Boolean) : [];
+    let stop = false;
+    for (const command of commands.slice(done)) {
+      done++;
+      if (command === 'stop') { stop = true; break; }
+      if (command === 'leave') {
+        await page.evaluate(async () => { clearInterval(poseTimer); await fleet.leave(); window.fleet = null; lastPose.clear(); });
+        record('left');
+      } else if (command === 'join') {
+        await page.evaluate(joinInPage, {...spec, host: false});
+        record('joined', {host: false});
+      } else record('unknown-command', {command});
+    }
+    if (stop) break;
+    const {events, ...status} = await page.evaluate(statusInPage);
+    for (const [event, id] of events) record(event, {id});
     record('status', status);
     await new Promise(resolve => setTimeout(resolve, 1000));
   }

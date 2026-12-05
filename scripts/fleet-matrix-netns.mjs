@@ -11,6 +11,7 @@
 // The public namespace has no route into the LANs, so a client is reachable
 // only through its router's NAT, as behind a home or carrier router.
 import {execFileSync, spawn} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
 
 const sudo = (...args) => execFileSync('sudo', args, {stdio: ['ignore', 'pipe', 'pipe']}).toString();
 const inNs = (ns, ...args) => sudo('ip', 'netns', 'exec', ns, ...args);
@@ -36,11 +37,8 @@ export function buildTopology({routers = 2, symmetric = []} = {}) {
   up(PUBLIC, 'lo');
   inNs(PUBLIC, 'ip', 'link', 'add', 'fm-br', 'type', 'bridge');
   up(PUBLIC, 'fm-br', '10.99.0.254/24');
-  for (const [name, ip] of [['sig', SIGNAL_IP], ['rel', RELAY_IP]]) {
-    // Services listen on addresses of the bridge itself.
-    inNs(PUBLIC, 'ip', 'addr', 'add', ip + '/24', 'dev', 'fm-br');
-    void name;
-  }
+  // Services listen on addresses of the bridge itself.
+  for (const ip of [SIGNAL_IP, RELAY_IP]) inNs(PUBLIC, 'ip', 'addr', 'add', ip + '/24', 'dev', 'fm-br');
   for (let n = 1; n <= routers; n++) {
     const router = routerNs(n), client = clientNs(n);
     sudo('ip', 'netns', 'add', router);
@@ -103,4 +101,52 @@ export function spawnIn(ns, command, args, options = {}) {
 export function capture(n, file) {
   return spawn('sudo', ['ip', 'netns', 'exec', routerNs(n), 'tcpdump', '-q', '-n', '-i', 'up' + n, '-w', file],
     {stdio: 'ignore'});
+}
+
+/** Drop UDP forwarded from a router's LAN: only TCP leaves that network. */
+export function blockUdp(n) {
+  inNs(routerNs(n), 'iptables', '-I', 'FORWARD', '-i', 'lan' + n, '-p', 'udp', '-j', 'DROP');
+}
+
+/** Apply a one-way netem profile in both directions through a router, or clear it. */
+export function netemBoth(n, profile) {
+  for (const dev of ['lan' + n, 'up' + n]) {
+    try { inNs(routerNs(n), 'tc', 'qdisc', 'del', 'dev', dev, 'root'); } catch {}
+    if (profile) inNs(routerNs(n), 'tc', 'qdisc', 'add', 'dev', dev, 'root', 'netem', ...profile);
+  }
+}
+
+/**
+ * Move client n onto a new link behind router m, with a new address, then
+ * drop its old link: the client's network changes under a running session,
+ * as when a phone leaves Wi-Fi for its cellular network.
+ */
+export function moveClient(n, m) {
+  const net = '10.10.' + (100 + n) + '.';
+  link('mv' + n, clientNs(n), 'lanx' + n, routerNs(m));
+  up(routerNs(m), 'lanx' + n, net + '1/24');
+  up(clientNs(n), 'mv' + n, net + '10/24');
+  inNs(clientNs(n), 'ip', 'link', 'del', 'eth0');
+  inNs(clientNs(n), 'ip', 'route', 'add', 'default', 'via', net + '1');
+}
+
+/**
+ * Start coturn and the TURN credential service on the public network. The
+ * shared secret goes to coturn in a mode-600 config file and to the
+ * credential service in its environment, never on a command line. Returns
+ * the children and the provider URL the signal service proxies on /ice.
+ */
+export function startTurn({dir, origin, cert, key, randomHex}) {
+  const secret = randomHex(32), invite = randomHex(24);
+  const conf = dir + '/turnserver.conf';
+  const lines = ['listening-ip=' + RELAY_IP, 'relay-ip=' + RELAY_IP, 'listening-port=3478', 'tls-listening-port=5349',
+    'realm=fleet-matrix', 'use-auth-secret', 'static-auth-secret=' + secret, 'no-cli', 'no-dtls',
+    'allow-loopback-peers', 'cert=' + cert, 'pkey=' + key, 'log-file=' + dir + '/turnserver.log', 'simple-log'];
+  writeFileSync(conf, lines.join('\n') + '\n', {mode: 0o600});
+  const turn = spawn('sudo', ['ip', 'netns', 'exec', PUBLIC, 'turnserver', '-n', '-c', conf], {stdio: 'ignore'});
+  const urls = ['turn:' + RELAY_IP + ':3478', 'turn:' + RELAY_IP + ':3478?transport=tcp'].join(',');
+  const issuer = spawnIn(PUBLIC, process.execPath, [new URL('../services/turn-credentials.mjs', import.meta.url).pathname],
+    {stdio: 'ignore', env: {...process.env, OCEAN_TURN_SECRET: secret, OCEAN_TURN_INVITE: invite,
+      OCEAN_TURN_URLS: urls, OCEAN_ORIGINS: origin, OCEAN_TURN_PORT: '8788'}});
+  return {children: [turn, issuer], provider: 'http://127.0.0.1:8788/ice/' + invite};
 }

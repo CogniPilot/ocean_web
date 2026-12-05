@@ -16,7 +16,7 @@ concurrency:
 jobs:
   scenario:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +25,18 @@ jobs:
           - {scenario: baseline, topology: netns, engine: chromium}
           - {scenario: baseline, topology: netns, engine: firefox}
           - {scenario: symmetric-nat, topology: netns, engine: chromium}
+          - {scenario: symmetric-nat-turn, topology: netns, engine: chromium}
+          - {scenario: symmetric-nat-turn, topology: netns, engine: firefox}
+          - {scenario: udp-blocked, topology: netns, engine: chromium}
+          - {scenario: udp-blocked-turn, topology: netns, engine: chromium}
+          - {scenario: udp-blocked-turn, topology: netns, engine: firefox}
+          - {scenario: netem-mobile, topology: netns, engine: chromium}
+          - {scenario: netem-lossy, topology: netns, engine: chromium}
+          - {scenario: link-drop, topology: netns, engine: chromium}
+          - {scenario: link-drop, topology: netns, engine: firefox}
+          - {scenario: network-switch, topology: netns, engine: chromium}
+          - {scenario: signal-restart, topology: netns, engine: chromium}
+          - {scenario: churn, topology: netns, engine: chromium}
     name: ${{ matrix.scenario }} (${{ matrix.topology }}, ${{ matrix.engine }})
     steps:
       - uses: actions/checkout@v4
