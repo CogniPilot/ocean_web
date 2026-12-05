@@ -124,7 +124,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
 
   const workerPanel=panel.querySelector('[data-worker-rows]');
   let stopWatching=panel.hidden?undefined:watchWorkers();
-  const phaseColors=['#88e0cc','#89baff','#f4bd75','#b8a8fe','#f394b6','#b9d779','#9bc6ce'];
+  const phaseStyles=['sky','amber','mint','lavender','yellow','pink','ice'];
   function drawPeak(bar,ratio){
     if(!(ratio>0)){
       if(bar.hasAttribute('data-peak')){
@@ -190,10 +190,9 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       // Retain slots when a shorter task arrives so subsequent workers stay put.
       while(slots.length<phases.length){
         const segment=document.createElement('span'),cell=document.createElement('div');
-        const color=phaseColors[slots.length%phaseColors.length];
+        const style='timing-'+phaseStyles[slots.length%phaseStyles.length];
         cell.innerHTML='<span></span><b></b>';
-        segment.style.setProperty('--segment',color);
-        cell.style.setProperty('--segment',color);
+        segment.className=cell.className=style;
         legend.append(cell);
         bar.append(segment);
         slots.push({segment,cell,label:cell.firstChild,value:cell.lastChild});
