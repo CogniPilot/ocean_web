@@ -313,14 +313,17 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     if(!draw&&chosen)draw=nearest(graphics,chosen.endMs,'durationMs');
     const complete=draw&&cadence.findLast(sample=>sample.startMs===draw.startMs);
     const breakdown=draw?frameShares(draw,complete?.gapMs):undefined;
-    const label=breakdown?ms(breakdown.total)+(complete?' interval':' callback'):'Waiting for a completed draw';
+    const work=draw?.durationMs;
+    const label=breakdown?ms(work)+' / '+ms(targetMs)+(work>targetMs?' · '+ms(work-targetMs)+' over':'')+
+      (complete?' · '+ms(complete.gapMs)+' interval':''):'Waiting for a completed draw';
+    frameTotal.closest('.frame-budget').classList.toggle('at-deadline',work>=targetMs);
     if(frameTotal.textContent!==label)frameTotal.textContent=label;
     for(const {key,segment,element} of shares){
       const value=breakdown?.shares[key];
-      const percentage=breakdown?.total>0?100*value/breakdown.total:0;
+      const percentage=breakdown && key!=='between'?100*value/Math.max(work,targetMs):0;
       const percent=percentage.toFixed(1)+'%';
       if(segment.style.getPropertyValue('--share')!==percent)segment.style.setProperty('--share',percent);
-      const text=value===undefined?'—':percent;
+      const text=ms(value);
       if(element.textContent!==text)element.textContent=text;
       const elapsed=ms(value);
       if(element.title!==elapsed)element.title=elapsed;
