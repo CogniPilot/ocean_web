@@ -84,7 +84,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   panel.querySelector('[data-physics-trip]').textContent=mode==='World worker'?'World round trip':'Physics elapsed';
   const waveFmuLabel=panel.querySelector('[data-wave-fmu]');
   const status=panel.querySelector('output');
-  const select=panel.querySelector('select');
+  const select=panel.querySelector('.performance-actions select');
+  const barWindow=panel.querySelector('[data-bar-window]');
   const freeze=panel.querySelector('[data-freeze]');
   const move=panel.querySelector('[data-move]');
   const frameTotal=panel.querySelector('[data-frame-total]');
@@ -277,15 +278,15 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       const block=add(fragment,'section');block.className='frame-budget';
       const header=add(block,'header');
       add(header,'strong',name);
-      if(!job){add(header,'span','Waiting for work');continue;}
+      if(!job){add(header,'span',Number(barWindow.value)?'No completed task in window':'Waiting for work');continue;}
       const elapsed=(running?at:job.end)-job.start;
       add(header,'span',ms(elapsed)+(job.budgetMs?' / '+ms(job.budgetMs):' · on demand'));
       if(job.budgetMs && elapsed>=job.budgetMs) {
         block.classList.add('at-deadline');
         header.lastChild.append(elapsed>job.budgetMs?' · '+ms(elapsed-job.budgetMs)+' over':' · at deadline');
       }
-      const state=running?'Running':'Last task';
-      add(block,'small',state+' · '+job.operation+(measured?' · '+late+'/'+measured+' over budget in 2 s':''));
+      const state=Number(barWindow.value)?'Worst in '+Number(barWindow.value)/1000+' s':running?'Running':'Last task';
+      add(block,'small',state+' · '+job.operation+(measured?' · '+late+'/'+measured+' over budget in '+(Number(barWindow.value)/1000||2)+' s':''));
       const phases=job.phases.slice(),total=elapsed;
       const remaining=total-phases.reduce((sum,[,value])=>sum+value,0);
       if(remaining>0)phases.push([running?'In progress':phases.length?'Other work':job.operation,remaining]);
@@ -429,8 +430,29 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     return lines.join('\n');
   }
 
+  function barSnapshots(time){
+    return Object.fromEntries([...barWindow.options].map(({value})=>
+      [value,workerSnapshot(performance.timeOrigin+time,Number(value))]));
+  }
+  function drawBars(now){
+    const window=Number(barWindow.value);
+    const samples=frozen?.details??history, cutoff=now-window;
+    const cadence=samples.cadence;
+    let frame;
+    for(let i=cadence.length-1;i>=0;i--){
+      const c=cadence[i];
+      if(c.endMs>now)continue;
+      if(window && c.endMs<cutoff)break;
+      if(!frame || c.gapMs>frame.gapMs)frame=c;
+      if(!window)break;
+    }
+    const draw=frame && samples.graphics.findLast(s=>s.type==='render-work' && s.startMs===frame.startMs);
+    drawFrameShares(draw,frame?[frame]:[],draw?[draw]:[]);
+    drawWorkers(frozen?.workers[barWindow.value]??workerSnapshot(performance.timeOrigin+now,window));
+  }
+  barWindow.addEventListener('change',()=>drawBars(selected?.endMs??frozen?.time??performance.now()),{signal});
   function freezeAt(time){
-    frozen={time,workers:workerSnapshot(performance.timeOrigin+time),series:Object.fromEntries([...charts.keys(),'maneuvers'].map(id=>[id,visibleSamples(id,time)])),
+    frozen={time,workers:barSnapshots(time),series:Object.fromEntries([...charts.keys(),'maneuvers'].map(id=>[id,visibleSamples(id,time)])),
       details:Object.fromEntries(Object.entries(history).map(([id,samples])=>[id,samples.slice()])),
       peaks:{...peaks},state:state(),expired:totalExpiredSteps()};
     freeze.textContent='Resume';
@@ -488,8 +510,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       (online&&expired?' · '+expired+' expired solver steps':'')+
       (!frozen&&pending!==undefined?' · batch pending '+ms(performance.now()-pending):'');
     if(status.value!==summary)status.value=summary;
-    drawWorkers(frozen?.workers??workerSnapshot());
-    drawFrameShares(chosen,recent.cadence,recent.graphics);
+    if(frozen||Number(barWindow.value))drawBars(selected?.endMs??now);
     if(details.open){
       const description=describe(chosen);
       if(detail.textContent!==description)detail.textContent=description;
@@ -591,7 +612,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     selected=nearest(samples,now-(1-position)*windowMs);
     if(!frozen){
       freezeAt(now);
-      frozen.workers=workerSnapshot(performance.timeOrigin+selected.endMs);
+      frozen.workers=barSnapshots(selected.endMs);
       frozen.series[id]=samples;
     }
     const inline=id==='physics'||id==='waves';
@@ -640,6 +661,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
         remember('cadence',sample,'gapMs');
       }
       lastUpdated=sample;
+      if(!panel.hidden&&!document.hidden&&!frozen&&!Number(barWindow.value))drawBars(sample.endMs);
     },
     render(sample){
       sample.waterCaptureMs=sample.stages?.find(stage=>stage.name==='water captures')?.wallMs;

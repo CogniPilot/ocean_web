@@ -25,7 +25,7 @@ function event(id, name, change) {
     if (change.type === 'end') {
       row.active.delete(change.job.token);
       row.completed.push(change.job);
-      if (row.completed.length > 128) row.completed.shift();
+      while (row.completed.length > 1 && change.job.end - row.completed[0].end > 12000) row.completed.shift();
     }
   }
   if (registry.remoteEnabled || change.type === 'add' || change.type === 'remove') {
@@ -104,13 +104,21 @@ export function clearWorkerSamples() {
   for (const row of instances.values()) row.completed.length = 0;
 }
 
-export function workerSnapshot(at = now()) {
+export function workerSnapshot(at = now(), windowMs = 0) {
   return Array.from(instances.values()).filter(row => row.created <= at).map(row => {
     const jobs = row.completed.filter(job => job.end <= at);
     const active = [...row.active.values(), ...row.completed.filter(job => job.end > at)].findLast(job => job.start <= at);
-    const recent = jobs.filter(job => at - job.end <= 2000 && job.budgetMs > 0);
+    const recent = jobs.filter(job => at - job.end <= (windowMs || 2000) && job.budgetMs > 0);
     const last = jobs.at(-1);
-    return {name: row.name, id: row.id, job: active ?? last, last, running: !!active, at,
+    let job = active ?? last;
+    if (windowMs) {
+      const window = jobs.filter(sample => at - sample.end <= windowMs);
+      const timed = window.filter(sample => sample.budgetMs > 0);
+      const score = sample => (sample.end - sample.start) / (sample.budgetMs || 1);
+      job = (timed.length ? timed : window).reduce((worst, sample) =>
+        !worst || score(sample) >= score(worst) ? sample : worst, undefined);
+    }
+    return {name: row.name, id: row.id, job, last, running: !windowMs && !!active, at,
       measured: recent.length, late: recent.filter(job => job.end - job.start > job.budgetMs).length};
   });
 }

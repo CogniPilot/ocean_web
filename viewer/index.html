@@ -326,6 +326,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <section id="performanceTimeline" class="hud-panel" aria-labelledby="performanceTitle" hidden>
   <div class="performance-heading"><button type="button" data-move aria-label="Move performance timeline" title="Drag to move, or use arrow keys. Home restores the default position.">↕</button><h2 id="performanceTitle">Performance timeline</h2><button type="button" data-close>Close</button></div>
   <output aria-live="off"></output>
+  <label>Timing bars <select data-bar-window><option value="0">Live · every frame</option><option value="2000" selected>Worst · last 2 s</option><option value="10000">Worst · last 10 s</option></select></label>
   <section class="frame-budget" aria-label="Selected frame time breakdown">
     <header><strong>Main thread · frame time</strong><span data-frame-total>Waiting for a completed draw</span></header>
     <div class="frame-segments" aria-hidden="true"><span data-frame-segment="physics" style="--segment:#f4bd75"></span><span data-frame-segment="npc" style="--segment:#b8a8fe"></span><span data-frame-segment="graphics" style="--segment:#88e0cc"></span><span data-frame-segment="audio" style="--segment:#e79abf"></span><span data-frame-segment="waves" style="--segment:#89baff"></span><span data-frame-segment="network" style="--segment:#ace2a0"></span><span data-frame-segment="hud" style="--segment:#edf4fa"></span><span data-frame-segment="between" style="--segment:#486c80"></span></div>
