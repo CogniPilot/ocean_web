@@ -1,3 +1,4 @@
+import {mpLog} from './fleet-debug.mjs';
 const settingKey='ocean-web-network-v1';
 export const defaultDiscoveryRelays=Object.freeze([
   'wss://relay.primal.net','wss://relay.ditto.pub','wss://relay.nostr.net','wss://yabu.me/v2'
@@ -94,6 +95,9 @@ export function legacyFleetService(kind,config=fleetNetwork()){
 }
 
 export function fleetSignaling(config){
+  const relays=config.signaling==='torrent'?config.torrentTrackers:config.discoveryRelays;
+  mpLog('signaling',config.signaling,'· relays',relays.map(url=>new URL(url).host).join(' ')||'NONE','· STUN',config.stunServers.length,
+    '· TURN providers',config.turnProviders.length,'· relay fallback',config.allowRelayFallback?'on':'off');
   return config.signaling==='torrent'?import('./vendor/trystero-torrent.mjs'):import('./vendor/trystero.mjs');
 }
 

@@ -45,6 +45,7 @@ fish-body.mjs
 fish-finder.mjs
 fish-obstacles.mjs
 fish-schools.mjs
+fleet-debug.mjs
 fleet-directory.mjs
 fleet-identity.mjs
 fleet-menu.mjs

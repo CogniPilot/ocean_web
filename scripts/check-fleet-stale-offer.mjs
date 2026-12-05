@@ -96,13 +96,16 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
   return seconds;
 }
 
-async function main() {
+/**
+ * Serve viewer/ with a local signaling relay, start `engine` and call `run(open)`. `open(query)`
+ * returns a page in its own browser profile whose saved network settings name that relay.
+ */
+export async function withFleetBrowser(engine, run) {
   const {default: playwright} = await import('playwright');
   const {attachSignalRelay} = await import('./fleet-signal-relay.mjs');
-  const engine = process.argv[2] ?? 'chromium';
   const viewer = new URL('../viewer/', import.meta.url);
   const server = createServer(async (request, response) => {
-    if (request.url === '/') { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Stale offer</title>'); return; }
+    if (new URL(request.url, 'http://localhost').pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Fleet check</title>'); return; }
     try {
       const target = new URL('.' + new URL(request.url, 'http://localhost').pathname, viewer);
       if (!target.href.startsWith(viewer.href)) throw Error('Outside viewer/');
@@ -121,20 +124,25 @@ async function main() {
     ...(engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
   });
   try {
-    const open = async () => {
+    const open = async (query = '') => {
       const page = await (await browser.newContext()).newPage();
       await page.addInitScript(settings => localStorage.setItem('ocean-web-network-v1', settings), settings);
-      await page.goto(origin);
+      await page.goto(origin + '/' + query);
       return page;
     };
-    const seconds = await expectJoinAfterStaleOffer(open);
-    console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a guest joined by link in ' +
-      seconds.link.toFixed(1) + ' s and from the server list in ' + seconds['server list'].toFixed(1) + ' s.');
+    return await run(open);
   } finally {
     await browser.close();
     for (const socket of relay.clients) socket.terminate();
     relay.close(); server.close();
   }
+}
+
+async function main() {
+  const engine = process.argv[2] ?? 'chromium';
+  const seconds = await withFleetBrowser(engine, open => expectJoinAfterStaleOffer(open));
+  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a guest joined by link in ' +
+    seconds.link.toFixed(1) + ' s and from the server list in ' + seconds['server list'].toFixed(1) + ' s.');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main().catch(error => { console.error(error); process.exitCode = 1; });
