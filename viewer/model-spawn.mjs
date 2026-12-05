@@ -1,5 +1,6 @@
 // Register the visual root separately from scenery, camera targets and collision meshes.
 const spawnCue=new URL('./assets/audio/magic-smite.mp3',import.meta.url);
+const scanDuration=900;
 const scenes=new WeakMap();
 const revealed=new WeakSet();
 const originalMaterials=new WeakMap();
@@ -24,11 +25,13 @@ export function addSpawnedModel(scene,root){
 
 // Equipment may follow several independently articulated links. Scan the union
 // of those parts at one height without reparenting any physics-driven mesh.
-export function revealEquipment(scene,roots,cue){
+export function scanEquipment(scene,roots,{cue,removing=false,onFinish}){
   const models=scenes.get(scene);
-  if(!models||!roots.length)return;
-  models.get(roots[0])?.effect?.dispose();
-  models.set(roots[0],{roots,cue});
+  if(!models||!roots.length){onFinish?.();return;}
+  const previous=models.get(roots[0]);
+  // Keep the last visible scan height if the player reverses a change mid-sweep.
+  const offset=previous?.playhead??previous?.offset??(removing?scanDuration:0);
+  models.set(roots[0],{roots,cue,removing,onFinish,offset,effect:previous?.effect});
 }
 
 export function modelSpawnEffects(T,scene,renderer,signal,upAxis='z',playCue){
@@ -143,27 +146,36 @@ export function modelSpawnEffects(T,scene,renderer,signal,upAxis='z',playCue){
     };
   }
   signal.addEventListener('abort',()=>{
-    for(const {effect} of models.values())effect?.dispose();
+    for(const {effect,onFinish} of models.values()){effect?.dispose();onFinish?.();}
     models.clear();scenes.delete(scene);
     renderer.localClippingEnabled=previousClipping;
   },{once:true});
   return now=>{
     let clipping=previousClipping;
     for(const [root,entry] of models){
-      const {roots,effect}=entry;
-      if(!root.parent||effect&&now-effect.start>=900){
-        effect?.dispose();
-        models.delete(root);
+      if(!root.parent){
+        entry.effect?.dispose();entry.onFinish?.();models.delete(root);
         continue;
       }
-      if(effect){clipping=true;effect.update((now-effect.start)/1000);continue;}
-      if(!root.visible)continue;
-      const next=begin(roots);
-      if(!next&&roots.length>1){models.delete(root);continue;}
-      if(next){
-        clipping=true;revealed.add(root);next.start=now;next.update(0);entry.effect=next;
+      if(!root.visible&&!entry.effect)continue;
+      if(!entry.effect){
+        entry.effect=begin(entry.roots);
+        if(!entry.effect)continue;
+        revealed.add(root);
+      }
+      if(entry.start===undefined){
+        entry.start=now;
         if(entry.cue)playCue?.(entry.cue);
       }
+      const elapsed=now-entry.start;
+      const playhead=(entry.offset??0)+(entry.removing?-elapsed:elapsed);
+      if(entry.removing?playhead<=0:playhead>=scanDuration){
+        entry.effect.dispose();entry.onFinish?.();models.delete(root);
+        continue;
+      }
+      entry.playhead=playhead;
+      entry.effect.update(playhead/1000);
+      clipping=true;
     }
     renderer.localClippingEnabled=clipping;
   };

@@ -126,7 +126,7 @@ export async function loadMicroduckModel(T){
       jawSign=worldAxis.y<0?-1:1;
     }
   },setMouth(open){if(jawPivot)jawPivot.quaternion.setFromAxisAngle(jawAxis,.32*(jawSign??1)*open);},
-  async prepareRollers(signal){skates??=await attachSkates(T,group,[bodies[5],bodies[14]],signal);},
+  async prepareRollers(signal){skates??=await attachSkates(T,[bodies[5],bodies[14]],signal);},
   rollerPose(values,revealScene){skates?.pose(values,revealScene);},
   dispose(){materials.forEach(material=>material.dispose());fallback.dispose();skates?.dispose();}};
 }

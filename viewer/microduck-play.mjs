@@ -182,7 +182,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   },draw(now){
     if(state!==drawnState){
       robot.pose(state.rig);
-      robot.rollerPose(state.wheelPose,drawnState&&!drawnState.rollers&&state.rollers?scene:undefined);
+      robot.rollerPose(state.wheelPose,drawnState&&drawnState.rollers!==state.rollers?scene:undefined);
       drawnState=state;
     }
     const dt=Math.min(.10,(now-(mouthTime??now))/1000),target=Math.max(singingMouth,Number(pressed.has('Space')));

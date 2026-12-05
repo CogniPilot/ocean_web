@@ -1,5 +1,6 @@
-import {revealEquipment} from './model-spawn.mjs';
+import {scanEquipment} from './model-spawn.mjs';
 const equipCue=new URL('./microduck/Resources/Audio/skate-level-up.mp3',import.meta.url);
+const removeCue=new URL('./microduck/Resources/Audio/skate-level-down.mp3',import.meta.url);
 const files=['ankle_l_v1','ankle_r_v1','roller_blade','tire','rim'];
 let skateGeometry;
 
@@ -26,7 +27,7 @@ export function setMicroduckPose(body,matrix,values,i,x=0,y=0,z=0){
   body.quaternion.setFromRotationMatrix(matrix);
 }
 
-export async function attachSkates(T,group,feet,signal){
+export async function attachSkates(T,feet,signal){
   skateGeometry??=loadSkateGeometry(T).catch(error=>{skateGeometry=undefined;throw error;});
   const geometries=await skateGeometry;
   signal?.throwIfAborted();
@@ -51,23 +52,38 @@ export async function attachSkates(T,group,feet,signal){
     foot.add(replacement);
     return {shell,replacement};
   });
-  const wheels=Array.from({length:4},()=>{
+  const wheels=Array.from({length:4},(_,i)=>{
     const wheel=new T.Group(),position=[.0175,.0387229,-.05],rotation=[.5,-.5,-.5,-.5];
     wheel.add(part('tire',2,position,rotation),part('rim',3,position,rotation));
     wheel.visible=false;
-    group.add(wheel);
+    feet[Math.floor(i/2)].add(wheel);
     return wheel;
   });
   const parts=[...ankles.map(ankle=>ankle.replacement),...wheels];
-  return {pose(values,revealScene){
-    for(const {shell,replacement} of ankles){
-      if(shell)shell.visible=!values;
-      replacement.visible=!!values;
+  let equipped=false;
+  const inverseFoot=new T.Quaternion();
+  function showSkates(visible){
+    for(const {shell} of ankles)if(shell)shell.visible=!visible;
+    for(const part of parts)part.visible=visible;
+  }
+  return {pose(values,scene){
+    if(values){
+      // Store the solved wheel pose in ankle coordinates so it follows a walking
+      // foot throughout removal, after the walking plant takes over from the skate plant.
+      wheels.forEach((wheel,i)=>{
+        setMicroduckPose(wheel,matrix,values,i);
+        const foot=wheel.parent;
+        inverseFoot.copy(foot.quaternion).invert();
+        wheel.position.sub(foot.position).applyQuaternion(inverseFoot);
+        wheel.quaternion.premultiply(inverseFoot);
+      });
     }
-    wheels.forEach((wheel,i)=>{
-      wheel.visible=!!values;
-      if(values)setMicroduckPose(wheel,matrix,values,i);
-    });
-    if(values&&revealScene)revealEquipment(revealScene,parts,equipCue);
+    if(equipped===Boolean(values))return;
+    equipped=Boolean(values);
+    if(equipped)showSkates(true);
+    if(scene){
+      scanEquipment(scene,parts,{cue:equipped?equipCue:removeCue,removing:!equipped,
+        onFinish:equipped?undefined:()=>showSkates(false)});
+    }else showSkates(equipped);
   },dispose(){materials.forEach(material=>material.dispose());}};
 }

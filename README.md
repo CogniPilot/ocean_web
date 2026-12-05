@@ -288,7 +288,7 @@ The editable geometry and export commands for the [Boston Whaler 190](assets-src
 * Submarine and marine dynamics inspiration. [Piccard](https://piccard.science/)
 * Animated fish and swim cycle, licensed CC0. [Quaternius Animated Fish Pack](https://quaternius.com/packs/animatedfish.html)
 * Model spawns play *Magic Smite* by spookymodem, encoded as MP3. [Recording](https://opengameart.org/content/magic-smite) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
-* MicroDuck skate equipment plays *Rise03* by WobbleBoxx Workshop, encoded as MP3. [Level Up, Power Up, Coin Get sound pack](https://opengameart.org/content/level-up-power-up-coin-get-13-sounds) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+* Equipping and removing the MicroDuck skates plays *Rise03* and *Downer01* respectively, by WobbleBoxx Workshop. Both recordings were encoded as MP3. [Level Up, Power Up, Coin Get sound pack](https://opengameart.org/content/level-up-power-up-coin-get-13-sounds) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 * The Ocean boardwalk cocktail plays *Glass Break* by Till Behrend, submitted by TinyWorlds. [OpenGameArt recording](https://opengameart.org/content/glass-break) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 * Hobie hull impact sound by Michel Baradari. [Water splashes](https://opengameart.org/content/water-splashes) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 * Spectral ocean synthesis. [Tessendorf, Simulating Ocean Water](https://people.computing.clemson.edu/~jtessen/reports/papers_files/simdoc.pdf)
