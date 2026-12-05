@@ -60,6 +60,10 @@ fn run_task() -> io::Result<()> {
             spacing,
             half_thickness,
         ),
+        ["check-wreck-surface", wall] => wreck_surface::check(Path::new(wall), None),
+        ["check-wreck-surface", wall, report] => {
+            wreck_surface::check(Path::new(wall), Some(Path::new(report)))
+        }
         ["prepare-iihr-5512", data] => iihr::prepare(Path::new(data)),
         ["prepare-onrt-cad", hull, propeller, output] => {
             onrt_cad::prepare(Path::new(hull), Path::new(propeller), Path::new(output))
@@ -142,6 +146,7 @@ fn run_task() -> io::Result<()> {
                  cargo xtask assemble-microduck SITE OUT island|rollers|island-position|rollers-position\n\
                  cargo xtask prepare-sail\n\
                  cargo xtask clean-wreck-surface SURFACE.json OUT SPACING HALF_THICKNESS\n\
+                 cargo xtask check-wreck-surface WALL.stl [MESH-REPORT.json]\n\
                  cargo xtask prepare-iihr-5512 DATA\n\
                  cargo xtask prepare-onrt-cad HULL.igs PROPELLER.igs OUT\n\
                  cargo xtask export-foam-mesh CASE OUT\n\
