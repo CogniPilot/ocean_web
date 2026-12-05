@@ -6,7 +6,7 @@
 //   public 10.99.0.0/24 (namespace fm-pub, bridge fm-br):
 //     signal 10.99.0.10, STUN/TURN 10.99.0.20, router uplinks 10.99.0.1N,
 //     default route via the core
-//   core fm-wan: 10.99.0.1, drops everything it would forward
+//   core fm-wan: 10.99.0.1, silently drops everything sent through it
 //   router fm-rN: uplink 10.99.0.1N, LAN 10.10.N.1/24, masquerades the LAN,
 //     default route via the core
 //   client fm-cN: 10.10.N.10, default route via its router
@@ -53,10 +53,9 @@ export function buildTopology({routers = 2, symmetric = []} = {}) {
   inNs(PUBLIC, 'ip', 'link', 'set', 'brw', 'master', 'fm-br');
   up(PUBLIC, 'brw');
   up(CORE, 'wan', CORE_IP + '/24');
-  // Forwarding on with every forwarded packet dropped: a lost packet, with no error back.
-  inNs(CORE, 'sysctl', '-q', '-w', 'net.ipv4.ip_forward=1');
-  inNs(CORE, 'iptables', '-P', 'FORWARD', 'DROP');
-  inNs(CORE, 'iptables', '-P', 'INPUT', 'DROP');
+  // A blackhole default discards whatever is routed through the core, without an error back.
+  // A core that forwarded with no route of its own would answer 'network unreachable'.
+  inNs(CORE, 'ip', 'route', 'add', 'blackhole', 'default');
   inNs(PUBLIC, 'ip', 'route', 'add', 'default', 'via', CORE_IP);
   for (let n = 1; n <= routers; n++) {
     const router = routerNs(n), client = clientNs(n);

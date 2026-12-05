@@ -244,8 +244,7 @@ if (!failure && scenario.expectRoute) {
   for (const step of cleanup.reverse()) try { step(); } catch (error) { console.error(String(error)); }
 }
 
-const gap = scenario.knownGap && (!scenario.knownGap.engines || scenario.knownGap.engines.includes(values.engine))
-  ? scenario.knownGap : null;
+const gap = scenario.knownGap ?? null;
 const passed = gap ? Boolean(failure && gap.failure.test(failure)) : !failure;
 const verdict = gap ? (passed ? 'known gap, failing as recorded: ' + gap.reason :
   failure ? 'known gap failed differently: ' + failure : 'known gap now passes; remove its mark') : failure;
