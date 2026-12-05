@@ -1,3 +1,4 @@
+import {flightPhases} from './rdd2-patrol.mjs';
 import {registerModelContacts} from './model-contacts.mjs';
 import {addSpawnedModel} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
@@ -222,7 +223,16 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
     if(kind==='drone'){
       const group=await remoteDroneMesh(T);
       const rotors=Array.from({length:4},(_,i)=>group.getObjectByName('RDD2 rotor '+i));
-      return {group,animate(t){rotors.forEach((rotor,i)=>rotor.rotation.z=(i%2?1:-1)*110*t);}};
+      const cable=new T.Mesh(new T.CylinderGeometry(.009,.009,1,8),new T.MeshStandardMaterial({color:0xd69b50}));
+      const hanger=new T.Group();group.add(hanger);
+      cable.rotation.x=Math.PI/2;cable.visible=false;hanger.add(cable);
+      const loop=new T.Mesh(new T.TorusGeometry(.04,.008,7,18),cable.material);loop.rotation.x=Math.PI/2;loop.visible=false;hanger.add(loop);
+      return {group,animate(t,speed,heading,flight){
+        if(flight.phase>0&&flight.phase<8)rotors.forEach((rotor,i)=>rotor.rotation.z=(i%2?1:-1)*110*t);
+        hanger.quaternion.copy(group.quaternion).invert();
+        cable.visible=loop.visible=flight.rope>.06;
+        cable.scale.y=flight.rope;cable.position.z=-flight.rope/2;loop.position.z=-flight.rope;
+      }};
     }
     if(kind==='sub'){
       const shell=vehicleCatalog[kind].asset;
@@ -315,7 +325,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
     drawRigContacts(painter){
       for(const entry of craft.values())drawSailContact(painter,entry.visual?.group,room.vesselRigContacts.get(entry.pilotId));
     },
-    draw(rows,time,utc,displayUtc,nearby,trackDecks=false,showTelltales=true,cameraPosition){
+    draw(rows,time,utc,displayUtc,nearby,trackDecks=false,showTelltales=true,cameraPosition,flightScene){
     observations.length=0;contacts.fill(0);tilts.fill(0);contactRigs.clear();cruisers.length=0;droneWakes.length=0;droneContactRows.length=0;deckRows.length=0;
     hobieContactIds.fill(undefined);hobieContactFrames.fill(undefined);
     const localHull=nearby.find(actor=>actor.id==='local');
@@ -398,33 +408,39 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         continue;
       }else{
         const name=vehicleCatalog[row.kind].label+' #'+fleetNumber(id)+' · Autonomous patrol';
-        if(!entry.worker){
-          entry.worker=createProfiledWorker(new URL('./vessel-patrol-worker.mjs',import.meta.url),vehicleCatalog[row.kind].label,name);
-          entry.worker.onmessage=({data})=>{entry.patrol=data;entry.pending=false;};
-          entry.worker.onerror=e=>{entry.failed=true;onError(Error(name+' · '+e.message));};
-        }
-        entry.worker.setProfileName(name);
-        if(!entry.pending&&!entry.failed&&time!==entry.patrolTime){
-          const budgetMs=entry.patrolTime===undefined?undefined:(time-entry.patrolTime)*1000;
-          entry.pending=true;entry.patrolTime=time;
-          entry.worker.postMessage({row:{kind:row.kind,started:row.started,phase:row.phase,patrol:row.patrol,
-            patrolSlot:row.patrolSlot,patrolPose:row.patrolPose},index:i,time,budgetMs});
+        const aircraft=row.kind==='drone';
+        const flightId=aircraft?row.raceId??entry.pilotId:undefined;
+        if(aircraft&&!room.host){
+          if(entry.worker){entry.worker.terminate();entry.worker=undefined;entry.pending=false;entry.failed=false;}
+          entry.patrol=room.flights.get(flightId);
+        }else{
+          if(!entry.worker){
+            entry.worker=createProfiledWorker(new URL('./vessel-patrol-worker.mjs',import.meta.url),vehicleCatalog[row.kind].label,name);
+            entry.worker.onmessage=({data})=>{entry.patrol=data;entry.pending=false;
+              if(aircraft&&room.host)room.publishFlight(flightId,data);};
+            entry.worker.onerror=e=>{entry.failed=true;onError(Error(name+' · '+e.message));};
+          }
+          entry.worker.setProfileName(name);
+          if(!entry.pending&&!entry.failed&&time!==entry.patrolTime){
+            const budgetMs=entry.patrolTime===undefined?undefined:(time-entry.patrolTime)*1000;
+            entry.pending=true;entry.patrolTime=time;
+            entry.worker.postMessage({row:{kind:row.kind,started:row.started,phase:row.phase,patrol:row.patrol,
+              patrolSlot:row.patrolSlot,patrolPose:row.patrolPose},index:i,time,budgetMs,flight:aircraft?{...flightScene(entry.pilotId),resume:room.flights.get(flightId)}:undefined});
+          }
         }
         if(!entry.patrol)continue;
         ({angle,east,north,height,heading,speed,orbit}=entry.patrol);
       }
-      let z=height,roll=0,pitch=0;
+      let z=height,roll=entry.patrol.roll??0,pitch=entry.patrol.pitch??0;
       if(height===undefined){
         const dx=Math.cos(heading),dy=Math.sin(heading);
         z=surface(east,north)+.055;
         roll=Math.atan((surface(east-dy,north+dx)-surface(east+dy,north-dx))*.5);
         pitch=-Math.atan((surface(east+dx,north+dy)-surface(east-dx,north-dy))*.5);
-      }else if(row.kind==='drone'){
-        z+=.8*Math.sin(angle*2);roll=.14;pitch=.13;
       }
       const {a,b,rate}=entry.patrol;
       observations.push({id,kind:row.kind,hull:({sloop:2,motorboat:3})[row.kind]??0,x:east,y:north,z,yaw:heading,
-        heel:roll,pitch,ve:-a*Math.sin(angle)*rate,vn:b*Math.cos(angle)*rate});
+        heel:roll,pitch,ve:entry.patrol.ve??-a*Math.sin(angle)*rate,vn:entry.patrol.vn??b*Math.cos(angle)*rate});
       if(!visual)continue;
       const {peerHullClass,landingDeck}=vehicleCatalog[row.kind].capabilities;
       const shape=contactClass[peerHullClass];
@@ -441,19 +457,20 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       visual.group.rotation.set(roll,pitch,heading,'ZYX');
       if(row.kind==='drone'){
         const {w,x,y,z:up}=visual.group.quaternion;
-        droneWakes.push([2,east,north,z,w,x,y,up,0,0,0,0]);
-        const ve=-a*Math.sin(angle)*rate,vn=b*Math.cos(angle)*rate,vu=1.6*Math.cos(2*angle)*rate;
-        const yawRate=a*b*rate**3/(ve**2+vn**2);
+        if(entry.patrol.phase>0&&entry.patrol.phase<8)droneWakes.push([2,east,north,z,w,x,y,up,0,0,0,0]);
+        const {ve,vn,vu}=entry.patrol;
+        const yawRate=entry.patrol.yawRate??0;
         const motion=[1,east,north,z,w,x,y,up,ve,vn,vu,0,0,yawRate];
         entry.flight=motion;
         droneContactRows.push(motion);
       }
-      visual.animate?.(time,speed,heading);
+      visual.animate?.(time,speed,heading,entry.patrol);
       visual.group.userData.orbitDistance=orbit;
     }
     refreshHobieContacts(rows);
     stepPilots(rows,utc,time,nearby);
-  },subject:id=>craft.get(id)?.visual?.group,raceStatus:id=>craft.get(id)?.raceStatus,
+  },flightStatus:id=>{const p=craft.get(id)?.patrol;return p&&flightPhases[p.phase];},
+  droneStates(){return [...craft.values()].filter(e=>e.kind==='drone'&&e.patrol).map(e=>({id:e.pilotId,...e.patrol}));},subject:id=>craft.get(id)?.visual?.group,raceStatus:id=>craft.get(id)?.raceStatus,
   ready(id,vessel){
     const entry=craft.get(id);
     return matches(entry,vessel)&&Boolean(entry.visual?.group.visible&&observations.some(row=>row.id===id));

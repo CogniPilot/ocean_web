@@ -1,3 +1,4 @@
+import {duckListening} from './microduck-listening.mjs';
 import {registerModelContacts} from './model-contacts.mjs';
 import {addSpawnedModel,modelSpawnEffects} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
@@ -613,11 +614,12 @@ async function run(saved=readReset(),carried){
   shorePad.position.set(islandPad.x,islandPad.y,islandTop);
   drawLifeguardStand(T,shorePad,islandPad,harborBed);
   shorePad.traverse(showInLowWaterCapture);
-  let islandDress,microduckWalk,microduckWalkLoading,towelDeckHeight;
+  let boardwalkMesh,islandDress,microduckWalk,microduckWalkLoading,towelDeckHeight;
   cleanup(()=>islandDress?.dispose());
   const boardwalk=Promise.resolve(loadVehicleShell('island/boardwalk')).then(()=>{
     const shell=vehicleShell('island/boardwalk');
     if(!signal.aborted){
+      boardwalkMesh=shell;
       shell.traverse(showInLowWaterCapture);scene.add(shell);
       islandScrub(T,island,shell);
       let deckHeight;
@@ -949,9 +951,12 @@ async function run(saved=readReset(),carried){
     receive:chatMessage
   };
   const remote=carried?.remote??fleet(T,scene,roomName,$('online'),weather,$('crew'),laps,playImagingHit,chat,audio.finishGun,removedFromFleet);
-  const chorale=microduckChorale(remote.duckRadio,()=>audio.choraleOutput,signal);
+  const listening=duckListening(T,()=>audio.choraleOutput,signal,remote.npc);
+  const chorale=microduckChorale(remote.duckRadio,()=>audio.choraleOutput,signal,(id,position,rms)=>listening.voices.set(id,{id,position,rms}));
   const duckSong=$('duckSong');
-  duckSong.checked=false;
+  const grabRope=$('duckGrab');
+  on(grabRope,'click',()=>microduck?.setTouchGrab(true));
+  duckSong.value='off';
   const refreshRepositories=bindRepositoryMenu(remote.repositoryModels,signal,()=>camera.getWorldDirection(new T.Vector3()).multiplyScalar(8).add(camera.position).toArray());
   const playerNameField=$('playerName'),savePlayerName=bindPlayerName(playerNameField,remote.setPlayerName);
   playerNameField.onchange=savePlayerName;
@@ -3087,7 +3092,7 @@ async function run(saved=readReset(),carried){
     for(const [i,row] of habitat.vessels.entries()){
       const id='npc-'+(i+1),status=npcTraffic?.raceStatus?.(id);
       const progress=status?.penalty?'Flag · '+turnCount(status.penalty)+(status.turnDegrees?' · '+Math.round(status.turnDegrees)+'°':''):status?.stage===5?`Finished ${lapClock(Math.round(status.lapTime*10))}`:npcStage[status?.stage];
-      const policy=row.kind==='hobie'?(row.policyName??hobieControllers[row.controller??'vmg']):'Autonomous patrol';
+      const policy=row.kind==='hobie'?(row.policyName??hobieControllers[row.controller??'vmg']):npcTraffic?.flightStatus(id)??'Autonomous patrol';
       const action=host?moderate('Remove','vessel-'+rosterKey(row),()=>removeNpcVessel(row)):undefined;
       addNpc(id,row.kind,[remote.npcName(id),fleetModel(row.kind,id),hpFor(id)??progress,false,policy,canTakeover(id)?id:undefined,action],
         ()=>npcTraffic?.subject(id));
@@ -3209,6 +3214,60 @@ async function run(saved=readReset(),carried){
     button.dataset.state=state;
     $('spawnResult').textContent=message;
     spawnFeedbackTimer=setTimeout(()=>delete button.dataset.state,2000);
+  }
+  const taxiNormal=new T.Vector3(),taxiRotation=new T.Quaternion(),taxiDeckPoint=new T.Vector3();
+  const taxiSight=new T.Raycaster(),taxiEye=new T.Vector3(),taxiDirection=new T.Vector3();
+  function readTaxiDeck(){
+    course.setDeckPose();
+    const pad=course.committeeHelipad;
+    pad.getWorldPosition(taxiDeckPoint);pad.getWorldQuaternion(taxiRotation);
+    taxiNormal.set(0,0,1).applyQuaternion(taxiRotation);
+    const yaw=new T.Euler().setFromQuaternion(taxiRotation,'ZYX').z;
+    return [...taxiDeckPoint.toArray(),yaw,-taxiNormal.x/taxiNormal.z,-taxiNormal.y/taxiNormal.z];
+  }
+  function flightInputs(nearby,time){
+    const local=[...localDucks].map(([id,d])=>({slot:duckSlots.indexOf(id),...d.riderReport()}));
+    remote.npc.reportDucks(local);
+    const owner=remote.npc.self,ducks=local.map(d=>({...d,id:owner+'/'+d.slot}));
+    for(const [peer,report] of remote.npc.peerDucks){
+      if(time-report.at>1500){remote.npc.peerDucks.delete(peer);continue;}
+      for(const d of report.rows)ducks.push({...d,id:peer+'/'+d.slot});
+    }
+    const actors=ducks.map(d=>d.beak);
+    for(const v of [...nearby,...npcTraffic.observations])if(v.kind!=='drone')actors.push([v.x,v.y,v.z]);
+    for(const id of remote.npc.animals.keys()){
+      const p=visitors.cameraSubject(id)?.position;
+      if(p)actors.push([p.x,p.y,Math.max(0,p.z)]);
+    }
+    for(const peer of remote.players()){
+      const actor=remote.nameplateSubject(peer.id,peer.controlPolicy?.[0]??peer.model,time);
+      const p=actor?.position??actor;
+      if(p&&[p.x,p.y,p.z].every(Number.isFinite))actors.push([p.x,p.y,p.z]);
+    }
+    if(drone?.active)actors.push(Array.from(drone.position));
+    const deck=readTaxiDeck(),home=[islandPad.x,islandPad.y,islandTop];
+    const states=npcTraffic.droneStates();
+    for(const [name,d] of localDucks){
+      const passenger=owner+'/'+duckSlots.indexOf(name);
+      d.taxi(states.find(f=>f.passenger===passenger),deck);
+    }
+    grabRope.hidden=!microduck?.ropeOffered;
+    return id=>{
+      const aircraft=states.find(f=>f.id===id);
+      const obstacles=[shorePad,course.committee,boardwalkMesh].filter(Boolean);
+      function occluded(d){
+        if(aircraft?.phase!==2)return false;
+        taxiEye.set(aircraft.east,aircraft.north,aircraft.height);
+        taxiDirection.fromArray(d.beak).sub(taxiEye);
+        const distance=taxiDirection.length();
+        if(distance>17||taxiDirection.z>=0)return true;
+        taxiSight.set(taxiEye,taxiDirection.normalize());taxiSight.far=distance-.04;
+        return taxiSight.intersectObjects(obstacles,true).length>0;
+      }
+      return {deck:deck.slice(0,3),home,actors,ducks:ducks.map(d=>({...d,
+        unavailable:states.some(f=>f.id!==id&&f.passenger===d.id&&
+          (f.phase>=4||aircraft?.passenger!==d.id||f.id<id))||occluded(d)}))};
+    };
   }
   const npcSurface=(x,y)=>ocean.sampleSurface(x,y);
   function npcIncidentSea(){
@@ -3503,6 +3562,7 @@ async function run(saved=readReset(),carried){
     }
     raceSidebar.hidden=Boolean(sensorPanel);
     $('flightModeLabel').hidden=!drone?.active;
+    $('duckSensors').hidden=!microduck;
     $('droneSensors').hidden=!drone?.active;
     $('openGroundStation').hidden=!(electrodeAddress()&&groundControlAvailable()&&vehicleCatalog.drone.capabilities.groundStation);
     if(!groundControlAvailable()&&groundStation.open)groundStation.close();
@@ -3662,7 +3722,7 @@ async function run(saved=readReset(),carried){
   let duckPatrolFactory;
   function releaseMicroduck(){
     if(!microduck)return;
-    duckSong.checked=false;
+    duckSong.value='off';
     const duck=microduck,route=microduckWalk.centerline,makePatrol=duckPatrolFactory;
     let patrol,rollers;
     duck.setController(frame=>{
@@ -5734,7 +5794,9 @@ async function run(saved=readReset(),carried){
           nearby.push({id:'local',x,y,z,yaw,heel,pitch,ve:speed*Math.cos(yaw),vn:speed*Math.sin(yaw),hull:3});
         }
         const npcDrawStarted=probe?performance.now():0;
-        npcTraffic.draw(vessels,roomTime,npcRaceUtc,npcDisplayUtc,nearby,drone?.hasVesselDecks,drawOcean,camera.position);
+        const flightScene=vessels.some(row=>row.kind==='drone')||npcTraffic.droneStates().length||[...localDucks.values()].some(d=>d.hasTaxiFrame)?
+          flightInputs(nearby,now):undefined;
+        npcTraffic.draw(vessels,roomTime,npcRaceUtc,npcDisplayUtc,nearby,drone?.hasVesselDecks,drawOcean,camera.position,flightScene);
         if(probe&&vessels.length){
           const endMs=performance.now();
           npcDrawMs=endMs-npcDrawStarted;
@@ -6355,7 +6417,11 @@ async function run(saved=readReset(),carried){
       if(radio&&!radio.paused&&radioCruiser?.group.visible)placeRadio(radioCruiser.cabinObjects.get('radio'),camera);
       const engineBoats=[...litBoats,...remote.whalers,...(npcTraffic?.cruisers??[])];
       const wetSound=underwaterMix(eyeHeight);
-      chorale.update(performance.now(),localDucks,duckSong.checked?microduckId:undefined,camera,remote.hasPeers,running&&!starting&&!document.hidden);
+      listening.voices.clear();
+      chorale.update(performance.now(),localDucks,duckSong.value==='chorale'?microduckId:undefined,camera,remote.hasPeers,running&&!starting&&!document.hidden);
+      listening.update({time:now/1000,ducks:localDucks,controlled:microduck,self:remote.duckRadio.self,mode:duckSong.value,
+        camera,scene,music:musicRadio.spectrum,cabin:radio&&!radio.paused?placeRadio?.spectrum:undefined,
+        open:hud.activePanel==='instruments'&&$('duckSensors').open,playing:running&&!starting&&!document.hidden});
       audio.hoistWater(motor?remote.lifts.local:null,remote.lifts.remote,ocean.sampleSurface,camera,wetSound,running&&!document.hidden);
       audio.motorSound(motor??tender,engineBoats,camera,wetSound,running,shaftCommand,playbackRate);
       audio.droneSound(drone,remote.drones,camera,wetSound,running);

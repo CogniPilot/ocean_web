@@ -141,3 +141,9 @@ export function microduckEquipmentFrame(previous, initial, groundHeight) {
     }
   };
 }
+
+export function taxiDeckHeight(deck,x,y){
+  if(!deck)return;
+  const [cx,cy,cz,yaw,gx,gy]=deck,dx=x-cx,dy=y-cy,c=Math.cos(yaw),s=Math.sin(yaw);
+  if(Math.abs(c*dx+s*dy)<=.80&&Math.abs(-s*dx+c*dy)<=.62)return cz+dx*gx+dy*gy;
+}

@@ -102,7 +102,10 @@ pub fn fmi() -> io::Result<()> {
         .chain([&"Wreck.PiccardPositionHold"])
     {
         let source = match name {
-            "Rdd2Telemetry" | "MicroduckCocktail" => Path::new("models").join(format!("{name}.mo")),
+            "Rdd2Telemetry"
+            | "MicroduckCocktail"
+            | "MicroduckPerception"
+            | "MicroduckSingalong" => Path::new("models").join(format!("{name}.mo")),
             _ if name.starts_with("Wreck.") => "Wreck/package.mo".into(),
             _ => board(name),
         };

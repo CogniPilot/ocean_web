@@ -10,6 +10,10 @@ Spectral synthesis reference: Jerry Tessendorf, Simulating Ocean Water.
 https://people.computing.clemson.edu/~jtessen/reports/papers_files/simdoc.pdf
 
 Three.js r160, including the browser GLTFLoader, MIT. See viewer/vendor/THREE-LICENSE.
+three-mesh-bvh, copyright (c) 2018 Garrett Johnson, MIT, supplies the triangle
+ray intersection code used by the head rangefinder. The browser distribution
+retains the license at viewer/vendor/MESH-BVH-LICENSE.
+https://github.com/gkjohnson/three-mesh-bvh
 Trystero core, Nostr and WebTorrent signaling, and the bundled noble-secp256k1 are MIT.
 See viewer/licenses/Trystero.txt and viewer/licenses/Noble-secp256k1.txt.
 
@@ -24,11 +28,20 @@ retains the notices from the earlier full-web compiler distribution.
 FMI interface headers, Modelica Association Project FMI, BSD-2-Clause. See viewer/licenses/FMI.txt.
 Emscripten runtime components are documented in viewer/licenses/Emscripten.txt, viewer/licenses/musl.txt
 and viewer/licenses/LLVM.txt.
-Pollen Robotics’ MicroDuck sounds crate and its original scores Duck Strut and
-Wistful, Apache-2.0. Ocean Web rendered the four separately seeded voices and
-beak cues from revision 600d1236da80cde78352cdf07cb6efb3da3f2020. The model
-package includes microduck/Resources/chorale/SOURCE.md and LICENSE.
-https://github.com/pollen-robotics/microduck/tree/600d1236da80cde78352cdf07cb6efb3da3f2020/sounds
+Pollen Robotics' MicroDuck robotd chorale, beacon protocol, sounds synthesizer,
+and original scores Duck Strut and Wistful, Apache-2.0. Ocean Web adapted
+the state machine to a browser clock and compiled it and the live synthesizer
+to WebAssembly from revision 600d1236da80cde78352cdf07cb6efb3da3f2020.
+The model's Resources/chorale directory includes SOURCE.md, LICENSE,
+DEPENDENCY-LICENSES.txt.gz, RUST-COPYRIGHT.html.gz, and reference recordings.
+https://github.com/pollen-robotics/microduck/tree/600d1236da80cde78352cdf07cb6efb3da3f2020
+
+MicroduckPerception adapts the ambient sound sentry in Pollen Robotics'
+Apache-2.0 pet-detect/src/worker.rs and follows the tofd head-sensor frame
+format at the same revision. MicroduckSingalong uses the major/minor key
+profiles of Carol L. Krumhansl and Edward J. Kessler (1982).
+https://github.com/pollen-robotics/microduck/blob/600d1236da80cde78352cdf07cb6efb3da3f2020/pet-detect/src/worker.rs
+https://doi.org/10.1037/0033-295X.89.4.334
 
 microduck_web, Apache-2.0, supplies the browser FMI session modules and the
 CRT styling adapted from site/pollen/scene.css.

@@ -1,174 +1,143 @@
-// Pollen's beacons share a performance and beat without synchronized clocks.
-// Fleet packets carry elapsed score seconds, so a late packet also identifies
-// the correct beat across pieces with different tempos.
-const parts=['soprano','bass','alto','tenor'];
+import {duckChoirAudio,duckSeed,loadChorale,periods} from './microduck-choir-audio.mjs';
+
 export const duckSlots=['microduck','microduck-patrol','microduck-patrol-2','microduck-patrol-3'];
-const singerId=(peer,slot)=>peer+'/'+slot;
-const hearingRange=9;
-const resources=new URL('./microduck/Resources/chorale/',import.meta.url);
+const parts=['bass','tenor','alto','soprano'];
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
-
-function validPacket(p){
-  return p&&Number.isSafeInteger(p.token)&&p.token>=0&&Number.isFinite(p.elapsed)&&Math.abs(p.elapsed)<1e7&&
-    Number.isInteger(p.lead)&&p.lead>=-1&&p.lead<4&&Array.isArray(p.ducks)&&p.ducks.length<=4&&
-    p.ducks.every(row=>Array.isArray(row)&&row.length===4&&Number.isInteger(row[0])&&row[0]>=0&&row[0]<4&&
-      row.slice(1).every(v=>Number.isFinite(v)&&Math.abs(v)<1e6))&&
-    Array.isArray(p.seats)&&p.seats.length<=40&&p.seats.every(row=>Array.isArray(row)&&row.length===2&&
-      typeof row[0]==='string'&&row[0].length<=150&&parts.includes(row[1]));
+const slotTime=.125; // Pollen's Conductor and Follower both expect the BLE advertising slot delay.
+function validFrame(f){
+  return f===null||f&&[1,2].includes(f.piece)&&Number.isInteger(f.part)&&f.part>=0&&f.part<4&&
+    Number.isFinite(f.beat)&&Math.abs(f.beat)<1024&&typeof f.solo==='boolean';
 }
-
+function validRows(rows){
+  return Array.isArray(rows)&&rows.length<=4&&rows.every(r=>r&&Number.isInteger(r.slot)&&r.slot>=0&&r.slot<4&&
+    typeof r.caller==='boolean'&&r.position&&['x','y','z'].every(k=>Number.isFinite(r.position[k])&&Math.abs(r.position[k])<1e6)&&
+    (r.beacon===null||Array.isArray(r.beacon)&&r.beacon.length>=10&&r.beacon.length<=22&&r.beacon[0]===193&&
+      r.beacon.every(x=>Number.isInteger(x)&&x>=0&&x<=255))&&validFrame(r.frame))&&new Set(rows.map(r=>r.slot)).size===rows.length;
+}
 export function duckChoirRadio(){
   const peers=new Map();
-  let channel,self='local',lastSent=-Infinity,wasSending=false;
+  let channel,self='local',last=-Infinity,sent=false;
   return {peers,get self(){return self;},bind(next,id='local',ping=()=>0,member=()=>true){
-    channel=next;self=id;peers.clear();lastSent=-Infinity;wasSending=false;
-    if(!channel)return;
-    channel.onMessage=(p,{peerId})=>{
-      if(channel!==next||!member(peerId)||!validPacket(p))return;
-      const now=performance.now()/1000,prior=peers.get(peerId);
-      if(!p.ducks.length){peers.delete(peerId);return;}
-      if(prior?.token===p.token&&p.elapsed<prior.elapsed)return;
-      const phases=prior?.token===p.token?prior.phases:[];
-      // Fixed score tempo. Smooth only phase, as on the robot, after
-      // compensating for estimated one-way WebRTC travel time.
-      phases.push(now-p.elapsed-Math.min(.5,(ping(peerId)??0)/2000));
-      if(phases.length>25)phases.shift();
-      peers.set(peerId,{...p,at:now,phases,origin:phases.reduce((a,b)=>a+b,0)/phases.length});
+    channel=next;self=id;peers.clear();last=-Infinity;sent=false;
+    if(channel)channel.onMessage=(rows,{peerId})=>{
+      if(next!==channel||!member(peerId)||!validRows(rows))return;
+      if(!rows.length){peers.delete(peerId);return;}
+      peers.set(peerId,{rows,at:performance.now()/1000,travel:Math.min(.5,(ping(peerId)??0)/2000)});
     };
-  },forget(id){peers.delete(id);},publish(packet,now,connected,changed){
-    if(!channel||!connected||(!packet.ducks.length&&!wasSending))return;
-    if(!changed&&now-lastSent<.35)return;
-    lastSent=now;wasSending=!!packet.ducks.length;
-    void channel.send(packet).catch(()=>{});
+  },forget(id){peers.delete(id);},publish(rows,now,connected,changed){
+    if(!channel||!connected||(!rows.length&&!sent)||(!changed&&now-last<.28))return;
+    last=now;sent=!!rows.length;
+    void channel.send(rows).catch(()=>{});
   }};
 }
 
-export function performanceAt(scores,elapsed){
-  const span=score=>score.duration+4*score.beat;
-  const length=scores.reduce((sum,score)=>sum+span(score),0);
-  let at=((elapsed%length)+length)%length;
-  for(const score of scores){
-    if(at<span(score))return {score,offset:at-3*score.beat};
-    at-=span(score);
-  }
+function soloFrame(elapsed){
+  // The manual solo is Ocean's invitation to patrolling NPCs. The robot's
+  // chorale itself listens until another enabled duck is within radio range.
+  const length=[0,58.706897,56.904705];
+  const span=id=>length[id]+4*periods[id];
+  const time=elapsed%(span(1)+span(2)),piece=time<span(2)?2:1;
+  return {piece,part:3,solo:true,beat:(time-(piece===1?span(2):0))/periods[piece]-3};
 }
-
-export function singingMouth(notes,offset){
-  for(const [start,duration,open] of notes){
-    if(offset<start)break;
-    if(offset<start+duration)return offset<start+.92*duration?open:.2*open;
-  }
-  return 0;
-}
-
-export function microduckChorale(radio,output,signal){
-  const voices=new Map(),buffers=new Map(),roster=new Map();
-  let token=0,started=0,lastLead=-1,session,scores,loading,lastRoster,retry=0,localDucks;
-  async function load(url){
-    const response=await fetch(new URL(url,resources),{signal});
-    if(!response.ok)throw Error('MicroDuck chorale '+response.status+' '+url);
-    return response;
-  }
-  function stop(id){
-    const voice=voices.get(id);
-    if(!voice)return;
-    voice.source.stop();voices.delete(id);
+export function microduckChorale(radio,output,signal,emitVoice,load=loadChorale){
+  const places=new Map(),machines=new Map(),audio=duckChoirAudio(output,signal),activeSounds=new Set();
+  let wasm,module,loading,retry=0,localDucks,lastRows='';
+  function remove(id){
+    const m=machines.get(id);
+    wasm.machine_free(m.handle);machines.delete(id);
   }
   signal.addEventListener('abort',()=>{
-    for(const id of voices.keys())stop(id);
+    for(const id of machines.keys())remove(id);
     for(const duck of localDucks?.values()??[]){duck.setChoraleTarget(undefined);duck.setSingingMouth(0);}
-    radio.publish({lead:-1,token,ducks:[],seats:[],elapsed:0},performance.now()/1000,true,true);
+    radio.publish([],performance.now()/1000,true,true);
   },{once:true});
-  function sound(id,part,performance,position,camera,now){
-    const bus=output();
-    const {score,offset}=performance;
-    const d=distance(position,camera.position);
-    if(!bus||d>hearingRange||offset>=score.duration+.3){stop(id);return;}
-    const ctx=bus.context,key=score.name+'-'+part;
-    if(!buffers.has(key)&&now>=retry){
-      buffers.set(key,null);
-      load(key+'.ogg').then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes))
-        .then(buffer=>buffers.set(key,buffer)).catch(error=>{
-          buffers.delete(key);retry=now+5;if(!signal.aborted)console.warn(error);
-        });
-    }
-    const buffer=buffers.get(key);
-    if(!buffer){stop(id);return;}
-    let voice=voices.get(id);
-    const origin=ctx.currentTime-offset;
-    if(!voice||voice.key!==key||Math.abs(voice.origin-origin)>.12){
-      stop(id);
-      const source=ctx.createBufferSource(),gain=ctx.createGain(),pan=ctx.createStereoPanner();
-      source.buffer=buffer;source.connect(gain).connect(pan).connect(bus);
-      voice={source,gain,pan,key,origin};voices.set(id,voice);
-      source.onended=()=>{source.disconnect();gain.disconnect();pan.disconnect();};
-      source.start(Math.max(ctx.currentTime,origin),Math.max(0,offset));
-    }
-    const right=camera.matrixWorld.elements,eye=camera.position;
-    const balance=((position.x-eye.x)*right[0]+(position.y-eye.y)*right[1]+(position.z-eye.z)*right[2])/Math.max(.01,d);
-    voice.pan.pan.setTargetAtTime(Math.max(-1,Math.min(1,balance)),ctx.currentTime,.05);
-    voice.gain.gain.setTargetAtTime(.46/(1+(d/3)**2),ctx.currentTime,.05);
-  }
   return {update(nowMs,ducks,leader,camera,connected,playing){
-    const now=nowMs/1000,lead=playing?duckSlots.indexOf(leader):-1;
+    const now=nowMs/1000;
     for(const [id,peer] of radio.peers)if(now-peer.at>3)radio.forget(id);
-    if(lead<0&&!radio.peers.size&&!session&&lastLead<0)return;
+    const lead=playing?duckSlots.indexOf(leader):-1;
+    if(lead<0&&!radio.peers.size&&!machines.size&&!localDucks)return;
     localDucks=ducks;
-    if(lead!==lastLead&&lead>=0){token=Math.floor(nowMs);started=now;}
-    const peers=new Map(radio.peers),local={lead,token,origin:started,ducks:[],seats:[]};
-    peers.set(radio.self,local);
-    const callers=[];
-    for(const [owner,peer] of peers){
-      if(peer.lead<0)continue;
-      const row=peer.ducks.find(row=>row[0]===peer.lead);
-      const position=owner===radio.self?ducks.get(leader)?.subject.position:row&&{x:row[1],y:row[2],z:row[3]};
-      if(position)callers.push({owner,peer,position});
+    const others=[];
+    if(playing)for(const [owner,peer] of radio.peers){
+      for(const row of peer.rows)others.push({...row,id:owner+'/'+row.slot,at:peer.at-peer.travel});
     }
-    callers.sort((a,b)=>a.owner<b.owner?-1:a.owner>b.owner?1:0);
-    const conductor=callers[0],key=conductor&&conductor.owner+'/'+conductor.peer.token;
-    const changed=key!==session||lead!==lastLead;
-    if(key!==session){session=key;roster.clear();}
+    const callers=others.filter(r=>r.caller);
+    const own=ducks.get(leader);
+    if(lead>=0&&own)callers.push({id:radio.self+'/'+lead,position:own.subject.position});
+    if(!wasm&&(callers.length||others.length)&&!loading&&now>=retry){
+      loading=load(signal).then(compiled=>{
+        if(!signal.aborted){module=compiled;wasm=new WebAssembly.Instance(compiled).exports;}
+      }).catch(error=>{retry=now+5;if(!signal.aborted)console.warn(error);}).finally(()=>{loading=null;});
+    }
+    const local=[],targets=new Map();
     for(const [name,duck] of ducks){
-      const slot=duckSlots.indexOf(name),position=duck.subject.position;
-      const near=playing&&callers.filter(c=>distance(c.position,position)<=hearingRange)
-        .sort((a,b)=>distance(a.position,position)-distance(b.position,position))[0];
-      duck.setChoraleTarget(near?.position,slot);
-      if(slot===lead||near&&duck.seatedForChorale)local.ducks.push([slot,position.x,position.y,position.z]);
+      const pos=duck.subject.position;
+      const caller=callers.filter(c=>distance(pos,c.position)<=9).sort((a,b)=>distance(pos,a.position)-distance(pos,b.position))[0];
+      if(caller&&name!==leader)targets.set(name,caller);
+    }
+    for(const [name,place] of places)if(targets.get(name)?.id!==place.caller)places.delete(name);
+    // Nearest arrivals have the innermost places. A newcomer stays outside
+    // the seated ducks, including when the player takes over another robot.
+    const arrivals=[...targets].filter(([name])=>!places.has(name)).sort(([a,ca],[b,cb])=>
+      distance(ducks.get(a).subject.position,ca.position)-distance(ducks.get(b).subject.position,cb.position));
+    for(const [name,caller] of arrivals){
+      const occupied=new Set([...places.values()].filter(p=>p.caller===caller.id).map(p=>p.rank));
+      const rank=duckSlots.findIndex((_,i)=>!occupied.has(i));
+      places.set(name,{caller:caller.id,rank});
+    }
+    for(const [name,duck] of ducks){
+      const slot=duckSlots.indexOf(name),id=radio.self+'/'+slot,position=duck.subject.position;
+      const near=targets.get(name);
+      duck.setChoraleTarget(near?.position,slot,places.get(name)?.rank);
       duck.setSingingMouth(0);
-    }
-    const singers=new Map();
-    if(conductor)for(const [owner,peer] of peers){
-      for(const [slot,x,y,z] of peer.ducks)singers.set(singerId(owner,slot),{x,y,z});
-    }
-    let seats;
-    if(conductor?.owner===radio.self){
-      const leadId=singerId(radio.self,lead);
-      if(!roster.has(leadId))roster.set(leadId,'soprano');
-      for(const id of [...singers.keys()].sort())if(!roster.has(id)){
-        // Reclaim departed seats only when they are needed. Existing singers keep their parts.
-        const counts=parts.map(part=>[...roster].filter(([s,role])=>singers.has(s)&&role===part).length);
-        roster.set(id,parts[counts.indexOf(Math.min(...counts))]);
+      if(!wasm||slot<0||!(slot===lead||near&&duck.seatedForChorale))continue;
+      if(!machines.has(id)){
+        const handle=wasm.machine_new(duckSeed(id),(nowMs+duckSeed(id))&255);
+        wasm.active(handle,true,now);
+        machines.set(id,{handle,started:now,beacon:null,pending:null,heardAt:new Map()});
       }
-      for(const id of roster.keys())if(!singers.has(id))roster.delete(id);
-      local.seats=[...roster];seats=roster;
-    }else seats=new Map(conductor?.peer.seats);
-    const signature=local.ducks.map(row=>row[0]).join(',')+'|'+local.seats.map(row=>row.join(':')).join(',');
-    radio.publish({lead,token,ducks:local.ducks,seats:local.seats,elapsed:now-started},now,connected,changed||signature!==lastRoster);
-    lastRoster=signature;lastLead=lead;
-    if(conductor&&!scores&&!loading&&now>=retry){
-      loading=load('scores.json').then(r=>r.json()).then(data=>{scores=data;}).catch(error=>{
-        retry=now+5;if(!signal.aborted)console.warn(error);
-      }).finally(()=>{loading=undefined;});
+      const m=machines.get(id);
+      if(m.pending&&now>=m.pending.at){m.beacon=m.pending.bytes;m.beaconAt=m.pending.at;m.pending=null;}
+      local.push({id,slot,caller:slot===lead,position,beacon:m.beacon,beaconAt:m.beaconAt??now,at:now,frame:null});
     }
-    for(const id of voices.keys())if(!playing||!singers.has(id)||!seats.has(id))stop(id);
-    if(!playing||!conductor||!scores)return;
-    const perf=performanceAt(scores,Math.max(0,now-conductor.peer.origin));
-    for(const [id,position] of singers){
-      const part=seats.get(id);
-      if(!part)continue;
-      const localDuck=id.startsWith(radio.self+'/')&&ducks.get(duckSlots[Number(id.slice(id.lastIndexOf('/')+1))]);
-      if(localDuck)localDuck.setSingingMouth(singingMouth(perf.score.parts[part],perf.offset),part);
-      sound(id,part,perf,position,camera,now);
+    for(const id of machines.keys())if(!local.some(r=>r.id===id))remove(id);
+    const rows=[...local,...others];
+    for(const row of local){
+      const m=machines.get(row.id);
+      for(const source of rows){
+        if(row===source||!source.beacon||distance(row.position,source.position)>9)continue;
+        // The virtual btd reports each advertisement once. Repeated beats
+        // keep a peer in range; only a changed beat can discipline its clock.
+        const heardAt=machines.has(source.id)?Math.max(source.beaconAt,Math.floor(now*4)/4):source.at;
+        if(m.heardAt.get(source.id)===heardAt)continue;
+        m.heardAt.set(source.id,heardAt);
+        new Uint8Array(wasm.memory.buffer,wasm.beacon(),22).set(source.beacon);
+        wasm.heard(m.handle,duckSeed(source.id),source.beacon.length,heardAt);
+      }
+      const ptr=wasm.tick(m.handle,now);
+      const [n,part,beat,piece,joining]=new Float64Array(wasm.memory.buffer,ptr,5);
+      if(n>=0)m.pending={bytes:n?Array.from(new Uint8Array(wasm.memory.buffer,wasm.beacon(),n)):null,at:now+slotTime};
+      if(part>=0)row.frame={piece,part,beat,solo:false};
+      else if(row.caller&&!joining&&!rows.some(r=>r!==row&&distance(row.position,r.position)<=9))row.frame=soloFrame(now-m.started);
+      row.at=now;
     }
+    const wire=local.map(({slot,caller,position:{x,y,z},beacon,frame})=>({slot,caller,position:{x,y,z},beacon,frame}));
+    // Send changing beacons promptly. The fixed-rate heartbeat carries motion
+    // and the acoustic playhead to listeners without a singer of their own.
+    const signature=wire.map(r=>[r.slot,r.caller,r.beacon?.join('.'),r.frame?.piece,r.frame?.part,r.frame?.solo].join('/')).join('|');
+    radio.publish(wire,now,connected,signature!==lastRows);lastRows=signature;
+    activeSounds.clear();
+    if(wasm&&playing)for(const row of rows){
+      if(!row.frame){emitVoice?.(row.id,row.position,0);continue;}
+      const f={...row.frame,beat:row.frame.beat+(now-row.at)/periods[row.frame.piece]};
+      const ptr=wasm.expression(f.piece,f.part,f.beat);
+      const pose=new Float64Array(wasm.memory.buffer,ptr,6);
+      if(machines.has(row.id))ducks.get(duckSlots[row.slot]).setSingingMouth(pose[0],parts[f.part],pose.subarray(1,5));
+      const rms=audio.update(row.id,duckSeed(row.id),f,row.position,camera,module);
+      emitVoice?.(row.id,row.position,pose[5]>0?(rms??pose[5]/Math.SQRT2):0);
+      activeSounds.add(row.id);
+    }
+    audio.stopMissing(activeSounds);
+    if(!callers.length&&!rows.length)localDucks=undefined;
   }};
 }

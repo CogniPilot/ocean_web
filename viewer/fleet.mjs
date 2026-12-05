@@ -544,7 +544,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       else penalties.delete(peerId);
     };
     controlPolicies.clear();
-    duckRadio.bind(room.makeAction('duck-chorale',{latest:true}),selfId,id=>npc.peerPingMs(id,performance.now()),id=>participants.has(id));
+    duckRadio.bind(room.makeAction('duck-choir-v2',{latest:true}),selfId,id=>npc.peerPingMs(id,performance.now()),id=>participants.has(id));
     policyChannel=room.makeAction('seat-policy');
     policyChannel.onMessage=(policy,{peerId})=>{
       if(room!==active||!participants.has(peerId)||!Array.isArray(policy)||policy.length!==2)return;

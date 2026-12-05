@@ -1,3 +1,4 @@
+import {radioSpectrum} from './radio-spectrum.mjs';
 import {addSpawnedModel} from './model-spawn.mjs';
 import {inboardMixer} from './inboard-audio.mjs';
 import {droneMixer} from './drone-audio.mjs';
@@ -710,8 +711,9 @@ export function raceAudio(T){
       y.value=vector.y;
       z.value=vector.z;
     }
-    return (emitter,camera)=>{
-      emitter.getWorldPosition(position);
+    const emitterPosition=new T.Vector3();let measure;
+    function place(emitter,camera){
+      emitter.getWorldPosition(position);emitterPosition.copy(position);
       if(speaker.positionX)coordinates(speaker.positionX,speaker.positionY,speaker.positionZ,position);
       else speaker.setPosition(position.x,position.y,position.z);
       camera.getWorldDirection(direction);
@@ -723,7 +725,12 @@ export function raceAudio(T){
         coordinates(listener.forwardX,listener.forwardY,listener.forwardZ,direction);
         coordinates(listener.upX,listener.upY,listener.upZ,up);
       }else listener.setOrientation(direction.x,direction.y,direction.z,up.x,up.y,up.z);
+    }
+    place.spectrum=()=>{
+      if(media.paused||audio.state!=='running')return;
+      measure??=radioSpectrum(audio,trebleCut);return {...measure(),position:emitterPosition,source:media.currentSrc};
     };
+    return place;
   }
   const loading=new Set(),gullCalls=['1','2','4','5','6'].map(take=>'gull-'+take+'.mp3');
   const gullRecordings=new Map();

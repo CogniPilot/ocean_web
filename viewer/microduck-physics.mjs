@@ -119,12 +119,14 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   // A direct plant may export a different manifold from the component FMU.
   const collisions=collisionBindings(model);
   let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
-  let obstacleBinding,obstacleValues;
+  let obstacleBinding,obstacleValues,tofBinding;
+  const tofValues=new Float64Array(129);
   const inputs=new Float64Array(controlNames.length);
   const directInputs=new Float64Array(17);
   const flatSkateGround=rollers?new Float64Array(29):null;
   const encode=names=>JSON.stringify(names);
   function bindValues(){
+    tofBinding=undefined;
     bind=model.bind_inputs(encode(controlNames));
     observe=model.bind_outputs(encode(indexed('policyObservation',61)));
     actionBinding=model.bind_inputs(encode(indexed('policyAction',14)));
@@ -198,7 +200,16 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     inputs[20]=1;
   }
   try{bindValues();}catch(error){model.free();throw error;}
-  return {frame,reset(){model.reset();bindValues();return frame();},setObstacles(values){
+  return {frame,setTof({distance_mm,status,t_ns}){
+    tofBinding??=model.bind_inputs(encode([...flatMatrix('lidarRange',8,8),...flatMatrix('lidarValid',8,8),'lidarTimestamp']));
+    for(let i=0;i<64;i++){
+      const valid=status[i]===5;
+      tofValues[i]=valid?distance_mm[i]/1000:4;
+      tofValues[64+i]=valid?1:0;
+    }
+    tofValues[128]=t_ns*1e-9;
+    model.write_bound(tofBinding,tofValues);
+  },reset(){model.reset();bindValues();return frame();},setObstacles(values){
     obstacleValues=values;
     if(obstacleBinding!==undefined)model.write_bound(obstacleBinding,values);
   },async advance(twist,heights,motion='walk',job){

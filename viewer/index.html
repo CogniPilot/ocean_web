@@ -412,7 +412,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <label class="control-select"><span>Model</span><select id="controlTarget" disabled></select></label>
 <label class="control-select"><span>Camera</span><select id="cameraDepth"><option value="deck">Orbit</option><option value="line">Waterline</option><option value="keel">Under hull</option><option hidden id="droneFpvOption" value="fpv">Drone FPV</option><option hidden id="droneDownOption" value="droneDown">Downward camera</option><option hidden id="onboardOption" value="onboard">Piccard Sub FPV</option><option value="gull" hidden disabled>Gull cam</option><option value="whale" hidden disabled>Whale cam</option><option value="shark" hidden disabled>Shark cam</option><option value="manta" hidden disabled>Manta cam</option><option value="diver" hidden disabled>Diver orbit</option><option value="diverEyes" hidden disabled>Diver first person</option></select></label>
 <label class="control-select" id="hobieControllerLabel" hidden><span>Helm controller</span><select id="hobieController"><option value="manual">Manual</option><option value="vmg">VMG autopilot</option><option value="rl">RL policy</option></select></label>
-<label class="control-check" id="duckSongLabel" hidden><input type="checkbox" id="duckSong"><span>Sing with nearby MicroDucks</span></label>
+<button id="duckGrab" type="button" hidden>Grab rope</button>
+<label class="control-select" id="duckSongLabel" hidden><span>Singing mode</span><select id="duckSong"><option value="off">Disabled</option><option value="chorale">Pollen chorale</option><option value="music">Singalong</option></select></label>
 <label class="control-select" id="duckActuatorLabel" hidden><span>MicroDuck actuators (respawns robot)</span><select id="duckActuator"><option value="position">Pollen browser position servos</option><option value="electrical">Electrical servos and battery</option></select></label>
 <label class="control-select" id="sailAeroLabel" hidden><span>Sail aerodynamics</span><select id="sailAero"><option value="0">Panel model</option><option value="1">Steady vortex lattice</option><option value="2">Unsteady vortex lattice (experimental)</option></select><output id="sailAeroStatus" hidden></output></label>
 <label class="control-select" id="diverModeLabel" hidden><span>Dive mode</span><select id="diverMode"><option value="manual">Manual</option><option value="learned">Learned swim</option><option value="auto">Auto patrol</option></select></label>
@@ -652,6 +653,16 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div id="hudCustomize" hidden>
 <button type="button" id="performanceInstrument" aria-controls="performanceTimeline" aria-expanded="false">Performance timeline</button>
 <button type="button" id="openGroundStation" aria-haspopup="dialog" aria-controls="groundStation" hidden>Ground station</button>
+<details id="duckSensors" class="control-pane" hidden>
+  <summary>MicroDuck sensors</summary>
+  <div class="control-fields">
+    <label>Hearing <output id="duckHearing">Quiet</output></label>
+    <label>Musical key <output id="duckKey">Listening</output></label>
+    <div>Head ToF · 8×8 · 15 Hz · metres</div>
+    <pre id="duckDepth" aria-label="Head time-of-flight ranges in metres"></pre>
+    <output id="duckRanges">Waiting for a scan</output>
+  </div>
+</details>
 <details id="droneSensors" class="control-pane" hidden>
   <summary>Downward-facing cameras</summary>
   <div class="control-fields">

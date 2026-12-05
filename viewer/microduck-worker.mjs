@@ -1,6 +1,6 @@
 import {beginWorkerJob} from './worker-profile.mjs';
 import {microduckDt,microduckWalkingBatch,openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
-import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame} from './microduck-ground.mjs';
+import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
 
@@ -10,9 +10,22 @@ function terrainFor({layout,roof,site,top,obstacles,shelfSamples},frame){
   if(shelfSamples)globalThis.harborBed.shelf.samples=shelfSamples;
   const walk=boardwalkSurfaceFromLayout(layout,roof),start=frame.rig.slice(0,2);
   const ground=(x,y,slope)=>globalThis.harborBed.surfaceHeight(x,y,slope);
-  const surface=(x,y,z,slope)=>microduckSurface(walk,ground,site,start,top,x,y,z,slope);
-  const nearby=islandObstacleInput(obstacles,{x:site.x-start[0],y:site.y-start[1],z:top});
-  return {surface,nearby,top};
+  let transport;
+  const surface=(x,y,z,slope)=>{
+    const sample=microduckSurface(walk,ground,site,start,top,x,y,z,slope);
+    const deck=taxiDeckHeight(transport?.deck,sample.x,sample.y);
+    if(transport?.support!==undefined){slope?.fill(0);return {...sample,height:transport.support,worldHeight:top+transport.support};}
+    if(deck!==undefined&&deck>sample.worldHeight&&top+z>=deck-.08){slope?.set(transport.deck.slice(4,6));return {...sample,height:deck-top,worldHeight:deck};}
+    return sample;
+  };
+  const origin={x:site.x-start[0],y:site.y-start[1],z:top};
+  const nearby=islandObstacleInput(obstacles,origin);
+  return {surface,nearby,get top(){return top;},place(next){
+    if(!next)return;
+    const [x,y,z]=next.base;
+    origin.x=x;origin.y=y;origin.z=z;
+    site.x=start[0]+x;site.y=start[1]+y;top=z;transport=next;
+  }};
 }
 
 function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsules,equipment){
@@ -43,6 +56,7 @@ async function handle(data){
   const nextRollers=data.rollers??rollers,nextServo=data.positionServo??positionServo;
   const switchPlant=nextRollers!==rollers||nextServo!==positionServo;
   try{
+    if(data.tof){session?.setTof(data.tof);return;}
     if(!session||switchPlant){
       const next=await openMicroduck(true,nextRollers,nextServo);
       let registration;
@@ -57,6 +71,7 @@ async function handle(data){
       rollers=nextRollers;positionServo=nextServo;
     }
     if(data.twist){
+      terrain?.place(data.transport);
       const steps=data.steps??1;
       if(!Number.isSafeInteger(steps)||steps<1||steps>microduckWalkingBatch||steps>1&&!terrain)throw Error('Invalid MicroDuck batch length');
       if(data.continueAt!==undefined&&(!terrain||!(Math.abs(contactPose.time-data.continueAt)<=1e-9)||!canContinueWalk(contactPose))){

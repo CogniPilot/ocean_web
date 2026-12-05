@@ -1,14 +1,20 @@
+import {rdd2Patrol} from './rdd2-patrol.mjs';
+let mission;
 import {beginWorkerJob} from './worker-profile.mjs';
 const routes={
   sloop:{center:[-3,-28],radius:[22,10],speed:2.1,orbit:10},
   motorboat:{center:[25,-30],radius:[29,14],speed:4.4,orbit:13},
-  drone:{center:[12,-8],radius:[25,11],speed:5.5,height:8,orbit:5},
   sub:{center:[17,-25],radius:[20,7],speed:1.1,height:-5.5,orbit:5}
 };
 
-self.onmessage=({data:{row,index:i,time,budgetMs}})=>{
+self.onmessage=({data:{row,index:i,time,budgetMs,flight}})=>{
   const job=beginWorkerJob('Advance patrol',budgetMs);
   try{
+    if(row.kind==='drone'){
+      mission??=rdd2Patrol(flight.home,row.patrolPose,time,flight.resume);
+      const state=mission(time,flight);job?.phase('Flight guidance','control');
+      self.postMessage(state);return;
+    }
     const {center,radius:[a,b],speed,orbit,height:cruiseHeight}=routes[row.kind];
     const rate=speed/(.5*(a+b)),clock=Math.max(0,time-row.started);
     let angle=(row.patrolSlot??i)*2.399963+(row.phase??0)+clock*rate;

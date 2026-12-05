@@ -97,8 +97,13 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
       }
     }
     for (const {reference, kind, size, offsets} of binding.other) {
-      if (kind !== 'Boolean' || size !== 1) throw Error('Unsupported MicroDuck browser FMI input ' + reference);
-      check(wasm._set_boolean(reference, incoming[offsets[0][1]]), 'setting ' + reference);
+      if (kind !== 'Boolean' || offsets.length !== size) throw Error('Unsupported MicroDuck browser FMI input ' + reference);
+      if (size === 1) check(wasm._set_boolean(reference, incoming[offsets[0][1]]), 'setting ' + reference);
+      else {
+        const scratch = buffer();
+        for (const [offset,index] of offsets) scratch[offset] = incoming[index];
+        check(wasm._set_booleans(reference,size), 'setting ' + reference);
+      }
     }
   }
   function read(binding) {

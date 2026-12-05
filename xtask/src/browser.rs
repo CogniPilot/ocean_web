@@ -6,6 +6,8 @@ use std::path::Path;
 pub(crate) const STANDALONE: &[&str] = &[
     "Rdd2Telemetry",
     "MicroduckCocktail",
+    "MicroduckPerception",
+    "MicroduckSingalong",
     "HobieTelltales",
     "CompassTelemetry",
     "FishHabitat",

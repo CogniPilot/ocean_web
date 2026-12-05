@@ -30,7 +30,9 @@ export function islandObstacleInput({boxes=[],caps=[]}={},origin){
   let previousCell,hadModels=false;
   return (position,modelCapsules)=>{
     const cell=[position.x,position.y,position.z].map(value=>Math.floor(value/cellLength));
-    if(!hadModels&&!modelCapsules?.length&&previousCell?.every((value,index)=>value===cell[index]))return;
+    const moved=worldOffset[0]!==origin.x||worldOffset[1]!==origin.y||worldOffset[2]!==origin.z;
+    if(moved){worldOffset[0]=origin.x;worldOffset[1]=origin.y;worldOffset[2]=origin.z;}
+    if(!moved&&!hadModels&&!modelCapsules?.length&&previousCell?.every((value,index)=>value===cell[index]))return;
     previousCell=cell;hadModels=Boolean(modelCapsules?.length);
     const centre=cell.map(value=>(value+.5)*cellLength);
     values.fill(0);

@@ -85,6 +85,28 @@ export async function loadMicroduckModel(T){
     reference.parent.add(jawPivot);
     for(const mesh of jawMeshes){mesh.position.sub(jawPivot.position);jawPivot.add(mesh);}
   }
+  const singingJoints=['neck','neck_pitch','yaw_roll_motion','jaw_soft'].map(name=>names.indexOf(name));
+  const headAxis=new T.Vector3(),headRotation=new T.Quaternion();
+  function setSingingHead(values,angles){
+    // The solver exports independent world-frame body poses. Rotate each
+    // joint and its descendants about the MJCF hinge in the measured pose.
+    for(const index of singingJoints)setMicroduckPose(bodies[index],matrix,values,index);
+    for(const [i,index] of singingJoints.entries()){
+      const pivot=bodies[index];
+      headAxis.set(0,0,1).applyQuaternion(pivot.quaternion);
+      headRotation.setFromAxisAngle(headAxis,angles[i]);
+      for(let j=i;j<singingJoints.length;j++){
+        const child=bodies[singingJoints[j]];
+        if(j!==i)child.position.sub(pivot.position).applyQuaternion(headRotation).add(pivot.position);
+        child.quaternion.premultiply(headRotation);
+      }
+    }
+  }
+  const tofSite=xml.querySelector('site[name="tof"]'),tofMount=new T.Object3D();
+  const [w,x,y,z]=vector(tofSite,'quat',[1,0,0,0]);
+  tofMount.position.fromArray(vector(tofSite,'pos',[0,0,0]));
+  tofMount.quaternion.set(x,y,z,w).normalize();
+  bodies[names.indexOf(tofSite.closest('body').getAttribute('name'))].add(tofMount);
   let skates;
   let wires,preparingWires;
   function drawGroundHulls(painter){
@@ -119,7 +141,7 @@ export async function loadMicroduckModel(T){
       painter.lines(part,lines,'#69e2bb');
     }
   }
-  return {group,drawGroundHulls,pose(values,x=0,y=0,z=0){
+  return {group,tofMount,setSingingHead,drawGroundHulls,pose(values,x=0,y=0,z=0){
     bodies.forEach((body,i)=>setMicroduckPose(body,matrix,values,i,x,y,z));
     if(jawPivot&&jawSign===undefined){
       const worldAxis=jawAxis.clone().applyQuaternion(jawPivot.parent.quaternion);

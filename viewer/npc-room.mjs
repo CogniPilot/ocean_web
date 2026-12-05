@@ -46,6 +46,8 @@ export function npcRoom(){
     if(id===inspectId)latestLoads=values;
     for(const [peer,m] of members)if(m.inspectId===id)send({type:'bodyLoads',id,values},peer);
   }
+  const flights=new Map(),flightSent=new Map(),peerDucks=new Map(),peerNotes=new Map();let lastDuckSend=-Infinity,lastNoteSend=-Infinity,sentNotes=false;
+  const validPoint=p=>Array.isArray(p)&&p.length===3&&p.every(x=>Number.isFinite(x)&&Math.abs(x)<10000);
   const vesselFrames=new Map(),vesselForestays=new Map(),vesselMastRotations=new Map(),vesselRigContacts=new Map();
   let appointed,hostRevision=0;
   let sailingRules=[0,true,true],sailingRulesOwner;
@@ -64,7 +66,7 @@ export function npcRoom(){
       !validPatrolPose(outgoing.patrolPose))return;
     const {kind,started,patrolPose}=outgoing;
     const row={kind,started,patrolPose:patrolPose.slice()};
-    if(vehicleCatalog[kind].capabilities.npcRace)row.raceId=vesselId();
+    if(kind==='drone'||vehicleCatalog[kind].capabilities.npcRace)row.raceId=vesselId();
     return row;
   }
   function validHobieWeights(w){return Array.isArray(w)&&w.length===10&&w.every(row=>Array.isArray(row)&&row.length===14&&row.every(Number.isFinite));}
@@ -279,6 +281,23 @@ export function npcRoom(){
   function hello(target){send([joined],target);send({type:'hello',version:2,hostTransfer:true,host:appointed,hostRevision,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,schoolBinary:true,joined},target);}
   return {
     vesselFrames,vesselForestays,vesselMastRotations,vesselRigContacts,
+    flights,peerDucks,peerNotes,
+    singNotes(rows){
+      if(!channel||!members.size||(!rows.length&&!sentNotes)||rows.length&&performance.now()-lastNoteSend<100)return;
+      lastNoteSend=performance.now();sentNotes=!!rows.length;send({type:'duck-notes',rows});
+    },
+    publishFlight(id,frame){
+      if(!this.host)return;
+      flights.set(id,frame);
+      const now=performance.now();
+      if(members.size&&now-(flightSent.get(id)??-Infinity)>=80){
+        send({type:'rdd2-patrol',id,frame});flightSent.set(id,now);
+      }
+    },
+    reportDucks(rows){
+      if(this.host||!channel||performance.now()-lastDuckSend<80)return;
+      lastDuckSend=performance.now();send({type:'duck-riders',rows},owner);
+    },
     publishVessels(frames){
       if(owner!==self)return;
       for(const {id,data,forestay,mastRotation,rig} of frames){
@@ -291,6 +310,7 @@ export function npcRoom(){
       if(members.size)send({type:'vessel-frames',frames});
     },
     connect(action,id,moderation){
+      flights.clear();flightSent.clear();peerDucks.clear();peerNotes.clear();sentNotes=false;lastNoteSend=lastDuckSend=-Infinity;
       onModeration=moderation;excluded.clear();pendingKicks.clear();gullKeys.length=0;
       channel=action;self=id;appointed=undefined;hostRevision=0;sailingRules=[0,true,true];sailingRulesOwner=undefined;habitatOwner=id;receivedHabitat=false;session++;vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();animals=new Map();habitat=emptyHabitat();callRequested=null;lastCall=-Infinity;controls.clear();last=undefined;revision++;joined=Date.now();members.clear();localRtt=undefined;lastPing=-Infinity;elect();
       if(!action)return;
@@ -314,6 +334,30 @@ export function npcRoom(){
         }
         if(!Array.isArray(data)){
           if(!m)return;
+          if(data.type==='duck-notes'){
+            if(Array.isArray(data.rows)&&data.rows.length<=4&&data.rows.every(r=>r&&Number.isInteger(r.slot)&&r.slot>=0&&r.slot<4&&
+              validPoint(r.position)&&Number.isInteger(r.midi)&&r.midi>=36&&r.midi<=95&&Number.isFinite(r.level)&&r.level>=0&&r.level<=1&&
+              Number.isFinite(r.open)&&r.open>=0&&r.open<=1)){
+              if(data.rows.length)peerNotes.set(peerId,{at:performance.now(),rows:data.rows});else peerNotes.delete(peerId);
+            }
+            return;
+          }
+          if(data.type==='rdd2-patrol'){
+            const f=data.frame;
+            if(peerId===owner&&habitat.vessels.some(v=>v.kind==='drone'&&v.raceId===data.id)&&f&&
+              [f.east,f.north,f.height,f.heading,f.speed,f.ve,f.vn,f.vu,f.rope,f.orbit,f.entered,f.launched,f.roll,f.pitch,f.yawRate].every(Number.isFinite)&&
+              Number.isInteger(f.phase)&&f.phase>=0&&f.phase<=8&&typeof f.passenger==='string'&&f.passenger.length<=160)
+              flights.set(data.id,f);
+            return;
+          }
+          if(data.type==='duck-riders'){
+            if(owner===self&&Array.isArray(data.rows)&&data.rows.length<=4&&data.rows.every(d=>d&&
+              Number.isInteger(d.slot)&&d.slot>=0&&d.slot<4&&validPoint(d.beak)&&Number.isFinite(d.beakHeight)&&
+              d.beakHeight>0&&d.beakHeight<1&&typeof d.grab==='boolean')){
+              peerDucks.set(peerId,{at:performance.now(),rows:data.rows});
+            }
+            return;
+          }
           if(data.type==='moderation'){
             if(peerId!==owner||!Array.isArray(data.ids)||data.ids.length>256||!data.ids.every(id=>peerIdValid(id)&&id!==peerId))return;
             if(data.ids.includes(self)){applyKick(self);return;}
@@ -361,6 +405,7 @@ export function npcRoom(){
             animals=next;
             if(data.type==='harbor'&&acceptHabitat(data.habitat)){
               const {gulls,gullSeats=gulls.map(()=>null),vessels=[],restock}=data.habitat;
+              for(const id of flights.keys())if(!vessels.some(v=>v.raceId===id))flights.delete(id);
               let raceCourse;
               try{if(data.habitat.raceCourse)raceCourse=parseRaceCourse(data.habitat.raceCourse);}catch{}
               if(JSON.stringify(raceCourse)===JSON.stringify(habitat.raceCourse))raceCourse=habitat.raceCourse;
@@ -515,6 +560,7 @@ export function npcRoom(){
       const replacement=outgoing&&parkedVessel(outgoing);
       if(outgoing&&!replacement)return false;
       const id=vessel.raceId??'v-'+index+'-'+Math.round(vessel.started*1000);
+      flights.delete(id);flightSent.delete(id);
       vesselFrames.delete(id);vesselForestays.delete(id);vesselMastRotations.delete(id);vesselRigContacts.delete(id);
       if(replacement){
         habitat.vessels[index]=replacement;
@@ -556,6 +602,7 @@ export function npcRoom(){
       }
       if(!next.get('whale')?.seat&&!next.get('shark')?.seat)last=undefined;
       animals=next;
+      flights.clear();flightSent.clear();
       vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();
       controls.clear();
       session++;revision++;
@@ -614,6 +661,7 @@ export function npcRoom(){
       if(npc==='vessel'){
         if(!Number.isFinite(started))return;
         const vessel={kind,started};
+        if(kind==='drone')vessel.raceId=vesselId();
         if(npcRace){
           if(!['vmg','rl','nmpc','mppi'].includes(controller)||weights!==undefined&&!validHobieWeights(weights))return;
           vessel.controller=controller;

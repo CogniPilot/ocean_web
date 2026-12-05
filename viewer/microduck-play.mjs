@@ -7,7 +7,7 @@ import {openPolicyActor} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
 import {walkCommand,walkFeatures} from './microduck-training.mjs';
 import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
-import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped} from './microduck-ground.mjs';
+import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,taxiDeckHeight} from './microduck-ground.mjs';
 
 const actionKeys={KeyC:'sit',KeyT:'sit',KeyK:'kick',KeyQ:'kickLeft',KeyE:'kickRight',KeyZ:'rollers'};
 const fastKeys=['ShiftLeft','ShiftRight'];
@@ -33,7 +33,10 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     catch(error){robot.dispose();throw error;}
   }
   if(signal.aborted){robot.dispose();throw signal.reason;}
-  const top=walk.heightAt(site.x,site.y)??walk.deckHeight;
+  site={...site};
+  let ride,landedOn,deckFrame,ropeOffer,touchGrab=false,alertUntil=0;
+  const beakPoint=new T.Vector3();
+  let top=walk.heightAt(site.x,site.y)??walk.deckHeight;
   const subject=new T.Group(),pressed=new Set();
   addSpawnedModel(scene,robot.group);scene.add(subject);
   let viewSignal,mayStep,reportStep,onActuatorChange,requestedServo;
@@ -41,7 +44,8 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   const worker=createProfiledWorker(new URL('./microduck-worker.mjs',import.meta.url),"MicroDuck");
   let state,drawnState,start,preparing=false,failure,modeError,next=0,speed=0,requestedAction;
   let behavior='walk',behaviorStart=0,tippedAt,uprightSince,kick='kickLeft';
-  let singingMouth=0,singingPart,choraleTarget,choraleSlot,seatedNear;
+  const songHead=new Float64Array(4),drawnHead=new Float64Array(4);
+  let musicMouth=0,singingMouth=0,singingPart,choraleTarget,choraleSlot,choraleRank,seatedNear;
   let unregisterContacts;
   function joinContacts(){
     unregisterContacts?.();
@@ -127,6 +131,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     worker.onerror=event=>{failure=event.message||'MicroDuck physics worker failed';reject(Error(failure));};
   });
   function send(request,endsAt){
+    if(request.twist&&(ride||deckFrame))request.transport={base:robot.group.position.toArray(),support:ride?.floor,deck:deckFrame};
     if(request.twist)request.modelCapsules=nearbyModelCapsules(scene,subject,subject.position,.36);
     requests.push({sentAt:performance.now(),endsAt,steps:request.steps,servoSwitch:request.positionServo!==undefined});
     worker.postMessage(request);
@@ -155,11 +160,63 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     robot.dispose();
   },{once:true});
   await ready;
-  return {subject,setController,setProfileName:worker.setProfileName,setSingingMouth(value,part){singingMouth=value;singingPart=part;},
+  function beak(){return robot.tofMount.localToWorld(beakPoint.set(.025,0,0));}
+  function shift(x,y,z){
+    robot.group.position.x+=x;robot.group.position.y+=y;robot.group.position.z+=z;
+    site.x+=x;site.y+=y;top+=z;subject.position.x+=x;subject.position.y+=y;subject.position.z+=z;
+  }
+  return {subject,
+    setTouchGrab(value){touchGrab=value;},
+    riderReport(){
+      const point=beak(),floor=surface(...state.rig.subarray(0,3)).worldHeight;
+      return {beak:point.toArray(),beakHeight:ride?.height??Math.max(.08,Math.min(.45,point.z-floor)),
+        grab:Boolean(controller||touchGrab||pressed.has('Space'))};
+    },
+    taxi(frame,deck){
+      if(ropeOffer&&frame?.phase!==3&&frame?.phase!==4&&frame?.phase!==5)touchGrab=false;
+      ropeOffer=frame?.phase===3;
+      if(frame?.phase===4||frame?.phase===5){
+        if(!ride){
+          const floor=surface(...state.rig.subarray(0,3));
+          ride={floor:floor.height,height:Math.max(.08,Math.min(.45,beak().z-floor.worldHeight))};
+        }
+        const p=beak();shift(frame.east-p.x,frame.north-p.y,frame.height-frame.rope-p.z);
+        landedOn=undefined;
+      }else{
+        if(ride){
+          const p=beak();
+          if(Math.hypot(p.x-deck[0],p.y-deck[1])<.6&&Math.abs(p.z-deck[2])<.7){
+            shift(deck[0]-p.x,deck[1]-p.y,deck[2]+ride.height-p.z);
+            landedOn=deck;
+          }
+          ride=undefined;touchGrab=false;
+        }
+        if(landedOn){
+          if(taxiDeckHeight(landedOn,subject.position.x,subject.position.y)===undefined)landedOn=undefined;
+          else{
+            const dx=subject.position.x-landedOn[0],dy=subject.position.y-landedOn[1];
+            const yaw=deck[3]-landedOn[3],c=Math.cos(yaw),s=Math.sin(yaw);
+            const x=c*dx-s*dy,y=s*dx+c*dy;
+            shift(deck[0]+x-subject.position.x,deck[1]+y-subject.position.y,
+              deck[2]+deck[4]*x+deck[5]*y-landedOn[2]-landedOn[4]*dx-landedOn[5]*dy);
+            landedOn=deck;
+          }
+        }
+      }
+      // The worker needs the new world registration even after disembarking.
+      if(ride||landedOn||deckFrame)deckFrame=deck;
+    },
+    get hasTaxiFrame(){return !!deckFrame;},
+    hearEvent(){alertUntil=performance.now()+1400;},
+    get ropeOffered(){return ropeOffer;},
+    setMusicMouth(open){musicMouth=open;},tofMount:robot.tofMount,acceptTof(frame){worker.postMessage({tof:frame});},setController,setProfileName:worker.setProfileName,setSingingMouth(value,part,head){
+      singingMouth=value;singingPart=part;
+      if(head)songHead.set(head);else songHead.fill(0);
+    },
     get choraleActivity(){return singingPart?'Singing '+singingPart:choraleTarget?'Approaching singer':undefined;},
-    setChoraleTarget(target,slot){
+    setChoraleTarget(target,slot,rank){
       choraleTarget=controller?target:undefined;
-      choraleSlot=slot;
+      choraleSlot=slot;choraleRank=rank;
       if(seatedNear&&(!choraleTarget||Math.hypot(target.x-seatedNear.x,target.y-seatedNear.y)>.48)){
         leaveChoraleSeat();
       }
@@ -185,14 +242,26 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       robot.rollerPose(state.wheelPose,drawnState&&drawnState.rollers!==state.rollers?scene:undefined);
       drawnState=state;
     }
-    const dt=Math.min(.10,(now-(mouthTime??now))/1000),target=Math.max(singingMouth,Number(pressed.has('Space')));
+    const dt=Math.min(.10,(now-(mouthTime??now))/1000),target=ride?0:ropeOffer&&controller?1:singingPart?singingMouth:Math.max(musicMouth,Number(touchGrab||pressed.has('Space')));
     mouthTime=now;
-    mouth+=(target-mouth)*-Math.expm1(-dt/(target?.026:.038));
+    mouth+=(target-mouth)*-Math.expm1(-dt/(singingPart?.09:target?.026:.038));
+    const attentive=now<alertUntil&&!singingPart&&!ride&&!ropeOffer;
+    if(singingPart||attentive||drawnHead.some(v=>v!==0)){
+      const alpha=-Math.expm1(-dt/.09);
+      for(let i=0;i<4;i++){
+        const targetAngle=attentive&&i===1?.12:songHead[i];
+        drawnHead[i]+=(targetAngle-drawnHead[i])*alpha;
+        if(!singingPart&&Math.abs(drawnHead[i])<.0001)drawnHead[i]=0;
+      }
+      robot.setSingingHead(state.rig,drawnHead);
+    }
     robot.setMouth(mouth);
   },status(){
     const keys=state.rollers?'W/S skate · A/D turn · C crouch · Space mouth · Z walk':
       'W/S walk · A/D turn · Shift 2× · C sit · Q/E kick · Space mouth · Z skates';
     if(failure||modeError)return failure??modeError;
+    if(ride)return 'RDD2 rope taxi · holding with beak';
+    if(ropeOffer)return 'RDD2 rope nearby · hold Space or tap Grab rope';
     const activity=behaviorLabels[behavior]??keys;
     if(singingPart)return 'Singing '+singingPart+' · '+activity;
     return behaviorLabels[behavior]??speed.toFixed(2)+' m/s · '+keys;
@@ -236,12 +305,16 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     }
   }
   function surface(localX,localY,localZ){
-    return microduckSurface(walk,ground,site,start,top,localX,localY,localZ);
+    const sample=microduckSurface(walk,ground,site,start,top,localX,localY,localZ);
+    const z=ride?ride.floor+top:taxiDeckHeight(deckFrame,sample.x,sample.y);
+    if(z!==undefined&&z>sample.worldHeight-.05)return {...sample,height:z-top,worldHeight:z,wood:true};
+    return sample;
   }
   function walkTwist(){
+    if(ride||ropeOffer&&controller||landedOn&&controller)return [0,0,0];
     if(controller){
       const heading=Math.atan2(state.rig[6],state.rig[3]);
-      return controller({position:subject.position,heading,time:state.time,choraleTarget,choraleSlot,
+      return controller({position:subject.position,heading,time:state.time,choraleTarget,choraleSlot,choraleRank,
         sitNearby(){
           if(behavior!=='walk'||!choraleTarget)return;
           seatedNear={x:choraleTarget.x,y:choraleTarget.y};
