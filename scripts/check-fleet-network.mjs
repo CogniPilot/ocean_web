@@ -54,3 +54,27 @@ test('a failed TURN endpoint does not block another configured provider',async t
   assert.equal(turn.status(),'Credentials received');
   assert.equal(fleetTurnLoader({...config,allowRelayFallback:false}).load,undefined);
 });
+
+test('deployed pages use the configured TURN endpoint on demand without enabling the lobby',async t=>{
+  const hosted='https://deployed.example/ice',custom='https://own.example/ice';
+  const calls=[];
+  const descriptors=Object.getOwnPropertyDescriptor(globalThis,'document');
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{querySelector:selector=>
+    ({content:selector.includes('turn')?hosted:'https://deployed.example/rooms'})}});
+  t.after(()=>descriptors?Object.defineProperty(globalThis,'document',descriptors):delete globalThis.document);
+  t.mock.method(globalThis,'fetch',async address=>{
+    calls.push(address);
+    return Response.json({iceServers:[{urls:'turns:home.example:443',username:'temporary',credential:'fixture'}]});
+  });
+  const config=normalizeFleetNetwork();
+  assert.equal(legacyFleetService('lobby',config),undefined);
+  const turn=fleetTurnLoader(config);
+  assert.equal(turn.status(),'Ready if needed');
+  assert.deepEqual(calls,[]);
+  assert.equal((await turn.load()).length,1);
+  assert.deepEqual(calls,[hosted]);
+  const explicit=fleetTurnLoader(normalizeFleetNetwork({turnProviders:[custom]}));
+  await explicit.load();
+  assert.deepEqual(calls,[hosted,custom]);
+  assert.equal(fleetTurnLoader({...config,allowRelayFallback:false}).load,undefined);
+});

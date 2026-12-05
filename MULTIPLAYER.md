@@ -16,11 +16,11 @@ Lines go to the browser console and to a **Multiplayer log** panel at the bottom
 
 ## Join from independent copies
 
-The default game joins public or password-protected rooms using publicly reachable Nostr signaling and browser-to-browser WebRTC. There is no required account, central fleet service, or TURN provider. Tabs on the same origin also discover and communicate through BroadcastChannel. For remote players, at least one working signaling endpoint must be shared, unless the peers already have a connection.
+The default game joins public or password-protected rooms using publicly reachable Nostr signaling and browser-to-browser WebRTC. The published game uses its configured TURN provider when a direct connection fails. Tabs on the same origin also discover and communicate through BroadcastChannel. For remote players, at least one working signaling endpoint must be shared, unless the peers already have a connection.
 
 If the original relays disappear, open **Network settings** in the main menu or **Settings → Multiplayer fleet**, replace `discoveryRelays` with Nostr relays whose operators permit the game's signaling traffic, and save. Share the exported JSON with the other players so they can paste it into their copies. Peers can suggest addresses over existing game connections. Review those addresses before using them. The game tries all configured signaling relays and reconnects to available ones. Saving a new configuration reconnects the current room.
 
-Use `stunServers: []` to disable third-party STUN. Local network connections may still work. Replace the STUN URLs if you operate your own STUN service. `allowRelayFallback: false` disables configured TURN. `useLegacyServices: true` enables optional lobby and TURN endpoints included by the host of that static build. A legacy lobby can return a separate private channel for its seat holders. A failed reservation falls back to the decentralized fleet. An expired reservation leaves established connections in place.
+Use `stunServers: []` to disable third-party STUN. Local network connections may still work. Replace the STUN URLs if you operate your own STUN service. Set `turnProviders` to use your own TURN credential endpoints. An empty list uses the endpoint provided by the static build, when configured. Set `allowRelayFallback: false` to disable TURN. `useLegacyServices: true` enables the optional lobby, which can return a separate private channel for its seat holders. A failed reservation falls back to the decentralized fleet. An expired reservation leaves established connections in place.
 
 ### WebTorrent discovery
 

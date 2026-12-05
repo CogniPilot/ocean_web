@@ -87,17 +87,27 @@ export function suggestFleetRelays(values){
   if(changed)try{localStorage.setItem(settingKey+'-suggestions',JSON.stringify([...suggestions]));}catch{}
 }
 
-export function legacyFleetService(kind,config=fleetNetwork()){
-  if(!config.useLegacyServices)return undefined;
-  const address=document.querySelector('meta[name="ocean-'+kind+'-endpoint"]')?.content;
+function hostFleetService(kind){
+  const address=globalThis.document?.querySelector('meta[name="ocean-'+kind+'-endpoint"]')?.content;
   if(!address)return undefined;
   try{return endpoint(address,'https:','http:');}catch{return undefined;}
+}
+
+export function legacyFleetService(kind,config=fleetNetwork()){
+  return config.useLegacyServices?hostFleetService(kind):undefined;
+}
+
+function fleetTurnProviders(config){
+  if(!config.allowRelayFallback)return [];
+  if(config.turnProviders.length)return config.turnProviders;
+  const address=hostFleetService('turn');
+  return address?[address]:[];
 }
 
 export function fleetSignaling(config){
   const relays=config.signaling==='torrent'?config.torrentTrackers:config.discoveryRelays;
   mpLog('signaling',config.signaling,'· relays',relays.map(url=>new URL(url).host).join(' ')||'NONE','· STUN',config.stunServers.length,
-    '· TURN providers',config.turnProviders.length,'· relay fallback',config.allowRelayFallback?'on':'off');
+    '· TURN providers',fleetTurnProviders(config).length,'· relay fallback',config.allowRelayFallback?'on':'off');
   return config.signaling==='torrent'?import('./vendor/trystero-torrent.mjs'):import('./vendor/trystero.mjs');
 }
 
@@ -112,8 +122,7 @@ const turnList=iceServers=>Array.isArray(iceServers)?iceServers.slice(0,12).flat
 }):[];
 
 export function fleetTurnLoader(config,legacyServers,signal){
-  const legacy=legacyFleetService('turn',config);
-  const providers=[...new Set([...config.turnProviders,...(legacy?[legacy]:[])])];
+  const providers=fleetTurnProviders(config);
   let pending,state=providers.length||legacyServers?.length?'Ready if needed':'Off';
   async function load(){
     const rows=await Promise.all(providers.map(async address=>{
