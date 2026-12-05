@@ -367,13 +367,13 @@ function tikiFlame(T,parent,geometry,x,y,z,phase){
   return mesh;
 }
 
-export function boardwalkProps(T,scene,site,deck,ground,floor){
+export function boardwalkProps(T,scene,site,deck,ground,floor,connectBoardwalk){
   const group=new T.Group();group.name='Island boardwalk accessories';scene.add(group);
   const deckCenter=new T.Vector3(site.x,site.y,deck);
   const clothHeight=towel(T,group,site.x-.45,site.y+.23,deck);
   const glassStart=[site.x+.33,site.y+.35,deck];
   const drink=cocktail(T,group,...glassStart,.235,clothHeight);
-  const simulation=loadCocktail(glassStart,floor);
+  const simulation=loadCocktail(glassStart,floor,connectBoardwalk);
   const cane=new T.MeshStandardMaterial({color:0xa47f48,roughness:.84});
   const binding=new T.MeshStandardMaterial({color:0x62482d,roughness:.94});
   const burner=new T.MeshStandardMaterial({color:0x33312d,metalness:.40,roughness:.62});

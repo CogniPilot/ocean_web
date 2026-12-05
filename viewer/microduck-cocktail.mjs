@@ -1,22 +1,23 @@
-import {createProfiledWorker} from './worker-profile.mjs';
 const inputsPerSphere=7,sphereCount=52;
 
-export function loadCocktail(anchor,surfaceHeight){
-  const worker=createProfiledWorker(new URL('./microduck-cocktail-worker.mjs',import.meta.url),"Cocktail contact");
+export function loadCocktail(anchor,surfaceHeight,connect){
+  const {port1:port,port2}=new MessageChannel();
+  connect(port2);
   const spheres=new Float64Array(sphereCount*inputsPerSphere);
   const priorSpheres=spheres.slice(),floor=new Float64Array(6);
   let frame,shapes,lastTime,priorCollision,collisionTime,pending=true,failed=false;
   function fail(message){
     failed=true;
-    worker.terminate();
+    port.postMessage({close:true});
+    port.close();
     console.warn('Island cocktail physics unavailable',message);
   }
-  worker.onmessage=({data})=>{
+  port.onmessage=({data})=>{
     if(data.error){fail(data.error);return;}
     pending=false;frame=data.frame;shapes??=data.shapes;
   };
-  worker.onerror=event=>fail(event.message);
-  worker.postMessage({anchor});
+  port.onmessageerror=()=>fail("Invalid contact frame");
+  port.postMessage({anchor});
 
   function setColliders(collision,time){
     if(collision===priorCollision)return false;
@@ -72,9 +73,9 @@ export function loadCocktail(anchor,surfaceHeight){
       for(let i=0;i<4;i++)floor[i+1]=floorAt(frame.pieces,i*7);
       floor[5]=frame.puddle[3]>.0001?floorAt(frame.puddle):floor[0];
       pending=true;
-      worker.postMessage({dt:Math.min(.08,elapsed),floor,spheres:setColliders(collision,time)?spheres:undefined});
+      port.postMessage({dt:Math.min(.08,elapsed),floor,spheres:setColliders(collision,time)?spheres:undefined});
       return frame;
     },
-    close:()=>worker.terminate()
+    close(){port.postMessage({close:true});port.close();}
   };
 }

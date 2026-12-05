@@ -1,7 +1,9 @@
+import {attachBoardwalkContact} from './boardwalk-contact.mjs';
 import {beginWorkerJob} from './worker-profile.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 let model;
 self.onmessage=async ({data})=>{
+  if(data.boardwalkPort){attachBoardwalkContact(data.boardwalkPort);return;}
   const job=beginWorkerJob(data.init?'Initialize wave field':'Advance waves',data.init?undefined:100);
   try{
     const started=data.profile?performance.now():0;

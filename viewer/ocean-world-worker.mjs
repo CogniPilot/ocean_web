@@ -1,3 +1,4 @@
+import {attachBoardwalkContact} from '../boardwalk-contact.mjs';
 import {beginWorkerJob} from '../worker-profile.mjs';
 // Each worker owns one world and its FMI clock. Controls and observations use
 // modelDescription variable names (including one-based Modelica array indices).
@@ -304,6 +305,7 @@ async function handle(request,job){
 // Opening the guest is asynchronous. Process later control packets in order.
 let queue=Promise.resolve();
 self.onmessage=({data})=>{
+  if(data.boardwalkPort){attachBoardwalkContact(data.boardwalkPort);return;}
   queue=queue.then(async()=>{
     const job=beginWorkerJob(data.type,data.steps*10);
     try{await handle(data,job);}finally{job?.finish();}

@@ -249,7 +249,7 @@ manta-model.mjs
 manta.mjs
 marine-snow.mjs
 mast-camera.mjs
-microduck-cocktail-worker.mjs
+boardwalk-contact.mjs
 microduck-cocktail.mjs
 microduck-direct.mjs
 microduck-ground.mjs

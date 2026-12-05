@@ -21,7 +21,7 @@ async function main() {
       postMessage('done');
     };`;
   const server = createServer((req, res) => {
-    const payload = {'/worker-profile.mjs': profile, '/worker.mjs': worker}[req.url];
+    const payload = {'/worker-profile.mjs': profile, '/worker.mjs': worker}[req.url.split('?')[0]];
     res.setHeader('Content-Type', payload ? 'text/javascript' : 'text/html');
     res.end(payload ?? '<title>Worker profiling</title>');
   });
@@ -35,8 +35,9 @@ async function main() {
         const {createProfiledWorker, workerSnapshot, watchWorkers, clearWorkerSamples} = await import('./worker-profile.mjs');
         Object.assign(window, {workerSnapshot, clearWorkerSamples, watchWorkers});
         window.stopWatching = watchWorkers();
+        const otherRevision = await import('./worker-profile.mjs?v=second');
         window.workers = Array.from({length: 6}, (_, i) => {
-          const worker = createProfiledWorker('./worker.mjs', 'Pool');
+          const worker = (i % 2 ? otherRevision.createProfiledWorker : createProfiledWorker)('./worker.mjs', 'Pool');
           worker.postMessage({budget: i + 1});
           return worker;
         });

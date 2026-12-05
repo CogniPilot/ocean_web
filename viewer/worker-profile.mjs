@@ -1,12 +1,13 @@
 // A private port per dedicated worker keeps telemetry out of application message
 // handlers and preserves the identity of individual workers in nested pools.
-const children = new Map();
-const instances = new Map();
-const sequence = new Map();
-const localJobs = new Map();
-const listeners = new Set();
-let upstream, remoteEnabled = false, serial = 0;
-const enabled = () => remoteEnabled || listeners.size > 0;
+// Packaged and dynamically loaded models can import different cache revisions
+// of this module. A browsing context has one worker tree and one control port.
+const registry = globalThis[Symbol.for('ocean.workerProfile')] ??= {
+  children: new Map(), instances: new Map(), sequence: new Map(), localJobs: new Map(),
+  listeners: new Set(), serial: 0, remoteEnabled: false
+};
+const {children, instances, sequence, localJobs, listeners} = registry;
+const enabled = () => registry.remoteEnabled || listeners.size > 0;
 const now = () => performance.timeOrigin + performance.now();
 
 function event(id, name, change) {
@@ -27,13 +28,13 @@ function event(id, name, change) {
       if (row.completed.length > 128) row.completed.shift();
     }
   }
-  if (remoteEnabled || change.type === 'add' || change.type === 'remove') {
-    upstream?.postMessage({ id, name, change });
+  if (registry.remoteEnabled || change.type === 'add' || change.type === 'remove') {
+    registry.upstream?.postMessage({ id, name, change });
   }
 }
 
 function publishJob(type, job) {
-  upstream?.postMessage({ id: '', change: { type, job } });
+  registry.upstream?.postMessage({ id: '', change: { type, job } });
 }
 
 function configure() {
@@ -45,22 +46,23 @@ function configure() {
 }
 
 function setRemoteEnabled(value) {
-  if (remoteEnabled === value) return;
-  remoteEnabled = value;
-  if (remoteEnabled) {
+  if (registry.remoteEnabled === value) return;
+  registry.remoteEnabled = value;
+  if (registry.remoteEnabled) {
     for (const job of localJobs.values()) publishJob('begin', job);
   }
   configure();
 }
 
-if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof DedicatedWorkerGlobalScope) {
+if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof DedicatedWorkerGlobalScope && !registry.listening) {
+  registry.listening = true;
   self.addEventListener('message', e => {
     if (e.data?.oceanWorkerTelemetry !== 1 || !e.ports[0]) return;
     e.stopImmediatePropagation();
-    upstream = e.ports[0];
-    for (const {id, name} of instances.values()) upstream.postMessage({id, name, change: {type: 'add'}});
+    registry.upstream = e.ports[0];
+    for (const {id, name} of instances.values()) registry.upstream.postMessage({id, name, change: {type: 'add'}});
     setRemoteEnabled(e.data.enabled);
-    upstream.onmessage = ({data}) => setRemoteEnabled(data.enabled);
+    registry.upstream.onmessage = ({data}) => setRemoteEnabled(data.enabled);
   }, {capture: true});
 }
 
@@ -116,12 +118,12 @@ export function workerSnapshot(at = now()) {
 export function beginWorkerJob(operation, budgetMs) {
   // Periodic work will be observed on its next tick. Keep long on-demand jobs
   // discoverable when someone opens the instrument in the middle of a solve.
-  if (!remoteEnabled && budgetMs > 0) return;
+  if (!registry.remoteEnabled && budgetMs > 0) return;
   const job = {operation, budgetMs: Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : undefined,
-    token: ++serial, start: now(), phases: []};
+    token: ++registry.serial, start: now(), phases: []};
   localJobs.set(job.token, job);
   let checkpoint = job.start;
-  if (remoteEnabled) publishJob('begin', job);
+  if (registry.remoteEnabled) publishJob('begin', job);
   return {
     phase(name) {
       const end = now();
@@ -133,7 +135,7 @@ export function beginWorkerJob(operation, budgetMs) {
     finish() {
       job.end = now();
       localJobs.delete(job.token);
-      if (remoteEnabled) publishJob('end', job);
+      if (registry.remoteEnabled) publishJob('end', job);
     },
   };
 }

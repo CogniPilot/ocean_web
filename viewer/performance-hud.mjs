@@ -273,28 +273,32 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       if(text!==undefined)el.textContent=text;
       parent.append(el);return el;
     };
-    for(const {name,job,running,at,late,measured,last} of rows){
+    for(const {name,job,running,at,late,measured} of rows){
       const block=add(fragment,'section');block.className='frame-budget';
       const header=add(block,'header');
       add(header,'strong',name);
       if(!job){add(header,'span','Waiting for work');continue;}
       const elapsed=(running?at:job.end)-job.start;
       add(header,'span',ms(elapsed)+(job.budgetMs?' / '+ms(job.budgetMs):' · on demand'));
+      if(job.budgetMs && elapsed>=job.budgetMs) {
+        block.classList.add('at-deadline');
+        header.lastChild.append(elapsed>job.budgetMs?' · '+ms(elapsed-job.budgetMs)+' over':' · at deadline');
+      }
       const state=running?'Running':'Last task';
       add(block,'small',state+' · '+job.operation+(measured?' · '+late+'/'+measured+' over budget in 2 s':''));
-      const completed=running?last:job;
-      if(!completed)continue;
-      if(running)add(block,'small','Last completed · '+completed.operation+' · '+ms(completed.end-completed.start));
-      const phases=completed.phases.slice(),total=completed.end-completed.start;
+      const phases=job.phases.slice(),total=elapsed;
       const remaining=total-phases.reduce((sum,[,value])=>sum+value,0);
-      if(remaining>0)phases.push([phases.length?'Other work':completed.operation,remaining]);
-      const bar=add(block,'div');bar.className='frame-segments';bar.setAttribute('aria-hidden','true');
+      if(remaining>0)phases.push([running?'In progress':phases.length?'Other work':job.operation,remaining]);
+      const bar=job.budgetMs?add(block,'div'):null;
+      if(bar){bar.className='frame-segments';bar.setAttribute('aria-hidden','true');}
       const legend=add(block,'div');legend.className='frame-legend';
       for(const [index,[phase,value]] of phases.entries()){
         const color=phaseColors[index%phaseColors.length];
-        const segment=add(bar,'span');
-        segment.style.setProperty('--share',(total>0?100*value/total:0)+'%');
-        segment.style.setProperty('--segment',color);
+        if(bar){
+          const segment=add(bar,'span');
+          segment.style.setProperty('--share',(100*value/Math.max(total,job.budgetMs))+'%');
+          segment.style.setProperty('--segment',color);
+        }
         add(legend,'span',phase+' '+ms(value)).style.setProperty('--segment',color);
       }
     }

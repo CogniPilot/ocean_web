@@ -713,7 +713,8 @@ async function run(saved=readReset(),carried){
   }
   void Promise.all([import('./island-boardwalk-props.mjs'),openMicroduckWalk()]).then(([{boardwalkProps},walk])=>{
     if(!signal.aborted)islandDress=boardwalkProps(T,scene,islandWalk,walk.deckHeight,microduckGround,
-      (x,y)=>walk.heightAt(x,y)??microduckGround(x,y));
+      (x,y)=>walk.heightAt(x,y)??microduckGround(x,y),
+      world?world.connectBoardwalk:port=>worker.postMessage({boardwalkPort:port},[port]));
   }).catch(error=>console.warn('Island boardwalk accessories unavailable',error));
   const attachLocalDuck=duck=>{
     registeredDucks.add(duck);

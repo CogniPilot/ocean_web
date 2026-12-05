@@ -238,7 +238,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
    set('station',[east,north]);
    set('stationUp',altitude);
  }
- return {modelName:layout.modelName,advance,seedFlight,get workerMilliseconds(){return workerMilliseconds;},get appliedHoistCommand(){return appliedHoistCommand;},get scheduledSteps(){return outstanding+queued;},setAfterAdvance(callback){afterAdvance=callback;},
+ return {connectBoardwalk(port){worker.postMessage({boardwalkPort:port},[port]);},modelName:layout.modelName,advance,seedFlight,get workerMilliseconds(){return workerMilliseconds;},get appliedHoistCommand(){return appliedHoistCommand;},get scheduledSteps(){return outstanding+queued;},setAfterAdvance(callback){afterAdvance=callback;},
  setPerformanceProfiling(enabled){profileRequested=enabled;},
  get oldestProfiledBatch(){return batchStarts.values().next().value?.started;},
  setLoadInspection(enabled){surveyView.loads=enabled;},setPhysicsRequested(enabled){surveyView.physics=enabled;},setRigContactRequested(enabled){surveyView.rigContacts=enabled;},setWakeSourceRequested(enabled){
