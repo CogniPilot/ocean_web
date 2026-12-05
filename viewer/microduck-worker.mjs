@@ -56,9 +56,9 @@ async function handle(data){
           const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose):null;
           const nearby=inputs?.nearby??data.obstacles;
           if(nearby){obstacles=nearby;session.setObstacles(obstacles);}
-          job?.phase('Terrain and obstacle inputs');
+          job?.phase('Terrain and obstacle inputs', 'input');
           const frame=await session.advance(data.twist,inputs?.pads??data.heights,data.motion,job);
-          job?.phase('Pose readback');
+          job?.phase('Pose readback', 'io');
           const more=i+1<steps&&canContinueWalk(frame);
           frame.serviceMs=performance.now()-start;frame.motion=data.motion;
           frame.batchMore=more;frame.batchIndex=i;

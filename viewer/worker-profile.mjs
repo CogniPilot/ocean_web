@@ -1,3 +1,10 @@
+// Shared wire identifiers for the main thread and model workers.
+export const timingCategories = Object.freeze({
+  input: 'Setup & inputs', control: 'Control & AI', solve: 'Physics & solvers',
+  waves: 'Water & waves', graphics: 'Graphics & UI', audio: 'Audio',
+  io: 'Readback & network', other: 'Other work',
+});
+
 // A private port per dedicated worker keeps telemetry out of application message
 // handlers and preserves the identity of individual workers in nested pools.
 // Packaged and dynamically loaded models can import different cache revisions
@@ -141,11 +148,12 @@ export function beginWorkerJob(operation, budgetMs) {
   let checkpoint = job.start;
   if (registry.remoteEnabled) publishJob('begin', job);
   return {
-    phase(name) {
+    phase(name, category = 'other') {
+      if (!Object.hasOwn(timingCategories, category)) category = 'other';
       const end = now();
-      const existing = job.phases.find(pair => pair[0] === name);
+      const existing = job.phases.find(pair => pair[0] === name && pair[2] === category);
       if (existing) existing[1] += end - checkpoint;
-      else job.phases.push([name, end - checkpoint]);
+      else job.phases.push([name, end - checkpoint, category]);
       checkpoint = end;
     },
     finish() {

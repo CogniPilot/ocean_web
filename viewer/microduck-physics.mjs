@@ -181,18 +181,18 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
       const observation=model.read_bound(observe);
       observation.set(motion==='roller'?[Math.max(-.5,Math.min(.6,twist[0])),0,Math.max(-.3,Math.min(.3,twist[2]))]:twist,
         policyCommandOffset);
-      job?.phase('Control inputs and observation');
+      job?.phase('Control inputs and observation', 'input');
       const actions=await infer(motion,observation);
-      job?.phase('ONNX inference');
+      job?.phase('ONNX inference', 'control');
       // Pollen's simulator uses unit-scale radians relative to the standing pose.
       // The FMU still computes the servo drive, joint stops and contact response.
       for(let joint=0;joint<policyJoint.length;joint++)directInputs[policyJoint[joint]]=homes[joint]+actions[joint];
       inputs.set(actions,3);
     }
     model.write_bound(direct,directInputs);
-    job?.phase('Command mapping');
+    job?.phase('Command mapping', 'control');
     step();
-    job?.phase('FMI solve');
+    job?.phase('FMI solve', 'solve');
     inputs.set(directInputs.subarray(0,15),21);
     inputs[20]=1;
   }
@@ -215,15 +215,15 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     inputs.set(twist,0);
     model.write_bound(bind,inputs);
     const observation=model.read_bound(observe);
-    job?.phase('Control inputs and observation');
+    job?.phase('Control inputs and observation', 'input');
     const actions=await infer('walk',observation);
-    job?.phase('ONNX inference');
+    job?.phase('ONNX inference', 'control');
     inputs.set(actions,36);
     model.write_bound(actionBinding,inputs.subarray(36,50));
     const mapped=model.read_bound(commands);
-    job?.phase('Command mapping');
+    job?.phase('Command mapping', 'control');
     step();
-    job?.phase('FMI solve');
+    job?.phase('FMI solve', 'solve');
     inputs.set(actions,3);inputs.set(mapped.subarray(0,3),17);
     inputs[20]=1;inputs.set(mapped.subarray(3),21);
     return frame();

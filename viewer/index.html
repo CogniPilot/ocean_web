@@ -288,21 +288,21 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #performanceTimeline output{min-height:2lh}
 @media(max-width:500px){#performanceTimeline output{min-height:3lh}}
 #performanceTimeline{background:#112833;--idle:#354e60;--ink:#162e42bb}
-#performanceTimeline .timing-amber{--segment:#ffd166;--pattern:repeating-linear-gradient(55deg,transparent 0 4px,var(--ink) 4px 6px)}
-#performanceTimeline .timing-lavender{--segment:#cebffa;--pattern:repeating-linear-gradient(0deg,transparent 0 3px,var(--ink) 3px 4px)}
-#performanceTimeline .timing-sky{--segment:#72ccfa;--pattern:none}
-#performanceTimeline .timing-pink{--segment:#ffbadc;--pattern:repeating-linear-gradient(90deg,transparent 0 4px,var(--ink) 4px 6px)}
-#performanceTimeline .timing-mint{--segment:#7be1c3;--pattern:repeating-linear-gradient(-55deg,transparent 0 4px,var(--ink) 4px 6px)}
-#performanceTimeline .timing-yellow{--segment:#f5ec83;--pattern:radial-gradient(circle,var(--ink) 1.1px,transparent 1.4px)}
-#performanceTimeline .timing-ice{--segment:#eaf3fa;--pattern:repeating-linear-gradient(45deg,transparent 0 6px,var(--ink) 6px 7px),repeating-linear-gradient(-45deg,transparent 0 6px,var(--ink) 6px 7px)}
-#performanceTimeline .timing-yellow{--tile:5px 5px}
+#performanceTimeline .timing-input{--segment:#ffd49b;--pattern:repeating-linear-gradient(90deg,transparent 0 5px,var(--ink) 5px 7px)}
+#performanceTimeline .timing-control{--segment:#d7bcff;--pattern:repeating-linear-gradient(45deg,transparent 0 4px,var(--ink) 4px 6px)}
+#performanceTimeline .timing-solve{--segment:#f5df80;--pattern:linear-gradient(90deg,var(--ink) 1px,transparent 1px),linear-gradient(var(--ink) 1px,transparent 1px);--tile:5px 5px}
+#performanceTimeline .timing-waves{--segment:#78cfff;--pattern:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6'%3E%3Cpath d='M-3 3Q0 -1 3 3T9 3T15 3' fill='none' stroke='%231b526e' stroke-width='1.4'/%3E%3C/svg%3E");--tile:12px 6px}
+#performanceTimeline .timing-graphics{--segment:#89e2bf;--pattern:conic-gradient(var(--ink) 25%,transparent 0 100%);--tile:5px 5px}
+#performanceTimeline .timing-audio{--segment:#ffc4df;--pattern:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M1 4v2m3-4v6m3-8v10' stroke='%23633956' stroke-width='1.4'/%3E%3C/svg%3E");--tile:10px 10px}
+#performanceTimeline .timing-io{--segment:#a0dfe5;--pattern:repeating-linear-gradient(90deg,var(--ink) 0 5px,transparent 5px 8px);--tile:8px 2px;background-repeat:repeat-x;background-position:center}
+#performanceTimeline .timing-other{--segment:#d8dfe3;--pattern:radial-gradient(circle,var(--ink) 1px,transparent 1.4px);--tile:5px 5px}
 #performanceTimeline .timing-idle{--segment:var(--idle)}
 #performanceTimeline .frame-segments{position:relative}
 #performanceTimeline .frame-segments[data-peak]::after{content:"";position:absolute;inset-block:0;left:clamp(0px,var(--peak),calc(100% - 3px));width:3px;box-sizing:border-box;background:white;border-inline:1px solid #132a36;pointer-events:none}
 #performanceTimeline .frame-segments[data-peak="over"]::after{background:#ffdc76;border-color:#172634;width:5px;left:calc(100% - 5px)}
 #performanceTimeline .frame-budget{padding:6px 0 7px;border-bottom:1px solid #63888e66}
 #performanceTimeline .frame-budget header{display:flex;justify-content:space-between;gap:8px;max-width:none;padding:0}
-#performanceTimeline [data-worker-rows] small,#performanceTimeline [data-slowest-stage]{display:block;min-height:1.35em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#performanceTimeline [data-worker-rows] small{display:block;min-height:1.35em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #performanceTimeline .frame-budget header strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #performanceTimeline .frame-budget header span{white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:500px){#performanceTimeline .frame-budget:has([data-frame-total]) header{display:block}#performanceTimeline [data-frame-total]{display:block}}
@@ -312,14 +312,9 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #performanceTimeline .at-deadline .frame-segments{outline:2px solid #ffdc76;outline-offset:1px}
 #performanceTimeline .frame-segments span{display:block;width:var(--share,0%);background-color:var(--segment);background-image:var(--pattern,none);background-size:var(--tile,auto)}
 #performanceTimeline .frame-legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:2px 8px}
-#performanceTimeline .phase-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px;min-height:15.5px;font:10px/1.55 ui-monospace,monospace;font-variant-numeric:tabular-nums}
-#performanceTimeline .phase-legend>div{display:grid;grid-template-columns:12px minmax(0,1fr) max-content;align-items:center;gap:4px}
-#performanceTimeline .phase-legend>div::before{content:"";height:9px;background-color:var(--segment);background-image:var(--pattern,none);background-size:var(--tile,auto)}
-#performanceTimeline .phase-legend span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#performanceTimeline .phase-legend b{min-width:7ch;text-align:right;font-weight:normal}
-#performanceTimeline [data-frame-share]{display:inline-block;min-width:7ch;text-align:right}
 #performanceTimeline .frame-legend span{max-width:100%;overflow-wrap:anywhere;font:10px/1.55 ui-monospace,monospace}
-#performanceTimeline .frame-legend span::before{content:"";display:inline-block;width:12px;height:9px;margin-right:4px;background-color:var(--segment);background-image:var(--pattern,none);background-size:var(--tile,auto)}
+#performanceTimeline .frame-legend span::before{content:"";display:inline-block;width:18px;height:10px;margin-right:5px;background-color:var(--segment);background-image:var(--pattern,none);background-size:var(--tile,auto)}
+#performanceTimeline .frame-legend .timing-io::before{background-repeat:repeat-x;background-position:center}
 #performanceTimeline .performance-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:6px 0}
 #performanceTimeline small{font-size:10px;color:#a4c9ca}
 @media(max-width:620px) and (min-height:540px){#performanceTimeline{bottom:max(52px,env(safe-area-inset-bottom))}}
@@ -338,12 +333,10 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <output aria-live="off"></output>
   <label>Timing bars <select data-bar-window><option value="0">Live · every frame</option><option value="2000" selected>Worst · last 2 s</option><option value="10000">Worst · last 10 s</option></select></label>
   <label data-peak-control hidden>Peak hold <select data-peak-window><option value="0">Off</option><option value="2000" selected>2 s</option><option value="10000">10 s</option></select></label>
+  <div class="frame-legend" role="group" aria-label="Timing categories for all bars"></div>
   <section class="frame-budget" aria-label="Selected frame time breakdown">
     <header><strong>Main thread · frame time</strong><span data-frame-total>Waiting for a completed draw</span></header>
-    <div class="frame-segments" aria-hidden="true"><span data-frame-segment="physics" class="timing-amber"></span><span data-frame-segment="npc" class="timing-lavender"></span><span data-frame-segment="graphics" class="timing-sky"></span><span data-frame-segment="audio" class="timing-pink"></span><span data-frame-segment="waves" class="timing-mint"></span><span data-frame-segment="network" class="timing-yellow"></span><span data-frame-segment="hud" class="timing-ice"></span><span data-frame-segment="between" class="timing-idle"></span></div>
-    <div class="frame-legend"><span class="timing-amber">Physics/input <b data-frame-share="physics">—</b></span><span class="timing-lavender">NPCs <b data-frame-share="npc">—</b></span><span class="timing-sky">Graphics <b data-frame-share="graphics">—</b></span><span class="timing-pink">Audio <b data-frame-share="audio">—</b></span><span class="timing-mint">Waves/water <b data-frame-share="waves">—</b></span><span class="timing-yellow">Network <b data-frame-share="network">—</b></span><span class="timing-ice">HUD/other <b data-frame-share="hud">—</b></span><span class="timing-idle">Between draws <b data-frame-share="between">—</b></span></div>
-    <small data-slowest-stage></small>
-    <small>Between draws includes time while workers and the GPU run. Each worker bar fills at its deadline. Blue-gray is unused time.</small>
+    <div class="frame-segments" aria-hidden="true"></div>
   </section>
   <div data-worker-rows aria-label="Worker task timings"></div>
   <div class="performance-actions"><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>

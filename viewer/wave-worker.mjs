@@ -13,10 +13,10 @@ self.onmessage=async ({data})=>{
     }else{
       const {inspect,profile,...inputs}=data;
       for(const [name,value] of Object.entries(inputs))model.set(name,value);
-      job?.phase('Control inputs');
+      job?.phase('Control inputs', 'input');
       if(profile)inputEnd=performance.now();
       model.advance(.1);
-      job?.phase('FMI solve');
+      job?.phase('FMI solve', 'waves');
       if(profile)solveEnd=performance.now();
     }
     const height=Float32Array.from(model.get('height'));
@@ -31,7 +31,7 @@ self.onmessage=async ({data})=>{
         phases:[['Control input',inputEnd-started],['Wave FMI solve¹',solveEnd-inputEnd],
           ['FMI output readback',finished-solveEnd]]};
     }
-    job?.phase('Field readback');
+    job?.phase('Field readback', 'io');
     self.postMessage(result,wake?[height.buffer,wake.buffer]:[height.buffer]);
   }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

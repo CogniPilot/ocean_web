@@ -1,17 +1,17 @@
-import {clearWorkerSamples,watchWorkers,workerSnapshot} from './worker-profile.mjs';
+import {clearWorkerSamples,watchWorkers,workerSnapshot,timingCategories} from './worker-profile.mjs';
 const refreshMs=500;
 const networkSampleMs=250;
 const ms=value=>Number.isFinite(value)?value.toFixed(1)+' ms':'—';
 const frameCategories={
-  'simulation and inputs':'physics','audio updates':'audio','foam and caustics':'waves','water captures':'waves','HUD':'hud',
+  'simulation and inputs':'input','audio updates':'audio','foam and caustics':'waves','water captures':'waves','HUD':'graphics',
 };
 
 function perFrame(duration,span,target){
   if(Number.isFinite(duration)&&Number.isFinite(span)&&span>0)return duration/span*target;
 }
 
-function frameShares(draw,interval){
-  const shares={physics:0,npc:0,graphics:0,audio:0,waves:0,network:0,hud:0,between:0};
+function frameShares(draw){
+  const shares={input:0,graphics:0,audio:0,waves:0,solve:0,io:0,other:0};
   let measured=0;
   for(const {name,wallMs} of draw.stages){
     shares[frameCategories[name]??'graphics']+=wallMs;
@@ -23,13 +23,11 @@ function frameShares(draw,interval){
     const amount=Math.min(shares[from],Math.max(0,elapsed??0));
     shares[from]-=amount;shares[to]+=amount;
   }
-  move('physics','waves',draw.waveFieldMs);
-  move('graphics','npc',(draw.npcDrawMs??0)+(draw.wildlifeDrawMs??0));
-  move('graphics','network',draw.networkFrameMs);
-  shares.hud+=Math.max(0,draw.durationMs-measured);
-  const total=Math.max(draw.durationMs,interval??0);
-  shares.between=total-draw.durationMs;
-  return {shares,total};
+  move('input','waves',draw.waveFieldMs);
+  move('input','solve',draw.inlinePhysicsMs);
+  move('graphics','io',draw.networkFrameMs);
+  shares.other+=Math.max(0,draw.durationMs-measured);
+  return shares;
 }
 
 function deadlineStats(samples,measure,budget){
@@ -65,10 +63,32 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   const freeze=panel.querySelector('[data-freeze]');
   const move=panel.querySelector('[data-move]');
   const frameTotal=panel.querySelector('[data-frame-total]');
-  const slowStage=panel.querySelector('[data-slowest-stage]');
-  const shares=Array.from(panel.querySelectorAll('[data-frame-share]'),element=>({
-    key:element.dataset.frameShare,segment:panel.querySelector('[data-frame-segment="'+element.dataset.frameShare+'"]'),element,
-  }));
+  const legend=panel.querySelector('.frame-legend');
+  for(const [category,label] of [...Object.entries(timingCategories),['idle','Unused budget']]){
+    const swatch=document.createElement('span');
+    swatch.className='timing-'+category;
+    swatch.textContent=label;
+    legend.append(swatch);
+  }
+
+  function createSegments(bar){
+    return Object.keys(timingCategories).map(category=>{
+      const segment=document.createElement('span');
+      segment.className='timing-'+category;
+      segment.title=timingCategories[category];
+      bar.append(segment);
+      return {category,segment};
+    });
+  }
+
+  function drawSegments(segments,durations,scale){
+    for(const {category,segment} of segments){
+      const width=scale>0?Number((100*(durations[category]??0)/scale).toFixed(3))+'%':'0%';
+      if(segment.style.width!==width)segment.style.width=width;
+    }
+  }
+
+  const frameSegments=createSegments(frameBar);
   const history={physics:[],npc:[],graphics:[],waves:[],cadence:[],network:[],browser:[],maneuvers:[]};
   const panelPaint=[];
   const peaks={};
@@ -124,7 +144,6 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
 
   const workerPanel=panel.querySelector('[data-worker-rows]');
   let stopWatching=panel.hidden?undefined:watchWorkers();
-  const phaseStyles=['sky','amber','mint','lavender','yellow','pink','ice'];
   function drawPeak(bar,ratio){
     if(!(ratio>0)){
       if(bar.hasAttribute('data-peak')){
@@ -162,14 +181,14 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
         const block=document.createElement('section');
         block.className='frame-budget';
         block.innerHTML='<header><strong></strong><span></span></header><small></small>'+
-          '<div class="frame-segments" aria-hidden="true"></div><div class="phase-legend"></div>';
-        const [header,status,bar,legend]=block.children;
+          '<div class="frame-segments" aria-hidden="true"></div>';
+        const [header,status,bar]=block.children;
         header.firstChild.textContent=name;
-        view={block,total:header.lastChild,status,bar,legend,slots:[]};
+        view={block,total:header.lastChild,status,bar,segments:createSegments(bar)};
         workerViews.set(id,view);
         workerPanel.append(block);
       }
-      const {block,total,status,bar,legend,slots}=view;
+      const {block,total,status,bar,segments}=view;
       const elapsed=job?(running?at:job.end)-job.start:0;
       const budget=job?.budgetMs;
       const atDeadline=budget>0 && elapsed>=budget;
@@ -177,58 +196,33 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
         (atDeadline?(elapsed>budget?' · '+ms(elapsed-budget)+' over':' · at deadline'):''):'—';
       if(total.textContent!==timing)total.textContent=timing;
       block.classList.toggle('at-deadline',atDeadline);
-      bar.style.visibility=budget?'visible':'hidden';
+      bar.style.visibility=job?'visible':'hidden';
       drawPeak(bar,budget && peakRatio);
       const state=windowSeconds?'Worst in '+windowSeconds+' s':running?'Running':'Last task';
       const description=job?state+' · '+job.operation+(measured?' · '+late+'/'+measured+' over budget in '+(windowSeconds||2)+' s':''):
         windowSeconds?'No completed task in window':'Waiting for work';
       if(status.textContent!==description)status.textContent=status.title=description;
 
-      const phases=job?.phases.slice()??[];
-      const remaining=elapsed-phases.reduce((sum,[,value])=>sum+value,0);
-      if(remaining>0)phases.push([running?'In progress':phases.length?'Other work':job.operation,remaining]);
-      // Retain slots when a shorter task arrives so subsequent workers stay put.
-      while(slots.length<phases.length){
-        const segment=document.createElement('span'),cell=document.createElement('div');
-        const style='timing-'+phaseStyles[slots.length%phaseStyles.length];
-        cell.innerHTML='<span></span><b></b>';
-        segment.className=cell.className=style;
-        legend.append(cell);
-        bar.append(segment);
-        slots.push({segment,cell,label:cell.firstChild,value:cell.lastChild});
+      const durations={};
+      let recorded=0;
+      for(const [,duration,key] of job?.phases??[]){
+        const category=Object.hasOwn(timingCategories,key)?key:'other';
+        durations[category]=(durations[category]??0)+duration;
+        recorded+=duration;
       }
-      slots.forEach(({segment,cell,label,value},index)=>{
-        const phase=phases[index];
-        cell.style.visibility=phase?'visible':'hidden';
-        segment.style.width=phase && budget?(100*phase[1]/Math.max(elapsed,budget))+'%':'0%';
-        if(!phase)return;
-        if(label.textContent!==phase[0])label.textContent=label.title=phase[0];
-        const duration=ms(phase[1]);
-        if(value.textContent!==duration)value.textContent=duration;
-      });
+      durations.other=(durations.other??0)+Math.max(0,elapsed-recorded);
+      drawSegments(segments,durations,Math.max(elapsed,budget??0));
     }
   }
 
   function drawFrameShares(draw,frame){
-    const breakdown=draw?frameShares(draw,frame?.gapMs):undefined;
+    const breakdown=draw?frameShares(draw):undefined;
     const work=draw?.durationMs;
     const label=breakdown?ms(work)+' / '+ms(targetMs)+(work>targetMs?' · '+ms(work-targetMs)+' over':'')+
       (frame?' · '+ms(frame.gapMs)+' interval':''):'Waiting for a completed draw';
     frameTotal.closest('.frame-budget').classList.toggle('at-deadline',work>=targetMs);
-    const stage=work>targetMs && draw.stages.reduce((worst,s)=>!worst||s.wallMs>worst.wallMs?s:worst,undefined);
-    const detail=stage?'Longest draw stage · '+stage.name+' '+ms(stage.wallMs):'';
-    if(slowStage.textContent!==detail)slowStage.textContent=detail;
     if(frameTotal.textContent!==label)frameTotal.textContent=label;
-    for(const {key,segment,element} of shares){
-      const value=breakdown?.shares[key];
-      const percentage=breakdown && key!=='between'?100*value/Math.max(work,targetMs):0;
-      const percent=percentage.toFixed(1)+'%';
-      if(segment.style.getPropertyValue('--share')!==percent)segment.style.setProperty('--share',percent);
-      const text=ms(value);
-      if(element.textContent!==text)element.textContent=text;
-      const elapsed=ms(value);
-      if(element.title!==elapsed)element.title=elapsed;
-    }
+    drawSegments(frameSegments,breakdown??{},Math.max(work??0,targetMs));
   }
 
   function barSnapshots(time){

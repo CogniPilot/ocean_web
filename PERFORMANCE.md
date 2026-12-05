@@ -1,5 +1,25 @@
 # Ocean simulator performance
 
+## Reporting a model worker in the live timing panel
+
+Create the worker with `createProfiledWorker(url, name)` from `viewer/worker-profile.mjs`. Inside the worker, open each task with `beginWorkerJob(operation, budgetMs)`. The budget is the wall time available for that task. Omit it for on-demand work. Each call to `phase` records the time since the previous checkpoint. Finish the job even if it fails.
+
+```js
+const job = beginWorkerJob('Advance model', 20);
+try {
+  applyInputs();
+  job?.phase('Apply actuator targets', 'input');
+  advance();
+  job?.phase('Integrate dynamics', 'solve');
+  publishPose();
+  job?.phase('Publish pose', 'io');
+} finally {
+  job?.finish();
+}
+```
+
+Choose a category from the exported `timingCategories` registry. Use `input` for setup and inputs, `control` for controllers and policy inference, `solve` for general physics or numerical work, `waves` for water and wave computations, `graphics` for rendering and UI, `audio` for audio, and `io` for readback and network traffic. Model authors choose their own phase names. Phases without a recognized category and time awaiting a checkpoint appear as `other`. Every bar uses the same category order, colors, and patterns. A budgeted bar fills at its deadline. An on-demand bar shows the proportions of its elapsed time.
+
 ## Per-model CI benchmark
 
 The **Physics performance** workflow compares the PR and its base commit with

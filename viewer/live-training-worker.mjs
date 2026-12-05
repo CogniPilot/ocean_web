@@ -192,7 +192,7 @@ if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
     if(data.type==='stop'){stopAfter=generation;generation++;return;}
     if(data.type!=='start')return;
     const id=++generation,job=beginWorkerJob('Train policy');
-    trainLivePolicy(data,message=>{job?.phase(message.phase??message.type);self.postMessage(message);},()=>generation===id)
+    trainLivePolicy(data,message=>{job?.phase(message.phase??message.type, 'control');self.postMessage(message);},()=>generation===id)
       .catch(error=>{if(generation===id)self.postMessage({type:'error',task:data.task,message:error.message});})
       .finally(()=>{job?.finish();if(stopAfter===id&&generation===id+1)self.postMessage({type:'done',task:data.task});});
   };

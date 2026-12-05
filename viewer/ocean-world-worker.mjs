@@ -197,10 +197,10 @@ async function handle(request,job){
       const coalesce=twoTickSailing && request.surveyView?.wakeSurface===false &&
         request.steps-i>=4 && (stepCount+i)%10<=6;
       const ticks=updateScanContact?1:coalesce?4:stepTicks;
-      job?.phase('Controls and contact updates');
+      job?.phase('Controls and contact updates', 'input');
       const start=profile?performance.now():0;
       session.step(.01*ticks);
-      job?.phase('FMI solve');
+      job?.phase('FMI solve', 'solve');
       if(profile){
         const elapsed=performance.now()-start;
         profile.calls++;
@@ -281,7 +281,7 @@ async function handle(request,job){
       surveyMap.closures=closures;
     }
   }
-  job?.phase(request.type==='open'?'Initialize model':'Field and pose readback');
+  job?.phase(request.type==='open'?'Initialize model':'Field and pose readback', request.type==='open'?'input':'io');
   const time=session.time();
   let finished=performance.now();
   if(profile){

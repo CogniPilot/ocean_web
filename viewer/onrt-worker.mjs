@@ -37,11 +37,11 @@ self.onmessage=async ({data})=>{
       const frames=[];
       for(let i=0;i<data.steps;i++){
         if(!trial)steer(basin.vessel,target,checkpoint);
-        job?.phase('Controls');
+        job?.phase('Controls', 'input');
         const state=basin.advance(helmAt);
-        job?.phase('Vessel and wake solve');
+        job?.phase('Vessel and wake solve', 'solve');
         frames.push(frame(state));
-        job?.phase('Wake readback');
+        job?.phase('Wake readback', 'io');
         if(trial&&basin.vessel.time>=trial.end)break;
       }
       postMessage({frames},frames.flatMap(f=>[f.tile.buffer,f.display.buffer]));

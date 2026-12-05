@@ -24,7 +24,7 @@ async function solve({panels,jet,readings,wire,showStreams,density,plane,showWak
     if(![...lee,...windward,...tapCp,...tapError].every(Number.isFinite))throw Error('Non-finite pressure result');
     setup=key;result={lee,windward,gamma,tapCp,tapError};traceKey=wakeKey=sliceKey=null;
   }
-  job?.phase('Lattice and surface pressure');
+  job?.phase('Lattice and surface pressure', 'solve');
   const {gamma,lee,windward}=result;
   if(showStreams&&jet>0&&traceKey!==density){
     tracks=[];
@@ -37,7 +37,7 @@ async function solve({panels,jet,readings,wire,showStreams,density,plane,showWak
     }
     traceKey=density;
   }
-  job?.phase('Streamlines');
+  job?.phase('Streamlines', 'solve');
   if(showWake&&jet>.05&&wakeKey!==key){
     let oldRows=0,oldGamma=new Float64Array(40),oldWake=new Float64Array(1440),oldStrength=new Float64Array(120);
     wakeFrames=[];
@@ -49,7 +49,7 @@ async function solve({panels,jet,readings,wire,showStreams,density,plane,showWak
     }
     wakeKey=key;
   }
-  job?.phase('Wake');
+  job?.phase('Wake', 'solve');
   const planeKey=JSON.stringify(plane);
   if(plane&&sliceKey!==planeKey){
     const model=await evaluate('AC33Slice',{corners,jet,gamma,wire,...plane});

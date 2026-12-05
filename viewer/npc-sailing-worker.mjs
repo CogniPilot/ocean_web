@@ -34,7 +34,7 @@ self.onmessage=async({data})=>{
         entry={model,pilot,expanded,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
         if(profile)startupMs+=performance.now()-loadStart;
       }
-      job?.phase('Model and policy setup');
+      job?.phase('Model and policy setup', 'input');
       const started=performance.now();
       const {model,pilot,rigSlots}=entry;
       const nearby=new Float64Array(90),attitude=new Float64Array(20);
@@ -65,18 +65,18 @@ self.onmessage=async({data})=>{
       model.set('seaHeight',racer.water);
       model.set('windEast',racer.wind[0]);
       model.set('windNorth',racer.wind[1]);
-      job?.phase('Racer inputs');
+      job?.phase('Racer inputs', 'input');
       const inputsMs=profile?performance.now()-started:0;
       let controllerMs=0,solveMs=0;
       for(let j=0;j<step;j++){
         model.set('utc',utc-.05*(step-j-1));
         const controlStart=profile?performance.now():0;
         pilot.step(model);
-        job?.phase('Controller');
+        job?.phase('Controller', 'control');
         const solveStart=profile?performance.now():0;
         if(profile)controllerMs+=solveStart-controlStart;
         model.advance(.05);
-        job?.phase('FMI solve');
+        job?.phase('FMI solve', 'solve');
         if(profile)solveMs+=performance.now()-solveStart;
       }
       const readbackStart=profile?performance.now():0;
@@ -85,7 +85,7 @@ self.onmessage=async({data})=>{
         rig:rig&&Array.from(rig,value=>Math.round(value*1000)/1000),
         forestay:model.has('boat.forestayPath')?model.get('boat.forestayPath'):undefined,
         mastRotation:model.has('boat.mastRotation')?model.get('boat.mastRotation'):undefined};
-      job?.phase('Pose and rig readback');
+      job?.phase('Pose and rig readback', 'io');
       const finished=performance.now();
       frames.push({...frame,computeMs:finished-started,
         ...(profile?{timing:{inputsMs,controllerMs,solveMs,readbackMs:finished-readbackStart}}:{})});

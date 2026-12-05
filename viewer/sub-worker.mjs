@@ -88,15 +88,15 @@ self.onmessage=async({data})=>{
     plant.set('windSpeed',data.wind);plant.set('windDirection',data.bearing);
     nav.set('idleCamera',Number(!data.acquireSurvey));nav.set('useSonar',Number(data.acquireSurvey||data.showSonar));
     const previousEstimate=estimate;
-    job?.phase('Set controls');
+    job?.phase('Set controls', 'input');
     for(let i=0;i<data.steps;i++){
       if(tick%20===0&&(!data.breached||!estimate))acquire(plant,nav,data.acquireSurvey,data.showSonar);
       updateCurrent?.();
       if(updateScanContact)updateScanContact(pendingContactPose);
       pendingContactPose=undefined;
-      job?.phase('Sensors, current and contacts');
+      job?.phase('Sensors, current and contacts', 'input');
       plant.advance(.01);tick++;
-      job?.phase('FMI solve');
+      job?.phase('FMI solve', 'solve');
     }
     const [survey,position,q,velocity,rpm,cavitation,flow,...currentEnvironment]=plant.getMany(
       ['surveyTelemetry','position','orientation','velocity','propellerRPM','cavitation','current','ocean.tide','ocean.wind','ocean.bearing','ocean.tidalEast']);

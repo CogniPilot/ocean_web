@@ -16,7 +16,9 @@ async function main() {
       if (!('budget' in data)) throw Error('Unexpected application message');
       const job = beginWorkerJob('Advance', data.budget);
       await new Promise(resolve => setTimeout(resolve, 20));
-      job?.phase('Solve');
+      job?.phase('Custom model operation', 'solve');
+      job?.phase('Legacy phase');
+      job?.phase('Future phase', 'unknown');
       job?.finish();
       postMessage('done');
     };`;
@@ -50,7 +52,9 @@ async function main() {
         const budget = row.id.includes('/') ? 10 : Number(row.id.split('#')[1]);
         assert.equal(row.last.budgetMs, budget);
         assert.equal(row.late, 1);
-        assert.equal(row.last.phases[0][0], 'Solve');
+        assert.deepEqual(row.last.phases.map(([name, , category]) => [name, category]), [
+          ['Custom model operation', 'solve'], ['Legacy phase', 'other'], ['Future phase', 'other']
+        ]);
       }
       // A slower absolute job with a generous deadline should win live, but the
       // earlier job with the tighter deadline should remain the window's worst.

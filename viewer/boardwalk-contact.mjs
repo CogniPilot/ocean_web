@@ -26,9 +26,9 @@ export function attachBoardwalkContact(port){
       }else{
         if(data.spheres)model.set('duckSpheres',data.spheres);
         model.set('floor',data.floor);
-        job?.phase('Contact inputs');
+        job?.phase('Contact inputs', 'input');
         model.advance(data.dt);
-        job?.phase('FMI solve');
+        job?.phase('FMI solve', 'solve');
       }
       port.postMessage({frame:readFrame(),shapes});
     }catch(error){port.postMessage({error:error.message});}finally{job?.finish();}
