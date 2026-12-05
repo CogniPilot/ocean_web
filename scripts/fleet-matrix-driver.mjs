@@ -119,10 +119,12 @@ try {
   }, {discoveryRelays: [spec.relay], stunServers: spec.stunServers ?? [],
     turnProviders: spec.turnProvider ? [new URL('/ice', spec.base).href] : []});
   // A browser started just after the network was shaped can see it as a change and abort the first load.
+  // The aborted load leaves Chromium navigating to its error page, so wait before trying again.
   for (let attempt = 1; ; attempt++) {
     try { await page.goto(spec.base); break; } catch (error) {
-      if (attempt === 3 || !/ERR_NETWORK_CHANGED/.test(String(error))) throw error;
+      if (attempt === 5 || !/ERR_NETWORK_CHANGED|interrupted by another navigation/.test(String(error))) throw error;
       record('retry-load', {attempt, text: String(error).slice(0, 200)});
+      await new Promise(resolve => setTimeout(resolve, 2000));
     }
   }
   await page.evaluate(joinInPage, spec);

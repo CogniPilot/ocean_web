@@ -144,7 +144,8 @@ export function startTurn({dir, logFile, origin, cert, key, randomHex}) {
     'allow-loopback-peers', 'cert=' + cert, 'pkey=' + key, 'log-file=stdout', 'verbose'];
   writeFileSync(conf, lines.join('\n') + '\n', {mode: 0o600});
   // coturn runs as root; its log goes through this process into a file the runner can upload.
-  const turn = spawn('sudo', ['ip', 'netns', 'exec', PUBLIC, 'turnserver', '-n', '-c', conf], {stdio: ['ignore', 'pipe', 'pipe']});
+  // No -n here: -n tells coturn to ignore every config file, including this one.
+  const turn = spawn('sudo', ['ip', 'netns', 'exec', PUBLIC, 'turnserver', '-c', conf], {stdio: ['ignore', 'pipe', 'pipe']});
   const log = createWriteStream(logFile);
   turn.stdout.pipe(log);
   turn.stderr.pipe(log);
