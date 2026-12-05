@@ -141,6 +141,7 @@ export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0) {
       if (active?.budgetMs) peakRatio = Math.max(peakRatio, (at - active.start) / active.budgetMs);
     }
     return {name: row.name, id: row.id, job, last, peakRatio, running: !windowMs && !!active, at,
+      idle: !row.active.size && !row.completed.length,
       measured: recent.length, late: recent.filter(job => job.end - job.start > job.budgetMs).length};
   });
 }

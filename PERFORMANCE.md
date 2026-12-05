@@ -2,7 +2,7 @@
 
 ## Reporting a model worker in the live timing panel
 
-Create the worker with `createProfiledWorker(url, name)` from `viewer/worker-profile.mjs`. Inside the worker, open each task with `beginWorkerJob(operation, budgetMs)`. The budget is the wall time available for that task. Omit it for on-demand work. Each call to `phase` records the time since the previous checkpoint. Finish the job even if it fails.
+Create the worker with `createProfiledWorker(url, name)` from `viewer/worker-profile.mjs`. Inside the worker, open each task with `beginWorkerJob(operation, budgetMs)`. The budget is the wall time available for that task. Omit it for on-demand work. Each call to `phase` records the time since the previous checkpoint. Record a phase after the last piece of work, including publishing the result, so that no time is left as `other`. Finish the job even if it fails. A worker's bar appears in the panel once the worker has started a task.
 
 ```js
 const job = beginWorkerJob('Advance model', 20);
@@ -45,7 +45,10 @@ Open **Instruments → Performance timeline** to see the main thread and each ac
 worker instance. The MicroDuck worker has a 20 ms budget for each policy tick.
 Its last completed job shows the time spent preparing terrain and controls,
 running the walking policy, stepping the FMI plant, and reading the resulting
-pose. The bar for the main thread measures input handling and drawing while
+pose. The world worker that runs a vehicle reports its control inputs, the
+mapped water current, wreck mesh contacts, the FMI solve, pose and field
+readback, the wait for the bow wave patch, the survey map and publishing its
+outputs. The bar for the main thread measures input handling and drawing while
 workers run concurrently. On-demand worker jobs have no periodic deadline.
 
 To reproduce the island plant measurement on Linux, run

@@ -111,5 +111,6 @@ self.onmessage=async({data})=>{
       ...(data.showSonar && sentPing!==ping?{image,features,ping}:{})},mapRows?[mapRows.buffer]:[]);
     sentPing=data.showSonar?ping:undefined;
     mapRows=undefined;
+    job?.phase('Pose and telemetry readback', 'io');
   }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

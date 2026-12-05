@@ -18,6 +18,7 @@ function step(){
     job?.phase('Room flow solver', 'solve');
     if(!field.every(Number.isFinite))throw Error('Unstable room field');
     const snapshot=Float32Array.from(field);self.postMessage({field:snapshot,time},[snapshot.buffer]);
+    job?.phase('Publish field', 'io');
     timer=setTimeout(step,5);
   }catch(error){running=false;self.postMessage({error:error.message});}finally{job?.finish();}
 }

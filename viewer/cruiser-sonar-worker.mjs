@@ -15,5 +15,6 @@ self.onmessage=async ({data})=>{
     job?.phase('Evaluate and filter returns', 'solve');
     const packet=Float32Array.from(echoes);
     self.postMessage({echoes:packet,range:data.range},[packet.buffer]);
+    job?.phase('Publish echoes', 'io');
   }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };

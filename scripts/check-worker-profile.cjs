@@ -46,7 +46,8 @@ async function main() {
         workers[0].postMessage({nest: true});
       });
       await page.waitForFunction(() => workerSnapshot().length === 7 && workerSnapshot().every(row => row.last));
-      const rows = await page.evaluate(() => workerSnapshot());
+      // Count deadlines over a minute. The nested worker can take seconds to start on a busy runner.
+      const rows = await page.evaluate(() => workerSnapshot(undefined, 0, 60000));
       assert.equal(new Set(rows.map(row => row.id)).size, 7);
       for (const row of rows) {
         const budget = row.id.includes('/') ? 10 : Number(row.id.split('#')[1]);
@@ -58,23 +59,30 @@ async function main() {
       }
       // A slower absolute job with a generous deadline should win live, but the
       // earlier job with the tighter deadline should remain the window's worst.
-      await page.evaluate(() => workers[0].postMessage({budget: 1000}));
-      await page.waitForFunction(() => workerSnapshot()[0].last.budgetMs === 1000);
-      const worst = await page.evaluate(() => {
-        const at = performance.timeOrigin + performance.now();
-        return [workerSnapshot(at, 2000)[0].job?.budgetMs,
-          workerSnapshot(at + 10001, 10000)[0].job?.budgetMs ?? null];
-      });
-      assert.deepEqual(worst, [1, null]);
-      const peak = await page.evaluate(() => {
-        const at = workerSnapshot()[0].last.end;
-        return [workerSnapshot(at, 0, 2000)[0].peakRatio,
-          workerSnapshot(at + 2001, 0, 2000)[0].peakRatio,
-          workerSnapshot(at + 2001, 0, 10000)[0].peakRatio];
-      });
-      const firstTask = rows[0].last;
+      // The windows are measured from the recorded task times, so a slow runner
+      // cannot move a task out of them.
+      const firstTask = rows[1].last;
+      await page.evaluate(() => workers[1].postMessage({budget: 1000}));
+      await page.waitForFunction(() => workerSnapshot()[1].last.budgetMs === 1000);
+      const {worst, peak} = await page.evaluate(first => {
+        const at = workerSnapshot()[1].last.end, span = at - first.end + 1000;
+        return {
+          worst: [workerSnapshot(at, span)[1].job?.budgetMs, workerSnapshot(at + span + 1, span)[1].job?.budgetMs ?? null],
+          peak: [workerSnapshot(at, 0, span)[1].peakRatio, workerSnapshot(at + span + 1, 0, span)[1].peakRatio,
+            workerSnapshot(at + span + 1, 0, 5 * span)[1].peakRatio],
+        };
+      }, firstTask);
+      assert.deepEqual(worst, [2, null]);
       assert.deepEqual(peak, [(firstTask.end - firstTask.start) / firstTask.budgetMs, 0,
         (firstTask.end - firstTask.start) / firstTask.budgetMs]);
+      assert(rows.every(row => row.idle === false));
+      assert.equal(await page.evaluate(async () => {
+        const {createProfiledWorker} = await import('./worker-profile.mjs');
+        const waiting = createProfiledWorker('./worker.mjs', 'Waiting');
+        const idle = workerSnapshot().find(row => row.id === 'Waiting #1').idle;
+        waiting.terminate();
+        return idle;
+      }), true, 'A worker that has started no task is idle');
       await page.evaluate(() => { clearWorkerSamples(); workers[0].terminate(); });
       assert.deepEqual(await page.evaluate(() => workerSnapshot().map(row => row.measured)), [0, 0, 0, 0, 0]);
       await page.evaluate(() => { stopWatching(); workers.forEach(worker => worker.terminate()); });

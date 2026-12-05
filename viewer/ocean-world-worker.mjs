@@ -178,16 +178,19 @@ async function handle(request,job){
     }
     let currentMs=0,contactMs=0,stepMs=0;
     const stepsStarted=profile?performance.now():0;
+    job?.phase('Control inputs', 'input');
     for(let i=0;i<request.steps;){
       if(updateMappedCurrent){
         const start=profile?performance.now():0;
         updateMappedCurrent();
         if(profile)currentMs+=performance.now()-start;
+        job?.phase('Mapped water current', 'waves');
       }
       if(updateScanContact){
         const start=profile?performance.now():0;
         updateScanContact(pendingContactPose);
         if(profile)contactMs+=performance.now()-start;
+        job?.phase('Wreck mesh contacts', 'solve');
       }
       pendingContactPose=undefined;
       // With the wake display off, amortize the
@@ -195,7 +198,7 @@ async function handle(request,job){
       const coalesce=twoTickSailing && request.surveyView?.wakeSurface===false &&
         request.steps-i>=4 && (stepCount+i)%10<=6;
       const ticks=updateScanContact?1:coalesce?4:stepTicks;
-      job?.phase('Controls and contact updates', 'input');
+      job?.phase('Control inputs', 'input');
       const start=profile?performance.now():0;
       session.step(.01*ticks);
       job?.phase('FMI solve', 'solve');
@@ -241,6 +244,7 @@ async function handle(request,job){
     transfer.push(data.buffer);
     return data;
   });
+  if(request.type==='advance')job?.phase('Pose and field readback', 'io');
   const bowStarted=profile?performance.now():0;
   let bowHeight,bowFoam,bowSpray;
   const bowSnapshot=bowFields&&sampled[bowFields.index];
@@ -258,6 +262,7 @@ async function handle(request,job){
         bowField.postMessage({parameters,sources:values,speed:velocity,budgetMs});
       });
       ({bowHeight,bowFoam,bowSpray}=result);
+      job?.phase('Wait for bow wave patch', 'waves');
       if(profile)profile.waveFmu={modelName:'BowWavePatch',wallMs:result.wallMs,simulatedMs:budgetMs};
       transfer.push(bowHeight.buffer);
       if(bowFoam)transfer.push(bowFoam.buffer,bowSpray.buffer);
@@ -274,9 +279,10 @@ async function handle(request,job){
       transfer.push(mapRows.buffer);
       surveyMap.count=count;
       surveyMap.closures=closures;
+      job?.phase('Survey map readback', 'io');
     }
   }
-  job?.phase(request.type==='open'?'Initialize model':'Field and pose readback', request.type==='open'?'input':'io');
+  job?.phase(request.type==='open'?'Initialize model':'Pose and field readback', request.type==='open'?'input':'io');
   const time=session.time();
   let finished=performance.now();
   if(profile){
@@ -296,6 +302,7 @@ async function handle(request,job){
   }
   self.postMessage({id:request.id,time,values,layout,mapRows,sampled,bowHeight,bowFoam,bowSpray,
     serviceMs:finished-started,profile},transfer);
+  job?.phase(request.type==='open'?'Initialize model':'Publish outputs', request.type==='open'?'input':'io');
 }
 // Opening the guest is asynchronous. Process later control packets in order.
 let queue=Promise.resolve();

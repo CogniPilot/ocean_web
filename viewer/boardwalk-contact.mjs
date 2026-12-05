@@ -48,5 +48,6 @@ self.onmessage=async({data})=>{
     const frame=readFrame();
     const impact=!!data.floor&&rimHit(frame,origin[2]+data.floor[0]);
     self.postMessage({frame,shapes,impact});
+    job?.phase(data.anchor?'Load glass model':'Pose readback', data.anchor?'input':'io');
   }catch(error){self.postMessage({error:error.message});}finally{job?.finish();}
 };
