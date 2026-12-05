@@ -42,6 +42,18 @@ patch('core/dist/strategy.mjs',[
   ['const unsubFns = initPromises.map(async (relayP, i) => subscribe(await relayP, await rootTopicP, await selfTopicP, handleMessage(i), (n) => pool.getOffers(n, encryptOffer), strategyContext));',
    'const unsubFns = initPromises.map(async (relayP, i) => {\n\t\t\tconst [relay, root, own] = await all([relayP, rootTopicP, selfTopicP]);\n\t\t\treturn didLeaveRoom ? noOp : subscribe(relay, root, own, handleMessage(i), (n) => pool.getOffers(n, encryptOffer), strategyContext);\n\t\t});']
 ]);
+// Chromium drops the data channel from an offer made after rolling back the first one,
+// so a refreshed offer could never connect. An offer older than its lifetime, or one that
+// was sent and not answered, is replaced by a new connection and never offered again.
+patch('core/dist/offer-pool.mjs',[
+  ['const peers = this.shift(n);',
+   'const peers = this.shift(n).map((peer) => {\n\t\t\tif (Date.now() - peer.created <= offerTtl) return peer;\n\t\t\tpeer.destroy();\n\t\t\treturn this.makeOffer();\n\t\t});'],
+  ['\t\tif (peer.connection.remoteDescription) {\n\t\t\tpeer.destroy();\n\t\t\treturn;\n\t\t}\n\t\tif (!this.active) {\n\t\t\tpeer.destroy();\n\t\t\treturn;\n\t\t}\n\t\tthis.recycling.add(peer);\n\t\tpeer.setHandlers({\n\t\t\tconnect: noOp,\n\t\t\tclose: noOp,\n\t\t\terror: noOp\n\t\t});\n\t\tpeer.getOffer(true).then((offer) => {\n\t\t\tif (!offer || offer.type !== "offer" || peer.isDead || !this.active) {\n\t\t\t\tpeer.destroy();\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tthis.push(peer);\n\t\t}).catch(() => peer.destroy()).finally(() => this.recycling.delete(peer));',
+   '\t\tpeer.destroy(); // never offered again']
+]);
+patch('core/dist/strategy.mjs',[
+  ['const plainOffer = await peer.getOffer(Date.now() - peer.created > offerTtl);','const plainOffer = await peer.getOffer();']
+]);
 // A runtime STUN list replaces the built-in list without discarding TURN.
 patch('core/dist/peer.mjs',[
   ['iceServers: defaultIceServers.concat(turnConfig ?? []),\n\t\t...rtcConfig',

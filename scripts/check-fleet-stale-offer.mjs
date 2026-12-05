@@ -1,0 +1,140 @@
+// A player who has waited longer than a pooled WebRTC offer lives must still connect to a newcomer.
+// Chromium drops the data channel from an offer made after rolling back the first one, so a
+// refreshed offer could never connect. Run as `node scripts/check-fleet-stale-offer.mjs [engine]`,
+// or import expectJoinAfterStaleOffer into another harness.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+
+/** Longer than the 57.333 s lifetime of a pooled offer in viewer/vendor/trystero.mjs. */
+export const staleOfferWaitMs = 60000;
+
+// Runs in the page. `listed` joins through the server directory, as the server list does.
+async function joinInPage({id, name, listed, host}) {
+  const {joinFleetRoom} = await import('/fleet-room.mjs');
+  const {namedRoomChannel, observeDirectory} = await import('/fleet-directory.mjs');
+  const {fleetNetwork, fleetSignaling} = await import('/fleet-network.mjs');
+  const network = fleetNetwork(), transport = await fleetSignaling(network);
+  const directory = new AbortController();
+  if (listed && host) {
+    observeDirectory({signal: directory.signal, getFleet: () => ({id, name, count: 1}),
+      onStatus: message => { window.directoryStatus = message; }});
+  } else if (listed) {
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(Error('The hosted server never appeared in the directory')), 18000);
+      observeDirectory({signal: directory.signal, onList: list => {
+        if (list.some(room => room.id === id && room.name === name)) { clearTimeout(timeout); resolve(); }
+      }});
+    });
+    directory.abort();
+  }
+  window.joinErrors = [];
+  window.peers = new Set();
+  window.fleet = joinFleetRoom(transport, {
+    appId: 'ocean-fleet-ci', relayConfig: {urls: network.discoveryRelays, warnOnRelayFailure: false},
+    rtcConfig: {iceServers: []}
+  }, listed ? await namedRoomChannel(id) : id, {onJoinError({error}) { window.joinErrors.push(String(error)); }});
+  fleet.onPeerJoin = peer => peers.add(peer);
+  fleet.onPeerLeave = peer => peers.delete(peer);
+  window.addEventListener('pagehide', () => { void fleet.leave(); }, {once: true});
+}
+
+// Runs in the page before its scripts. Records every local description without a data channel.
+function traceOffers() {
+  globalThis.BroadcastChannel = undefined;
+  const Native = globalThis.RTCPeerConnection;
+  globalThis.emptyDescriptions = [];
+  globalThis.RTCPeerConnection = class extends Native {
+    async setLocalDescription(description) {
+      const result = await super.setLocalDescription(description);
+      const {type, sdp} = this.localDescription ?? {};
+      if (type && type !== 'rollback' && !/^m=application/m.test(sdp)) emptyDescriptions.push(type + ' ' + sdp.length + ' bytes');
+      return result;
+    }
+  };
+}
+
+/**
+ * `open()` returns a new page in its own browser profile, on an origin that serves viewer/ and
+ * whose saved network settings name a reachable signaling relay. Hosts join by link and through
+ * the server directory, wait `waitMs`, and then a guest joins each.
+ */
+export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs, connectMs = 30000} = {}) {
+  const paths = [
+    {label: 'link', listed: false, id: 'stale-' + randomUUID().slice(0, 8)},
+    {label: 'server list', listed: true, id: 'fleet-o-' + randomUUID().replaceAll('-', ''), name: 'Stale offer'},
+  ];
+  for (const path of paths) {
+    path.host = await open();
+    await path.host.addInitScript(traceOffers);
+    await path.host.reload();
+    await path.host.evaluate(joinInPage, {...path, host: true, label: undefined});
+    if (path.listed) await path.host.waitForFunction(() => window.directoryStatus === 'A discovery relay accepted this server listing.');
+  }
+  await new Promise(resolve => setTimeout(resolve, waitMs));
+  const seconds = {};
+  await Promise.all(paths.map(async path => {
+    const guest = await open();
+    await guest.addInitScript(traceOffers);
+    await guest.reload();
+    const started = Date.now();
+    await guest.evaluate(joinInPage, {...path, host: undefined, label: undefined});
+    try {
+      await Promise.all([path.host, guest].map(page => page.waitForFunction(() => peers.size === 1, null, {timeout: connectMs})));
+    } catch {
+      const [hostTrace, guestTrace] = await Promise.all([path.host, guest].map(page =>
+        page.evaluate(() => ({joinErrors: joinErrors.slice(0, 2), emptyDescriptions: emptyDescriptions.slice(0, 4)}))));
+      assert.fail('After the host waited ' + waitMs / 1000 + ' s, the ' + path.label + ' guest did not connect within ' +
+        connectMs / 1000 + ' s. Host: ' + JSON.stringify(hostTrace) + ' Guest: ' + JSON.stringify(guestTrace));
+    }
+    seconds[path.label] = (Date.now() - started) / 1000;
+    for (const page of [path.host, guest])
+      assert.deepEqual(await page.evaluate(() => emptyDescriptions), [], 'Every local description carries the data channel');
+  }));
+  return seconds;
+}
+
+async function main() {
+  const {default: playwright} = await import('playwright');
+  const {attachSignalRelay} = await import('./fleet-signal-relay.mjs');
+  const engine = process.argv[2] ?? 'chromium';
+  const viewer = new URL('../viewer/', import.meta.url);
+  const server = createServer(async (request, response) => {
+    if (request.url === '/') { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Stale offer</title>'); return; }
+    try {
+      const target = new URL('.' + new URL(request.url, 'http://localhost').pathname, viewer);
+      if (!target.href.startsWith(viewer.href)) throw Error('Outside viewer/');
+      const file = await readFile(fileURLToPath(target));
+      response.setHeader('Content-Type', 'text/javascript');
+      response.end(file);
+    } catch { response.writeHead(404).end(); }
+  });
+  const relay = attachSignalRelay(server);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const settings = JSON.stringify({discoveryRelays: ['ws://127.0.0.1:' + server.address().port + '/signal'], stunServers: []});
+  const browser = await playwright[engine].launch({
+    executablePath: engine === 'chromium' ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE : undefined,
+    ...(engine === 'chromium' ? {args: ['--disable-features=WebRtcHideLocalIpsWithMdns']} : {}),
+    ...(engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
+  });
+  try {
+    const open = async () => {
+      const page = await (await browser.newContext()).newPage();
+      await page.addInitScript(settings => localStorage.setItem('ocean-web-network-v1', settings), settings);
+      await page.goto(origin);
+      return page;
+    };
+    const seconds = await expectJoinAfterStaleOffer(open);
+    console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a guest joined by link in ' +
+      seconds.link.toFixed(1) + ' s and from the server list in ' + seconds['server list'].toFixed(1) + ' s.');
+  } finally {
+    await browser.close();
+    for (const socket of relay.clients) socket.terminate();
+    relay.close(); server.close();
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main().catch(error => { console.error(error); process.exitCode = 1; });
