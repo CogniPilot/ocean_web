@@ -8,10 +8,13 @@ function readCollisionMeshes() {
   mujoco.mj_forward(model, data);
   const name = (type, id) => mujoco.mj_id2name(model, mujoco.mjtObj['mjOBJ_' + type].value, id);
   const meshes = [];
+  const robot = model.body('trunk_base').id;
   for (let g = 0; g < model.ngeom; g++) {
     const body = model.geom_bodyid[g];
-    if (!body || model.geom_type[g] !== mujoco.mjtGeom.mjGEOM_MESH.value ||
-        !(model.geom_contype[g] || model.geom_conaffinity[g])) continue;
+    if (model.body_rootid[body] !== robot || !(model.geom_contype[g] || model.geom_conaffinity[g])) continue;
+    if (model.geom_type[g] !== mujoco.mjtGeom.mjGEOM_MESH.value) {
+      throw Error('Unhandled reference collision primitive on ' + name('BODY', body));
+    }
     const mesh = model.geom_dataid[g];
     const start = model.mesh_vertadr[mesh];
     const vertices = [];

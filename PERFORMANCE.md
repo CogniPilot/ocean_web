@@ -1847,4 +1847,20 @@ With the refined soles, the 279-command replay stayed on the boardwalk for every
 
 A separate trial on the position-servo plant used a fixed 1 ms explicit trapezoidal step. The mean worker time dropped from 22.9 to 14.6 ms, but the trunk trajectory differed by up to 30 mm horizontally on the same commands. The shipped plants use the adaptive integrator.
 
-To repeat the walking benchmark, run `node scripts/profile-microduck-boardwalk.cjs http://127.0.0.1:8075/` against a built Ocean site with Playwright and Chromium installed. Pass `--actuator electrical` to measure the electrical plant, or multiple site URLs to compare builds. The fixture records the boardwalk surface and obstacles at the Ocean island spawn. The worker stands for nine control updates, then receives a 0.3 m/s forward command for 270 updates. Timing excludes the first 50 updates, rendering and the test harness. The reported digest covers every numeric frame array at spawn and after each of the 279 updates, including the warm-up.
+The barefoot island plant uses the eight links with active geometry in Pollen’s walking MJCF for self-contact and collisions with island obstacles. The hip-roll links carry capsules fitted in their own body frames. Direct parent-child contacts are excluded, leaving 26 eligible pairs. To check the compiled plant against the live reference, run `node scripts/compare-microduck-contacts.cjs --ocean http://127.0.0.1:8075/`. This reads the plant’s contact frames and pair table and evaluates its exported capsules in Pollen’s simulator at the same 512 folded poses.
+
+Counting pair/pose overlaps deeper than 1 mm that appeared in only one model, the previous capsules added 109 contacts and missed 263. The revised capsules added 2 and missed 185. Their worst penetration-depth error was 23.27 mm. The fitted convex hulls in the same reference test missed and added zero such contacts. In the boardwalk replay, each of the 280 articulated poses matched the previous build bit for bit for both the position and electrical models. The recorded sit and kick trajectories also matched.
+
+To repeat the walking benchmark, run `node scripts/profile-microduck-boardwalk.cjs http://127.0.0.1:8075/` against a built Ocean site with Playwright and Chromium installed. Pass `--actuator electrical` to measure the electrical plant, or multiple site URLs to compare builds. The fixture records the boardwalk surface and obstacles at the Ocean island spawn. The worker stands for nine control updates, then receives a 0.3 m/s forward command for 270 updates. Timing excludes the first 50 updates, rendering and the test harness. The reported digest covers every numeric frame array at spawn and after each of the 279 updates, including the warm-up. A second digest covers only the 15 body positions and orientations, so it can compare the motion of builds that export different debug geometry.
+
+To sample the same warmed interval with Linux perf and include Chromium's WebAssembly symbols, run the following from the repository root. The two FIFOs let the replay wait for perf to start after update 50 and stop after update 279. The worker's timing and motion digest still come from the same replay.
+
+```sh
+profile_dir=$(mktemp -d)
+mkfifo "$profile_dir/control" "$profile_dir/ack"
+perf record -o "$profile_dir/walk.perf" -e cpu-clock:u -F 849 --delay=-1 \
+  --control="fifo:$profile_dir/control,$profile_dir/ack" -- \
+  node scripts/profile-microduck-boardwalk.cjs --perf-control "$profile_dir/control" \
+  --perf-ack "$profile_dir/ack" http://127.0.0.1:8075/
+perf report -i "$profile_dir/walk.perf" --stdio --sort comm,symbol
+```
