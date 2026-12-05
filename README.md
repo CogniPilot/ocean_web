@@ -62,7 +62,7 @@ Select **MicroDuck** to start on the boardwalk. Follow the wooden footbridge ont
 
 Use **Controls → MicroDuck actuators** to choose the Pollen browser position servos or the electrical servos with battery sag and winding heating. Changing this setting respawns the robot and keeps the selected feet or skates. Both modes run the same walking policy. [Physical measurements and model comparison](PERFORMANCE.md#microduck-actuators-and-physical-recordings)
 
-**Settings → View & diagnostics → Physics view** shows the island Modelica plant's ground-contact spheres in green and its self-contact capsules in amber. Contact forces act between non-adjacent bodies, with brief compression under load. The flat-floor benchmark uses the pinned reference plant.
+Enable **Collision shapes** to inspect the walking robot. Green outlines show the fitted Pollen meshes that support the feet, shins, hips, battery and head on the ground. Amber outlines show the capsules Ocean uses for collisions between links and with island obstacles. The skates have their own wheel contacts.
 
 ## Combined simulation component
 

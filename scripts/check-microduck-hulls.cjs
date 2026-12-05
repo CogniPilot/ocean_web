@@ -56,6 +56,7 @@ function checkGroundModels() {
   };
   const models = [...source.matchAll(/model (\w+)(?: "[^"]*")?\s+extends Ground\((?:redeclare function patchFunction = \w+, final )?n=(\d+), (?:final )?ends=\{([^}]+)\}, vertices=\{([^;]+)\}\);/g)];
   assert.equal(models.length, shapes.filter(shape => (shape.contype & 1) !== 0).length);
+  const regionsByShape = new Map();
   for (const [, name, count, regions, rows] of models) {
     const [body, mesh] = bindings[name];
     const shape = shapes.find(s => s.body === body && s.mesh === mesh);
@@ -66,6 +67,7 @@ function checkGroundModels() {
     assert.equal(ends[3], Number(count));
     assert.equal(vertices.length, Number(count));
     assert.deepEqual(vertices.map(String).sort(), shape.vertices.map(String).sort(), name);
+    regionsByShape.set(shape, ends.map((end, i) => vertices.slice(ends[i-1] ?? 0, end)));
     if (shape.site) {
       const groups = soleQuadrants(shape.vertices);
       const patchName = name.replace('Hull', 'Patch');
@@ -81,6 +83,7 @@ function checkGroundModels() {
       }
     }
   }
+  return regionsByShape;
 }
 
 // Ocean applies a separate ground reaction to each sole quadrant. A good fit of
@@ -97,11 +100,8 @@ function soleQuadrants(points, reference = points) {
   return groups;
 }
 
-function checkSoleHeights(shape, source, frame) {
-  const original = soleQuadrants(source.vertices.map(p => [0, 1, 2].map(j => {
-    const local = p.reduce((sum, x, i) => sum + (x - frame.origin[i]) * frame.basis[3*i+j], 0);
-    return Number(local.toFixed(9));
-  })), shape.vertices);
+function checkSoleHeights(shape, local) {
+  const original = soleQuadrants(local, shape.vertices);
   const fitted = soleQuadrants(shape.vertices);
   const lowest = (vertices, normal) => Math.min(...vertices.map(p =>
     normal[0]*p[0] + normal[1]*p[1] + normal[2]*p[2]));
@@ -119,8 +119,39 @@ function checkSoleHeights(shape, source, frame) {
   }
 }
 
+// Compare every independent load-bearing patch to its own source surface.
+function checkBodyRegions(shape, local, regions) {
+  const range = (points, axis) => {
+    const xs = points.map(p => p[axis]);
+    return [Math.min(...xs), Math.max(...xs)];
+  };
+  const midpoint = ([low, high]) => (low + high) / 2;
+  const bounds = [0, 1, 2].map(j => range(local, j));
+  const widths = bounds.map(([lo, hi]) => hi - lo);
+  const [first, second] = [0, 1, 2].sort((a, b) => widths[b] - widths[a]);
+  const firstCut = midpoint(bounds[first]);
+  const half = p => Number(p[first] >= firstCut);
+  const secondCuts = [0, 1].map(h => midpoint(range(local.filter(p => half(p) === h), second)));
+  const region = p => 2 * half(p) + Number(p[second] >= secondCuts[half(p)]);
+  const normals = [[1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1]];
+  for (let i = 0; i < 512; i++) {
+    const z = 1 - 2 * (i + 0.5) / 512, radius = Math.sqrt(1 - z*z);
+    const azimuth = i * Math.PI * (3 - Math.sqrt(5));
+    normals.push([radius*Math.cos(azimuth), radius*Math.sin(azimuth), z]);
+  }
+  for (const [i, fitted] of regions.entries()) {
+    const source = local.filter(p => region(p) === i);
+    assert(source.length && fitted.every(p => region(p) === i), shape.mesh + ' region ' + i);
+    for (const [x,y,z] of normals) {
+      const lowest = points => Math.min(...points.map(p => x*p[0] + y*p[1] + z*p[2]));
+      const error = Math.abs(lowest(source) - lowest(fitted));
+      assert(error <= .000501, shape.body + '/' + shape.mesh + ' region ' + i + ' support error ' + error);
+    }
+  }
+}
+
 async function checkHulls(page) {
-  checkGroundModels();
+  const regions = checkGroundModels();
   const {Vector3, Triangle} = await import('../viewer/vendor/three.module.mjs');
   const reference = await page.evaluate(readCollisionMeshes);
   assert.equal(reference.length, shapes.length, 'Pollen collision mesh count');
@@ -132,7 +163,10 @@ async function checkHulls(page) {
     assert.deepEqual([shape.contype, shape.conaffinity], [source.contype, source.conaffinity]);
     const frame = shape.site ? source.sites[shape.site] : source;
     assert(frame, 'Unknown collision frame ' + shape.site);
-    if (shape.site) checkSoleHeights(shape, source, frame);
+    const local = source.vertices.map(p => [0, 1, 2].map(j => Number(p.reduce((sum, x, i) =>
+      sum + (x - frame.origin[i]) * frame.basis[3*i+j], 0).toFixed(9))));
+    if (shape.site) checkSoleHeights(shape, local);
+    else if (regions.has(shape)) checkBodyRegions(shape, local, regions.get(shape));
     const fitted = shape.vertices.map(p => new Vector3(...frame.origin.map((o, i) =>
       o + p.reduce((v, x, j) => v + frame.basis[3*i+j]*x, 0))));
     const original = source.vertices.map(p => new Vector3(...p));
