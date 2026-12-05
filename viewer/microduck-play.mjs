@@ -194,14 +194,17 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     useBeak,callTaxi(){requestAt=state.time;},get aboard(){return !!ride;},
     riderReport(){
       const point=beak(),floor=surface(...state.rig.subarray(0,3)).worldHeight;
+      const supported=state.soleForces.some(f=>f>.4);
       return {clock:state.time,beak:point.toArray(),beakHeight:ride?.height??Math.max(.08,Math.min(.45,point.z-floor)),
-        grab:!!state.grip&&pickPhase()>=.40&&pickPhase()<=.57,call:state.time-requestAt<120,release,
+        pickupYaw:Math.atan2(state.rig[6],state.rig[3]),
+        pickupReady:supported&&pickAt===undefined&&behavior==='walk'&&speed<.06,
+        grab:!!state.grip&&pickPhase()>=.50&&pickPhase()<=.54,call:state.time-requestAt<120,release,
         beakVelocity:state.grip?Array.from(state.grip.subarray(4,7)):[0,0,0],capacity:state.grip?.[7]??12.7,
-        force:state.grip?Array.from(state.grip.subarray(0,3)):[0,0,0],supported:state.soleForces.some(f=>f>.4)};
+        force:state.grip?Array.from(state.grip.subarray(0,3)):[0,0,0],supported};
     },
     taxi(frame,deck,parent,getPort){
       ropeOffer=frame?.phase===3;deckFrame=deck;
-      ropeReady=ropeOffer&&frame.rope>1.48;
+      ropeReady=ropeOffer&&(frame.handleReady??frame.rope>1.48);
       if((frame?.phase===4||frame?.phase===5)&&state.grip&&frame.tip?.length===3&&frame.tipVelocity?.length===3&&Number.isFinite(frame.time)){
         if(!ride){
           ride={height:Math.max(.09,Math.min(.32,beak().z-surface(...state.rig.subarray(0,3)).worldHeight)),
@@ -402,7 +405,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const from=inFlight?.endsAt??state.time;
     if(ride&&from+microduckDt>ride.start+ride.time-ride.flightStart+1e-8)return;
     if(pickAt!==undefined&&pickPhase()>=.7){pickAt=undefined;touchGrab=false;}
-    if(!ride&&ropeReady&&!state.rollers&&(controller||touchGrab)&&pickAt===undefined)pickAt=state.time;
+    if(!ride&&ropeReady&&!state.rollers&&(controller||touchGrab)&&pickAt===undefined&&behavior==='walk'&&speed<.06)pickAt=state.time;
     if(!ride&&mayStep&&!mayStep(from+microduckDt)){
       requestedAction=action;
       return;
@@ -415,9 +418,9 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       if(action!=='kick')kick=action;
       enter('kick');
     }
-    const motion=ride?'hang':pickAt!==undefined?'pick':behavior==='kick'?kick:behaviorMotions[behavior]??'walk';
+    const motion=pickAt!==undefined?'pick':ride?'hang':behavior==='kick'?kick:behaviorMotions[behavior]??'walk';
     const phase=(state.time-behaviorStart)*2*Math.PI/5;
-    const twist=!ride&&pickAt!==undefined?[Math.cos(2*Math.PI*pickPhase()),Math.sin(2*Math.PI*pickPhase()),0]:ride?[0,0,0]:behavior==='walk'&&tippedAt===undefined?walkTwist():behavior==='crouch'?[Math.cos(phase),Math.sin(phase),0]:
+    const twist=pickAt!==undefined?[Math.cos(2*Math.PI*pickPhase()),Math.sin(2*Math.PI*pickPhase()),0]:ride?[0,0,0]:behavior==='walk'&&tippedAt===undefined?walkTwist():behavior==='crouch'?[Math.cos(phase),Math.sin(phase),0]:
       [Number(behavior==='sit'),0,0];
     let steps=1;
     // Accelerated manual walking can reuse the same helm input for a short run.

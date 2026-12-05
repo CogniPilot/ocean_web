@@ -1,4 +1,4 @@
-import {flightPhases} from './rdd2-patrol.mjs';
+import {flightPhases,taxiHandle} from './rdd2-patrol.mjs';
 import {registerModelContacts} from './model-contacts.mjs';
 import {addSpawnedModel} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
@@ -226,10 +226,11 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       const hanger=new T.Group();group.add(hanger);
       const cord=new T.MeshStandardMaterial({color:0xf5ab43}),handle=new T.MeshStandardMaterial({color:0xffdc66});
       const links=Array.from({length:9},(_,i)=>{
-        const part=new T.Mesh(new T.CylinderGeometry(i===8?.009:.004,i===8?.009:.004,1,8),i===8?handle:cord);
+        const radius=i===8?taxiHandle.radius:.003;
+        const part=new T.Mesh(new T.CylinderGeometry(radius,radius,1,8),i===8?handle:cord);
         hanger.add(part);return part;
       });
-      const a=new T.Vector3(),b=new T.Vector3(),axis=new T.Vector3(),up=new T.Vector3(0,1,0);
+      const a=new T.Vector3(),b=new T.Vector3(),axis=new T.Vector3(),up=new T.Vector3(0,1,0),crossbar=new T.Vector3();
       function span(part,from,to){axis.subVectors(to,from);part.scale.y=axis.length();
         part.position.copy(from).lerp(to,.5);part.quaternion.setFromUnitVectors(up,axis.normalize());}
       const rotorSpeeds=new Float64Array(4);
@@ -243,11 +244,13 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         a.set(0,0,0);
         for(let i=0;i<6;i++){
           b.fromArray(flight.nodes,i*6);
-          if(i===5)b.z+=.065;
+          if(i===5)b.z+=taxiHandle.bridleHeight;
           span(links[i],a,b);a.copy(b);
         }
-        b.fromArray(flight.nodes,30);b.x-=.092;span(links[6],a,b);
-        b.x+=.184;span(links[7],a,b);a.copy(b);a.x-=.184;span(links[8],a,b);
+        crossbar.fromArray(flight.handleAxis??[1,0,0]).multiplyScalar(taxiHandle.halfWidth);
+        b.fromArray(flight.nodes,30).sub(crossbar);span(links[6],a,b);
+        b.add(crossbar).add(crossbar);span(links[7],a,b);
+        a.copy(b).sub(crossbar).sub(crossbar);span(links[8],a,b);
       }};
     }
     if(kind==='sub'){

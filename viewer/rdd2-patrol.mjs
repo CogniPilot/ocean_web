@@ -3,6 +3,42 @@
 const norm=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 const above=(point,height)=>[point[0],point[1],point[2]+height];
+export const taxiHandle=Object.freeze({halfWidth:.075,radius:.005,bridleHeight:.065});
+const contactRadius=.022;
+
+function pickupPose(duck){
+  if(!Number.isFinite(duck.pickupYaw))return {center:above(duck.beak,.067-duck.beakHeight),axis:[1,0,0]};
+  const c=Math.cos(duck.pickupYaw),s=Math.sin(duck.pickupYaw);
+  // The Pollen ground-pick closes about 38 mm behind the resting beak and
+  // 24 mm above the support surface in both actuator modes.
+  return {center:[duck.beak[0]-.038*c,duck.beak[1]-.038*s,duck.beak[2]-duck.beakHeight+.024],axis:[-s,c,0]};
+}
+
+export function taxiGripOffset(center,axis,beak){
+  const delta=beak.map((value,i)=>value-center[i]);
+  const offset=clamp(delta.reduce((sum,value,i)=>sum+value*axis[i],0),-taxiHandle.halfWidth,taxiHandle.halfWidth);
+  const contact=center.map((value,i)=>value+offset*axis[i]);
+  if(norm(beak,contact)<=contactRadius)return offset;
+}
+
+function hangingOffset(length,wind){
+  // Static balance of the six Modelica line elements near their vertical
+  // position. Wind displaces the handle even with the aircraft stationary.
+  const span=length/6;
+  const windSpeed=Math.hypot(wind[0],wind[1]);
+  let weight=.05*9.80665,drag=.66*.002*windSpeed;
+  const offset=[0,0,0];
+  for(let i=0;i<6;i++){
+    weight+=(.025*span+.002)*9.80665;
+    drag+=.66*.006*span*windSpeed;
+    const horizontal=drag*windSpeed,tension=Math.hypot(horizontal,weight);
+    const stretched=span+tension/1000;
+    offset[0]+=stretched*drag*wind[0]/tension;
+    offset[1]+=stretched*drag*wind[1]/tension;
+    offset[2]-=stretched*weight/tension;
+  }
+  return offset;
+}
 export const flightPhases=['Launch pad','Taking off','Observing','Offering rope','Taxi to committee boat','Lowering passenger','Returning to island','Landing','Parked'];
 // Rank radio bids centrally so simultaneous calls and packet order cannot double-book a drone.
 export function dispatchTaxis(drones,ducks){
@@ -23,8 +59,10 @@ export function rdd2Patrol(home,initial,time,resume,plant){
   let passenger=resume?.passenger??'',rope=resume?.rope??0,targetIndex=0,nextLook=time+12,retryAt=0;
   let roll=resume?.roll??0,pitch=resume?.pitch??0,yawRate=0;
   let nodes=resume?.nodes??Array(36).fill(0), pickup=resume?.pickup,gripOffset=resume?.gripOffset??0;
+  let handleAxis=resume?.handleAxis??[1,0,0],handleReady=false;
   let motor=resume?.motor??0,coupled=resume?.coupled;
-  const tip=()=>[position[0]+nodes[30]+gripOffset,position[1]+nodes[31],position[2]+nodes[32]];
+  const handleCenter=()=>position.map((value,i)=>value+nodes[30+i]);
+  const tip=()=>handleCenter().map((value,i)=>value+gripOffset*handleAxis[i]);
   const declined=new Map();
   const go=(state,now)=>{phase=state;entered=now;};
   return function advance(time,{deck,actors,ducks,wind=[0,0,0],dispatch}){
@@ -68,20 +106,23 @@ export function rdd2Patrol(home,initial,time,resume,plant){
           }
         }
       }else if(phase===3){
+        handleReady=false;
         if(!duck||duck.unavailable||(pickup&&Math.hypot(duck.beak[0]-pickup[0],duck.beak[1]-pickup[1])>1.8)){
           declined.set(passenger,now+45);passenger='';retryAt=now+2;go(2,now);
         }else{
-          pickup??=[duck.beak[0],duck.beak[1],duck.beak[2]-duck.beakHeight+.067];
-          goal=above(pickup,1.55);
-          if(rope>1.45){
-            goal[0]-=clamp(nodes[30],-.7,.7);goal[1]-=clamp(nodes[31],-.7,.7);
-            goal[2]=pickup[2]-nodes[32];
+          if(!pickup||duck.pickupReady===true){
+            const {center,axis}=pickupPose(duck);
+            pickup=center;handleAxis=axis;
           }
+          const deflection=hangingOffset(1.55,wind);
+          goal=pickup.map((value,i)=>value-deflection[i]);
           speed=1.6;
-          if(rope>.04||Math.hypot(position[0]-goal[0],position[1]-goal[1])<.35)requestedRope=1.55;
-          const end=tip(),gapX=clamp(duck.beak[0]-end[0],-.092,.092);
-          if(rope>1.45&&duck.grab&&norm(duck.beak,[end[0]+gapX,end[1],end[2]])<.047){
-            gripOffset=gapX;coupled=Number.isFinite(duck.clock)?{flight:now,rider:duck.clock}:undefined;go(4,now);
+          if(rope>0||norm(position,goal)<.075&&Math.hypot(...velocity)<.15)requestedRope=1.55;
+          const center=handleCenter();
+          handleReady=rope>1.48&&norm(center,pickup)<.018&&Math.hypot(...velocity.map((v,i)=>v+nodes[33+i]))<.18;
+          const offset=rope>1.48&&duck.grab?taxiGripOffset(center,handleAxis,duck.beak):undefined;
+          if(offset!==undefined){
+            gripOffset=offset;coupled=Number.isFinite(duck.clock)?{flight:now,rider:duck.clock}:undefined;go(4,now);
           }
         }
       }else if(phase===4||phase===5){
@@ -93,7 +134,7 @@ export function rdd2Patrol(home,initial,time,resume,plant){
           speed=age<2?.12:age<9?.55:1.45;
           if(age>=2&&Math.hypot(deck[0]-position[0],deck[1]-position[1])<.25&&norm(goal,position)<.28)go(5,now);
         }else{
-          goal=[deck[0]-nodes[30]-gripOffset,deck[1]-nodes[31],deck[2]+duck.beakHeight-nodes[32]];
+          goal=[deck[0]-nodes[30]-gripOffset*handleAxis[0],deck[1]-nodes[31]-gripOffset*handleAxis[1],deck[2]+duck.beakHeight-nodes[32]];
           speed=.65;
           if(norm(goal,position)<.085&&duck.supported){passenger='';go(6,now);}
         }
@@ -118,7 +159,7 @@ export function rdd2Patrol(home,initial,time,resume,plant){
         const attached=(phase===4||phase===5)&&duck;
         plant.set('grasp',attached?1:0);
         if(attached){
-          plant.set('jaw',duck.beak.map((x,i)=>x-position[i]+dt*velocity[i]-(i===0?gripOffset:0)));
+          plant.set('jaw',duck.beak.map((x,i)=>x-position[i]+dt*velocity[i]-gripOffset*handleAxis[i]));
           plant.set('jawVelocity',velocity.map((v,i)=>(duck.beakVelocity?.[i]??0)-v));plant.set('gripLimit',duck.capacity??12.7);
         }
         nodes=plant.get('nodes');
@@ -137,6 +178,6 @@ export function rdd2Patrol(home,initial,time,resume,plant){
       roll+=blend*(Math.atan2(s*ax-c*ay,9.81)-roll);pitch+=blend*(Math.atan2(c*ax+s*ay,9.81)-pitch);
     }
     return {east:position[0],north:position[1],height:position[2],heading,
-      speed:Math.hypot(...velocity),ve:velocity[0],vn:velocity[1],vu:velocity[2],orbit:4,phase,rope,passenger,launched,entered,roll,pitch,yawRate,motor,coupled,nodes,pickup,gripOffset,tip:tip(),tipVelocity:velocity.map((v,i)=>v+nodes[33+i]),time};
+      speed:Math.hypot(...velocity),ve:velocity[0],vn:velocity[1],vu:velocity[2],orbit:4,phase,rope,passenger,launched,entered,roll,pitch,yawRate,motor,coupled,nodes,pickup,gripOffset,handleAxis,handleReady,tip:tip(),tipVelocity:velocity.map((v,i)=>v+nodes[33+i]),time};
   };
 }

@@ -354,6 +354,8 @@ export function npcRoom(){
             if(peerId===owner&&habitat.vessels.some(v=>v.kind==='drone'&&v.raceId===data.id)&&f&&
               [f.east,f.north,f.height,f.heading,f.speed,f.ve,f.vn,f.vu,f.rope,f.orbit,f.entered,f.launched,f.roll,f.pitch,f.yawRate].every(Number.isFinite)&&
               (!f.nodes||finiteRow(f.nodes,36)&&validPoint(f.tip)&&validPoint(f.tipVelocity)&&Number.isFinite(f.time)&&Number.isFinite(f.motor))&&
+              (f.handleAxis===undefined||finiteRow(f.handleAxis,3)&&Math.abs(Math.hypot(...f.handleAxis)-1)<1e-6&&f.handleAxis[2]===0)&&
+              (f.handleReady===undefined||typeof f.handleReady==='boolean')&&
               Number.isInteger(f.phase)&&f.phase>=0&&f.phase<=8&&typeof f.passenger==='string'&&f.passenger.length<=160)
               flights.set(data.id,f);
             return;
@@ -362,6 +364,8 @@ export function npcRoom(){
             if(owner===self&&Array.isArray(data.rows)&&data.rows.length<=4&&data.rows.every(d=>d&&
               Number.isInteger(d.slot)&&d.slot>=0&&d.slot<4&&validPoint(d.beak)&&Number.isFinite(d.beakHeight)&&
               d.beakHeight>0&&d.beakHeight<1&&typeof d.grab==='boolean'&&(!d.beakVelocity||validPoint(d.beakVelocity))&&(d.capacity===undefined||Number.isFinite(d.capacity)&&d.capacity>0&&d.capacity<40)&&(!d.force||validPoint(d.force)&&d.force.every(v=>Math.abs(v)<=40))&&
+              (d.pickupYaw===undefined||Number.isFinite(d.pickupYaw)&&Math.abs(d.pickupYaw)<=Math.PI)&&
+              (d.pickupReady===undefined||typeof d.pickupReady==='boolean')&&
               (d.release===undefined||typeof d.release==='boolean')&&(d.call===undefined||typeof d.call==='boolean'))){
               peerDucks.set(peerId,{at:performance.now(),rows:data.rows});
             }

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
-import {rdd2Patrol,dispatchTaxis} from '../viewer/rdd2-patrol.mjs';
+import {rdd2Patrol,dispatchTaxis,taxiGripOffset} from '../viewer/rdd2-patrol.mjs';
 const rope=await loadInstance('Rdd2TaxiRope',{},async url=>new Response(await readFile(url)));
-const home=[36,34,3.9],duck={id:'player/0',beak:[36,36.9,4.1],beakHeight:.2,grab:false};
+const home=[36,34,3.9],duck={id:'player/0',beak:[36,36.9,4.1],beakHeight:.2,grab:false,pickupYaw:Math.PI/2,pickupReady:true};
 function fly(action){
   let mission=rdd2Patrol(home,undefined,0,undefined,rope),prior,offered,picked,dropped,peakSpeed=0;
   const d={...duck,unavailable:action==='patrol'};
@@ -13,9 +13,13 @@ function fly(action){
     assert(f.nodes.every(Number.isFinite));peakSpeed=Math.max(peakSpeed,f.motor);
     if(f.phase===3){
       offered??=time;
-      if(time-offered>27){
+      if(time-offered>27&&f.handleReady){
         if(action==='walk away'){d.beak=[50,44,4.1];d.unavailable=true;}
-        else{d.beak=[...f.tip];d.grab=true;}
+        else{
+          assert(Math.abs(f.pickup[2]-3.924)<1e-9);
+          assert(Math.abs(f.handleAxis[0]+1)<1e-9);
+          d.beak=[...f.tip];d.grab=true;d.pickupReady=false;
+        }
       }
     }
     if(f.phase===4||f.phase===5){
@@ -37,6 +41,9 @@ function fly(action){
   assert.fail('Unfinished flight '+action+' phase '+prior.phase);
 }
 for(const action of ['ride','open beak','walk away','patrol'])fly(action);
+assert.equal(taxiGripOffset([0,0,0],[0,1,0],[0,.05,.01]),.05);
+assert.equal(taxiGripOffset([0,0,0],[0,1,0],[.03,.05,0]),undefined);
+assert.equal(taxiGripOffset([0,0,0],[0,1,0],[0,.11,0]),undefined);
 const available=[{id:'far',east:32,north:40,height:9},{id:'near',east:36,north:36,height:4}];
 assert.deepEqual([...dispatchTaxis(available,[{...duck,call:true}])],[['near',duck.id]]);
 assert.equal(dispatchTaxis(available,[{...duck,beak:[250,300,5],call:true}]).size,0);
