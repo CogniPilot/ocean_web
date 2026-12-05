@@ -145,6 +145,9 @@ fmi3/MarineWind.fmu
 fmi3/MarineWind.json
 fmi3/MarineWind.mjs
 fmi3/MarineWind.wasm
+fmi3/Rdd2TaxiRope.json
+fmi3/Rdd2TaxiRope.mjs
+fmi3/Rdd2TaxiRope.wasm
 fmi3/MicroduckPerception.json
 fmi3/MicroduckPerception.mjs
 fmi3/MicroduckPerception.wasm

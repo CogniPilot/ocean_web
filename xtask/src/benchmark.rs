@@ -54,7 +54,11 @@ pub fn prepare(root: &Path, output: &Path, scenarios: &[&str]) -> io::Result<()>
                     &viewer.join("microduck-direct.mjs"),
                     &output.join("microduck-direct.mjs"),
                 )?;
-                for path in ["microduck-ground.mjs", "fmi3/co-simulation.mjs"] {
+                for path in [
+                    "microduck-ground.mjs",
+                    "boardwalk-towel.mjs",
+                    "fmi3/co-simulation.mjs",
+                ] {
                     let module = viewer.join(path);
                     if module.is_file() {
                         copy(&module, &output.join(path))?;

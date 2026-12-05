@@ -31,6 +31,6 @@ export function coSimulationClock(name,doStep){
       if(fault)throw fault;
       if(target>time)step(target-time);
     },
-    reset(){time=0;fault=undefined;}
+    reset(restoredTime=0){time=restoredTime;fault=undefined;}
   };
 }

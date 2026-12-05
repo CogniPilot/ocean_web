@@ -1,0 +1,41 @@
+--- MicroduckWholeSystem.mo
++++ MicroduckWholeSystem.mo
+@@ -2420,5 +2420,13 @@
+ model MicroduckWholeSystem "Complete page plant and Modelica policy interface; neural inference remains external"
+-  // Physical equations, initialization and events remain in the unchanged plant.
++  input Real gripActive=0, gripTarget[3]=zeros(3), gripVelocity[3]=zeros(3);
++  input Real waterHeight=-1000 "Free surface in plant coordinates";
++  input Real waterVelocity[3]=zeros(3) "Local current in the plant frame";
++  output Real gripForce[3] "Rope force on the beak in world axes";
++  Real gripTorque[3], waterForce[3], waterTorque[3];
++  Real beakOffset[3],beakPosition[3],beakVelocity[3],springForce[3];
++  output Real gripUtilization "Demand divided by estimated two-pad grip capacity";
++  Real loadMagnitude,seating,gripCapacity;
++  Real immersedFraction,waterRelative[3],wetOmega[3];
+   parameter Real upperLegLength=0.042190056700720374;
+   parameter Real lowerLegLength=0.04939635614091388;
+   parameter Real hipWidth=0.035;
+@@ -2707,6 +2715,23 @@
+   trunkAcceleration=plant.trunkAcceleration;
+   headGyro=plant.headGyro;
+   headAcceleration=plant.headAcceleration;
++  beakOffset=transpose(plant.head.frame_a.R.T)*{0.0135,0.0224086,-0.0983};
++  beakPosition=plant.head.r_0+beakOffset;
++  beakVelocity=plant.head.v_0+cross(transpose(plant.head.frame_a.R.T)*plant.head.frame_a.R.w,beakOffset);
++  springForce=210*(gripTarget-beakPosition)+5*(gripVelocity-beakVelocity);
++  loadMagnitude=sqrt(springForce*springForce);
++  // A load into the jaw throat seats the bar. An outward pull relies on pad friction.
++  seating=noEvent(max(0,-springForce*(transpose(plant.head.frame_a.R.T)*{0,0,-1})/max(0.001,loadMagnitude)));
++  gripCapacity=0.346*1.0/plant.jawLength*(1.1+0.7*seating);
++  gripUtilization=if noEvent(gripActive>0.5) then loadMagnitude/gripCapacity else 0;
++  gripForce=if noEvent(gripActive>0.5) then springForce*min(1,gripCapacity/max(0.01,loadMagnitude)) else zeros(3);
++  gripTorque=cross(beakOffset,gripForce);
++  // Estimated displacement and drag of the flooded, open robot chassis.
++  immersedFraction=noEvent(min(1,max(0,(waterHeight-plant.trunk.r_0[3]+0.09)/0.18)));
++  waterRelative=plant.trunk.v_0-waterVelocity;
++  wetOmega=transpose(plant.trunk.frame_a.R.T)*plant.trunk.frame_a.R.w;
++  waterForce=immersedFraction*({0,0,1025*9.80665*0.00048}-7.2*sqrt(waterRelative*waterRelative)*waterRelative);
++  waterTorque=-immersedFraction*0.006*sqrt(wetOmega*wetOmega)*wetOmega;
+   bodyPosition=plant.bodyPosition;
+   bodyRotation=plant.bodyRotation;
+   cameraOrigin=plant.cameraOrigin;

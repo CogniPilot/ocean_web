@@ -1,30 +1,43 @@
 import assert from 'node:assert/strict';
-import {rdd2Patrol} from '../viewer/rdd2-patrol.mjs';
-const home=[36,34,3.9];
-function fly(grab,blocked=false){
-  let mission=rdd2Patrol(home,undefined,0),last,latched=false;
-  const phases=new Set();
-  const duck={id:'pilot/0',beak:[36,36.9,3.2],beakHeight:.25,grab,unavailable:blocked};
-  for(let tick=0;tick<6200;tick++){
-    const time=tick*.05,deck=[-39+.5*Math.sin(time*.1),-5,.79+.035*Math.sin(time)];
-    const f=mission(time,{deck,ducks:[duck],actors:[duck.beak]});
-    phases.add(f.phase);
-    if(last&&last.phase!==4&&f.phase===4){
-      assert(Math.hypot(f.east-duck.beak[0],f.north-duck.beak[1],f.height-f.rope-duck.beak[2])<.09);
-      // A new host resumes the rope and passenger from the published state.
-      mission=rdd2Patrol(home,undefined,time,f);latched=true;
+import {readFile} from 'node:fs/promises';
+import {loadInstance} from '../viewer/fmi3/instance.mjs';
+import {rdd2Patrol,dispatchTaxis} from '../viewer/rdd2-patrol.mjs';
+const rope=await loadInstance('Rdd2TaxiRope',{},async url=>new Response(await readFile(url)));
+const home=[36,34,3.9],duck={id:'player/0',beak:[36,36.9,4.1],beakHeight:.2,grab:false};
+function fly(action){
+  let mission=rdd2Patrol(home,undefined,0,undefined,rope),prior,offered,picked,dropped,peakSpeed=0;
+  const d={...duck,unavailable:action==='patrol'};
+  for(let i=0;i<7000;i++){
+    const time=i*.04,deck=[-39+.2*Math.sin(time*.1),-5,1];
+    const f=mission(time,{deck,ducks:[d],actors:[d.beak],wind:[2,0,0]});
+    assert(f.nodes.every(Number.isFinite));peakSpeed=Math.max(peakSpeed,f.motor);
+    if(f.phase===3){
+      offered??=time;
+      if(time-offered>27){
+        if(action==='walk away'){d.beak=[50,44,4.1];d.unavailable=true;}
+        else{d.beak=[...f.tip];d.grab=true;}
+      }
     }
-    if(f.phase===4||f.phase===5)duck.beak=[f.east,f.north,f.height-f.rope];
-    if(last?.phase===5&&f.phase===6)
-      assert(Math.hypot(last.east-deck[0],last.north-deck[1],last.height-last.rope-.25-deck[2])<.08);
-    if(last)assert(Math.hypot(f.east-last.east,f.north-last.north,f.height-last.height)<.2);
-    if(f.phase===8){assert.deepEqual([f.east,f.north],home.slice(0,2));break;}
-    last=f;
+    if(f.phase===4||f.phase===5){
+      if(!picked){mission=rdd2Patrol(home,undefined,time,f,rope);picked=time;}
+      d.force=[0,0,7.23];d.beak=[...f.tip];d.supported=f.tip[2]<deck[2]+.25;
+      if(action==='open beak'&&time-picked>3)d.release=true;
+    }
+    if(prior?.phase===5&&f.phase===6)dropped=Math.hypot(d.beak[0]-deck[0],d.beak[1]-deck[1]);
+    if(f.phase===8){
+      assert(peakSpeed>750);assert.deepEqual([f.east,f.north],home.slice(0,2));
+      assert.equal(!!picked,['ride','open beak'].includes(action));
+      if(picked)assert(picked-offered>=27);
+      if(action==='ride')assert(dropped<.4,String(dropped));
+      const parked=mission(time+.5,{deck,ducks:[],actors:[]});assert(parked.motor<f.motor);
+      return;
+    }
+    prior=f;
   }
-  assert(phases.has(8));assert.equal(latched,grab&&!blocked);
-  return [...phases];
+  assert.fail('Unfinished flight '+action+' phase '+prior.phase);
 }
-assert.deepEqual(fly(true),[0,1,2,3,4,5,6,7,8]);
-assert.deepEqual(fly(false),[0,1,2,3,6,7,8]);
-assert.deepEqual(fly(true,true),[0,1,2,6,7,8]);
-console.log('RDD2 patrol, rope pickup, transfer, moving-deck delivery and island landing passed');
+for(const action of ['ride','open beak','walk away','patrol'])fly(action);
+const available=[{id:'far',east:32,north:40,height:9},{id:'near',east:36,north:36,height:4}];
+assert.deepEqual([...dispatchTaxis(available,[{...duck,call:true}])],[['near',duck.id]]);
+assert.equal(dispatchTaxis(available,[{...duck,beak:[250,300,5],call:true}]).size,0);
+console.log('Passed wind-driven rope, delayed pickup, dispatch, open-beak release, deck delivery, rotor shutdown and patrol return.');

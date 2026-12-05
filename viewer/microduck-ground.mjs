@@ -103,6 +103,8 @@ export function microduckEquipmentFrame(previous, initial, groundHeight) {
   }
   return {
     groundHeight,
+    pointToLocal(point){toLocal(point,0);},
+    vectorToLocal(v){const x=v[0],y=v[1];v[0]=c*x+s*y;v[1]=-s*x+c*y;},
     localPlane(intercept,slope){
       // z_world = groundHeight + z_plant and xy_world = translation + R * xy_plant.
       const [gx,gy]=slope;
@@ -112,6 +114,7 @@ export function microduckEquipmentFrame(previous, initial, groundHeight) {
     },
     place(frame){
       frame.time+=dt;
+      if(frame.grip)for(const i of [0,4]){const x=frame.grip[i],y=frame.grip[i+1];frame.grip[i]=c*x-s*y;frame.grip[i+1]=s*x+c*y;}
       toWorld(frame.rig,12,true);
       toWorld(frame.wheelPose,12,true);
       toWorld(frame.probes,3);

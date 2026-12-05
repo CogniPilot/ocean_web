@@ -133,6 +133,12 @@ function bindInstance(wasm, {token, variables}, {parameters, fixedValues}) {
   reset();
   return {
     fittedGround,
+    checkpoint:()=>({token,time:clock.time(),bytes:new Uint8Array(wasm.HEAPU32.buffer).slice()}),
+    restore(state){
+      const memory=new Uint8Array(wasm.HEAPU32.buffer);
+      if(state.token!==token||state.bytes.length!==memory.length)throw Error('Incompatible MicroDuck reactor snapshot');
+      memory.set(state.bytes);clock.reset(state.time);
+    },
     dimensions: name => variables[name]?.[2],
     bind_inputs: bind,
     bind_outputs: bind,

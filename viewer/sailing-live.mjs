@@ -55,7 +55,8 @@ import {abyssEncounter} from './abyss-encounter.mjs';
 import {abyssCaveScenery} from './abyss-cave.mjs';
 import {fringingReef} from './coral-reef.mjs';
 import {marineSnow,waterParticleLighting} from './marine-snow.mjs';
-import {surfaceSpray} from './water-spray.mjs';
+import {dispatchTaxis} from './rdd2-patrol.mjs';
+import {waterStreaks,emitReentrySpray,surfaceSpray} from './water-spray.mjs';
 import {wildlifeWater} from './wildlife-wake.mjs';
 import {cabinCruiser,cruiserUnderwaterViews,hullLamps,hullGlowLobes,cruiserBeamGLSL,cruiserHullGLSL,searchlightHeight} from './motorboat.mjs';
 import {fishFinder} from './fish-finder.mjs';
@@ -722,11 +723,20 @@ async function run(saved=readReset(),carried){
     if(!signal.aborted)islandDress=boardwalkProps(T,scene,islandWalk,walk.deckHeight,microduckGround,
       (x,y)=>walk.heightAt(x,y)??microduckGround(x,y),point=>audio.glassImpact(point,camera));
   }).catch(error=>console.warn('Island boardwalk accessories unavailable',error));
+  let duckSpray;
+  function splashDuck(x,y,z,speed){
+    duckSpray??=waterStreaks(T,scene,'MicroDuck water entry',384);
+    emitReentrySpray(duckSpray,{x,y,z,time:performance.now()/1000,yaw:0,eastSpeed:0,northSpeed:0,downSpeed:speed,halfBeam:.07,halfLength:.09});
+    const dx=x-camera.position.x,dy=y-camera.position.y,dz=z-camera.position.z,d=Math.hypot(dx,dy,dz);
+    const right=camera.matrixWorld.elements;
+    audio.waterSlap(d,(dx*right[0]+dy*right[1]+dz*right[2])/Math.max(.1,d),0,Math.min(1,speed/2));
+  }
+  signal.addEventListener('abort',()=>duckSpray?.dispose(),{once:true});
   const attachLocalDuck=duck=>{
     registeredDucks.add(duck);
     offlineProgress.add(duck,duck.clock(),worldClock.time);
     duck.setClockRate(frameTest?.headroom?Infinity:playbackRate);
-    duck.attachView({scene,ground:microduckGround,footstep:microduckFootstep,canAdvance:canStepMicroduck,signal,
+    duck.attachView({scene,current:()=>[model?.get('currentEast')??.2,model?.get('currentNorth')??.04,0],water:(x,y)=>ocean.sampleSurface(x,y),splash:splashDuck,ground:microduckGround,footstep:microduckFootstep,canAdvance:canStepMicroduck,signal,
       mayStep:time=>speedSelect.disabled||time<=offlineProgress.limit(duck)+1e-9,
       onActuatorChange:enabled=>{
         if(duck!==microduck)return;
@@ -954,8 +964,29 @@ async function run(saved=readReset(),carried){
   const listening=duckListening(T,()=>audio.choraleOutput,signal,remote.npc);
   const chorale=microduckChorale(remote.duckRadio,()=>audio.choraleOutput,signal,(id,position,rms)=>listening.voices.set(id,{id,position,rms}));
   const duckSong=$('duckSong');
-  const grabRope=$('duckGrab');
-  on(grabRope,'click',()=>microduck?.setTouchGrab(true));
+  const grabRope=$('duckGrab'),taxiCall=$('duckTaxiCall');
+  const taxiChirp=new URL('./microduck/Resources/Audio/taxi-chirp.wav',import.meta.url);
+  function taxiAvailable(){
+    if(remote.npc.host&&!remote.npc.habitat.vessels.some(v=>v.kind==='drone')){
+      const id=remote.npc.spawn('drone',remote.seaTime(world?.time??model.time,performance.now()));
+      if(id)syncNpcVessels(remote.npc.habitat.vessels);
+      else showSpawnResult('error',spawnRestriction('drone')||'No RDD2 available');
+    }
+  }
+  function hearTaxiCall(point){
+    const dx=point[0]-camera.position.x,dy=point[1]-camera.position.y,dz=point[2]-camera.position.z;
+    const d=Math.hypot(dx,dy,dz),right=camera.matrixWorld.elements;
+    if(d<60)void audio.playCue(taxiChirp,.7/(1+(d/5)**2),(dx*right[0]+dy*right[1]+dz*right[2])/Math.max(1,d));
+    taxiAvailable();
+  }
+  remote.npc.onTaxiCall=hearTaxiCall;
+  signal.addEventListener('abort',()=>{if(remote.npc.onTaxiCall===hearTaxiCall)remote.npc.onTaxiCall=undefined;},{once:true});
+  on(taxiCall,'click',()=>{
+    if(!microduck)return;
+    microduck.callTaxi();const point=microduck.subject.position.toArray();
+    remote.npc.announceTaxiCall(point);hearTaxiCall(point);
+  });
+  on(grabRope,'click',()=>microduck?.useBeak());
   duckSong.value='off';
   const refreshRepositories=bindRepositoryMenu(remote.repositoryModels,signal,()=>camera.getWorldDirection(new T.Vector3()).multiplyScalar(8).add(camera.position).toArray());
   const playerNameField=$('playerName'),savePlayerName=bindPlayerName(playerNameField,remote.setPlayerName);
@@ -3246,12 +3277,14 @@ async function run(saved=readReset(),carried){
     }
     if(drone?.active)actors.push(Array.from(drone.position));
     const deck=readTaxiDeck(),home=[islandPad.x,islandPad.y,islandTop];
-    const states=npcTraffic.droneStates();
+    const states=npcTraffic.droneStates(),bids=dispatchTaxis(states,ducks),air=new T.Vector2();
     for(const [name,d] of localDucks){
       const passenger=owner+'/'+duckSlots.indexOf(name);
-      d.taxi(states.find(f=>f.passenger===passenger),deck);
+      const flight=states.find(f=>f.passenger===passenger);
+      d.taxi(flight,deck,flight&&npcTraffic.aircraftGroup(flight.id),()=>npcTraffic.passengerPort(flight.id));
     }
-    grabRope.hidden=!microduck?.ropeOffered;
+    grabRope.hidden=!(microduck?.ropeOffered||microduck?.aboard);
+    grabRope.textContent=microduck?.aboard?'Open beak · release rope':'Grab rope';
     return id=>{
       const aircraft=states.find(f=>f.id===id);
       const obstacles=[shorePad,course.committee,boardwalkMesh].filter(Boolean);
@@ -3264,7 +3297,8 @@ async function run(saved=readReset(),carried){
         taxiSight.set(taxiEye,taxiDirection.normalize());taxiSight.far=distance-.04;
         return taxiSight.intersectObjects(obstacles,true).length>0;
       }
-      return {deck:deck.slice(0,3),home,actors,ducks:ducks.map(d=>({...d,
+      ocean.sampleWind(aircraft?.east??home[0],aircraft?.north??home[1],air);
+      return {deck:deck.slice(0,3),home,actors,dispatch:bids.get(id),wind:[air.x,air.y,0],ducks:ducks.map(d=>({...d,
         unavailable:states.some(f=>f.id!==id&&f.passenger===d.id&&
           (f.phase>=4||aircraft?.passenger!==d.id||f.id<id))||occluded(d)}))};
     };
@@ -3540,7 +3574,7 @@ async function run(saved=readReset(),carried){
     if(learned)$('swimKeys').textContent=mobile?'Left stick forward/back and yaw · Center stick strafe and BCD · Right stick pitch and roll · 2× doubles rates':
       'W / S forward / back · A / D yaw · Q / E roll · R / F pitch · Z / C strafe · X flashlight · Shift doubles rates · = / − adjust BCD';
     $('hobieControllerLabel').hidden=!(cat&&boatActive);
-    $('duckSongLabel').hidden=$('duckActuatorLabel').hidden=!microduck;
+    taxiCall.hidden=$('duckSongLabel').hidden=$('duckActuatorLabel').hidden=!microduck;
     $('sailAeroLabel').hidden=sailingRoom||!(hasSailAero&&boatActive);
     $('helm').hidden=Boolean(cat&&boatActive||animalId||motor||tender||microduck||sub?.seatedOnLift||drone?.active);$('motorPanel').hidden=!(motor||tender)||!!animalId||!!microduck;
     $('helm').disabled=boatActive&&!roomAllowsHelm;
@@ -6271,6 +6305,7 @@ async function run(saved=readReset(),carried){
       }
       if(motor&&cruiserViews[$('cameraDepth').value])placeCruiserCamera(camera,$('cameraDepth').value);
       const view=$('cameraDepth').value;
+      duckSpray?.draw(performance.now()/1000);
       for(const duck of localDucks.values())duck.draw(now);
       if(!starting)drawSpawnEffects(now);
       if(microduck)$('readout').textContent=microduck.status();
@@ -6424,7 +6459,7 @@ async function run(saved=readReset(),carried){
         open:hud.activePanel==='instruments'&&$('duckSensors').open,playing:running&&!starting&&!document.hidden});
       audio.hoistWater(motor?remote.lifts.local:null,remote.lifts.remote,ocean.sampleSurface,camera,wetSound,running&&!document.hidden);
       audio.motorSound(motor??tender,engineBoats,camera,wetSound,running,shaftCommand,playbackRate);
-      audio.droneSound(drone,remote.drones,camera,wetSound,running);
+      audio.droneSound(drone,npcTraffic?.droneAudio.length?[...remote.drones,...npcTraffic.droneAudio]:remote.drones,camera,wetSound,running&&!document.hidden);
       audio.submarineSound(sub,camera,wetSound,running&&!document.hidden,remote.submarines);
       if(audio.enabled){
         const singer=eyeHeight<0&&running&&audio.audible?visitors.nearestHumpback(camera.position,70):undefined;

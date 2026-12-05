@@ -1,4 +1,5 @@
 import {rdd2Patrol} from './rdd2-patrol.mjs';
+import {loadInstance} from './fmi3/instance.mjs';
 let mission;
 import {beginWorkerJob} from './worker-profile.mjs';
 const routes={
@@ -7,11 +8,35 @@ const routes={
   sub:{center:[17,-25],radius:[20,7],speed:1.1,height:-5.5,orbit:5}
 };
 
-self.onmessage=({data:{row,index:i,time,budgetMs,flight}})=>{
+// The rider transfers its live FMI instance at latch and gets the evolved instance back on release.
+function takePassenger(port){
+  let plant,queue=Promise.resolve();
+  port.onmessage=({data})=>{queue=queue.then(async()=>{
+    if(data.saved){
+      const {openMicroduck}=await import('./microduck-physics.mjs');
+      plant=await openMicroduck(true,data.rollers,data.positionServo);plant.restore(data.saved);
+      port.postMessage({ready:true});return;
+    }
+    if(data.detach){
+      const saved=plant.checkpoint();plant.close();port.postMessage({saved},[saved.plant.bytes.buffer]);port.close();
+      self.postMessage({passengerDetached:true});return;
+    }
+    const job=beginWorkerJob('Advance attached MicroDuck',20);
+    try{
+      plant.setEnvironment(data.environment);plant.setObstacles(data.obstacles);
+      if(data.tof)plant.setTof(data.tof);
+      const frame=await plant.advance(data.twist,data.pads,data.motion,job);
+      port.postMessage({frame},Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
+    }finally{job?.finish();}
+  }).catch(e=>port.postMessage({error:e.message}));};
+}
+self.onmessage=async ({data})=>{
+  if(data.passengerPort){takePassenger(data.passengerPort);return;}
+  const {row,index:i,time,budgetMs,flight}=data;
   const job=beginWorkerJob('Advance patrol',budgetMs);
   try{
     if(row.kind==='drone'){
-      mission??=rdd2Patrol(flight.home,row.patrolPose,time,flight.resume);
+      mission??=rdd2Patrol(flight.home,row.patrolPose,time,flight.resume,await loadInstance('Rdd2TaxiRope',{}));
       const state=mission(time,flight);job?.phase('Flight guidance','control');
       self.postMessage(state);return;
     }

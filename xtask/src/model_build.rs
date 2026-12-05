@@ -104,6 +104,7 @@ pub fn fmi() -> io::Result<()> {
         let source = match name {
             "Rdd2Telemetry"
             | "MicroduckCocktail"
+            | "Rdd2TaxiRope"
             | "MicroduckPerception"
             | "MicroduckSingalong" => Path::new("models").join(format!("{name}.mo")),
             _ if name.starts_with("Wreck.") => "Wreck/package.mo".into(),
@@ -302,6 +303,7 @@ pub fn duck_source(site: &Path, path: &Path, variant: &str) -> io::Result<()> {
     if variant.ends_with("-position") {
         sources::patch_file(&file, "compiler/microduck-position-servo.patch")?;
     }
+    sources::patch_file(&file, "compiler/microduck-taxi.patch")?;
     let fitted_ground = !rollers;
     if fitted_ground {
         sources::patch_file(&file, "compiler/microduck-ground-hulls.patch")?;

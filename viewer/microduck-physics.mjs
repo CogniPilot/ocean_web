@@ -14,7 +14,7 @@ const bodyNames=Array.from({length:15},(_,i)=>[
 const controlNames=['forwardVelocity','lateralVelocity','steeringRate',...indexed('previousPolicyAction',14),
   ...indexed('previousCommand',3),'hasPreviousPositionCommand',...indexed('previousPositionCommand',15),
   ...indexed('policyAction',14),'usePolicyController','usePolicyPosition'];
-const actionFiles={stand:'BEST_alpha_stand.onnx',sit:'BEST_alpha_sitstand.onnx',
+const actionFiles={pick:'alpha_ground_pick.onnx',stand:'BEST_alpha_stand.onnx',sit:'BEST_alpha_sitstand.onnx',
   kickLeft:'ball_kick_left.onnx',kickRight:'ball_kick_right.onnx',roller:'BEST_roller.onnx',crouch:'BEST_roller_crouch.onnx'};
 const policyJoint=[0,1,2,3,4,5,6,7,8,10,11,12,13,14];
 const policyCommandOffset=48;
@@ -119,14 +119,18 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   // A direct plant may export a different manifold from the component FMU.
   const collisions=collisionBindings(model);
   let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
-  let obstacleBinding,obstacleValues,tofBinding;
+  let obstacleBinding,obstacleValues,tofBinding,environment,gripRead,neckRead;
   const tofValues=new Float64Array(129);
   const inputs=new Float64Array(controlNames.length);
   const directInputs=new Float64Array(17);
   const flatSkateGround=rollers?new Float64Array(29):null;
   const encode=names=>JSON.stringify(names);
   function bindValues(){
-    tofBinding=undefined;
+    tofBinding=undefined;environment=gripRead=neckRead=undefined;
+    if(model.dimensions?.('gripActive')){
+      environment=model.bind_inputs(encode(['gripActive',...indexed('gripTarget',3),...indexed('gripVelocity',3),'waterHeight',...indexed('waterVelocity',3)]));
+      gripRead=model.bind_outputs(encode([...indexed('gripForce',3),'gripUtilization',...indexed('beakVelocity',3),'gripCapacity']));
+    }
     bind=model.bind_inputs(encode(controlNames));
     observe=model.bind_outputs(encode(indexed('policyObservation',61)));
     actionBinding=model.bind_inputs(encode(indexed('policyAction',14)));
@@ -150,6 +154,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     const values=model.read_bound(poses);
     if(!values.every(Number.isFinite))throw Error('Nonfinite MicroDuck pose');
     const sample={rig:values.slice(0,180),fallen:!!values[180],time:model.time()};
+    if(gripRead)sample.grip=model.read_bound(gripRead);
     if(terrain){
       sample.fittedGround=!!model.fittedGround;
       sample.probes=values.slice(181,232);sample.soleForces=values.slice(232,234);
@@ -178,18 +183,31 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     if(motion==='hold'){
       if(priorMotion!=='hold')directInputs.set(model.read_bound(holdPosition));
     }else{
-      if(motion!==priorMotion&&(motion==='stand'||motion==='sit'))inputs.fill(0,3,17);
+      if(motion!==priorMotion&&['stand','sit','pick'].includes(motion))inputs.fill(0,3,17);
       inputs[inputs.length-2]=0;
       model.write_bound(bind,inputs);
       const observation=model.read_bound(observe);
       observation.set(motion==='roller'?[Math.max(-.5,Math.min(.6,twist[0])),0,Math.max(-.3,Math.min(.3,twist[2]))]:twist,
         policyCommandOffset);
+      if(motion==='pick')observation.fill(0,policyCommandOffset+3);
       job?.phase('Control inputs and observation', 'input');
-      const actions=await infer(motion,observation);
+      const actions=await infer(motion==='hang'?'stand':motion,observation);
       job?.phase('ONNX inference', 'control');
       // Pollen's simulator uses unit-scale radians relative to the standing pose.
       // The FMU still computes the servo drive, joint stops and contact response.
       for(let joint=0;joint<policyJoint.length;joint++)directInputs[policyJoint[joint]]=homes[joint]+actions[joint];
+      if(motion==='hang'){
+        // Seat an upward pull toward the throat by pitching the nose down.
+        // Both pitch axes are local +Z and the beak points along head -Z.
+        neckRead??=model.bind_outputs(encode(['jointPosition[6]','jointPosition[7]',
+          ...[7,8,10].flatMap(link=>[1,2,3].map(row=>'bodyRotation['+link+','+row+',3]'))]));
+        const [qNeck,qHead,nx,ny,,hx,hy,,bx,by,bz]=model.read_bound(neckRead);
+        const jn=ny*bx-nx*by,jh=hy*bx-hx*by;
+        const correction=(bz-Math.sin(Math.PI/6))/(jn*jn+jh*jh+.08);
+        const clip=(value,limit)=>Math.max(-limit,Math.min(limit,value));
+        directInputs[5]=Math.max(-Math.PI/2,Math.min(Math.PI/3,qNeck+clip(jn*correction,.24)));
+        directInputs[6]=clip(qHead+clip(jh*correction,.24),Math.PI/2);
+      }
       inputs.set(actions,3);
     }
     model.write_bound(direct,directInputs);
@@ -200,7 +218,11 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     inputs[20]=1;
   }
   try{bindValues();}catch(error){model.free();throw error;}
-  return {frame,setTof({distance_mm,status,t_ns}){
+  return {frame,
+    checkpoint(){return {plant:model.checkpoint(),clockStart,stepIndex,priorMotion,inputs:inputs.slice(),directInputs:directInputs.slice()};},
+    restore(saved){model.restore(saved.plant);clockStart=saved.clockStart;stepIndex=saved.stepIndex;priorMotion=saved.priorMotion;
+      inputs.set(saved.inputs);directInputs.set(saved.directInputs);},
+    setEnvironment(values){if(environment)model.write_bound(environment,values);},setTof({distance_mm,status,t_ns}){
     tofBinding??=model.bind_inputs(encode([...flatMatrix('lidarRange',8,8),...flatMatrix('lidarValid',8,8),'lidarTimestamp']));
     for(let i=0;i<64;i++){
       const valid=status[i]===5;

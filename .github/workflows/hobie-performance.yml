@@ -84,6 +84,7 @@ jobs:
             viewer/fmi3
             viewer/microduck-direct.mjs
             viewer/microduck-ground.mjs
+            viewer/boardwalk-towel.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/checkout@v4

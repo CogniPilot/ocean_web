@@ -282,6 +282,7 @@ export function npcRoom(){
   return {
     vesselFrames,vesselForestays,vesselMastRotations,vesselRigContacts,
     flights,peerDucks,peerNotes,
+    announceTaxiCall(position){if(channel&&members.size)send({type:'duck-taxi-call',position});},
     singNotes(rows){
       if(!channel||!members.size||(!rows.length&&!sentNotes)||rows.length&&performance.now()-lastNoteSend<100)return;
       lastNoteSend=performance.now();sentNotes=!!rows.length;send({type:'duck-notes',rows});
@@ -334,6 +335,12 @@ export function npcRoom(){
         }
         if(!Array.isArray(data)){
           if(!m)return;
+          if(data.type==='duck-taxi-call'){
+            if(validPoint(data.position)&&performance.now()-(m.lastTaxiCall??-Infinity)>1500){
+              m.lastTaxiCall=performance.now();this.onTaxiCall?.(data.position);
+            }
+            return;
+          }
           if(data.type==='duck-notes'){
             if(Array.isArray(data.rows)&&data.rows.length<=4&&data.rows.every(r=>r&&Number.isInteger(r.slot)&&r.slot>=0&&r.slot<4&&
               validPoint(r.position)&&Number.isInteger(r.midi)&&r.midi>=36&&r.midi<=95&&Number.isFinite(r.level)&&r.level>=0&&r.level<=1&&
@@ -346,6 +353,7 @@ export function npcRoom(){
             const f=data.frame;
             if(peerId===owner&&habitat.vessels.some(v=>v.kind==='drone'&&v.raceId===data.id)&&f&&
               [f.east,f.north,f.height,f.heading,f.speed,f.ve,f.vn,f.vu,f.rope,f.orbit,f.entered,f.launched,f.roll,f.pitch,f.yawRate].every(Number.isFinite)&&
+              (!f.nodes||finiteRow(f.nodes,36)&&validPoint(f.tip)&&validPoint(f.tipVelocity)&&Number.isFinite(f.time)&&Number.isFinite(f.motor))&&
               Number.isInteger(f.phase)&&f.phase>=0&&f.phase<=8&&typeof f.passenger==='string'&&f.passenger.length<=160)
               flights.set(data.id,f);
             return;
@@ -353,7 +361,8 @@ export function npcRoom(){
           if(data.type==='duck-riders'){
             if(owner===self&&Array.isArray(data.rows)&&data.rows.length<=4&&data.rows.every(d=>d&&
               Number.isInteger(d.slot)&&d.slot>=0&&d.slot<4&&validPoint(d.beak)&&Number.isFinite(d.beakHeight)&&
-              d.beakHeight>0&&d.beakHeight<1&&typeof d.grab==='boolean')){
+              d.beakHeight>0&&d.beakHeight<1&&typeof d.grab==='boolean'&&(!d.beakVelocity||validPoint(d.beakVelocity))&&(d.capacity===undefined||Number.isFinite(d.capacity)&&d.capacity>0&&d.capacity<40)&&(!d.force||validPoint(d.force)&&d.force.every(v=>Math.abs(v)<=40))&&
+              (d.release===undefined||typeof d.release==='boolean')&&(d.call===undefined||typeof d.call==='boolean'))){
               peerDucks.set(peerId,{at:performance.now(),rows:data.rows});
             }
             return;

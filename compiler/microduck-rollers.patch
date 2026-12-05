@@ -72,7 +72,7 @@
 -    rightSoleContact(groundHeight=groundHeight[2], k=510, d=10.7, mu=1, v_eps=0.09),
 +    leftSoleContact(groundHeight=groundHeight[1], k=0, d=10.7, mu=1, v_eps=0.09),
 +    rightSoleContact(groundHeight=groundHeight[2], k=0, d=10.7, mu=1, v_eps=0.09),
-     trunkContact(selfWrench=selfWrenches[1,:], groundHeight=groundHeight[3], k=510, d=10.7, mu=1, v_eps=0.09),
+     trunkContact(selfWrench=selfWrenches[1,:]+cat(1,waterForce,waterTorque), groundHeight=groundHeight[3], k=510, d=10.7, mu=1, v_eps=0.09),
      leftHipYawLinkContact(groundHeight=groundHeight[4], k=510, d=10.7, mu=1, v_eps=0.09),
      leftHipRollLinkContact(groundHeight=groundHeight[5], k=510, d=10.7, mu=1, v_eps=0.09),
 @@ -2602,26 +2629,48 @@

@@ -14,7 +14,6 @@ function terrainFor({layout,roof,site,top,obstacles,shelfSamples},frame){
   const surface=(x,y,z,slope)=>{
     const sample=microduckSurface(walk,ground,site,start,top,x,y,z,slope);
     const deck=taxiDeckHeight(transport?.deck,sample.x,sample.y);
-    if(transport?.support!==undefined){slope?.fill(0);return {...sample,height:transport.support,worldHeight:top+transport.support};}
     if(deck!==undefined&&deck>sample.worldHeight&&top+z>=deck-.08){slope?.set(transport.deck.slice(4,6));return {...sample,height:deck-top,worldHeight:deck};}
     return sample;
   };
@@ -52,11 +51,27 @@ function canContinueWalk({rig}){
   const [x,y,z]=rig;
   return terrain.top+z>0&&!microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
 }
+let taxiPort,pendingTof;
+function callParent(message,transfer=[]){
+  return new Promise((resolve,reject)=>{
+    taxiPort.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+    taxiPort.postMessage(message,transfer);
+  });
+}
 async function handle(data){
   const nextRollers=data.rollers??rollers,nextServo=data.positionServo??positionServo;
   const switchPlant=nextRollers!==rollers||nextServo!==positionServo;
   try{
-    if(data.tof){session?.setTof(data.tof);return;}
+    if(data.parentPort){
+      taxiPort=data.parentPort;
+      const saved=session.checkpoint();
+      await callParent({saved,rollers,positionServo},[saved.plant.bytes.buffer]);return;
+    }
+    if(data.detachParent){
+      if(taxiPort){const {saved}=await callParent({detach:true});session.restore(saved);taxiPort.close();taxiPort=undefined;}
+      return;
+    }
+    if(data.tof){if(taxiPort)pendingTof=data.tof;else session?.setTof(data.tof);return;}
     if(!session||switchPlant){
       const next=await openMicroduck(true,nextRollers,nextServo);
       let registration;
@@ -72,6 +87,12 @@ async function handle(data){
     }
     if(data.twist){
       terrain?.place(data.transport);
+      if(data.environment){
+        const v=data.environment;
+        equipment?.pointToLocal(v.subarray(1,4));equipment?.vectorToLocal(v.subarray(4,7));
+        v[7]-=equipment?.groundHeight??0;equipment?.vectorToLocal(v.subarray(8,11));
+        if(!taxiPort)session.setEnvironment(v);
+      }
       const steps=data.steps??1;
       if(!Number.isSafeInteger(steps)||steps<1||steps>microduckWalkingBatch||steps>1&&!terrain)throw Error('Invalid MicroDuck batch length');
       if(data.continueAt!==undefined&&(!terrain||!(Math.abs(contactPose.time-data.continueAt)<=1e-9)||!canContinueWalk(contactPose))){
@@ -86,7 +107,9 @@ async function handle(data){
           if(nearby){obstacles=nearby;session.setObstacles(equipment?equipment.obstacles(obstacles):obstacles);}
           job?.phase('Terrain and obstacle inputs', 'input');
           const pads=inputs?.pads??data.heights;
-          const frame=await session.advance(data.twist,pads,data.motion,job);
+          const frame=taxiPort?(await callParent({environment:data.environment,obstacles:equipment?equipment.obstacles(obstacles):obstacles,
+            twist:data.twist,pads,motion:data.motion,tof:pendingTof})).frame:await session.advance(data.twist,pads,data.motion,job);
+          pendingTof=undefined;
           equipment?.place(frame);
           job?.phase('Pose readback', 'io');
           const more=i+1<steps&&canContinueWalk(frame);
