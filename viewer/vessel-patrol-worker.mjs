@@ -27,6 +27,7 @@ function takePassenger(port){
       if(data.tof)plant.setTof(data.tof);
       const frame=await plant.advance(data.twist,data.pads,data.motion,job);
       port.postMessage({frame},Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
+      job?.phase('Pose readback', 'io');
     }finally{job?.finish();}
   }).catch(e=>port.postMessage({error:e.message}));};
 }
@@ -38,7 +39,7 @@ self.onmessage=async ({data})=>{
     if(row.kind==='drone'){
       mission??=rdd2Patrol(flight.home,row.patrolPose,time,flight.resume,await loadInstance('Rdd2TaxiRope',{}));
       const state=mission(time,flight);job?.phase('Flight guidance','control');
-      self.postMessage(state);return;
+      self.postMessage(state);job?.phase('Publish pose','io');return;
     }
     const {center,radius:[a,b],speed,orbit,height:cruiseHeight}=routes[row.kind];
     const rate=speed/(.5*(a+b)),clock=Math.max(0,time-row.started);
@@ -57,5 +58,6 @@ self.onmessage=async ({data})=>{
     const heading=Math.atan2(b*Math.cos(angle),-a*Math.sin(angle));
     job?.phase('Patrol guidance','control');
     self.postMessage({angle,east,north,height,heading,speed,orbit,a,b,rate});
+    job?.phase('Publish pose','io');
   }finally{job?.finish();}
 };

@@ -55,6 +55,19 @@ jobs:
           name: hobie-physics-timings
           path: build/hobie-performance.json
           if-no-files-found: ignore
+  timing-module:
+    if: github.event.action != 'closed'
+    name: Check the worker timing module
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-save playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/check-worker-profile.cjs
   models:
     if: github.event.action != 'closed'
     name: Compare ${{ matrix.suite }} physics

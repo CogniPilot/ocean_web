@@ -169,6 +169,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   const workerViews=new Map();
   function drawWorkers(rows){
     const windowSeconds=(Number(barWindow.value)||Number(peakWindow.value)||2000)/1000;
+    // A worker appears once it has started a task.
+    rows=rows.filter(row=>!row.idle);
     for(const [id,view] of workerViews){
       if(!rows.some(row=>row.id===id)){
         view.block.remove();
