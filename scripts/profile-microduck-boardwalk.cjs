@@ -1,15 +1,19 @@
 // Replay the same boardwalk walk through the production physics worker.
 const assert = require('node:assert/strict');
+const {open} = require('node:fs/promises');
+const {constants} = require('node:fs');
+const {setTimeout: delay} = require('node:timers/promises');
 const {parseArgs} = require('node:util');
 const {chromium} = require('playwright');
 const terrain = require('./fixtures/microduck-boardwalk.json');
 
-async function walk({terrain, positionServo}) {
+async function walk({terrain, positionServo, profile}) {
   const {boardwalkSurfaceFromLayout} = await import('./microduck-ground.mjs');
   const deck = boardwalkSurfaceFromLayout(terrain.layout, terrain.roof);
   const worker = new Worker('./microduck-worker.mjs', {type: 'module'});
   const samples = [];
   const hashes = [];
+  const poses = [];
   let onFrame, onError;
   worker.onmessage = ({data}) => data.error ? onError(Error(data.error)) : onFrame(data);
   worker.onerror = event => onError(Error(event.message));
@@ -21,6 +25,7 @@ async function walk({terrain, positionServo}) {
     });
   }
   async function record(frame) {
+    poses.push(new Uint8Array(frame.rig.buffer, frame.rig.byteOffset, frame.rig.byteLength));
     const arrays = Object.keys(frame).sort().map(key => frame[key]).filter(ArrayBuffer.isView);
     const bytes = new Uint8Array(arrays.reduce((size, array) => size + array.byteLength, 0));
     let offset = 0;
@@ -35,6 +40,7 @@ async function walk({terrain, positionServo}) {
     await record(initial);
     let x, y;
     for (let i = 0; i < 279; i++) {
+      if (profile && i === 50) await window.setPerfRecording('enable');
       const frame = await request({motion: 'walk', twist: [i < 9 ? 0 : 0.3, 0, 0], steps: 1});
       x = frame.rig[0] - initial.rig[0];
       y = frame.rig[1] - initial.rig[1];
@@ -45,42 +51,96 @@ async function walk({terrain, positionServo}) {
       await record(frame);
       if (i >= 50) samples.push(frame.serviceMs);
     }
-    const trace = new Uint8Array(hashes.length * 32);
-    hashes.forEach((hash, i) => trace.set(hash, 32 * i));
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', trace));
-    const traceSha256 = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (profile) await window.setPerfRecording('disable');
+    async function digest(frames) {
+      const bytes = new Uint8Array(frames.length * frames[0].length);
+      frames.forEach((frame, i) => bytes.set(frame, i * frames[0].length));
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+    const [traceSha256, rigSha256] = await Promise.all([digest(hashes), digest(poses)]);
     const meanMs = samples.reduce((sum, ms) => sum + ms, 0) / samples.length;
     samples.sort((a,b) => a - b);
     return {samples: samples.length, meanMs, p95Ms: samples[Math.ceil(.95 * samples.length) - 1],
-      realTimeFactor: 20 / meanMs, eastM: x, northM: y, traceSha256};
+      realTimeFactor: 20 / meanMs, eastM: x, northM: y, traceSha256, rigSha256};
   } finally {
     worker.terminate();
   }
 }
 
+// perf record owns the other ends of the FIFOs. Wait for its acknowledgement
+// so startup and teardown samples cannot leak into the walking profile.
+async function openPerfControl(controlPath, ackPath) {
+  async function openPipe(path, mode) {
+    const pipe = await open(path, mode | constants.O_NONBLOCK);
+    if ((await pipe.stat()).isFIFO()) return pipe;
+    await pipe.close();
+    throw Error('Expected a perf control FIFO at ' + path);
+  }
+  const control = await openPipe(controlPath, constants.O_WRONLY);
+  let ack;
+  try {
+    ack = await openPipe(ackPath, constants.O_RDONLY);
+  } catch (error) {
+    await control.close();
+    throw error;
+  }
+  return {
+    async set(command) {
+      assert(['enable', 'disable'].includes(command));
+      await control.write(command + '\n');
+      const packet = Buffer.alloc(32);
+      const deadline = performance.now() + 5000;
+      let response = '';
+      while (performance.now() < deadline) {
+        try {
+          const {bytesRead} = await ack.read(packet);
+          response += packet.toString('ascii', 0, bytesRead);
+          if (response.includes('\n')) {
+            assert.equal(response.replaceAll('\0', '').trim(), 'ack');
+            return;
+          }
+        } catch (error) {
+          if (error.code !== 'EAGAIN') throw error;
+        }
+        await delay(5);
+      }
+      throw Error('Timed out waiting for perf to ' + command);
+    },
+    close: () => Promise.all([control.close(), ack.close()]),
+  };
+}
+
 async function main() {
   const {values, positionals: sites} = parseArgs({
-    options: {actuator: {type: 'string', default: 'position'}}, allowPositionals: true,
+    options: {actuator: {type: 'string', default: 'position'},
+      'perf-control': {type: 'string'}, 'perf-ack': {type: 'string'}}, allowPositionals: true,
   });
   assert(['position', 'electrical'].includes(values.actuator), 'Use --actuator position or electrical');
   assert(sites.length, 'Pass one or more local Ocean site URLs');
-  const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
+  const profile = Boolean(values['perf-control']);
+  assert.equal(profile, Boolean(values['perf-ack']), 'Pass --perf-control and --perf-ack together');
+  const perf = profile ? await openPerfControl(values['perf-control'], values['perf-ack']) : null;
+  let browser;
   try {
+    browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+      args: profile ? ['--js-flags=--perf-basic-prof'] : []});
     for (const site of sites) {
       const page = await browser.newPage();
       try {
         // A same-origin document loads the real worker without starting a renderer or a second plant.
         const url = new URL('microduck-profile.html', site.endsWith('/') ? site : site + '/').href;
         await page.route(url, route => route.fulfill({contentType: 'text/html', body: '<title>Boardwalk replay</title>'}));
+        if (perf) await page.exposeFunction('setPerfRecording', command => perf.set(command));
         await page.goto(url);
-        const result = await page.evaluate(walk, {terrain, positionServo: values.actuator === 'position'});
+        const result = await page.evaluate(walk, {terrain, positionServo: values.actuator === 'position', profile});
         console.log(JSON.stringify({site, actuator: values.actuator, ...result}));
       } finally {
         await page.close();
       }
     }
   } finally {
-    await browser.close();
+    try { await browser?.close(); } finally { await perf?.close(); }
   }
 }
 

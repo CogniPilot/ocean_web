@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 
 const reference = 'https://pollen-robotics-microduck-simulator.hf.space/';
 
-function instrumentPage({variant, shapes}) {
+function instrumentPage({variant, shapes, capsules}) {
   const schedule = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = callback => schedule(time => {
     if (!window.pauseDuckFrames) callback(time);
@@ -14,6 +14,19 @@ function instrumentPage({variant, shapes}) {
   const serialize = XMLSerializer.prototype.serializeToString;
   XMLSerializer.prototype.serializeToString = function (doc) {
     if (doc.documentElement?.tagName === 'mujoco' && doc.querySelector('key[name="STAND"]')) {
+      if (variant === 'oceanCapsules') {
+        for (const {body, ends, radius} of capsules) {
+          const link = doc.querySelector('body[name="' + body + '"]');
+          const geoms = [...link.querySelectorAll(':scope > geom:not([class="visual"])')];
+          const geom = geoms.find(g => g.getAttribute('mesh') !== 'power_support');
+          if (!geom) throw Error('Missing collision geometry on ' + body);
+          for (const other of geoms) if (other !== geom) other.remove();
+          for (const attr of ['mesh','pos','quat']) geom.removeAttribute(attr);
+          geom.setAttribute('type','capsule');
+          geom.setAttribute('fromto', ends.join(' '));
+          geom.setAttribute('size', String(radius));
+        }
+      }
       if (variant === 'fitted') {
         for (const [index, shape] of shapes.entries()) {
           const body = doc.querySelector('body[name="' + shape.body + '"]');
@@ -161,15 +174,101 @@ function foldedContacts() {
   return poses;
 }
 
+// Read the collision layout from the compiled walking plant. Match each
+// contact frame to its articulated body at two different joint poses.
+async function readOceanLinks() {
+  const {prepareMicroduckDirect} = await import('./microduck-direct.mjs');
+  const {modelOptions} = await import('./microduck/simulation-options.js');
+  const {PAGE_FIXED_VALUES, wholeModelOptions, scalarNames} = await import('./microduck/fmu-page-contract.js');
+  const base = new URL('./microduck/island/', location.href);
+  const offer = await (await fetch(new URL('manifest.json', base))).json();
+  const create = await prepareMicroduckDirect(base, offer.positionServo);
+  const plant = await create({...wholeModelOptions(modelOptions('MicroduckJawLocked')), fixedValues: PAGE_FIXED_VALUES});
+  const names = ['trunk_base','yaw2roll','hip_l','upper_leg_left','leg','ankle_left','neck','neck_pitch',
+    'yaw_roll_motion','jaw_soft','bearing_roll','hip_l_2','upper_leg_right','leg_2','ankle_right'];
+  try {
+    const read = name => plant.read_bound(plant.bind_outputs(JSON.stringify(scalarNames(name, plant.dimensions(name)))));
+    const [count] = plant.dimensions('selfShapes');
+    const candidates = Array.from({length: count}, () => names.map((_, i) => i));
+    for (const time of [0, .02]) {
+      if (time) plant.advance_to(time);
+      const positions = read('bodyPosition'), origins = read('selfOrigins');
+      candidates.forEach((ids,i) => {
+        candidates[i] = ids.filter(j => [0,1,2].every(k => Math.abs(positions[3*j+k]-origins[3*i+k]) < 1e-9));
+      });
+    }
+    if (candidates.some(ids => ids.length !== 1)) throw Error('Ambiguous Ocean self-contact frame ' + JSON.stringify(candidates));
+    const bodies = candidates.map(([i]) => names[i]);
+    const indices = read('selfPairs'), pairs = [];
+    for (let i = 0; i < indices.length; i += 2) pairs.push([bodies[indices[i]-1], bodies[indices[i+1]-1]].sort().join('/'));
+    const positions = read('bodyPosition'), rotations = read('bodyRotation'), shapes = read('selfShapes');
+    const capsules = bodies.map((body,i) => {
+      const j = names.indexOf(body);
+      const ends = [0,3].flatMap(start => [0,1,2].map(axis =>
+        [0,1,2].reduce((sum,k) => sum + rotations[9*j+3*k+axis] *
+          (shapes[7*i+start+k]-positions[3*j+k]),0)));
+      return {body,ends,radius:shapes[7*i+6]};
+    });
+    return {bodies: bodies.sort(), pairs: pairs.sort(), capsules};
+  } finally { plant.free(); }
+}
+
+function referenceLinks() {
+  const {model} = window.rl;
+  const root = model.body('trunk_base').id;
+  const bodies = [...new Set(Array.from(model.geom_bodyid).filter((id,g) =>
+    model.body_rootid[id] === root && (model.geom_contype[g] || model.geom_conaffinity[g])))];
+  const name = id => model.body(id).name;
+  // The current walking MJCF uses ordinary contact masks and parent filtering.
+  if (model.npair || model.nexclude) throw Error('Reference has explicit contact pairs or exclusions');
+  const masks = bodies.map(body => Array.from(model.geom_bodyid).flatMap((id,g) =>
+    id === body ? [[model.geom_contype[g],model.geom_conaffinity[g]]] : []));
+  const pairs = [];
+  bodies.forEach((a,i) => bodies.slice(i+1).forEach((b,j) => {
+    if (model.body_parentid[a] === b || model.body_parentid[b] === a) return;
+    if (masks[i].some(([ta,aa]) => masks[i+1+j].some(([tb,ab]) => (ta&ab) || (tb&aa)))) {
+      pairs.push([name(a),name(b)].sort().join('/'));
+    }
+  }));
+  return {bodies: bodies.map(name).sort(), pairs: pairs.sort()};
+}
+
+function compareFolds(referenceFolds, fittedFolds) {
+  let worstDepthError = 0, missed = 0, added = 0;
+  const pairs = new Set();
+  referenceFolds.forEach((ref, i) => {
+    const fit = fittedFolds[i];
+    for (const pair of new Set([...Object.keys(ref), ...Object.keys(fit)])) {
+      pairs.add(pair);
+      worstDepthError = Math.max(worstDepthError, Math.abs((fit[pair] ?? 0) - (ref[pair] ?? 0)));
+      if (!fit[pair] && ref[pair] > .001) missed++;
+      if (!ref[pair] && fit[pair] > .001) added++;
+    }
+  });
+  assert(pairs.size > 0, 'Folded poses must exercise self-contact');
+  return {foldedPoses: referenceFolds.length, selfPairs: pairs.size, worstDepthErrorMm: 1000*worstDepthError, missed, added};
+}
+
 async function main() {
+  const {values} = require('node:util').parseArgs({options: {ocean: {type: 'string'}}});
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   try {
     const results = {};
-    for (const variant of ['reference', 'soles', 'shins', 'fitted']) {
+    let oceanLinks;
+    if (values.ocean) {
+      const page = await browser.newPage();
+      try {
+        const url = new URL('microduck-check.html', values.ocean.endsWith('/') ? values.ocean : values.ocean + '/').href;
+        await page.route(url, route => route.fulfill({contentType: 'text/html',body: '<title>MicroDuck contacts</title>'}));
+        await page.goto(url);
+        oceanLinks = await page.evaluate(readOceanLinks);
+      } finally { await page.close(); }
+    }
+    for (const variant of ['reference', 'soles', 'shins', 'fitted', ...(oceanLinks ? ['oceanCapsules'] : [])]) {
       const page = await browser.newPage();
       try {
         const shapes = variant === 'fitted' ? require('../viewer/assets/microduck-collision/hulls.json').shapes : [];
-        await page.addInitScript(instrumentPage, {variant, shapes});
+        await page.addInitScript(instrumentPage, {variant, shapes, capsules: oceanLinks?.capsules});
         await page.goto(reference, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.rl?.data && window.inspectedStance, null, { timeout: 90000 });
         await page.evaluate(() => { window.pauseDuckFrames = true; });
@@ -179,7 +278,15 @@ async function main() {
           await new Promise(resolve => setTimeout(resolve, 100));
           return window.rl.data.time === t;
         }, null, { polling: 20 });
-        if (variant === 'reference') await require('./check-microduck-hulls.cjs').checkHulls(page);
+        if (variant === 'reference') {
+          await require('./check-microduck-hulls.cjs').checkHulls(page);
+          if (oceanLinks) assert.deepEqual({bodies:oceanLinks.bodies, pairs:oceanLinks.pairs}, await page.evaluate(referenceLinks),
+            'The compiled Ocean plant must apply self-contact to the same link pairs as Pollen');
+        }
+        if (variant === 'oceanCapsules') {
+          results[variant] = {folded: await page.evaluate(foldedContacts)};
+          continue;
+        }
         results[variant] = await page.evaluate(measureActions);
         assert(Object.values(results[variant].metrics).every(Number.isFinite));
         if (variant === 'reference' || variant === 'fitted') {
@@ -189,24 +296,18 @@ async function main() {
         await page.close();
       }
     }
-    console.table(Object.fromEntries(Object.entries(results).map(([name, run]) => [name, run.metrics])));
+    console.table(Object.fromEntries(Object.entries(results).filter(([,run]) => run.metrics).map(([name, run]) => [name, run.metrics])));
     console.table(Object.entries(results.reference.contacts).map(([action, {floorLinks, selfPairs}]) =>
       ({action, floorLinks: floorLinks.join(', '), selfPairs: selfPairs.join(', ')})));
     const referenceFolds = results.reference.folded, fittedFolds = results.fitted.folded;
-    let worstDepthError = 0, missed = 0, added = 0;
-    const pairs = new Set();
-    referenceFolds.forEach((ref, i) => {
-      const fit = fittedFolds[i];
-      for (const pair of new Set([...Object.keys(ref), ...Object.keys(fit)])) {
-        pairs.add(pair);
-        worstDepthError = Math.max(worstDepthError, Math.abs((fit[pair] ?? 0) - (ref[pair] ?? 0)));
-        if (!fit[pair] && ref[pair] > .001) missed++;
-        if (!ref[pair] && fit[pair] > .001) added++;
-      }
-    });
-    assert(pairs.size > 0, 'Folded poses must exercise self-contact');
-    console.log({foldedPoses: referenceFolds.length, selfPairs: pairs.size, worstDepthErrorMm: 1000*worstDepthError, missed, added});
-    assert(worstDepthError <= .001, 'Fitted pair penetration differs by more than 1 mm');
+    const hulls = compareFolds(referenceFolds, fittedFolds);
+    console.log({hulls});
+    const {worstDepthErrorMm, missed, added} = hulls;
+    if (oceanLinks) {
+      const capsules = compareFolds(referenceFolds, results.oceanCapsules.folded);
+      console.log({capsules});
+    }
+    assert(worstDepthErrorMm <= 1, 'Fitted pair penetration differs by more than 1 mm');
     assert.equal(missed, 0, 'Fitted geometry missed reference overlaps deeper than 1 mm');
     assert.equal(added, 0, 'Fitted geometry added overlaps deeper than 1 mm');
     for (const {floorLinks} of Object.values(results.reference.contacts)) {
