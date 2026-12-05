@@ -7,10 +7,25 @@ const {parseArgs} = require('node:util');
 const {chromium} = require('playwright');
 const terrain = require('./fixtures/microduck-boardwalk.json');
 
-async function walk({terrain, positionServo, profile}) {
+async function walk({terrain, positionServo, profile, phases}) {
+  const updates = 279, warmup = 50;
   const {boardwalkSurfaceFromLayout} = await import('./microduck-ground.mjs');
   const deck = boardwalkSurfaceFromLayout(terrain.layout, terrain.roof);
   const worker = new Worker('./microduck-worker.mjs', {type: 'module'});
+  // Match the performance panel's worker telemetry. End messages and physics
+  // frames travel on different ports, so wait for the final job explicitly.
+  const jobs = [];
+  let channel, finishJobs;
+  const allJobs = new Promise(resolve => { finishJobs = resolve; });
+  if (phases) {
+    channel = new MessageChannel();
+    channel.port1.onmessage = ({data}) => {
+      if (data.id !== '' || data.change.type !== 'end') return;
+      jobs.push(data.change.job);
+      if (jobs.length === updates) finishJobs();
+    };
+    worker.postMessage({oceanWorkerTelemetry: 1, enabled: true}, [channel.port2]);
+  }
   const samples = [];
   const hashes = [];
   const poses = [];
@@ -39,8 +54,8 @@ async function walk({terrain, positionServo, profile}) {
     const initial = await request({terrain, rollers: false, positionServo, warmAlternate: false});
     await record(initial);
     let x, y;
-    for (let i = 0; i < 279; i++) {
-      if (profile && i === 50) await window.setPerfRecording('enable');
+    for (let i = 0; i < updates; i++) {
+      if (profile && i === warmup) await window.setPerfRecording('enable');
       const frame = await request({motion: 'walk', twist: [i < 9 ? 0 : 0.3, 0, 0], steps: 1});
       x = frame.rig[0] - initial.rig[0];
       y = frame.rig[1] - initial.rig[1];
@@ -49,7 +64,7 @@ async function walk({terrain, positionServo, profile}) {
         throw Error('Invalid boardwalk frame at update ' + (i + 1));
       }
       await record(frame);
-      if (i >= 50) samples.push(frame.serviceMs);
+      if (i >= warmup) samples.push(frame.serviceMs);
     }
     if (profile) await window.setPerfRecording('disable');
     async function digest(frames) {
@@ -61,9 +76,24 @@ async function walk({terrain, positionServo, profile}) {
     const [traceSha256, rigSha256] = await Promise.all([digest(hashes), digest(poses)]);
     const meanMs = samples.reduce((sum, ms) => sum + ms, 0) / samples.length;
     samples.sort((a,b) => a - b);
-    return {samples: samples.length, meanMs, p95Ms: samples[Math.ceil(.95 * samples.length) - 1],
+    let phaseMeanMs;
+    if (phases) {
+      let timer;
+      try {
+        await Promise.race([allJobs, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Error('Missing walking telemetry: received ' + jobs.length + ' jobs')), 5000);
+        })]);
+      } finally { clearTimeout(timer); }
+      phaseMeanMs = {};
+      for (const job of jobs.slice(warmup)) {
+        if (job.operation !== 'walk' || job.budgetMs !== 20) throw Error('Unexpected worker job');
+        for (const [name, ms] of job.phases) phaseMeanMs[name] = (phaseMeanMs[name] ?? 0) + ms / samples.length;
+      }
+    }
+    return {samples: samples.length, meanMs, p95Ms: samples[Math.ceil(.95 * samples.length) - 1], phaseMeanMs,
       realTimeFactor: 20 / meanMs, eastM: x, northM: y, traceSha256, rigSha256};
   } finally {
+    channel?.port1.close();
     worker.terminate();
   }
 }
@@ -114,7 +144,7 @@ async function openPerfControl(controlPath, ackPath) {
 async function main() {
   const {values, positionals: sites} = parseArgs({
     options: {actuator: {type: 'string', default: 'position'},
-      'perf-control': {type: 'string'}, 'perf-ack': {type: 'string'}}, allowPositionals: true,
+      'perf-control': {type: 'string'}, 'perf-ack': {type: 'string'}, phases: {type: 'boolean'}}, allowPositionals: true,
   });
   assert(['position', 'electrical'].includes(values.actuator), 'Use --actuator position or electrical');
   assert(sites.length, 'Pass one or more local Ocean site URLs');
@@ -133,7 +163,7 @@ async function main() {
         await page.route(url, route => route.fulfill({contentType: 'text/html', body: '<title>Boardwalk replay</title>'}));
         if (perf) await page.exposeFunction('setPerfRecording', command => perf.set(command));
         await page.goto(url);
-        const result = await page.evaluate(walk, {terrain, positionServo: values.actuator === 'position', profile});
+        const result = await page.evaluate(walk, {terrain, positionServo: values.actuator === 'position', profile, phases: values.phases});
         console.log(JSON.stringify({site, actuator: values.actuator, ...result}));
       } finally {
         await page.close();
