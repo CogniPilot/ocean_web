@@ -62,6 +62,15 @@ async function main() {
           workerSnapshot(at + 10001, 10000)[0].job?.budgetMs ?? null];
       });
       assert.deepEqual(worst, [1, null]);
+      const peak = await page.evaluate(() => {
+        const at = workerSnapshot()[0].last.end;
+        return [workerSnapshot(at, 0, 2000)[0].peakRatio,
+          workerSnapshot(at + 2001, 0, 2000)[0].peakRatio,
+          workerSnapshot(at + 2001, 0, 10000)[0].peakRatio];
+      });
+      const firstTask = rows[0].last;
+      assert.deepEqual(peak, [(firstTask.end - firstTask.start) / firstTask.budgetMs, 0,
+        (firstTask.end - firstTask.start) / firstTask.budgetMs]);
       await page.evaluate(() => { clearWorkerSamples(); workers[0].terminate(); });
       assert.deepEqual(await page.evaluate(() => workerSnapshot().map(row => row.measured)), [0, 0, 0, 0, 0]);
       await page.evaluate(() => { stopWatching(); workers.forEach(worker => worker.terminate()); });

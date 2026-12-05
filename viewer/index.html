@@ -280,38 +280,37 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #fleetDirectoryStatus,#fleetLaunchStatus{display:block;margin-top:5px}
 #launchFleet{margin-top:14px;background:#9adbd2;color:#102b35;font-weight:650}
 #performanceTimeline{box-sizing:border-box;position:fixed;z-index:12;right:max(10px,env(safe-area-inset-right));bottom:max(58px,env(safe-area-inset-bottom));width:min(490px,calc(100vw - 20px));max-height:calc(100dvh - 72px);overflow:auto;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;overscroll-behavior:contain}
-#performanceTimeline .performance-heading,#performanceTimeline .performance-scale{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#performanceTimeline .performance-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #performanceTimeline h2{font-size:15px;margin:0;flex:1}
 #performanceTimeline [data-move]{cursor:grab;touch-action:none;padding-inline:9px}
 #performanceTimeline [data-move]:active{cursor:grabbing}
 #performanceTimeline output{display:block;color:#a4e4d9;margin:3px 0 6px;font:11px ui-monospace,monospace}
+#performanceTimeline output{min-height:2lh}
+@media(max-width:500px){#performanceTimeline output{min-height:3lh}}
+#performanceTimeline .frame-segments{position:relative}
+#performanceTimeline .frame-segments[data-peak]::after{content:"";position:absolute;inset-block:0;left:clamp(0px,var(--peak),calc(100% - 3px));width:3px;box-sizing:border-box;background:white;border-inline:1px solid #132a36;pointer-events:none}
+#performanceTimeline .frame-segments[data-peak="over"]::after{background:#ff9c8a;border-color:#681c10}
 #performanceTimeline .frame-budget{padding:6px 0 7px;border-bottom:1px solid #63888e66}
 #performanceTimeline .frame-budget header{display:flex;justify-content:space-between;gap:8px;max-width:none;padding:0}
-#performanceTimeline [data-worker-rows] small{display:block}
+#performanceTimeline [data-worker-rows] small,#performanceTimeline [data-slowest-stage]{display:block;min-height:1.35em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#performanceTimeline .frame-budget header strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#performanceTimeline .frame-budget header span{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:500px){#performanceTimeline .frame-budget:has([data-frame-total]) header{display:block}#performanceTimeline [data-frame-total]{display:block}}
 #performanceTimeline .frame-budget header span{color:#a4e4d9;font:11px ui-monospace,monospace}
 #performanceTimeline .frame-segments{display:flex;margin:5px 0;height:10px;border-radius:4px;overflow:hidden;background:#486c80}
 #performanceTimeline .at-deadline header span{color:#ff9c8a;font-weight:bold}
 #performanceTimeline .at-deadline .frame-segments{outline:2px solid #ff9c8a;outline-offset:1px}
 #performanceTimeline .frame-segments span{display:block;width:var(--share,0%);background:var(--segment)}
 #performanceTimeline .frame-legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:2px 8px}
-#performanceTimeline [data-worker-rows] .frame-legend{display:flex;flex-wrap:wrap;column-gap:12px}
+#performanceTimeline .phase-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px;min-height:15.5px;font:10px/1.55 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#performanceTimeline .phase-legend>div{display:grid;grid-template-columns:6px minmax(0,1fr) max-content;align-items:center;gap:4px}
+#performanceTimeline .phase-legend>div::before{content:"";height:6px;background:var(--segment)}
+#performanceTimeline .phase-legend span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#performanceTimeline .phase-legend b{min-width:7ch;text-align:right;font-weight:normal}
+#performanceTimeline [data-frame-share]{display:inline-block;min-width:7ch;text-align:right}
 #performanceTimeline .frame-legend span{max-width:100%;overflow-wrap:anywhere;font:10px/1.55 ui-monospace,monospace}
 #performanceTimeline .frame-legend span::before{content:"";display:inline-block;width:6px;height:6px;margin-right:4px;background:var(--segment)}
-#performanceTimeline figure{margin:7px 0}
-#performanceTimeline figcaption strong{font-weight:600;color:#e3efed}
-#performanceTimeline .performance-track-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
-#performanceTimeline [data-inspect-physics]{padding:3px 7px;font-size:11px}
-#performanceTimeline figure details{margin-top:4px;padding:5px 7px;border:1px solid #63888e66;border-radius:4px}
-#performanceTimeline .performance-metrics{display:flex;gap:3px 10px;flex-wrap:wrap;font:10px/1.5 ui-monospace,monospace;color:#88e0cc}
-#performanceTimeline .performance-metrics .purple{color:#b8a8fe}
-#performanceTimeline .performance-metrics .amber{color:#f4bd75}
-#performanceTimeline .performance-metrics .muted{color:#a4c9ca}
-#performanceTimeline .performance-metrics .blue{color:#89baff}
-#performanceTimeline .performance-facts{color:#a4c9ca;font-size:10px}
-#performanceTimeline canvas{position:static;display:block;width:100%;height:55px;background:#092331;cursor:crosshair;touch-action:pan-y}
-#performanceTimeline .performance-scale{padding-right:42px;color:#a4c9ca;font:10px ui-monospace,monospace}
 #performanceTimeline .performance-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:6px 0}
-#performanceTimeline pre{margin:4px 0;max-height:116px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.4 ui-monospace,monospace;color:#e3efed}
 #performanceTimeline small{font-size:10px;color:#a4c9ca}
 @media(max-width:620px) and (min-height:540px){#performanceTimeline{bottom:max(52px,env(safe-area-inset-bottom))}}
 </style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
@@ -328,24 +327,16 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <div class="performance-heading"><button type="button" data-move aria-label="Move performance timeline" title="Drag to move, or use arrow keys. Home restores the default position.">↕</button><h2 id="performanceTitle">Performance timeline</h2><button type="button" data-close>Close</button></div>
   <output aria-live="off"></output>
   <label>Timing bars <select data-bar-window><option value="0">Live · every frame</option><option value="2000" selected>Worst · last 2 s</option><option value="10000">Worst · last 10 s</option></select></label>
+  <label data-peak-control hidden>Peak hold <select data-peak-window><option value="0">Off</option><option value="2000" selected>2 s</option><option value="10000">10 s</option></select></label>
   <section class="frame-budget" aria-label="Selected frame time breakdown">
     <header><strong>Main thread · frame time</strong><span data-frame-total>Waiting for a completed draw</span></header>
     <div class="frame-segments" aria-hidden="true"><span data-frame-segment="physics" style="--segment:#f4bd75"></span><span data-frame-segment="npc" style="--segment:#b8a8fe"></span><span data-frame-segment="graphics" style="--segment:#88e0cc"></span><span data-frame-segment="audio" style="--segment:#e79abf"></span><span data-frame-segment="waves" style="--segment:#89baff"></span><span data-frame-segment="network" style="--segment:#ace2a0"></span><span data-frame-segment="hud" style="--segment:#edf4fa"></span><span data-frame-segment="between" style="--segment:#486c80"></span></div>
     <div class="frame-legend"><span style="--segment:#f4bd75">Physics/input <b data-frame-share="physics">—</b></span><span style="--segment:#b8a8fe">NPCs <b data-frame-share="npc">—</b></span><span style="--segment:#88e0cc">Graphics <b data-frame-share="graphics">—</b></span><span style="--segment:#e79abf">Audio <b data-frame-share="audio">—</b></span><span style="--segment:#89baff">Waves/water <b data-frame-share="waves">—</b></span><span style="--segment:#ace2a0">Network <b data-frame-share="network">—</b></span><span style="--segment:#edf4fa">HUD/other <b data-frame-share="hud">—</b></span><span style="--segment:#486c80">Between draws <b data-frame-share="between">—</b></span></div>
-    <small data-slowest-stage hidden></small>
+    <small data-slowest-stage></small>
     <small>Between draws includes time while workers and the GPU run. Each worker bar fills at its deadline. Blue-gray is unused time.</small>
   </section>
   <div data-worker-rows aria-label="Worker task timings"></div>
-  <figure><figcaption><strong>Frame pacing</strong><div class="performance-metrics"><span>Interval <b data-metric="gapMs">—</b></span><span class="amber">Deadline late <b data-metric="deadlineLateMs">—</b></span><span class="purple">Callback delay <b data-metric="callbackDelayMs">—</b></span><span class="blue">After draw <b data-metric="afterDrawMs">—</b></span></div></figcaption><canvas data-track="cadence" aria-label="Frame pacing line chart with the frame budget in red"></canvas><div class="performance-facts" data-facts="cadence"></div></figure>
-  <figure><figcaption><div class="performance-track-heading"><strong>Physics · per <span data-frame-budget></span> simulated</strong><button type="button" data-inspect-physics aria-controls="performanceSampleDetails" disabled>Inspect latest</button></div><div class="performance-metrics"><span class="blue"><span data-primary-fmu>FMI solve</span> <b data-metric="solveFrameMs">—</b></span><span><span data-physics-source>World worker</span> <b data-metric="workerFrameMs">—</b></span><span class="amber"><span data-physics-trip>World round trip</span> <b data-metric="roundTripFrameMs">—</b></span><span class="purple">Reply delivery <b data-metric="replyFrameMs">—</b></span><span hidden style="color:#f394b6">MicroDuck worker <b data-metric="duckWorkerFrameMs">—</b></span><span hidden style="color:#b9d779">MicroDuck round trip <b data-metric="duckRoundTripFrameMs">—</b></span></div></figcaption><canvas data-track="physics" aria-label="Physics timings per simulated frame. Select a point to inspect the batch."></canvas><div class="performance-facts" data-facts="physics"></div></figure>
-  <figure><figcaption><strong>NPCs</strong><div class="performance-metrics"><span>Hobie worker <b data-metric="workerFrameMs">—</b></span><span class="amber">Hobie round trip <b data-metric="vesselRoundTripFrameMs">—</b></span><span class="blue">Vessel draw prep <b data-metric="sceneMs">—</b></span><span class="purple">Wildlife worker <b data-metric="wildlifeWorkerFrameMs">—</b></span><span class="muted">Wildlife draw prep <b data-metric="wildlifeDrawMs">—</b></span></div></figcaption><canvas data-track="npc" aria-label="NPC vessel and wildlife worker and scene update times"></canvas><div class="performance-facts" data-facts="npc"></div></figure>
-  <figure><figcaption><strong>Graphics and audio</strong><div class="performance-metrics"><span>Draw callback <b data-metric="durationMs">—</b></span><span class="purple"><span data-gpu>GPU samples</span> <b data-metric="gpuMs">—</b></span><span class="amber">Audio updates <b data-metric="audioMs">—</b></span></div></figcaption><canvas data-track="graphics" aria-label="Draw callback, GPU time, and audio update times"></canvas><div class="performance-facts" data-facts="graphics"></div></figure>
-  <figure><figcaption><strong>Water rendering and wave FMU</strong><div class="performance-metrics"><span>Field upload <b data-metric="fieldMs">—</b></span><span class="muted">Foam and caustics <b data-metric="foamMs">—</b></span><span class="blue">Water captures <b data-metric="captureMs">—</b></span><span class="purple"><span data-wave-fmu>Wave FMU</span> <b data-metric="workerFrameMs">—</b></span></div></figcaption><canvas data-track="waves" aria-label="Water rendering times and separate wave FMU time per simulated frame"></canvas><div class="performance-facts" data-facts="waves"></div></figure>
-  <figure><figcaption><strong>Network</strong><div class="performance-metrics"><span>Oldest nearby arrival <b data-metric="poseAgeMs">—</b></span><span class="amber">Highest ping <b data-metric="pingMs">—</b></span></div></figcaption><canvas data-track="network" aria-label="Peer ping and time since last nearby pose arrived"></canvas><div class="performance-facts" data-facts="network"></div></figure>
-  <div class="performance-scale"><span>12 s ago</span><span>Latest</span></div>
-  <div class="performance-actions"><label>Inspect <select><option value="latest">Latest frame</option><option value="cadence">Worst frame gap</option><option value="physics">Most physics work</option><option value="round-trip">Longest physics round trip</option><option value="solve">Slowest FMI call</option><option value="npc">Slowest NPC sample</option><option value="graphics">Slowest draw</option><option value="network">Oldest nearby pose arrival</option></select></label><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>
-  <details id="performanceSampleDetails"><summary>Sample details</summary><pre aria-label="Performance sample details"></pre></details>
-  <small>Dashed lines mark one frame. Worker batch times are scaled to one simulated frame. Network deadlines follow packet cadence. ▲ Above chart scale · Purple ticks mark mainsail crossings.</small>
+  <div class="performance-actions"><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>
 </section>
 <svg id="diverMaskRim" aria-hidden="true" hidden viewBox="0 0 1000 600" preserveAspectRatio="none" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none">
   <defs><path id="diverLens" d="M -5,236 Q -2,19 145,7 C 320,-2 680,-2 855,7 Q 1002,19 1005,236 L 1005,385 Q 997,557 922,581 C 831,610 638,611 555,590 C 524,582 523,558 500,557 C 477,558 476,582 445,590 C 362,611 169,610 78,581 Q 3,557 -5,385 Z"/>

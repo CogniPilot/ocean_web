@@ -104,7 +104,7 @@ export function clearWorkerSamples() {
   for (const row of instances.values()) row.completed.length = 0;
 }
 
-export function workerSnapshot(at = now(), windowMs = 0) {
+export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0) {
   return Array.from(instances.values()).filter(row => row.created <= at).map(row => {
     const jobs = row.completed.filter(job => job.end <= at);
     const active = [...row.active.values(), ...row.completed.filter(job => job.end > at)].findLast(job => job.start <= at);
@@ -118,7 +118,15 @@ export function workerSnapshot(at = now(), windowMs = 0) {
       job = (timed.length ? timed : window).reduce((worst, sample) =>
         !worst || score(sample) >= score(worst) ? sample : worst, undefined);
     }
-    return {name: row.name, id: row.id, job, last, running: !windowMs && !!active, at,
+    let peakRatio = 0;
+    if (peakWindowMs > 0) {
+      for (let i = jobs.length - 1; i >= 0 && jobs[i].end >= at - peakWindowMs; i--) {
+        const sample = jobs[i];
+        if (sample.budgetMs) peakRatio = Math.max(peakRatio, (sample.end - sample.start) / sample.budgetMs);
+      }
+      if (active?.budgetMs) peakRatio = Math.max(peakRatio, (at - active.start) / active.budgetMs);
+    }
+    return {name: row.name, id: row.id, job, last, peakRatio, running: !windowMs && !!active, at,
       measured: recent.length, late: recent.filter(job => job.end - job.start > job.budgetMs).length};
   });
 }
