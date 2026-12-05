@@ -42,14 +42,16 @@ async function joinInPage({id, name, listed, host}) {
 }
 
 // Runs in the page before its scripts. Keep failure diagnostics free of SDP and addresses.
-function traceOffers() {
+function traceOffers(peerId) {
   globalThis.BroadcastChannel = undefined;
+  sessionStorage.setItem('ocean-web-peer-id', peerId);
   const Native = globalThis.RTCPeerConnection;
   globalThis.emptyDescriptions = [];
   globalThis.peerConnections = [];
   globalThis.RTCPeerConnection = class extends Native {
     constructor(...args) {
       super(...args);
+      this.createdAt = performance.now();
       peerConnections.push(this);
     }
     async setLocalDescription(description) {
@@ -76,14 +78,17 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
     const host = await open();
     let guest;
     try {
-      await host.addInitScript(traceOffers);
+      // Resolve simultaneous offers in favor of the idle host so its offer pool is exercised.
+      await host.addInitScript(traceOffers, 'a'.repeat(20));
       await host.reload();
       await host.evaluate(joinInPage, {...room, host: true});
       if (room.listed) await host.waitForFunction(() => window.directoryStatus === 'A discovery relay accepted this server listing.');
+      await host.waitForFunction(() => peerConnections.some(pc => pc.localDescription?.type === 'offer'));
+      const warmThrough = await host.evaluate(() => performance.now());
       await new Promise(resolve => setTimeout(resolve, waitMs));
 
       guest = await open();
-      await guest.addInitScript(traceOffers);
+      await guest.addInitScript(traceOffers, 'z'.repeat(20));
       await guest.reload();
       const started = Date.now();
       await guest.evaluate(joinInPage, room);
@@ -104,6 +109,9 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
       seconds[label] = (Date.now() - started) / 1000;
       for (const page of pages)
         assert.deepEqual(await page.evaluate(() => emptyDescriptions), [], 'Every local description carries the data channel');
+      assert.equal(await host.evaluate(warmThrough => peerConnections.some(pc => pc.connectionState === 'connected' &&
+        pc.localDescription?.type === 'offer' && pc.createdAt > warmThrough), warmThrough), true,
+      'The idle host connected using an offer from a newly created peer');
     } finally {
       await Promise.all([host.close(), guest?.close()]);
     }
