@@ -54,9 +54,11 @@ pub fn prepare(root: &Path, output: &Path, scenarios: &[&str]) -> io::Result<()>
                     &viewer.join("microduck-direct.mjs"),
                     &output.join("microduck-direct.mjs"),
                 )?;
-                let host = fmi.join("co-simulation.mjs");
-                if host.is_file() {
-                    copy(&host, &output.join("fmi3/co-simulation.mjs"))?;
+                for path in ["microduck-ground.mjs", "fmi3/co-simulation.mjs"] {
+                    let module = viewer.join(path);
+                    if module.is_file() {
+                        copy(&module, &output.join(path))?;
+                    }
                 }
                 run(node("scripts/prepare-microduck.mjs")
                     .arg(output.join("microduck"))

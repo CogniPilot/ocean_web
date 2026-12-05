@@ -1,3 +1,4 @@
+import {groundParameters} from './microduck-ground.mjs';
 import {islandObstacleSlots} from './island-obstacles.mjs';
 import {requireComponentCoSimulation} from './fmi3/co-simulation.mjs';
 
@@ -86,10 +87,20 @@ async function loadRuntime(terrain,rollers,positionServo){
       try{return await create(options);}
       catch(error){if(positionServo)throw error;console.warn('MicroDuck direct initialization:',error);}
     }
-    return openFmuSession({index,base,...options});
+    const fittedGround=index.variables.some(variable=>variable.name==='plant.leftSoleContact.vertices');
+    const session=await openFmuSession({index,base,...options,parameters:groundParameters(parameters,fittedGround)});
+    session.fittedGround=fittedGround;
+    return session;
+  }
+  function collisionBindings(model){
+    if(!model.dimensions)return collisions;
+    return extras.flatMap(name=>{
+      const shape=model.dimensions(name);
+      return shape?[[name,scalarNames(name,shape)]]:[];
+    });
   }
   return {open,warm,
-    motionPolicy,collisions,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
+    motionPolicy,collisionBindings,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
 }
 
 function runtimeFor(terrain,rollers,positionServo){
@@ -103,8 +114,10 @@ export async function preloadMicroduck(rollers,positionServo=false){
 }
 
 export async function openMicroduck(terrain=false,rollers=false,positionServo=false){
-  const {open,motionPolicy,collisions,obstacleInputs,tensor}=await runtimeFor(terrain,rollers,positionServo);
+  const {open,motionPolicy,collisionBindings,obstacleInputs,tensor}=await runtimeFor(terrain,rollers,positionServo);
   const model=await open();
+  // A direct plant may export a different manifold from the component FMU.
+  const collisions=collisionBindings(model);
   let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
   let obstacleBinding,obstacleValues;
   const inputs=new Float64Array(controlNames.length);
@@ -135,6 +148,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     if(!values.every(Number.isFinite))throw Error('Nonfinite MicroDuck pose');
     const sample={rig:values.slice(0,180),fallen:!!values[180],time:model.time()};
     if(terrain){
+      sample.fittedGround=!!model.fittedGround;
       sample.probes=values.slice(181,232);sample.soleForces=values.slice(232,234);
       let offset=234;
       for(const [key,names] of collisions){sample[key]=values.slice(offset,offset+names.length);offset+=names.length;}

@@ -104,6 +104,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       reportStep?.({time:data.time,dt,wallMs,serviceMs:data.serviceMs,rollers:!!data.rollers,motion:data.motion});
       if(data.groundShapes||data.selfShapes)subject.userData.microduckCollision={
         time:data.time,origin:robot.group.position,groundShapes:data.groundShapes,
+        drawGroundHulls:data.fittedGround?robot.drawGroundHulls:undefined,
         headGroundWire:data.headGroundWire,selfShapes:data.selfShapes,status:data.selfContactStatus,
         wheelPose:data.wheelPose,wheelDimensions:data.wheelDimensions
       };
