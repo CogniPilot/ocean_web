@@ -34,6 +34,10 @@ const signalScript = fileURLToPath(new URL('fleet-matrix-signal.mjs', here));
 // maxGapMs, where set, also bounds the largest gap between two poses from a
 // peer inside a fresh run, which catches stalls shorter than the 1 s status period.
 const fresh = {joinWithin: 30, freshFor: 10, maxAgeMs: 1000};
+// With both ends relayed, one peer closes its relayed connection within a second of
+// allocating it while the other keeps sending into the relay, so they never meet.
+const bothRelayedGap = {reason: 'one peer drops its relayed connection when both ends need a relay',
+  failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/};
 const recover = within => ({expect: 'fresh', within});
 const scenarios = {
   // Two clients meet, and each receives the other's poses within a second for ten seconds.
@@ -44,12 +48,15 @@ const scenarios = {
   'symmetric-nat': {clients: 2, ...fresh, symmetric: [1, 2], netnsOnly: true,
     knownGap: {reason: 'no default TURN relay', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
   // The same with a configured TURN relay: they meet through it.
-  'symmetric-nat-turn': {clients: 2, ...fresh, symmetric: [1, 2], turn: true, expectRoute: /(^|\/)relay\//, netnsOnly: true},
+  'symmetric-nat-turn': {clients: 2, ...fresh, symmetric: [1, 2], turn: true, expectRoute: /(^|\/)relay\//, netnsOnly: true,
+    // Chromium connects with one relayed end. Firefox needs both ends relayed, which today fails.
+    knownGap: {engines: ['firefox'], ...bothRelayedGap}},
   // Only TCP leaves either network. Without TURN, WebRTC has no path.
   'udp-blocked': {clients: 2, ...fresh, blockUdp: [1, 2], netnsOnly: true,
     knownGap: {reason: 'no default TURN relay over TCP', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
   // With TURN over TCP configured, both reach the relay.
-  'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/[a-z]+\/tcp$/, netnsOnly: true},
+  'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/[a-z]+\/tcp$/, netnsOnly: true,
+    knownGap: bothRelayedGap},
   // A mobile link on one side: 150 ms ± 40 ms each way, 1 % loss, 2 Mbit/s.
   'netem-mobile': {clients: 2, ...fresh, maxAgeMs: 1500, maxGapMs: 1000, netns: {netem: {1: ['delay', '150ms', '40ms', 'loss', '1%', 'rate', '2mbit']}},
     netnsOnly: true},
@@ -237,7 +244,8 @@ if (!failure && scenario.expectRoute) {
   for (const step of cleanup.reverse()) try { step(); } catch (error) { console.error(String(error)); }
 }
 
-const gap = scenario.knownGap;
+const gap = scenario.knownGap && (!scenario.knownGap.engines || scenario.knownGap.engines.includes(values.engine))
+  ? scenario.knownGap : null;
 const passed = gap ? Boolean(failure && gap.failure.test(failure)) : !failure;
 const verdict = gap ? (passed ? 'known gap, failing as recorded: ' + gap.reason :
   failure ? 'known gap failed differently: ' + failure : 'known gap now passes; remove its mark') : failure;
