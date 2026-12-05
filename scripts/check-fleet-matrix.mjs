@@ -57,6 +57,10 @@ const scenarios = {
   // With TURN over TCP configured, both reach the relay.
   'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/[a-z]+\/tcp$/, netnsOnly: true,
     knownGap: bothRelayedGap},
+  // Both clients use relayed candidates only, with nothing else in the way: the both-ends-relayed
+  // path alone, which connects on loopback. Compared with udp-blocked-turn it separates that path
+  // from the networks around it.
+  'relay-only-turn': {clients: 2, ...fresh, turn: true, relayOnly: true, expectRoute: /^relay\/relay\//, netnsOnly: true},
   // A mobile link on one side: 150 ms ± 40 ms each way, 1 % loss, 2 Mbit/s.
   'netem-mobile': {clients: 2, ...fresh, maxAgeMs: 1500, maxGapMs: 1000, netns: {netem: {1: ['delay', '150ms', '40ms', 'loss', '1%', 'rate', '2mbit']}},
     netnsOnly: true},
@@ -167,7 +171,8 @@ const seconds = 600;
 function startClient(n) {
   const name = 'client-' + n;
   const spec = {engine: values.engine, base, relay: base.replace(/^http/, 'ws') + 'signal', room, password: 'matrix',
-    name: 'Matrix room', host: n === 1, stunServers, turnProvider: Boolean(scenario.turn), seconds,
+    name: 'Matrix room', host: n === 1, stunServers, turnProvider: Boolean(scenario.turn), debug: Boolean(scenario.turn),
+    relayOnly: Boolean(scenario.relayOnly), seconds,
     log: join(out, name + '.jsonl'), commands: join(out, name + '.commands')};
   writeFileSync(join(out, name + '.spec.json'), JSON.stringify(spec, null, 1));
   writeFileSync(spec.commands, '');
