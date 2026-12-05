@@ -67,11 +67,17 @@ async function joinInPage({room, password, name, host}) {
 // Runs in the page: what this client sees now.
 async function statusInPage() {
   const now = performance.now();
-  const routes = [];
+  const routes = [], gathered = {};
   for (const pc of matrixConnections) {
-    if (pc.connectionState !== 'connected') continue;
     try {
       const stats = [...(await pc.getStats()).values()];
+      // Which kinds of local candidate this browser gathered, failed connections included:
+      // a relay scenario without any relay candidate never reached the TURN server.
+      for (const row of stats.filter(row => row.type === 'local-candidate')) {
+        const kind = row.candidateType + '/' + (row.relayProtocol ?? row.protocol);
+        gathered[kind] = (gathered[kind] ?? 0) + 1;
+      }
+      if (pc.connectionState !== 'connected') continue;
       const byId = new Map(stats.map(row => [row.id, row]));
       const pair = byId.get(stats.find(row => row.type === 'transport')?.selectedCandidatePairId) ??
         stats.find(row => row.type === 'candidate-pair' && row.nominated && row.state === 'succeeded');
@@ -84,7 +90,7 @@ async function statusInPage() {
     gap: Math.round(Math.max(maxGap.get(id) ?? 0, at === null ? 0 : now - at))})) : [];
   maxGap.clear();
   return {peers,
-    routes, errors: joinErrors.splice(0), events: peerEvents.splice(0)};
+    routes, gathered, errors: joinErrors.splice(0), events: peerEvents.splice(0)};
 }
 
 let exitCode = 0;
@@ -106,13 +112,19 @@ try {
         super(config);
         connections.add(this);
         this.addEventListener('connectionstatechange', () => {
-          if (['closed', 'failed'].includes(this.connectionState)) connections.delete(this);
+          if (this.connectionState === 'closed') connections.delete(this);
         });
       }
     };
   }, {discoveryRelays: [spec.relay], stunServers: spec.stunServers ?? [],
     turnProviders: spec.turnProvider ? [new URL('/ice', spec.base).href] : []});
-  await page.goto(spec.base);
+  // A browser started just after the network was shaped can see it as a change and abort the first load.
+  for (let attempt = 1; ; attempt++) {
+    try { await page.goto(spec.base); break; } catch (error) {
+      if (attempt === 3 || !/ERR_NETWORK_CHANGED/.test(String(error))) throw error;
+      record('retry-load', {attempt, text: String(error).slice(0, 200)});
+    }
+  }
   await page.evaluate(joinInPage, spec);
   record('joined', {host: Boolean(spec.host)});
   const deadline = started + spec.seconds * 1000;

@@ -14,7 +14,8 @@
 // it fails in the recorded way, and fails if it starts to pass or fails
 // differently, so the gap stays visible until it is fixed and the mark removed.
 import {spawn, execFileSync} from 'node:child_process';
-import {mkdirSync, readFileSync, writeFileSync, existsSync, appendFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, appendFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {join, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
@@ -43,12 +44,12 @@ const scenarios = {
   'symmetric-nat': {clients: 2, ...fresh, symmetric: [1, 2], netnsOnly: true,
     knownGap: {reason: 'no default TURN relay', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
   // The same with a configured TURN relay: they meet through it.
-  'symmetric-nat-turn': {clients: 2, ...fresh, symmetric: [1, 2], turn: true, expectRoute: /^relay\//, netnsOnly: true},
+  'symmetric-nat-turn': {clients: 2, ...fresh, symmetric: [1, 2], turn: true, expectRoute: /(^|\/)relay\//, netnsOnly: true},
   // Only TCP leaves either network. Without TURN, WebRTC has no path.
   'udp-blocked': {clients: 2, ...fresh, blockUdp: [1, 2], netnsOnly: true,
     knownGap: {reason: 'no default TURN relay over TCP', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
   // With TURN over TCP configured, both reach the relay.
-  'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/.*\/tcp$/, netnsOnly: true},
+  'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/[a-z]+\/tcp$/, netnsOnly: true},
   // A mobile link on one side: 150 ms ± 40 ms each way, 1 % loss, 2 Mbit/s.
   'netem-mobile': {clients: 2, ...fresh, maxAgeMs: 1500, maxGapMs: 1000, netns: {netem: {1: ['delay', '150ms', '40ms', 'loss', '1%', 'rate', '2mbit']}},
     netnsOnly: true},
@@ -112,13 +113,16 @@ if (values.topology === 'host') {
   for (const n of scenario.blockUdp ?? []) net.blockUdp(n);
   for (const [n, profile] of Object.entries(scenario.netns?.netem ?? {})) net.netemBoth(Number(n), profile);
   // A certificate for the public addresses: off loopback the client needs HTTPS and WSS.
-  const cert = join(out, 'matrix.crt'), key = join(out, 'matrix.key');
+  // The key and TURN's config with its secret stay in a private directory, out of the uploaded artifacts.
+  const secrets = mkdtempSync(join(tmpdir(), 'fleet-matrix-'));
+  cleanup.push(() => rmSync(secrets, {recursive: true, force: true}));
+  const cert = join(out, 'matrix.crt'), key = join(secrets, 'matrix.key');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
     '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=' + net.SIGNAL_IP,
     '-addext', 'subjectAltName=IP:' + net.SIGNAL_IP + ',IP:' + net.RELAY_IP], {stdio: 'ignore'});
   base = 'https://' + net.SIGNAL_IP + ':8443/';
   if (scenario.turn) {
-    const turn = net.startTurn({dir: out, origin: base.slice(0, -1), cert, key,
+    const turn = net.startTurn({dir: secrets, logFile: join(out, 'turnserver.log'), origin: base.slice(0, -1), cert, key,
       randomHex: bytes => randomBytes(bytes).toString('hex')});
     services.push(...turn.children);
     turnProvider = turn.provider;

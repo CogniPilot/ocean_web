@@ -11,7 +11,7 @@
 // The public namespace has no route into the LANs, so a client is reachable
 // only through its router's NAT, as behind a home or carrier router.
 import {execFileSync, spawn} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
+import {createWriteStream, writeFileSync} from 'node:fs';
 
 const sudo = (...args) => execFileSync('sudo', args, {stdio: ['ignore', 'pipe', 'pipe']}).toString();
 const inNs = (ns, ...args) => sudo('ip', 'netns', 'exec', ns, ...args);
@@ -136,14 +136,18 @@ export function moveClient(n, m) {
  * credential service in its environment, never on a command line. Returns
  * the children and the provider URL the signal service proxies on /ice.
  */
-export function startTurn({dir, origin, cert, key, randomHex}) {
+export function startTurn({dir, logFile, origin, cert, key, randomHex}) {
   const secret = randomHex(32), invite = randomHex(24);
   const conf = dir + '/turnserver.conf';
   const lines = ['listening-ip=' + RELAY_IP, 'relay-ip=' + RELAY_IP, 'listening-port=3478', 'tls-listening-port=5349',
     'realm=fleet-matrix', 'use-auth-secret', 'static-auth-secret=' + secret, 'no-cli', 'no-dtls',
-    'allow-loopback-peers', 'cert=' + cert, 'pkey=' + key, 'log-file=' + dir + '/turnserver.log', 'simple-log'];
+    'allow-loopback-peers', 'cert=' + cert, 'pkey=' + key, 'log-file=stdout', 'verbose'];
   writeFileSync(conf, lines.join('\n') + '\n', {mode: 0o600});
-  const turn = spawn('sudo', ['ip', 'netns', 'exec', PUBLIC, 'turnserver', '-n', '-c', conf], {stdio: 'ignore'});
+  // coturn runs as root; its log goes through this process into a file the runner can upload.
+  const turn = spawn('sudo', ['ip', 'netns', 'exec', PUBLIC, 'turnserver', '-n', '-c', conf], {stdio: ['ignore', 'pipe', 'pipe']});
+  const log = createWriteStream(logFile);
+  turn.stdout.pipe(log);
+  turn.stderr.pipe(log);
   const urls = ['turn:' + RELAY_IP + ':3478', 'turn:' + RELAY_IP + ':3478?transport=tcp'].join(',');
   const issuer = spawnIn(PUBLIC, process.execPath, [new URL('../services/turn-credentials.mjs', import.meta.url).pathname],
     {stdio: 'ignore', env: {...process.env, OCEAN_TURN_SECRET: secret, OCEAN_TURN_INVITE: invite,
