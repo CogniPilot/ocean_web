@@ -127,7 +127,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
   const {fleetRelays}=await import('../viewer/fleet-directory.mjs');
   const replacementUrl='wss://community.example.invalid/ocean';
   const reachable=replacement?replacementUrl:new URL(fleetRelays.at(-1)).href;
-  const modules=new Set(['/fleet-room.mjs','/fleet-directory.mjs','/fleet-network.mjs','/fleet-identity.mjs',
+  const modules=new Set(['/fleet-room.mjs','/fleet-debug.mjs','/fleet-directory.mjs','/fleet-network.mjs','/fleet-identity.mjs',
     '/vendor/trystero.mjs','/vendor/trystero-torrent.mjs','/vendor/names.js','/vendor/three.module.mjs',
     '/fleet-repository-catalog.mjs','/fleet-repository-worker.mjs','/fleet-repository-models.mjs','/fleet-repository-menu.mjs','/worker-profile.mjs','/model-spawn.mjs']);
   const turn=turnUrl?{urls:[turnUrl],username:'fleet-test',credential:'fleet-test-password'}:null;

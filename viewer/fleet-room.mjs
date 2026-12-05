@@ -1,3 +1,4 @@
+import {mpLog} from './fleet-debug.mjs';
 const openRooms=new WeakMap();
 
 function measureTraffic(){
@@ -57,9 +58,13 @@ export function joinFleetRoom(transport,config,name,callbacks){
     action.onMessage(data,meta);
   }
   const network=transport.joinRoom(config,name,{
-    onJoinError(error){if(!closed)callbacks?.onJoinError?.(error);}
+    onJoinError(error){
+      mpLog('JOIN ERROR',String(error?.peerId).slice(0,6)+':',String(error?.error??error));
+      if(!closed)callbacks?.onJoinError?.(error);
+    }
   });
   openRooms.set(transport,(openRooms.get(transport)??0)+1);
+  mpLog('room joined as',String(self).slice(0,6),'· same-browser channel',bus?'on':'off');
   const room={
     makeAction(name,{latest=false}={}){
       const pending=new Map();
@@ -117,6 +122,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
       recovery=setTimeout(()=>{
         recoverAt=Infinity;
         if(closed||navigator.onLine===false)return;
+        mpLog('rediscovering peers');
         transport.refreshRelaySubscriptions?.();
         room.onRecover?.();
         network.reannounce();
@@ -189,11 +195,13 @@ export function joinFleetRoom(transport,config,name,callbacks){
   network.onPeerJoin=id=>{
     if(closed||online.has(id))return;
     if(excluded.has(id)){network.getPeers()[id]?.close();return;}
+    mpLog('peer joined',id.slice(0,6));
     online.set(id,{connection:network.getPeers()[id]});
     if(!local.has(id))room.onPeerJoin?.(id);
   };
   network.onPeerLeave=id=>{
     if(closed||!online.has(id))return;
+    mpLog('peer left',id.slice(0,6));
     const {connection}=online.get(id);
     online.delete(id);
     connection?.close();
