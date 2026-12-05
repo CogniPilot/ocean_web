@@ -34,12 +34,12 @@ const signalScript = fileURLToPath(new URL('fleet-matrix-signal.mjs', here));
 // maxGapMs, where set, also bounds the largest gap between two poses from a
 // peer inside a fresh run, which catches stalls shorter than the 1 s status period.
 const fresh = {joinWithin: 30, freshFor: 10, maxAgeMs: 1000};
-// The TURN fallback starts only once a direct offer has been answered and has not connected
-// within 7.5 s. When the direct attempt fails at once, as in Firefox with no usable candidate,
-// no answer comes and the fallback does not start; the peers re-announce until one attempt
-// happens to go out with TURN, about 40 s in, past the join window.
-const bothRelayedGap = {reason: 'the TURN fallback does not start when the direct attempt fails at once',
-  failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/};
+// Behind NAT routers the relayed connection forms, then the relay stops forwarding to one
+// peer within a second: in symmetric-nat-turn on Chromium, coturn's log shows it deleting the
+// permission for that peer's address just after binding a channel to it. The cause is not known
+// yet. The peers never stay fresh for ten seconds, whether they connect briefly or not at all.
+const relayStallGap = {reason: 'the relay stops forwarding to a peer just after the connection checks',
+  failure: /^initial: not fresh .* consecutive fresh seconds per client: \d, \d$/};
 const recover = within => ({expect: 'fresh', within});
 const scenarios = {
   // Two clients meet, and each receives the other's poses within a second for ten seconds.
@@ -51,20 +51,19 @@ const scenarios = {
     knownGap: {reason: 'no default TURN relay', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
   // The same with a configured TURN relay: they meet through it.
   'symmetric-nat-turn': {clients: 2, ...fresh, symmetric: [1, 2], turn: true, expectRoute: /(^|\/)relay\//, netnsOnly: true,
-    // Chromium connects with one relayed end. Firefox needs both ends relayed, which today fails.
-    knownGap: {engines: ['firefox'], ...bothRelayedGap}},
+    knownGap: relayStallGap},
   // Only TCP leaves either network. Without TURN, WebRTC has no path.
   'udp-blocked': {clients: 2, ...fresh, blockUdp: [1, 2], netnsOnly: true,
     knownGap: {reason: 'no default TURN relay over TCP', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
   // With TURN over TCP configured, both reach the relay.
   'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/[a-z]+\/tcp$/, netnsOnly: true,
-    knownGap: bothRelayedGap},
+    knownGap: relayStallGap},
   // Both clients use relayed candidates only, with nothing else in the way: the both-ends-relayed
   // path alone, which connects on loopback. Compared with udp-blocked-turn it separates that path
   // from the networks around it.
-  'relay-only-turn': {clients: 2, ...fresh, turn: true, relayOnly: true, expectRoute: /^relay\/relay\//, netnsOnly: true,
-    // Firefox's direct attempt fails at once without a relay, so its fallback starts late.
-    knownGap: {engines: ['firefox'], ...bothRelayedGap}},
+  // Firefox fails the direct attempt at once here, so it also covers the TURN retry when no
+  // direct answer could be made.
+  'relay-only-turn': {clients: 2, ...fresh, turn: true, relayOnly: true, expectRoute: /^relay\/relay\//, netnsOnly: true},
   // A mobile link on one side: 150 ms ± 40 ms each way, 1 % loss, 2 Mbit/s.
   'netem-mobile': {clients: 2, ...fresh, maxAgeMs: 1500, maxGapMs: 1000, netns: {netem: {1: ['delay', '150ms', '40ms', 'loss', '1%', 'rate', '2mbit']}},
     netnsOnly: true},
