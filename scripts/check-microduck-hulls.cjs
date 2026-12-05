@@ -54,7 +54,7 @@ function checkGroundModels() {
     trunkHull: ['trunk_base', 'np_f970'], Head1: ['jaw_soft', 'top_head_shell'],
     Head2: ['jaw_soft', 'jaw'], Head3: ['jaw_soft', 'bottom_head_shell'],
   };
-  const models = [...source.matchAll(/model (\w+)(?: "[^"]*")?\s+extends Ground\(n=(\d+), ends=\{([^}]+)\}, vertices=\{([^;]+)\}\);/g)];
+  const models = [...source.matchAll(/model (\w+)(?: "[^"]*")?\s+extends Ground\((?:redeclare function patchFunction = \w+, final )?n=(\d+), (?:final )?ends=\{([^}]+)\}, vertices=\{([^;]+)\}\);/g)];
   assert.equal(models.length, shapes.filter(shape => (shape.contype & 1) !== 0).length);
   for (const [, name, count, regions, rows] of models) {
     const [body, mesh] = bindings[name];
@@ -66,6 +66,56 @@ function checkGroundModels() {
     assert.equal(ends[3], Number(count));
     assert.equal(vertices.length, Number(count));
     assert.deepEqual(vertices.map(String).sort(), shape.vertices.map(String).sort(), name);
+    if (shape.site) {
+      const groups = soleQuadrants(shape.vertices);
+      const patchName = name.replace('Hull', 'Patch');
+      const body = source.split('  function ' + patchName + '\n')[1]?.split('  end ' + patchName + ';')[0];
+      assert(body, 'Missing sole contact function ' + patchName);
+      const slices = [...body.matchAll(/patch\[(\d+),:\] := softContactPoint\(vertices\[(\d+):(\d+),:\]/g)]
+        .map(match => match.slice(1).map(Number));
+      assert.deepEqual(slices, ends.map((end, i) => [i + 1, 1 + (ends[i - 1] ?? 0), end]),
+        patchName + ' must evaluate the same four regions as the hull model');
+      for (let i = 0; i < 4; i++) {
+        assert.deepEqual(vertices.slice(ends[i-1] ?? 0, ends[i]).map(String).sort(),
+          groups[i].map(String).sort(), name + ' support region ' + i);
+      }
+    }
+  }
+}
+
+// Ocean applies a separate ground reaction to each sole quadrant. A good fit of
+// the undivided surface alone cannot bound the support height of each quadrant.
+function soleQuadrants(points, reference = points) {
+  const midpoint = [0, 1].map(axis => {
+    const coordinates = reference.map(p => p[axis]);
+    return (Math.min(...coordinates) + Math.max(...coordinates)) / 2;
+  });
+  const groups = [[], [], [], []];
+  for (const p of points) {
+    groups[2 * Number(p[0] >= midpoint[0]) + Number(p[1] >= midpoint[1])].push(p);
+  }
+  return groups;
+}
+
+function checkSoleHeights(shape, source, frame) {
+  const original = soleQuadrants(source.vertices.map(p => [0, 1, 2].map(j => {
+    const local = p.reduce((sum, x, i) => sum + (x - frame.origin[i]) * frame.basis[3*i+j], 0);
+    return Number(local.toFixed(9));
+  })), shape.vertices);
+  const fitted = soleQuadrants(shape.vertices);
+  const lowest = (vertices, normal) => Math.min(...vertices.map(p =>
+    normal[0]*p[0] + normal[1]*p[1] + normal[2]*p[2]));
+  for (let pitch = -50; pitch <= 50; pitch += 5) {
+    for (let roll = -35; roll <= 35; roll += 5) {
+      const p = pitch * Math.PI / 180, r = roll * Math.PI / 180;
+      const normal = [Math.sin(p), Math.sin(r)*Math.cos(p), Math.cos(r)*Math.cos(p)];
+      const tolerance = pitch === 0 && roll === 0 ? 1e-8 : 0.000251;
+      for (let i = 0; i < 4; i++) {
+        const error = Math.abs(lowest(original[i], normal) - lowest(fitted[i], normal));
+        assert(error <= tolerance, shape.mesh + ' quadrant ' + i + ' support error ' + error +
+          ' m at pitch ' + pitch + ' and roll ' + roll);
+      }
+    }
   }
 }
 
@@ -82,6 +132,7 @@ async function checkHulls(page) {
     assert.deepEqual([shape.contype, shape.conaffinity], [source.contype, source.conaffinity]);
     const frame = shape.site ? source.sites[shape.site] : source;
     assert(frame, 'Unknown collision frame ' + shape.site);
+    if (shape.site) checkSoleHeights(shape, source, frame);
     const fitted = shape.vertices.map(p => new Vector3(...frame.origin.map((o, i) =>
       o + p.reduce((v, x, j) => v + frame.basis[3*i+j]*x, 0))));
     const original = source.vertices.map(p => new Vector3(...p));
