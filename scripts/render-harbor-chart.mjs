@@ -63,9 +63,12 @@ try{
         if(!texture.image)throw Error('Texture did not load: '+texture.name);
       }));
     }
-    const {scene:shore}=await new GLTFLoader().loadAsync('assets/island/harbor-island.glb');
+    const loader=new GLTFLoader();
+    const [{scene:shore},{scene:boardwalk}]=await Promise.all(['harbor-island','boardwalk'].map(
+      name=>loader.loadAsync('assets/island/'+name+'.glb')));
     shore.rotation.x=Math.PI/2;
     const landScene=new T.Group(),island=coast(T,landScene,shore),terrain=island.userData.chartTerrain;
+    islandScrub(T,island,boardwalk);
     const reef=fringingReef(T,landScene,terrain,false,false,new AbortController().signal);
     reef.update(new T.Vector3(terrain.center[0],terrain.center[1],8),0);
     const materials=island.userData.terrainTextures;

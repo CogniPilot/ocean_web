@@ -615,6 +615,7 @@ async function run(saved=readReset(),carried){
     const shell=vehicleShell('island/boardwalk');
     if(!signal.aborted){
       shell.traverse(showInLowWaterCapture);scene.add(shell);
+      islandScrub(T,island,shell);
       let deckHeight;
       shell.traverse(object=>{if(Number.isFinite(object.userData.deckHeight))deckHeight=object.userData.deckHeight;});
       towelDeckHeight=deckHeight;

@@ -564,6 +564,5 @@ function coast(T,scene,shell,instanceRocks=true){
  const textures=islandTextures(T);
  land.userData.terrainTextures=textures;
  land.userData.updatePalms=islandPalms(T,land,terrain,center,textures);
- islandScrub(T,land,terrain);
  return land;
 }
