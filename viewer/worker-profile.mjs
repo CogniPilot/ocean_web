@@ -146,6 +146,45 @@ export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0) {
   });
 }
 
+// Each call records the time since the previous checkpoint under `name`.
+function phaseRecorder(job) {
+  let checkpoint = job.start;
+  return (name, category = 'other') => {
+    if (!Object.hasOwn(timingCategories, category)) category = 'other';
+    const end = now();
+    const existing = job.phases.find(pair => pair[0] === name && pair[2] === category);
+    if (existing) existing[1] += end - checkpoint;
+    else job.phases.push([name, end - checkpoint, category]);
+    checkpoint = end;
+  };
+}
+
+/**
+ * A row for work that the page does on its own thread, such as physics that it steps itself. Its
+ * tasks are reported like a worker's, so the panel shows them as one more bar. `begin` returns
+ * nothing while no panel is watching. A task is recorded when it finishes with `finish(budgetMs)`,
+ * and one that is never finished leaves no trace.
+ */
+export function createProfiledTask(name) {
+  const id = 'page:' + name;
+  event(id, name, {type: 'add'});
+  return {
+    begin(operation) {
+      if (!enabled()) return;
+      const job = {operation, token: ++registry.serial, start: now(), phases: []};
+      return {
+        phase: phaseRecorder(job),
+        finish(budgetMs) {
+          job.end = now();
+          job.budgetMs = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : undefined;
+          event(id, name, {type: 'end', job});
+        },
+      };
+    },
+    remove() { event(id, name, {type: 'remove'}); },
+  };
+}
+
 export function beginWorkerJob(operation, budgetMs) {
   // Periodic work will be observed on its next tick. Keep long on-demand jobs
   // discoverable when someone opens the instrument in the middle of a solve.
@@ -153,17 +192,9 @@ export function beginWorkerJob(operation, budgetMs) {
   const job = {operation, budgetMs: Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : undefined,
     token: ++registry.serial, start: now(), phases: []};
   localJobs.set(job.token, job);
-  let checkpoint = job.start;
   if (registry.remoteEnabled) publishJob('begin', job);
   return {
-    phase(name, category = 'other') {
-      if (!Object.hasOwn(timingCategories, category)) category = 'other';
-      const end = now();
-      const existing = job.phases.find(pair => pair[0] === name && pair[2] === category);
-      if (existing) existing[1] += end - checkpoint;
-      else job.phases.push([name, end - checkpoint, category]);
-      checkpoint = end;
-    },
+    phase: phaseRecorder(job),
     finish() {
       job.end = now();
       localJobs.delete(job.token);

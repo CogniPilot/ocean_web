@@ -18,13 +18,15 @@ try {
 }
 ```
 
+Work that the page does on its own thread reports through `createProfiledTask(name)` from the same module. `task.begin(operation)` returns a job with the same `phase` calls, or nothing while no panel is open. `job.finish(budgetMs)` records it. The harbor served straight from `viewer/` steps the boat on the main thread and reports each batch this way under the boat's name, with ten milliseconds of budget for each solver step, so the panel shows the same bar there as it does with the world worker.
+
 Choose a category from the exported `timingCategories` registry. Use `input` for setup and inputs, `control` for controllers and policy inference, `solve` for general physics or numerical work, `waves` for water and wave computations, `graphics` for rendering and UI, `audio` for audio, and `io` for readback and network traffic. Model authors choose their own phase names. Phases without a recognized category and time awaiting a checkpoint appear as `other`. Every bar uses the same category order, colors, and patterns. A budgeted bar fills at its deadline. An on-demand bar shows the proportions of its elapsed time.
 
 `node scripts/check-timing-panel.mjs SITE [VEHICLE...]` opens each vehicle in Chromium, opens the panel and requires a bar for the vehicle's physics worker with a deadline, with input, solve and readback phases, with at most a tenth of its time unattributed, and no bar for a worker that has run no task. `SITE` is a packaged site directory or the address of a running one. A vehicle whose simulation does not start within four minutes is tried once more. A panel that was read and found incomplete is not retried. The Pages workflow runs it for the Hobie 16, Piccard and MicroDuck before deploying, and the Timing panel workflow runs it for every vehicle on the published site each night.
 
 A page outside the harbor shows the same panel behind a **Timing** button. Call `mountWorkerTimingPanel(pageName, {place, side})` from `viewer/worker-timing-panel.mjs` once, and run every draw of the page through the returned `draw(work)`. `place(button)` puts the button among the page's own controls, and `side` chooses the side of the window the panel opens on. The panel shows the page's draws as the main thread bar and a bar for each profiled worker of the page. It opens on the latest task, because these pages run their workers on demand. The model basin, the wind tunnel and the wreck flow page use it.
 
-`node scripts/check-timing-pages.mjs SITE` opens those three pages, presses **Timing**, starts each page's worker through the page's own controls, and requires a main thread bar that shows a draw and a bar for that worker. It runs after the vehicle check before a deploy and each night.
+`node scripts/check-timing-pages.mjs SITE` opens those three pages, presses **Timing**, starts each page's worker through the page's own controls, and requires a main thread bar that shows a draw and a bar for that worker. It runs after the vehicle check before a deploy and each night. The nightly workflow also runs the vehicle check for both sailboats on the harbor served from `viewer/`.
 
 ## Per-model CI benchmark
 
