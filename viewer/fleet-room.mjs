@@ -1,4 +1,4 @@
-import {mpLog} from './fleet-debug.mjs';
+import {mpLog,mpText} from './fleet-debug.mjs';
 const openRooms=new WeakMap();
 
 function measureTraffic(){
@@ -59,7 +59,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
   }
   const network=transport.joinRoom(config,name,{
     onJoinError(error){
-      mpLog('JOIN ERROR',String(error?.peerId).slice(0,6)+':',String(error?.error??error));
+      mpLog('JOIN ERROR',String(error?.peerId).slice(0,6)+':',mpText(error?.error??error));
       if(!closed)callbacks?.onJoinError?.(error);
     }
   });

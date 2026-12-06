@@ -2,7 +2,8 @@
 // WebRTC connection from this page: relay verdicts, connection states, the size of each
 // description and whether it carries the data channel, and the kinds of ICE candidate found.
 // It records no addresses and no messages between players. What a relay itself says in a
-// NOTICE, a CLOSED or a rejection is logged as the relay sent it, up to 160 characters.
+// NOTICE, a CLOSED or a rejection, and what the browser says when it refuses a description, is
+// logged up to 160 characters, with anything that looks like an address cut out.
 // Lines go to the console, to a panel on the page for phones, and to
 // globalThis.oceanMultiplayerLog.
 const enabled=new URLSearchParams(globalThis.location?.search??'').get('mpdebug')==='1';
@@ -31,6 +32,24 @@ function show(){
   }
   shown.textContent=lines.slice(-40).join('\n');
   shown.scrollTop=shown.scrollHeight;
+}
+
+/**
+ * Text that this page did not write, made safe to log. A browser's error can quote the candidate
+ * line it could not parse, and a relay's notice can name the address it saw. Candidate lines,
+ * session secrets, IP addresses and local network names are replaced, and the rest is cut to 160
+ * characters.
+ */
+export function mpText(text){
+  const withheld='(withheld)';
+  return String(text)
+    .replace(/a=(?:candidate|ice-ufrag|ice-pwd|fingerprint)\b[^\r\n]*/gi,withheld)
+    .replace(/\bcandidate:[^\r\n]*/gi,withheld)
+    // No lookbehind here: older Safari cannot parse it, and this module loads with the game.
+    .replace(/(^|[^0-9a-z.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9a-z])/gi,'$1'+withheld)
+    .replace(/(^|[^0-9a-z:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi,'$1'+withheld)
+    .replace(/(^|[^0-9a-z.-])[0-9a-z-]+\.local(?![0-9a-z])/gi,'$1'+withheld)
+    .slice(0,160);
 }
 
 /** Add a line to the multiplayer log. Does nothing unless the page was opened with ?mpdebug=1. */
@@ -73,8 +92,8 @@ function traceSockets(){
         const [kind,,verdict,reason]=message;
         if(kind==='EVENT')seen.events++;
         else if(kind==='OK'&&verdict===true){if(!seen.accepted++)mpLog('relay',host,'accepted the first event');}
-        else if(kind==='OK'){seen.rejected++;mpLog('relay',host,'REJECTED an event:',String(reason).slice(0,160));}
-        else if(kind==='NOTICE'||kind==='CLOSED')mpLog('relay',host,kind+':',message.slice(1).join(' ').slice(0,160));
+        else if(kind==='OK'){seen.rejected++;mpLog('relay',host,'REJECTED an event:',mpText(reason));}
+        else if(kind==='NOTICE'||kind==='CLOSED')mpLog('relay',host,kind+':',mpText(message.slice(1).join(' ')));
       });
     }
     send(data){this.mpSeen.sent++;return super.send(data);}
@@ -142,7 +161,7 @@ function traceConnections(){
         this.mpSay('remote',describe(description));
         return result;
       }catch(error){
-        this.mpSay('remote',describe(description),'REFUSED:',String(error).slice(0,160));
+        this.mpSay('remote',describe(description),'REFUSED:',mpText(error));
         throw error;
       }
     }

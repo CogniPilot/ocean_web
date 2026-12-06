@@ -63,6 +63,39 @@ await withFleetBrowser(engine, async open => {
     assert.doesNotMatch(log, /a=candidate|candidate:\d| typ \w+|ice-ufrag|ice-pwd|fingerprint/, 'No candidate address or session secret is logged');
     assert.equal(await page.evaluate(() => document.querySelector('#multiplayerLog pre').textContent.includes('peer joined')), true);
   }
-  console.log('With ?mpdebug=1 in ' + engine + ', both pages logged relay verdicts, descriptions, ICE states and the route. ' +
-    'Without it nothing was wrapped.');
+  // Text the page did not write is logged without addresses, candidate lines or session secrets.
+  const withheld = '(withheld)';
+  const rows = [
+    ['Failed to parse SessionDescription. a=candidate:2 1 udp 1 2001:db8::77 5 typ Expect at least 8 fields.', 'Failed to parse SessionDescription. ' + withheld],
+    ['error at candidate:842163049 1 udp 1677729535 198.51.100.4 3478 typ srflx', 'error at ' + withheld],
+    ['rate-limited: too many events from 203.0.113.77, slow down', 'rate-limited: too many events from ' + withheld + ', slow down'],
+    ['blocked: [2001:db8::1]:443 is not allowed', 'blocked: [' + withheld + ']:443 is not allowed'],
+    ['invalid: fe80::1ff:fe23:4567:890a sent a bad event', 'invalid: ' + withheld + ' sent a bad event'],
+    ['Failed to resolve 3f8c2a1e-9b7d-4c1a-8f6e-0a1b2c3d4e5f.local', 'Failed to resolve ' + withheld],
+    ['a=ice-pwd:asd88fgpdd777uzjYhagZg', withheld],
+    ['a=fingerprint:sha-256 AB:CD:EF:01', withheld],
+    ['restricted: version 1.2.3 of the relay requires auth', 'restricted: version 1.2.3 of the relay requires auth'],
+    ['x'.repeat(400), 'x'.repeat(160)],
+  ];
+  assert.deepEqual(await pages[0].evaluate(async inputs => {
+    const {mpText} = await import('/fleet-debug.mjs');
+    return inputs.map(mpText);
+  }, rows.map(row => row[0])), rows.map(row => row[1]));
+  // A description that the browser refuses. Its error can quote the candidate line it could not
+  // parse, with the address in it. The last line is there so that every engine refuses it.
+  const refused = await pages[0].evaluate(async () => {
+    const offerer = new RTCPeerConnection();
+    offerer.createDataChannel('probe');
+    const sdp = (await offerer.createOffer()).sdp +
+      'a=candidate:1 1 udp 2113937151 203.0.113.77 54321 typ host generation 0 MALFORMED\r\n' +
+      'a=candidate:2 1 udp 1 2001:db8::77 5 typ\r\nm=\r\n';
+    const error = await new RTCPeerConnection().setRemoteDescription({type: 'offer', sdp}).then(() => null, String);
+    return {error, lines: oceanMultiplayerLog.filter(line => line.includes('REFUSED:'))};
+  });
+  assert(refused.error, 'The browser refuses a description with a malformed candidate line');
+  assert.equal(refused.lines.length, 1, 'The refusal is logged once');
+  assert.match(refused.lines[0], /REFUSED: \w/);
+  assert.doesNotMatch(refused.lines[0], /203\.0\.113\.77|2001:db8|a=candidate|candidate:/, 'The refusal is logged without the candidate line or its address');
+  console.log('With ?mpdebug=1 in ' + engine + ', both pages logged relay verdicts, descriptions, ICE states and the route, ' +
+    'and a refused description was logged without its address. Without it nothing was wrapped.');
 }, {turnProvider, useStun});
