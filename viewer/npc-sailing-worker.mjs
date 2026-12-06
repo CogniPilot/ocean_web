@@ -48,7 +48,8 @@ self.onmessage=async({data})=>{
       }
       if(coursePoints){model.set('coursePoints',coursePoints);model.set('externalCourse',1);}
       if(courseGateEnds&&model.has('courseGateEnds'))model.set('courseGateEnds',courseGateEnds);
-      if(model.has('courseBuoyCount')){
+      // Only the fleet-course build follows a fleet course; the triangle build keeps its own three marks.
+      if(expanded&&model.has('courseBuoyCount')){
         for(const [key,value] of Object.entries(raceInputs??{}))model.set(key,value);
         if(courseFrame){
           model.set('fleetBuoys',courseFrame.subarray(0,raceBuoyFrameSize));
