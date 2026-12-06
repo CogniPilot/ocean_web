@@ -55,6 +55,8 @@ jobs:
         run: node scripts/check-timing-pages.mjs build/pages
       - name: Check that the opening dialog shows its start button at every window size
         run: node scripts/check-entry-dialog.mjs chromium build/pages
+      - name: Check that ArduPilot flies RDD2 on its own isolated page
+        run: node scripts/check-sitl.mjs chromium build/pages
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

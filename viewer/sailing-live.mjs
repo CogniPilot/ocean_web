@@ -4046,6 +4046,13 @@ async function run(saved=readReset(),carried){
   }
   let loadingDrone;
   const flightControl=$('flightMode'),droneLights=$('droneLights');
+  // RDD2 can also fly under ArduPilot. ArduPilot needs a cross-origin isolated page, so it runs on its own
+  // page, sitl/, and the game here stays as it is with the built-in controller.
+  $('flightController').onchange=event=>{
+    if(event.target.value!=='ardupilot')return;
+    event.target.value='builtin';
+    window.open(new URL('sitl/',location.href).href,'_blank','noopener');
+  };
   const launchPadPosition=new T.Vector3();
   let takeoffPad;
   function syncDroneTrainingMode(){
