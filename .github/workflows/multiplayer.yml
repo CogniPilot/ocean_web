@@ -73,28 +73,40 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             brew install coturn
             turn_bin="$(brew --prefix coturn)/bin/turnserver"
+            interface="$(route -n get default | awk '/interface:/ {print $2; exit}')"
+            turn_ip="$(ipconfig getifaddr "$interface")"
           else
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends coturn
             turn_bin=turnserver
+            turn_ip=127.0.0.1
           fi
           OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
           OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
           export OCEAN_TURN_SECRET OCEAN_TURN_INVITE
           export OCEAN_ORIGINS='http://localhost:43810'
-          export OCEAN_TURN_URLS='turn:127.0.0.1:43478?transport=tcp'
+          export OCEAN_TURN_URLS="turn:$turn_ip:43478?transport=tcp"
           node services/turn-credentials.mjs &
           issuer_pid=$!
-          "$turn_bin" -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=43478 \
+          turn_log="$RUNNER_TEMP/ocean-test-turn.log"
+          "$turn_bin" -n --listening-ip="$turn_ip" --relay-ip="$turn_ip" --listening-port=43478 \
             --realm=fleet-test --use-auth-secret --static-auth-secret="$OCEAN_TURN_SECRET" \
-            --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 \
-            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$RUNNER_TEMP/ocean-test-turn.log" 2>&1 &
+            --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 --verbose \
+            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$turn_log" 2>&1 &
           turn_pid=$!
           trap 'kill "$turn_pid" "$issuer_pid" 2>/dev/null || true' EXIT
+          turn_summary() {
+            printf 'TURN allocations: %s, TCP connections: %s, bind failures: %s\n' \
+              "$(grep -c -i 'allocate processed, success' "$turn_log" || true)" \
+              "$(grep -c -i 'tcp or tls connected' "$turn_log" || true)" \
+              "$(grep -c -i 'cannot bind\|cannot assign' "$turn_log" || true)"
+          }
           export OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE"
           if [ "$RUNNER_OS" = macOS ]; then
-            node scripts/check-fleet-stale-offer.mjs webkit
-            node scripts/check-fleet-debug.mjs webkit
+            if ! node scripts/check-fleet-stale-offer.mjs webkit || ! node scripts/check-fleet-debug.mjs webkit; then
+              turn_summary
+              exit 1
+            fi
           else
             node scripts/check-fleet-browser.cjs chromium
           fi

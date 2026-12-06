@@ -52,6 +52,15 @@ function traceOffers({peerId, relayOnly}) {
     constructor(config) {
       super(relayOnly ? {...config, iceTransportPolicy: 'relay'} : config);
       this.createdAt = performance.now();
+      this.turnConfigured = config?.iceServers?.some(({urls}) => [].concat(urls).some(url => /^turns?:/.test(url))) ?? false;
+      this.candidates = {};
+      this.candidateErrors = [];
+      this.addEventListener('icecandidate', ({candidate}) => {
+        if (!candidate) return;
+        const type = candidate.type ?? 'unknown';
+        this.candidates[type] = (this.candidates[type] ?? 0) + 1;
+      });
+      this.addEventListener('icecandidateerror', ({errorCode}) => this.candidateErrors.push(errorCode));
       peerConnections.push(this);
     }
     async setLocalDescription(description) {
@@ -101,8 +110,9 @@ export async function expectJoinAfterStaleOffer(open, {
         const [hostTrace, guestTrace] = await Promise.all(pages.map(page => page.evaluate(() => ({
           joinErrors: joinErrors.slice(0, 2), emptyDescriptions: emptyDescriptions.slice(0, 4),
           connections: peerConnections.length,
-          ice: peerConnections.filter(pc => pc.connectionState !== 'closed' && pc.remoteDescription).slice(0, 4).map(pc => ({
+          ice: peerConnections.filter(pc => pc.turnConfigured || pc.connectionState !== 'closed' && pc.remoteDescription).slice(-4).map(pc => ({
             gathering: pc.iceGatheringState, ice: pc.iceConnectionState, peer: pc.connectionState,
+            turn: pc.turnConfigured, candidates: pc.candidates, candidateErrors: pc.candidateErrors,
           })),
         }))));
         assert.fail('After the host waited ' + waitMs / 1000 + ' s, the ' + label + ' guest did not connect within ' +
@@ -115,8 +125,7 @@ export async function expectJoinAfterStaleOffer(open, {
         pc.localDescription?.type === 'offer' && pc.createdAt <= warmThrough), warmThrough);
       assert.equal(reusedOffer, false, 'If the idle host offered, its offer should come from a fresh peer for the ' + label + ' join');
       if (relayOnly) for (const page of pages) {
-        const usedTurn = await page.evaluate(() => peerConnections.some(pc => pc.connectionState === 'connected' &&
-          pc.getConfiguration().iceServers.some(({urls}) => [].concat(urls).some(url => /^turns?:/.test(url)))));
+        const usedTurn = await page.evaluate(() => peerConnections.some(pc => pc.connectionState === 'connected' && pc.turnConfigured));
         assert.equal(usedTurn, true, 'The ' + label + ' join should connect through TURN when direct candidates are disabled');
       }
     } finally {
