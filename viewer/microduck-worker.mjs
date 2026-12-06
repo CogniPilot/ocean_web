@@ -78,8 +78,10 @@ async function handle(data){
       if(taxiPort){
         const {saved}=await callParent(taxiPort,{detach:true});
         session.restore(saved);
+        if(pendingTof)session.setTof(pendingTof);
         const {released}=await callParent(taxiPort,{release:true});
         if(!released)throw Error('Taxi did not release the MicroDuck state');
+        pendingTof=undefined;
         taxiPort.close();taxiPort=undefined;
       }
       self.postMessage({taxiHandoff:'detached',taxiId:data.taxiId});
