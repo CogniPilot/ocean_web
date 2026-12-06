@@ -9,7 +9,13 @@
 //   node scripts/fleet-matrix-driver.mjs --spec SPEC.json
 //
 // SPEC: {engine, base, relay, room, password, name, host, stunServers,
-//        turnProvider, seconds, log, commands}
+//        turnProvider, seconds, log, commands, relayOnly, debug, proxy, ui, serverName, webrtc, firefoxProfile}
+//
+// ui: join through the game's own multiplayer menu instead of the fleet modules: client 1 hosts
+// serverName, the others pick it from the server list. Each status then records the lines the
+// player reads (connection, launch, directory and listing), since what the game tells the player is
+// part of the result. webrtc: 'off' disables WebRTC in the browser; 'proxied-only' applies the
+// enterprise policy that forbids non-proxied UDP.
 import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import playwright from 'playwright';
@@ -23,11 +29,24 @@ const record = (event, data = {}) =>
 
 const engine = playwright[spec.engine];
 const executablePath = spec.engine === 'chromium' ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined : undefined;
-const browser = await engine.launch({
+// proxy: the browser's HTTP proxy, as a corporate gateway sets it. Chromium also trusts every certificate then,
+// as a managed device trusts the gateway's own CA; that covers TURN over TLS, which the context's
+// HTTPS setting does not reach.
+const options = {
   executablePath,
-  ...(spec.engine === 'chromium' ? {args: ['--mute-audio', '--disable-features=WebRtcHideLocalIpsWithMdns']} : {}),
-  ...(spec.engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
-});
+  ...(spec.proxy ? {proxy: {server: spec.proxy}} : {}),
+  ...(spec.engine === 'chromium' ? {args: ['--mute-audio', '--disable-features=WebRtcHideLocalIpsWithMdns',
+    ...(spec.proxy ? ['--ignore-certificate-errors'] : []),
+    ...(spec.webrtc === 'proxied-only' ? ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] : [])]} : {}),
+  ...(spec.engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false,
+    ...(spec.webrtc === 'off' ? {'media.peerconnection.enabled': false} : {})}} : {}),
+};
+// firefoxProfile: a Firefox profile prepared with the matrix CA in its certificate database, as a managed
+// device has the organisation's CA. Firefox checks TURN over TLS against that database, which the
+// context's HTTPS setting does not reach.
+const persistent = spec.engine === 'firefox' && spec.firefoxProfile ?
+  await engine.launchPersistentContext(spec.firefoxProfile, {...options, ignoreHTTPSErrors: true}) : null;
+const browser = persistent ? {newContext: async () => persistent, close: () => persistent.close()} : await engine.launch(options);
 
 // Runs in the page: join the room through the production modules.
 async function joinInPage({room, password, name, host}) {
@@ -85,11 +104,14 @@ async function statusInPage() {
       if (near && far) routes.push([near.candidateType, far.candidateType, near.relayProtocol ?? near.protocol].join('/'));
     } catch {}
   }
+  const text = id => document.getElementById(id)?.textContent.trim() ?? null;
+  const shown = {online: text('online'), launch: text('fleetLaunchStatus'), directory: text('fleetDirectoryStatus'),
+    listing: text('fleetListingStatus')};
   const peers = window.fleet ? [...lastPose].map(([id, at]) => ({id, age: at === null ? null : Math.round(now - at),
     // A stall still running counts as a gap too.
     gap: Math.round(Math.max(maxGap.get(id) ?? 0, at === null ? 0 : now - at))})) : [];
-  maxGap.clear();
-  return {peers,
+  window.maxGap?.clear();
+  return {peers, shown,
     routes, gathered, errors: joinErrors.splice(0), events: peerEvents.splice(0)};
 }
 
@@ -123,14 +145,40 @@ try {
   // The aborted load leaves Chromium navigating to its error page, so wait before trying again.
   for (let attempt = 1; ; attempt++) {
     // debug: the game's own ?mpdebug=1 connection log, which reaches the event log as console lines.
-    try { await page.goto(spec.debug ? new URL('?mpdebug=1', spec.base).href : spec.base); break; } catch (error) {
+    const address = new URL(spec.base);
+    if (spec.debug) address.searchParams.set('mpdebug', '1');
+    if (spec.ui) {
+      address.pathname = '/index.html';
+      address.searchParams.set('menu', 'fleet');
+      address.searchParams.set('quality', 'fast');
+    }
+    try { await page.goto(address.href); break; } catch (error) {
       if (attempt === 5 || !/ERR_NETWORK_CHANGED|interrupted by another navigation/.test(String(error))) throw error;
       record('retry-load', {attempt, text: String(error).slice(0, 200)});
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
   }
-  await page.evaluate(joinInPage, spec);
-  record('joined', {host: Boolean(spec.host)});
+  if (spec.ui) {
+    // A step the player cannot complete is a result, not a driver failure: record it and keep reporting.
+    try {
+      if (spec.host) {
+        await page.locator('input[name=fleetChoice][value=host]').check();
+        await page.locator('#fleetName').fill(spec.serverName);
+      } else {
+        // A player whose server never appears tries the menu's default choice, as a player would.
+        try { await page.getByRole('radio', {name: spec.serverName, exact: true}).check({timeout: 30000}); } catch (error) {
+          record('ui-step-failed', {text: String(error).split('\n')[0].slice(0, 300)});
+        }
+      }
+      await page.locator('#launchFleet').click();
+      record('launched', {host: Boolean(spec.host)});
+    } catch (error) {
+      record('ui-step-failed', {text: String(error).split('\n')[0].slice(0, 300)});
+    }
+  } else {
+    await page.evaluate(joinInPage, spec);
+    record('joined', {host: Boolean(spec.host)});
+  }
   const deadline = started + spec.seconds * 1000;
   let done = 0;
   while (Date.now() < deadline) {

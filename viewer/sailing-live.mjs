@@ -70,7 +70,7 @@ import {oceanVehicles,vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs
 import {validRoomName} from './vendor/names.js';
 import {namedRoomId,observeDirectory,restoreFleetHost,privateRoom,publicChannel,publicRoom,validFleetRoom} from './fleet-directory.mjs';
 import {optionalFleetSeat} from './fleet-seat.mjs';
-import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyFleetService,loadHostFleetNetwork} from './fleet-network.mjs';
+import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyFleetService,loadHostFleetNetwork,multiplayerUnavailable} from './fleet-network.mjs';
 import {bindPlayerName} from './fleet-name.mjs';
 import {bindRepositoryMenu} from "./fleet-repository-menu.mjs";
 import {fleet} from "./fleet.mjs";
@@ -1413,12 +1413,11 @@ async function run(saved=readReset(),carried){
     updatePlayback();
     $('invite').hidden=true;
     if(!on){leaveFleet();return;}
-    if(!globalThis.crypto?.subtle||typeof RTCPeerConnection!=='function'){
+    const unavailable=multiplayerUnavailable();
+    if(unavailable){
       multiplayerButton.setAttribute('aria-pressed','false');
       updatePlayback();
-      if(!globalThis.crypto?.subtle&&!isSecureContext){
-        $('online').textContent='Open this copy over HTTPS or localhost to use multiplayer.';
-      }else $('online').textContent='This browser requires WebRTC and Web Crypto to join a room.';
+      $('online').textContent=unavailable;
       return;
     }
     $('online').textContent='Joining…';
@@ -1564,8 +1563,9 @@ async function run(saved=readReset(),carried){
       history.replaceState(history.state,'',joinRoomLink(url,roomName));
       await multiplayer(true);return;
     }
-    // Start an invite-only room in the running world without reloading the local boat.
-    if(!globalThis.crypto?.subtle){await multiplayer(true);return;}
+    // Start an invite-only room in the running world without reloading the local boat. A browser
+    // that cannot play multiplayer gets its reason from multiplayer(), before a room name is made.
+    if(multiplayerUnavailable()){await multiplayer(true);return;}
     roomName='sail-'+crypto.randomUUID().slice(0,8);roomField.value=roomName;preferredFleet=1;
     history.replaceState(history.state,'',joinRoomLink(url,roomName));
     await multiplayer(true);

@@ -32,6 +32,19 @@ jobs:
           - {scenario: udp-blocked-turn, topology: netns, engine: firefox}
           - {scenario: relay-only-turn, topology: netns, engine: chromium}
           - {scenario: relay-only-turn, topology: netns, engine: firefox}
+          - {scenario: proxy-only, topology: netns, engine: chromium}
+          - {scenario: proxy-only, topology: netns, engine: firefox}
+          - {scenario: proxy-only-turn-tls, topology: netns, engine: chromium}
+          - {scenario: proxy-only-turn-tls, topology: netns, engine: firefox}
+          - {scenario: inspecting-proxy, topology: netns, engine: chromium}
+          - {scenario: inspecting-proxy, topology: netns, engine: firefox}
+          - {scenario: inspecting-proxy-websocket, topology: netns, engine: chromium}
+          - {scenario: inspecting-proxy-websocket, topology: netns, engine: firefox}
+          - {scenario: dns-allow-list, topology: netns, engine: chromium}
+          - {scenario: dns-allow-list, topology: netns, engine: firefox}
+          - {scenario: dns-names, topology: netns, engine: chromium}
+          - {scenario: webrtc-disabled, topology: host, engine: firefox}
+          - {scenario: webrtc-proxied-only, topology: host, engine: chromium}
           - {scenario: netem-mobile, topology: netns, engine: chromium}
           - {scenario: netem-lossy, topology: netns, engine: chromium}
           - {scenario: link-drop, topology: netns, engine: chromium}
@@ -50,7 +63,7 @@ jobs:
         run: sudo find /etc/apt -type f \( -name '*.sources' -o -name '*.list' \) -exec sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
       - run: npx playwright install --with-deps ${{ matrix.engine }}
       - if: matrix.topology == 'netns'
-        run: sudo apt-get install -y --no-install-recommends coturn tcpdump
+        run: sudo apt-get install -y --no-install-recommends coturn tcpdump libnss3-tools
       - run: node scripts/check-fleet-matrix.mjs --scenario ${{ matrix.scenario }} --topology ${{ matrix.topology }} --engine ${{ matrix.engine }}
       - if: always()
         uses: actions/upload-artifact@v4

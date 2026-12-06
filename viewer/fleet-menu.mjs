@@ -4,7 +4,7 @@ import {vehicleCatalog} from './vehicle-catalog.mjs';
 import {fixedSpawnPoints} from './spawn-sites.mjs';
 import {createNamedRoom,namedRoomChannel,namedRoomId,observeDirectory,privateRoom,publicRoom,validFleetRoom} from './fleet-directory.mjs';
 import {optionalFleetSeat} from './fleet-seat.mjs';
-import {fleetNetworkChanges,legacyFleetService} from './fleet-network.mjs';
+import {fleetNetworkChanges,legacyFleetService,multiplayerUnavailable} from './fleet-network.mjs';
 import {bindPlayerName} from './fleet-name.mjs';
 import {validRoomName} from './vendor/names.js';
 
@@ -193,9 +193,8 @@ export async function chooseVehicle(url){
     const vehicle=vehicles.value;
     if(!multi){dialog.close();finish({world:world.value,vehicle,spawnPoint:spawn.value});return;}
     if(!savePlayerName())return;
-    if(!globalThis.crypto?.subtle||typeof RTCPeerConnection!=='function'){
-      status.textContent='Open Ocean Web over HTTPS in a WebRTC-capable browser.';return;
-    }
+    const unavailable=multiplayerUnavailable();
+    if(unavailable){status.textContent=unavailable;return;}
     const target=selection(),spawnPoint=spawn.value,host=choice()==='host';
     if(host){
       const name=nameField.value.trim();
