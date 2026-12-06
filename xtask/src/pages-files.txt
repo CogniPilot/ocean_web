@@ -438,7 +438,9 @@ sitl/index.html
 sitl/mavlink.mjs
 sitl/pilot.mjs
 sitl/pinned.mjs
+sitl/plant-px4.mjs
 sitl/plant-worker.mjs
+sitl/px4-worker.mjs
 sitl/rdd2.parm
 sitl/sitl.mjs
 sitl/sw.js

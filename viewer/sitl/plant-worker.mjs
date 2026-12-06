@@ -1,9 +1,10 @@
 // The rumoca RDD2 plant for a firmware in its own Worker. Only Apache-2.0 code runs here; the two exchange bytes.
 // ArduPilot (JSON simulator protocol): each servo packet steps the plant and is answered with one JSON sensor
 // line. Betaflight (its Gazebo protocol): the plant runs on its own clock, as Gazebo does, since Betaflight paces
-// its scheduler to the rate state arrives; see betaflight() below.
+// its scheduler to the rate state arrives; see betaflight() below. PX4 (simulator_mavlink): plant-px4.mjs.
 import {loadInstance} from '../fmi3/instance.mjs';
 import {pilotSlots} from './pilot.mjs';
+import {px4} from './plant-px4.mjs';
 const frd = v => [v[0], -v[1], -v[2]], ned = v => [v[1], v[0], -v[2]];
 const apToRdd2 = a => [a[0], a[3], a[1], a[2]]; // ArduPilot quad X FR,RL,FL,RR -> RDD2 FR,RR,RL,FL
 function attitudeNedFrd(R) {
@@ -23,6 +24,7 @@ onmessage = async ({data}) => {
   physics = data.physics;
   plant = await loadInstance('Rdd2ArduPilot', {'commands.motor': [0, 0, 0, 0]});
   t0 = performance.now();
+  if (data.protocol === 'px4') { px4({physics, plant, report, speedup: Number(data.speedup) || 1}); return; }
   if (data.protocol === 'betaflight') { physics.onmessage = ({data: m}) => { if (m.type === 'ready') betaflight(data); }; return; }
   physics.onmessage = ({data: bytes}) => {
     // A servo packet: magic 18458, a loop rate, a frame count and 16 (or 32) PWM channels. Anything else is counted and ignored.
