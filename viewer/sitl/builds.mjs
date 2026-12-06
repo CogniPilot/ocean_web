@@ -30,3 +30,15 @@ export function fetchChecked({entry, base}, pin) {
     return bytes;
   }));
 }
+
+/** The build's extra file with `role` (PX4's startup script), matching the list (and `pin`, when given). */
+export async function fetchExtra({entry, base}, role, pin) {
+  const [name, listed] = Object.entries(entry.extraFiles ?? {}).find(([, file]) => file.role === role) ?? [];
+  if (!name) throw new Error(entry.id + ' lists no ' + role + ' file in ' + buildsUrl);
+  const response = await fetch(new URL(name, base));
+  if (!response.ok) throw new Error(name + ': ' + response.status);
+  const bytes = await response.arrayBuffer(), digest = await sha256(bytes), expected = pin ? pin[name] : listed.sha256;
+  if (!expected || digest !== expected || digest !== listed.sha256)
+    throw new Error(name + ' does not match its SHA-256' + (pin ? ' pinned for ' + entry.id : ' in ' + buildsUrl));
+  return bytes;
+}

@@ -1,6 +1,7 @@
 // Minimal MAVLink 2 for the SITL page (Apache-2.0): framing with each message's CRC_EXTRA, a parser for a byte
-// stream, and the few payloads the page's ground station sends.
-const crcExtra = {0: 50, 11: 89, 76: 152, 77: 143, 84: 143, 253: 83};
+// stream, and the few payloads the page's ground station sends. The plant's PX4 simulator link frames its HIL
+// messages with the same code.
+const crcExtra = {0: 50, 11: 89, 76: 152, 77: 143, 84: 143, 93: 47, 107: 108, 113: 124, 253: 83};
 
 export function x25(bytes, crc = 0xffff) {
   for (const b of bytes) { let t = (b ^ (crc & 0xff)) & 0xff; t = (t ^ (t << 4)) & 0xff; crc = ((crc >> 8) ^ (t << 8) ^ (t << 3) ^ (t >> 4)) & 0xffff; }
@@ -11,6 +12,8 @@ export function x25(bytes, crc = 0xffff) {
 export function framer(system, component) {
   let seq = 0;
   return (msgid, payload) => {
+    // A message without a CRC_EXTRA here would go out with a wrong checksum, which the receiver drops silently.
+    if (!(msgid in crcExtra)) throw new Error('MAVLink message ' + msgid + ' has no CRC_EXTRA in mavlink.mjs');
     const p = [...new Uint8Array(payload.buffer ?? payload, payload.byteOffset ?? 0, payload.byteLength)];
     const head = [p.length, 0, 0, seq++ & 0xff, system, component, msgid & 0xff, (msgid >> 8) & 0xff, msgid >> 16];
     const crc = x25([crcExtra[msgid]], x25([...head, ...p]));

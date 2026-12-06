@@ -20,6 +20,7 @@ import {pathToFileURL} from 'node:url';
   const frames = [], receive = parser(frame => frames.push(frame)), two = new Uint8Array([...heartbeat, ...framer(255, 190)(0, gcsHeartbeat())]);
   receive(two.subarray(0, 7)); receive(two.subarray(7, 30)); receive(two.subarray(30));
   assert.deepEqual(frames.map(frame => [frame.msgid, frame.system, frame.component, frame.body[4]]), [[0, 255, 190, 6], [0, 255, 190, 6]], 'frames split across messages');
+  assert.throws(() => framer(255, 190)(12345, new Uint8Array(4)), /no CRC_EXTRA/, 'a message without a CRC_EXTRA is refused');
 }
 
 const directory = process.argv[2] ?? 'viewer';
@@ -78,7 +79,18 @@ try {
   const {held, backlog} = reports[0];
   assert.equal(held, 2, 'repeats held');
   assert.equal(backlog, 2, 'replies beyond one per frame (the two repeats of frame 0)');
-  console.log('The SITL plant answers frame 0 three times and each later frame once, and holds 2 repeats of frame 1 (backlog 2).');
+  // A plant that pauses (a busy or hidden tab) must still answer in order: ArduPilot treats a sensor line older than
+  // one it has read as a physics reset and disarms in flight. Frames up to 125, a 3 s pause, then more; every line comes
+  // back in frame order, and only frame 0's repeats may repeat a timestamp.
+  for (let frame = 120; frame < 126; frame++) link.port1.postMessage(servo(frame));
+  await settle(3000);
+  for (let frame = 126; frame < 132; frame++) link.port1.postMessage(servo(frame));
+  const all = Date.now() + 10000;
+  while (lines.length < 3 + 131 && Date.now() < all) await settle(20);
+  assert.equal(lines.length, 3 + 131, 'one line per frame stepped, plus the two repeats of frame 0');
+  const times = lines.map(line => line.timestamp);
+  assert(times.every((time, i) => i === 0 || time > times[i - 1] || (i <= 2 && time === times[i - 1])), 'lines come back in order, across a 3 s pause');
+  console.log('The SITL plant answers frame 0 three times and each later frame once, holds 2 repeats of frame 1 (backlog 2), and answers in order across a 3 s pause.');
 } finally {
   await worker.terminate();
 }

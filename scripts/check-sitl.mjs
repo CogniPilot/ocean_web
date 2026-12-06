@@ -2,7 +2,8 @@
 // (its service worker's scope is the sitl/ folder), so the game and multiplayer keep running as before. The
 // firmware is the pinned autopilot_wasm build: the page loads it only when its files match the SHA-256 in
 // the builds list, and with it ArduPilot arms, takes the plant to 10 m and holds it level. The pinned Betaflight
-// build, checked the same way, arms, holds 2 m level under the page's pilot, and lands. The drone's
+// build, checked the same way, arms, holds 2 m level under the page's pilot, and lands; the pinned PX4 build takes
+// off to 2.5 m from the page's ground station, holds level, and lands. The drone's
 // panel offers the page as its flight controller.
 // Run as `node scripts/check-sitl.mjs [engine] [directory]`. It fetches the firmware from autopilot_wasm's
 // published builds, so it needs the network.
@@ -11,7 +12,7 @@ import {withSite, vehiclePage} from './check-timing-panel.mjs';
 import {vehicleCatalog} from '../viewer/vehicle-catalog.mjs';
 
 // The build CI flies is the page's own pin: one definition, read by both.
-import {buildsUrl, firmwareChoices, pinnedBetaflight, pinnedBuild} from '../viewer/sitl/pinned.mjs';
+import {buildsUrl, firmwareChoices, pinnedBetaflight, pinnedBuild, pinnedPx4} from '../viewer/sitl/pinned.mjs';
 const angle = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
 
 async function main() {
@@ -88,6 +89,32 @@ async function main() {
       if (!grace.armed || !(Math.abs(grace.height - 2) < 0.3))
         report('a takeoff asked for in Betaflight\'s boot grace did not arm and climb: ' + JSON.stringify({armed: grace.armed, height: grace.height, toggles: grace.armToggles}));
       await early.close();
+
+      // The pinned PX4 build flies too, with the page as its ground station: PX4 says it is ready, takes off to its
+      // default 2.5 m on the page's takeoff, holds there level, and lands and disarms on Land. Its simulator replies
+      // must not fall behind: lag is how many steps older than the plant's newest sensor message a taken reply is.
+      const px = await context.newPage();
+      await px.goto(new URL('sitl/?auto=1&build=' + pinnedPx4.id, site).href);
+      const pxState = () => px.evaluate(() => ({...window.sitlState, log: document.getElementById('log').textContent}));
+      await px.waitForFunction(() => window.sitlState?.build, null, {timeout: 120000});
+      let hover = await pxState();
+      if (!hover.pinned || hover.build !== pinnedPx4.id) report('the page loaded PX4 ' + hover.build + ', not the pinned ' + pinnedPx4.id);
+      assert.deepEqual(hover.sha256, pinnedPx4.sha256, 'the builds list no longer gives the pinned PX4 files');
+      const pxEnd = Date.now() + 240000;
+      while (Date.now() < pxEnd && !(hover.time > 40) && !/worker error/.test(hover.log)) { await px.waitForTimeout(2000); hover = await pxState(); }
+      console.log('sitl/ PX4: ' + JSON.stringify({time: hover.time?.toFixed(1), armed: hover.fcArmed, mode: hover.modeName, height: hover.height?.toFixed(2), tilt: hover.tilt?.toFixed(1), stalls: hover.stalls, lag: hover.lag, maxLag: hover.maxLag}));
+      if (!(hover.time > 40)) report('the PX4 flight stopped at ' + hover.time + ' s: ' + hover.log.split('\n').slice(-4).join(' | '));
+      else {
+        if (!hover.ready) report('PX4 never said it was ready for takeoff');
+        if (!hover.fcArmed) report('PX4 did not arm');
+        if (!(Math.abs(hover.height - 2.5) < 0.3)) report('the PX4 drone is at ' + hover.height + ' m, not near 2.5 m');
+        if (!(hover.tilt < 10)) report('the PX4 drone is tilted ' + hover.tilt + '°');
+        if (!(hover.maxLag <= 4)) report('PX4\'s simulator replies fell ' + hover.maxLag + ' steps behind');
+        await px.click('#land');
+        await px.waitForFunction(() => !window.sitlState.fcArmed && window.sitlState.height < 0.3, null, {timeout: 60000})
+          .catch(async () => { const after = await pxState(); report('PX4 did not land and disarm: ' + JSON.stringify({armed: after.fcArmed, mode: after.modeName, height: after.height})); });
+      }
+      await px.close();
 
       // A .wasm that is not the pinned one is refused by name: its bytes are changed on the way, at the real address.
       const index = await (await fetch(buildsUrl)).json();

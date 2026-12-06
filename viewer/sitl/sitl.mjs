@@ -1,7 +1,7 @@
-// The software-in-the-loop page: unmodified ArduPilot or Betaflight flies the rumoca RDD2 plant. Both
+// The software-in-the-loop page: ArduPilot, Betaflight or PX4 flies the rumoca RDD2 plant. Their
 // WebAssembly builds run on threads, so they need a cross-origin isolated page; sw.js isolates this folder only, so on a first visit the page
 // installs it and loads once more under it.
-import {commandLong, framer, parser, positionTargetLocal, readHeartbeat, readStatusText, setMode} from './mavlink.mjs';
+import {commandLong, framer, gcsHeartbeat, parser, positionTargetLocal, readHeartbeat, readStatusText, setMode} from './mavlink.mjs';
 import {pilotSlots} from './pilot.mjs';
 import {buildsUrl} from './pinned.mjs';
 import {electrodeAddress, groundStation} from './ground.mjs';
@@ -29,7 +29,7 @@ async function isolate() {
 if (await isolate()) {
   const id = new URLSearchParams(location.search).get('build');
   const firmware = id && await fetch(buildsUrl).then(r => r.json()).then(index => index.builds.find(b => b.id === id)?.firmware).catch(() => undefined);
-  if (firmware === 'betaflight') startBetaflight(id); else start();
+  if (firmware === 'betaflight') startBetaflight(id); else if (firmware === 'px4') startPx4(id); else start();
 }
 
 // Electrode Web, when it is served beside this page, is the ground station for either firmware.
@@ -158,4 +158,61 @@ async function startBetaflight(id) {
     $('takeoff').disabled = state.time < 8 || Atomics.load(pilot, pilotSlots.command) === 1; $('land').disabled = !state.armed;
     if (params.get('auto') && !state.takeoffClicked && state.time > 8) { state.takeoffClicked = true; window.takeoff(); }
   };
+}
+
+// PX4: its own Worker, and the plant Worker on PX4's simulator link (plant-px4.mjs). The page is PX4's ground station
+// on UDP 18570: PX4 takes a ground station as its partner only after its first packet, so the page sends a HEARTBEAT
+// every second from the start. Take off asks for PX4's takeoff (to its default height) and arms; Land asks it to land.
+function startPx4(id) {
+  document.querySelector('h1').textContent = 'RDD2 with PX4';
+  const px4 = new Worker(new URL('px4-worker.mjs', import.meta.url), {type: 'module'}), plant = new Worker(new URL('plant-worker.mjs', import.meta.url), {type: 'module'});
+  const link = new MessageChannel();
+  const params = new URLSearchParams(location.search);
+  plant.postMessage({type: 'start', protocol: 'px4', physics: link.port2, speedup: params.get('speedup') ?? 1}, [link.port2]);
+  px4.postMessage({type: 'start', build: id, physics: link.port1}, [link.port1]);
+  log('Starting PX4 and the RDD2 plant…');
+  const ground = groundStation({state: () => state, pilot: null, reason: 'This page does not fly a ground station route under PX4 yet. Use Take off and Land on the SITL page.'});
+  offerGroundStation(ground);
+  const frame = framer(255, 190), send = (msgid, payload) => px4.postMessage({type: 'mavlink', bytes: frame(msgid, payload)});
+  setInterval(() => send(0, gcsHeartbeat()), 1000);
+  // PX4's custom mode: main mode in bits 16-23, sub mode in bits 24-31.
+  const mainModes = {1: 'MANUAL', 2: 'ALTCTL', 3: 'POSCTL', 5: 'ACRO', 6: 'OFFBOARD', 7: 'STABILIZED'};
+  const autoModes = {2: 'TAKEOFF', 3: 'HOLD', 4: 'MISSION', 5: 'RTL', 6: 'LAND'};
+  const modeName = m => { const main = (m >> 16) & 0xff, sub = (m >> 24) & 0xff; return main === 4 ? autoModes[sub] ?? 'AUTO' : mainModes[main] ?? String(main); };
+  const receive = parser(({msgid, system, component, body}) => {
+    if (system !== 1 || component !== 1) return;
+    if (msgid === 0) { const {mode, armed} = readHeartbeat(body); Object.assign(state, {modeName: modeName(mode), fcArmed: armed}); state.heartbeats = (state.heartbeats ?? 0) + 1; }
+    if (msgid === 253) log('PX4: ' + readStatusText(body));
+  });
+  px4.onmessage = ({data}) => {
+    if (data.type === 'log') { log(data.text); if (/Ready for takeoff/.test(data.text)) state.ready = true; return; }
+    if (data.type === 'mavlink') { receive(data.bytes); show(); return; }
+    if (data.type === 'build') {
+      Object.assign(state, {build: data.id, sha256: data.sha256, pinned: data.pinned, firmware: 'px4'});
+      const a = document.createElement('a'); a.href = data.source; a.textContent = data.label;
+      $('build').replaceChildren('PX4: ', a, ' (' + data.license + ', upstream ' + data.commit.slice(0, 9) + ' with autopilot_wasm\'s patch set' +
+        (data.pinned ? ')' : '). Not the build this page is tested with.'));
+    }
+  };
+  plant.onmessage = ({data}) => { Object.assign(state, data); show(); ground.update(); };
+  $('takeoff').textContent = 'Take off'; $('rtl').hidden = true;
+  const nan = Number.NaN;
+  window.takeoff = () => {
+    // NaN parameters keep PX4's own values: its takeoff height (MIS_TAKEOFF_ALT) and the current position and yaw.
+    send(76, commandLong(22, [nan, 0, 0, nan, nan, nan, nan])); send(76, commandLong(400, [1]));
+    state.takeoffSent = state.time; log('Takeoff and arm sent.');
+  };
+  $('takeoff').onclick = window.takeoff;
+  $('land').onclick = () => { send(76, commandLong(21, [0, 0, 0, nan, nan, nan, nan])); log('LAND'); };
+  function show() {
+    window.sitlState = state;
+    $('mode').textContent = state.modeName ?? '…';
+    $('armed').textContent = state.fcArmed === undefined ? '…' : state.fcArmed ? 'ARMED' : 'disarmed'; $('armed').style.color = state.fcArmed ? 'var(--warn)' : '';
+    if (state.height !== undefined) $('height').textContent = state.height.toFixed(2) + ' m';
+    if (state.tilt !== undefined) $('tilt').textContent = state.tilt.toFixed(1) + '°';
+    if (state.time !== undefined) $('time').textContent = state.time.toFixed(0) + ' s';
+    if (state.time && state.wall) $('rtf').textContent = (state.time / state.wall).toFixed(1) + '× real time';
+    $('takeoff').disabled = !state.ready || state.fcArmed; $('land').disabled = !state.fcArmed;
+    if (params.get('auto') && state.ready && state.heartbeats && !state.takeoffClicked) { state.takeoffClicked = true; window.takeoff(); }
+  }
 }
