@@ -2,9 +2,15 @@
 // address is not isolated and no worker controls it. Entering a firmware reloads the same game under fw/,
 // cross-origin isolated (so a firmware's threads can run), with every part of it loaded: nothing is blocked by
 // the isolation. A browser that arrives at fw/ without the worker installs it on the way. The address helpers
-// keep the room and settings, and a link to share from the isolated game is the usual address.
+// keep the room and settings, and a link to share from the isolated game is the usual address. A same-origin address
+// that redirects to another origin is refused under fw/, not served as the site's own.
 // Run as `node scripts/check-firmware-isolation.mjs [engine] [directory]`.
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {createInterface} from 'node:readline';
+import {fileURLToPath} from 'node:url';
 import {firmwareMode, isolatedAddress, usualAddress} from '../viewer/firmware-mode.mjs';
 import {withSite} from './check-timing-panel.mjs';
 
@@ -76,9 +82,43 @@ async function pages(engine, directory) {
   return seen;
 }
 
+// A same-origin address that redirects to another origin, which allows anyone to read it, is not served under fw/
+// as the site's own: its fetch from the isolated game fails. The site is served behind a front server that sends
+// /redirect-probe to a second local port; everything else passes through to the usual development server.
+async function redirectRow(engine, directory) {
+  const viewer = spawn(process.execPath, [fileURLToPath(new URL('serve-viewer.mjs', import.meta.url)), directory, '0'], {stdio: ['ignore', 'pipe', 'inherit']});
+  const [line] = await once(createInterface({input: viewer.stdout}), 'line'), backend = line.match(/https?:\S+/)[0];
+  const other = createServer((request, response) => { response.writeHead(200, {'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*'}); response.end('another origin'); });
+  other.listen(0, '127.0.0.1'); await once(other, 'listening');
+  const front = createServer(async (request, response) => {
+    if (request.url.startsWith('/redirect-probe')) { response.writeHead(302, {Location: 'http://127.0.0.1:' + other.address().port + '/probe.txt'}); response.end(); return; }
+    const answer = await fetch(backend + request.url, {headers: {range: request.headers.range ?? ''}});
+    const headers = Object.fromEntries([...answer.headers].filter(([name]) => !/^(content-encoding|content-length|transfer-encoding|connection)$/.test(name)));
+    response.writeHead(answer.status, headers); response.end(Buffer.from(await answer.arrayBuffer()));
+  });
+  front.listen(0, '127.0.0.1'); await once(front, 'listening');
+  try {
+    return await withSite('http://127.0.0.1:' + front.address().port + '/', async (browser, site) => {
+      const context = await browser.newContext();
+      await context.addInitScript(() => localStorage.setItem('ocean-web-network-v1', JSON.stringify({discoveryRelays: ['ws://127.0.0.1:9/signal'], stunServers: []})));
+      const page = await context.newPage();
+      await page.goto(site + 'fw/index.html?boat=Hobie16&quality=fast&fw=probe');
+      await page.waitForFunction(() => navigator.serviceWorker?.controller && crossOriginIsolated, null, {timeout: 120000});
+      const result = await page.evaluate(() => fetch('redirect-probe').then(response => response.text().then(text => 'served: ' + text), error => 'refused: ' + error.name));
+      await context.close();
+      return result;
+    }, engine);
+  } finally {
+    viewer.kill(); other.close(); front.close();
+  }
+}
+
 const [engine, directory = 'viewer'] = process.argv.slice(2);
 addresses();
 if (engine) {
+  const redirect = await redirectRow(engine, directory);
+  assert.match(redirect, /^refused/, 'a redirect to another origin is ' + redirect + ' under fw/');
   const seen = await pages(engine, directory);
-  console.log('In ' + engine + ', the game at its usual address is not isolated; entering a firmware reloads it under fw/ isolated with nothing blocked; a first visit to fw/ gets there too: ' + JSON.stringify(seen) + '.');
+  seen.redirect = redirect;
+  console.log('In ' + engine + ', the game at its usual address is not isolated; entering a firmware reloads it under fw/ isolated with nothing blocked; a first visit to fw/ gets there too; a redirect to another origin is refused: ' + JSON.stringify(seen) + '.');
 } else console.log('The firmware addresses keep the room and settings, and a shared link is the usual address.');
