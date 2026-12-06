@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install 1.95.0 --profile minimal
-      - run: cargo +1.95.0 xtask check-no-scripts
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
+        with:
+          profile: ci-rust
+      - run: cargo xtask check-no-scripts

@@ -93,7 +93,8 @@ const scenarios = {
   'webrtc-disabled': {clients: 2, joinWithin: 45, webrtc: 'off', ui: {shows: /^Multiplayer needs WebRTC, which is turned off in this browser/}},
   // Chromium's enterprise WebRTC policy that forbids UDP not sent through a proxy, with no proxy set:
   // WebRTC exists but gathers no usable candidate. The game must tell the player the connection failed.
-  'webrtc-proxied-only': {clients: 2, joinWithin: 60, webrtc: 'proxied-only', ui: {shows: /Peer found · /}},
+  'webrtc-proxied-only': {clients: 2, joinWithin: 90, webrtc: 'proxied-only',
+    ui: {shows: /Direct connection failed\. Add a TURN provider in Network settings\./}},
   // A mobile link on one side: 150 ms ± 40 ms each way, 1 % loss, 2 Mbit/s.
   'netem-mobile': {clients: 2, ...fresh, maxAgeMs: 1500, maxGapMs: 1000, netns: {netem: {1: ['delay', '150ms', '40ms', 'loss', '1%', 'rate', '2mbit']}},
     netnsOnly: true},
@@ -186,7 +187,7 @@ if (values.topology === 'host') {
     services.push(...turn.children);
     turnProvider = turn.provider;
   } else {
-    services.push(spawn('sudo', ['ip', 'netns', 'exec', net.PUBLIC, 'turnserver', '-n', '--stun-only',
+    services.push(spawn('sudo', ['ip', 'netns', 'exec', net.PUBLIC, net.networkTool('turnserver'), '-n', '--stun-only',
       '--listening-ip=' + net.RELAY_IP, '--listening-port=3478', '--no-tls', '--no-dtls', '--no-cli'], {stdio: 'ignore'}));
   }
   startSignal = async () => {

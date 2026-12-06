@@ -1,0 +1,46 @@
+name: Ocean Web CI tools
+description: Load the job's pinned Nix tools with the GitHub Actions Nix cache
+inputs:
+  profile:
+    description: Nix package to add to PATH
+    default: ci-node
+  browsers:
+    description: Browser selection for Playwright
+    default: ''
+outputs:
+  bin:
+    description: Absolute path to the selected toolchain's binaries
+    value: ${{ steps.tools.outputs.bin }}
+runs:
+  using: composite
+  steps:
+    - name: Install Nix
+      uses: DeterminateSystems/nix-installer-action@v22
+      with:
+        determinate: false
+    - name: GitHub Actions Nix cache
+      uses: DeterminateSystems/magic-nix-cache-action@v14
+      with:
+        use-flakehub: false
+        diagnostic-endpoint: ''
+    - name: Load CI tools
+      id: tools
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        CI_TOOLS_PROFILE: ${{ inputs.profile }}
+      run: |
+        tools=$(nix build --no-link --print-out-paths ".#$CI_TOOLS_PROFILE")
+        echo "$tools/bin" >> "$GITHUB_PATH"
+        echo "bin=$tools/bin" >> "$GITHUB_OUTPUT"
+    - name: Load Playwright and browsers
+      if: inputs.browsers != ''
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        CI_BROWSERS: ${{ inputs.browsers }}
+      run: |
+        runtime=$(nix build --no-link --print-out-paths ".#ci-browser-$CI_BROWSERS")
+        mkdir -p node_modules
+        ln -s "$runtime/playwright" "$runtime/ws" node_modules/
+        echo "PLAYWRIGHT_BROWSERS_PATH=$runtime/browsers" >> "$GITHUB_ENV"

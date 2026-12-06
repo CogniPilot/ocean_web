@@ -26,15 +26,21 @@ jobs:
           - {os: macos-latest, engine: webkit}
           - {os: windows-latest, engine: chromium}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
+        if: runner.os != 'Windows'
+        with:
+          profile: ${{ runner.os == 'Linux' && matrix.engine == 'chromium' && 'ci-network' || 'ci-node' }}
+          browsers: ${{ matrix.engine == 'chromium' && 'chromium' || format('chromium-{0}', matrix.engine) }}
+      - uses: actions/setup-node@v7
+        if: runner.os == 'Windows'
         with:
           node-version: 24
-      - run: npm install --no-save playwright@1.56.1 ws@8.18.3
-      - name: Use the Ubuntu archive for browser and TURN packages
-        if: runner.os == 'Linux'
-        run: sudo find /etc/apt -type f \( -name '*.sources' -o -name '*.list' \) -exec sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
-      - run: npx playwright install --with-deps chromium ${{ matrix.engine }}
+          package-manager-cache: false
+      - run: npm install --no-save playwright@1.59.1 ws@8.18.3
+        if: runner.os == 'Windows'
+      - run: npx playwright install chromium
+        if: runner.os == 'Windows'
       - run: node scripts/check-fleet-room.mjs
       - run: node scripts/check-fleet-network.mjs
       - run: node scripts/check-npc-room.mjs
@@ -68,8 +74,6 @@ jobs:
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends coturn
           OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
           OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
           export OCEAN_TURN_SECRET OCEAN_TURN_INVITE

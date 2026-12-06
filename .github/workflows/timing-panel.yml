@@ -11,12 +11,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
         with:
-          node-version: 24
-      - run: npm install --no-save playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
+          browsers: chromium
       - run: node scripts/check-timing-panel.mjs "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
       - if: always()
         run: node scripts/check-timing-pages.mjs "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
