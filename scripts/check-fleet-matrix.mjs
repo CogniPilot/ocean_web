@@ -14,7 +14,7 @@
 // it fails in the recorded way, and fails if it starts to pass or fails
 // differently, so the gap stays visible until it is fixed and the mark removed.
 import {spawn, execFileSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, appendFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, appendFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {join, resolve} from 'node:path';
@@ -34,6 +34,8 @@ const signalScript = fileURLToPath(new URL('fleet-matrix-signal.mjs', here));
 // maxGapMs, where set, also bounds the largest gap between two poses from a
 // peer inside a fresh run, which catches stalls shorter than the 1 s status period.
 const fresh = {joinWithin: 30, freshFor: 10, maxAgeMs: 1000};
+// The verdict of a scenario whose clients never saw each other fresh at all.
+const neverMet = /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/;
 const recover = within => ({expect: 'fresh', within});
 const scenarios = {
   // Two clients meet, and each receives the other's poses within a second for ten seconds.
@@ -42,12 +44,12 @@ const scenarios = {
   // useless to the peer and only a relay connects them. No TURN is configured
   // by default, so they never meet.
   'symmetric-nat': {clients: 2, ...fresh, symmetric: [1, 2], netnsOnly: true,
-    knownGap: {reason: 'no default TURN relay', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
+    knownGap: {reason: 'no default TURN relay', failure: neverMet}},
   // The same with a configured TURN relay: they meet through it.
   'symmetric-nat-turn': {clients: 2, ...fresh, symmetric: [1, 2], turn: true, expectRoute: /(^|\/)relay\//, netnsOnly: true},
   // Only TCP leaves either network. Without TURN, WebRTC has no path.
   'udp-blocked': {clients: 2, ...fresh, blockUdp: [1, 2], netnsOnly: true,
-    knownGap: {reason: 'no default TURN relay over TCP', failure: /^initial: not fresh .* consecutive fresh seconds per client: 0, 0$/}},
+    knownGap: {reason: 'no default TURN relay over TCP', failure: neverMet}},
   // With TURN over TCP configured, both reach the relay.
   'udp-blocked-turn': {clients: 2, ...fresh, blockUdp: [1, 2], turn: true, expectRoute: /^relay\/[a-z]+\/tcp$/, netnsOnly: true},
   // Both clients use relayed candidates only, with nothing else in the way: the both-ends-relayed
@@ -59,22 +61,36 @@ const scenarios = {
   // Corporate networks. Each router runs an HTTP proxy for its LAN, and the browsers are set to use it.
   // Proxy only: nothing leaves the LAN except through the proxy, which allows HTTPS-like ports only
   // (8443 for the signal service here, and 443). TURN is configured on 3478, which the proxy refuses.
-  'proxy-only': {clients: 2, ...fresh, turn: true, proxy: {allowPorts: [8443, 443]}, netnsOnly: true},
+  'proxy-only': {clients: 2, ...fresh, turn: true, proxy: {allowPorts: [8443, 443]}, netnsOnly: true,
+    knownGap: {reason: 'the proxy refuses TURN on 3478, so no relay candidate is gathered and no path is left',
+      failure: neverMet,
+      evidence: {log: 'proxy', match: {event: 'refused-connect', port: 3478}}}},
   // The same with TURN over TLS on 443 offered too: the TURN transport a proxy can tunnel with CONNECT.
   // TURN over TLS is offered by name, as it would be in production: Firefox ignores a turns: URL on an IP address.
   'proxy-only-turn-tls': {clients: 2, ...fresh, turn: true, turnTls: true, proxy: {allowPorts: [8443, 443]},
     dns: {allow: ['signal', 'relay']},
+    // Firefox opens TURN over TLS through the proxy but gathers no relay candidate; the relay's certificate,
+    // which no CA it trusts signed, is the likely cause and is not yet proven.
+    knownGap: {engines: ['firefox'], reason: 'Firefox gathers no relay candidate over TURN over TLS through the proxy',
+      failure: neverMet,
+      evidence: {log: 'proxy', match: {event: 'tunnel', port: 443}}},
     expectRoute: /(^|\/)relay\//, netnsOnly: true},
   // A TLS-inspecting proxy for web traffic, with UDP still allowed out, so only signaling is in its path.
   // It refuses WebSocket upgrades, as restrictive inspection policies do.
-  'inspecting-proxy': {clients: 2, ...fresh, proxy: {egress: true, inspect: true, allowPorts: [8443, 443]}, netnsOnly: true},
+  'inspecting-proxy': {clients: 2, ...fresh, proxy: {egress: true, inspect: true, allowPorts: [8443, 443]}, netnsOnly: true,
+    knownGap: {reason: 'the inspecting proxy refuses the WebSocket upgrade, so signaling never opens',
+      failure: neverMet,
+      evidence: {log: 'proxy', match: {event: 'refused-upgrade'}}}},
   // The common inspection policy: WebSocket upgrades pass, so signaling over WSS works through it.
   'inspecting-proxy-websocket': {clients: 2, ...fresh,
     proxy: {egress: true, inspect: true, allowUpgrades: true, allowPorts: [8443, 443]}, netnsOnly: true},
   // A filtering resolver: every name resolves through the LAN's resolver, which gives out the signal
   // service's name only. STUN and TURN are named but unresolvable, so neither reflexive nor relayed
   // candidates can be gathered.
-  'dns-allow-list': {clients: 2, ...fresh, turn: true, dns: {allow: ['signal']}, netnsOnly: true},
+  'dns-allow-list': {clients: 2, ...fresh, turn: true, dns: {allow: ['signal']}, netnsOnly: true,
+    knownGap: {reason: 'the resolver gives out no STUN or TURN name, so only host candidates are gathered',
+      failure: neverMet,
+      evidence: {log: 'dns', match: {event: 'refused', name: 'relay'}}}},
   // Its control: the same resolver giving out every name, which must connect.
   'dns-names': {clients: 2, ...fresh, turn: true, dns: {allow: ['signal', 'relay']}, netnsOnly: true},
   // WebRTC disabled in the browser (Firefox's media.peerconnection.enabled, as a policy can set it).
@@ -327,10 +343,19 @@ if (!failure && scenario.expectRoute) {
   for (const step of cleanup.reverse()) try { step(); } catch (error) { console.error(String(error)); }
 }
 
-const gap = scenario.knownGap ?? null;
-const passed = gap ? Boolean(failure && gap.failure.test(failure)) : !failure;
+const gap = scenario.knownGap && (!scenario.knownGap.engines || scenario.knownGap.engines.includes(values.engine))
+  ? scenario.knownGap : null;
+// evidence: a gap also names what its failure looks like in a service log (the proxy's or the resolver's),
+// since many failures end in the same verdict. Without that entry the scenario failed some other way.
+const evidenced = !gap?.evidence || readdirSync(out).filter(file => file.startsWith(gap.evidence.log + '-') && file.endsWith('.jsonl'))
+  .some(file => events(join(out, file)).some(entry => Object.entries(gap.evidence.match)
+    .every(([key, value]) => key === 'port' ? entry.target?.port === value :
+      key === 'name' ? entry.name === ({signal: scenario.net?.SIGNAL_NAME, relay: scenario.net?.RELAY_NAME}[value] ?? value) :
+      entry[key] === value)));
+const passed = gap ? Boolean(failure && gap.failure.test(failure) && evidenced) : !failure;
 const verdict = gap ? (passed ? 'known gap, failing as recorded: ' + gap.reason :
-  failure ? 'known gap failed differently: ' + failure : 'known gap now passes; remove its mark') : failure;
+  failure ? 'known gap failed differently: ' + failure + (evidenced ? '' : '; no ' + JSON.stringify(gap.evidence) + ' in the logs') :
+    'known gap now passes; remove its mark') : failure;
 const summary = {scenario: values.scenario, engine: values.engine, topology: values.topology, passed,
   knownGap: gap?.reason ?? null, verdict: verdict ?? 'passed', routes};
 writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 1));
