@@ -9,6 +9,17 @@ const defaults={
   turnProviders:[],allowRelayFallback:true,useLegacyServices:false
 };
 export const fleetNetworkChanges=new EventTarget();
+
+// Why this browser cannot play multiplayer, in the player's words, or null when it can. Each cause
+// has its own message: a player told to use HTTPS who already is, or a WebRTC browser whose WebRTC an
+// IT policy turned off, cannot act on a message about the other cause.
+export function multiplayerUnavailable(){
+  if(!globalThis.isSecureContext)return 'Open this copy over HTTPS or localhost to use multiplayer.';
+  if(typeof RTCPeerConnection!=='function')
+    return 'Multiplayer needs WebRTC, which is turned off in this browser, often by a setting or an IT policy.';
+  if(!globalThis.crypto?.subtle)return 'Multiplayer needs Web Crypto, which this browser does not provide.';
+  return null;
+}
 const iceHost='(?:[a-z0-9.-]+|\\[[a-f0-9:]+\\])(?::[0-9]{1,5})?';
 const stunAddress=new RegExp('^stun:('+iceHost+')$','i');
 const turnAddress=new RegExp('^turn(s?):('+iceHost+')(?:\\?transport=(udp|tcp))?$','i');

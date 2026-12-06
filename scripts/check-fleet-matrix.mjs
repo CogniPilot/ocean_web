@@ -79,7 +79,7 @@ const scenarios = {
   'dns-names': {clients: 2, ...fresh, turn: true, dns: {allow: ['signal', 'relay']}, netnsOnly: true},
   // WebRTC disabled in the browser (Firefox's media.peerconnection.enabled, as a policy can set it).
   // The players go through the multiplayer menu, which must say why they cannot join.
-  'webrtc-disabled': {clients: 2, joinWithin: 45, webrtc: 'off', ui: {shows: /WebRTC/}},
+  'webrtc-disabled': {clients: 2, joinWithin: 45, webrtc: 'off', ui: {shows: /^Multiplayer needs WebRTC, which is turned off in this browser/}},
   // Chromium's enterprise WebRTC policy that forbids UDP not sent through a proxy, with no proxy set:
   // WebRTC exists but gathers no usable candidate. The game must tell the player the connection failed.
   'webrtc-proxied-only': {clients: 2, joinWithin: 60, webrtc: 'proxied-only', ui: {shows: /Peer found · /}},
