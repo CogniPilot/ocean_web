@@ -1,7 +1,8 @@
 // The RDD2 drone can fly under ArduPilot on its own page, sitl/. That page alone is cross-origin isolated
 // (its service worker's scope is the sitl/ folder), so the game and multiplayer keep running as before. The
 // firmware is the pinned autopilot_wasm build: the page loads it only when its files match the SHA-256 in
-// the builds list, and with it ArduPilot arms, takes the plant to 10 m and holds it level. The drone's
+// the builds list, and with it ArduPilot arms, takes the plant to 10 m and holds it level. The pinned Betaflight
+// build, checked the same way, arms, holds 2 m level under the page's pilot, and lands. The drone's
 // panel offers the page as its flight controller.
 // Run as `node scripts/check-sitl.mjs [engine] [directory]`. It fetches the firmware from autopilot_wasm's
 // published builds, so it needs the network.
@@ -10,7 +11,7 @@ import {withSite, vehiclePage} from './check-timing-panel.mjs';
 import {vehicleCatalog} from '../viewer/vehicle-catalog.mjs';
 
 // The build CI flies is the page's own pin: one definition, read by both.
-import {buildsUrl, pinnedBuild} from '../viewer/sitl/pinned.mjs';
+import {buildsUrl, pinnedBetaflight, pinnedBuild} from '../viewer/sitl/pinned.mjs';
 const angle = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
 
 async function main() {
@@ -43,6 +44,31 @@ async function main() {
         if (!(Math.abs(seen.yawRate) < 10) || !settled || !(angle(seen.heading, settled.heading) < 20))
           report('the drone does not hold its heading: ' + JSON.stringify({yawRate: seen.yawRate, from: settled?.heading, to: seen.heading}));
       }
+
+      // The pinned Betaflight build flies too: it arms, the page's pilot holds 2 m level on throttle (Betaflight has
+      // no altitude hold), and Land puts it down disarmed. The pitch and roll of that hover would expose a wrong
+      // motor map or frame.
+      const bf = await context.newPage();
+      await bf.goto(new URL('sitl/?auto=1&build=' + pinnedBetaflight.id, site).href);
+      const bfState = () => bf.evaluate(() => ({...window.sitlState, log: document.getElementById('log').textContent}));
+      await bf.waitForFunction(() => window.sitlState?.build, null, {timeout: 120000});
+      let flown = await bfState();
+      if (!flown.pinned || flown.build !== pinnedBetaflight.id) report('the page loaded Betaflight ' + flown.build + ', not the pinned ' + pinnedBetaflight.id);
+      assert.deepEqual(flown.sha256, pinnedBetaflight.sha256, 'the builds list no longer gives the pinned Betaflight files');
+      const bfEnd = Date.now() + 240000;
+      while (Date.now() < bfEnd && !(flown.time > 30) && !/worker error/.test(flown.log)) { await bf.waitForTimeout(2000); flown = await bfState(); }
+      console.log('sitl/ Betaflight: ' + JSON.stringify({time: flown.time?.toFixed(1), armed: flown.armed, height: flown.height?.toFixed(2), tilt: flown.tilt?.toFixed(1)}));
+      if (!(flown.time > 30)) report('the Betaflight flight stopped at ' + flown.time + ' s: ' + flown.log.split('\n').slice(-4).join(' | '));
+      else {
+        if (!flown.armed) report('Betaflight did not arm');
+        if (!(Math.abs(flown.height - 2) < 0.3)) report('the Betaflight drone is at ' + flown.height + ' m, not near 2 m');
+        if (!(flown.tilt < 10)) report('the Betaflight drone is tilted ' + flown.tilt + '°');
+        if (!(Math.abs(flown.yawRate) < 10)) report('the Betaflight drone spins at ' + flown.yawRate + '°/s');
+        await bf.click('#land');
+        await bf.waitForFunction(() => !window.sitlState.armed && window.sitlState.height < 0.3, null, {timeout: 60000})
+          .catch(async () => { const after = await bfState(); report('Betaflight did not land and disarm: ' + JSON.stringify({armed: after.armed, height: after.height})); });
+      }
+      await bf.close();
 
       // A .wasm that is not the pinned one is refused by name: its bytes are changed on the way, at the real address.
       const index = await (await fetch(buildsUrl)).json();
