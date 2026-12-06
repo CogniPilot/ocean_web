@@ -57,6 +57,8 @@ jobs:
         run: node scripts/check-entry-dialog.mjs chromium build/pages
       - name: Check that the SITL plant answers ArduPilot's repeated frames as its JSON backend reads them
         run: node scripts/check-sitl-plant.mjs build/pages
+      - name: Check the SITL page's link to the ground station
+        run: node scripts/check-sitl-ground.mjs
       # Reported but not yet gating: the flight has not been verified in Chromium, and it needs two outside hosts.
       - name: Check that ArduPilot flies RDD2 on its own isolated page
         continue-on-error: true

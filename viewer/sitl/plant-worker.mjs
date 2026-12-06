@@ -13,7 +13,9 @@ function attitudeNedFrd(R) {
 }
 const enc = new TextEncoder();
 let plant, physics, frames = 0, plantMs = 0, t0, lastFrame = -1, lastLine, repeats = 0, held = 0, replies = 0, refused = 0;
-const report = (pos, R, gyro, extra) => postMessage({type: 'state', time: plant.time, height: pos[2], x: pos[0], y: pos[1], tilt: Math.acos(Math.min(1, R[8])) * 180 / Math.PI,
+// Position and velocity east, north, up; attitude roll, pitch and yaw of the body (forward, left, up) in that frame.
+const report = (pos, R, gyro, vw, extra) => postMessage({type: 'state', time: plant.time, height: pos[2], x: pos[0], y: pos[1], tilt: Math.acos(Math.min(1, R[8])) * 180 / Math.PI,
+  position: Array.from(pos), velocity: vw, attitude: [Math.atan2(R[7], R[8]), -Math.asin(Math.max(-1, Math.min(1, R[6]))), Math.atan2(R[3], R[0])],
   heading: (90 - Math.atan2(R[3], R[0]) * 180 / Math.PI + 360) % 360, yawRate: gyro[2] * 180 / Math.PI,
   wall: (performance.now() - t0) / 1000, plantShare: plantMs / (performance.now() - t0), frames, ...extra});
 onmessage = async ({data}) => {
@@ -50,7 +52,7 @@ onmessage = async ({data}) => {
       rc: {rc_1: 1500, rc_2: 1500, rc_3: 1000, rc_4: 1500, rc_5: 1000}}) + '\n'));
     // backlog: replies beyond one per frame stepped, i.e. lines that wait in ArduPilot's socket and age every reading
     // it takes. Only frame 0's primer repeats may add to it, so it stays at a small constant.
-    if (++frames % 120 === 0) report(pos, R, gyro, {refused, repeats, held, backlog: replies - frames});
+    if (++frames % 120 === 0) report(pos, R, gyro, vw, {refused, repeats, held, backlog: replies - frames});
   };
 };
 
@@ -113,6 +115,6 @@ function betaflight({motors: motorBuffer, pilot: pilotBuffer}) {
     physics.postMessage({port: 9003, bytes: new Uint8Array(fdm.buffer.slice(0))});
     // "armed" here means the motors spin: Betaflight idles them when armed, unless motor_stop is set, in which case an
     // armed, idle Betaflight would read as disarmed. The RDD2 configuration leaves motor_stop off.
-    if (++frames % 100 === 0) report(pos, R, gyro, {armed: out.some(m => m > 0), motors: out, armToggles: toggles});
+    if (++frames % 100 === 0) report(pos, R, gyro, vw, {armed: out.some(m => m > 0), motors: out, armToggles: toggles});
   }
 }

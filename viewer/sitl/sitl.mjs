@@ -1,9 +1,10 @@
 // The software-in-the-loop page: unmodified ArduPilot or Betaflight flies the rumoca RDD2 plant. Both
 // WebAssembly builds run on threads, so they need a cross-origin isolated page; sw.js isolates this folder only, so on a first visit the page
 // installs it and loads once more under it.
-import {commandLong, framer, parser, readHeartbeat, readStatusText, setMode} from './mavlink.mjs';
+import {commandLong, framer, parser, positionTargetLocal, readHeartbeat, readStatusText, setMode} from './mavlink.mjs';
 import {pilotSlots} from './pilot.mjs';
 import {buildsUrl} from './pinned.mjs';
+import {electrodeAddress, groundStation} from './ground.mjs';
 const $ = id => document.getElementById(id), state = {isolated: crossOriginIsolated};
 const log = text => { const t = state.time ? state.time.toFixed(1) + ' s  ' : ''; $('log').textContent += t + text + '\n'; $('log').scrollTop = 1e9; };
 window.sitlState = state;
@@ -31,6 +32,16 @@ if (await isolate()) {
   if (firmware === 'betaflight') startBetaflight(id); else start();
 }
 
+// Electrode Web, when it is served beside this page, is the ground station for either firmware.
+function offerGroundStation(link) {
+  fetch(electrodeAddress(location), {method: 'HEAD'}).then(response => {
+    if (!response.ok) return;
+    $('groundStation').hidden = false;
+    $('groundStation').onclick = () => { link.open(); log('Ground station opened in its own window.'); };
+  }).catch(() => {});
+  window.sitlGround = link;
+}
+
 function start() {
 const modes = {0: 'STABILIZE', 2: 'ALT_HOLD', 3: 'AUTO', 4: 'GUIDED', 5: 'LOITER', 6: 'RTL', 9: 'LAND', 16: 'POSHOLD'};
 const params = new URLSearchParams(location.search);
@@ -46,6 +57,8 @@ const receive = parser(({msgid, component, body}) => {
   if (msgid === 0 && component === 1) { Object.assign(state, readHeartbeat(body)); state.heartbeats = (state.heartbeats ?? 0) + 1; }
   if (msgid === 253) log('ArduPilot: ' + readStatusText(body));
 });
+const ground = groundStation({state: () => state, pilot: {goto(point) { send(11, setMode(4)); send(84, positionTargetLocal(point)); }}});
+offerGroundStation(ground);
 ap.onmessage = ({data}) => {
   if (data.type === 'log') { log(data.text); return; }
   if (data.type === 'build') {
@@ -57,7 +70,7 @@ ap.onmessage = ({data}) => {
   }
   receive(data.bytes); show();
 };
-plant.onmessage = ({data}) => { Object.assign(state, data); show(); };
+plant.onmessage = ({data}) => { Object.assign(state, data); show(); ground.update(); };
 function show() {
   window.sitlState = state;
   $('mode').textContent = state.mode === undefined ? '…' : modes[state.mode] ?? state.mode;
@@ -133,8 +146,11 @@ async function startBetaflight(id) {
     }, 200);
   };
   const params = new URLSearchParams(location.search);
+  const ground = groundStation({state: () => state, pilot: null, reason: 'Betaflight has no position control, so it cannot fly a mission. Use the buttons on the SITL page.'});
+  offerGroundStation(ground);
   plant.onmessage = ({data}) => {
     Object.assign(state, data);
+    ground.update();
     $('armed').textContent = state.armed ? 'ARMED' : 'disarmed'; $('armed').style.color = state.armed ? 'var(--warn)' : '';
     $('height').textContent = state.height.toFixed(2) + ' m'; $('tilt').textContent = state.tilt.toFixed(1) + '°';
     $('time').textContent = state.time.toFixed(0) + ' s'; $('rtf').textContent = (state.time / state.wall).toFixed(1) + '× real time';

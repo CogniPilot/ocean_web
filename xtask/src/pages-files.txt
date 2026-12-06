@@ -433,6 +433,7 @@ yru-tunnel-geometry.mjs
 sitl/ardupilot-worker.mjs
 sitl/betaflight-worker.mjs
 sitl/builds.mjs
+sitl/ground.mjs
 sitl/index.html
 sitl/mavlink.mjs
 sitl/pilot.mjs
