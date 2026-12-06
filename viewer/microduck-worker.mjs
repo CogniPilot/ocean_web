@@ -27,16 +27,19 @@ function terrainFor({layout,roof,site,top,obstacles,shelfSamples},frame){
   }};
 }
 
-function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsules,equipment){
-  const padCount=probes.length/3,wheelCount=wheelProbe?.length/3||0;
-  const pads=new Float64Array(padCount+3*wheelCount);
-  for(let j=0;j<probes.length;j+=3)pads[j/3]=surface(probes[j],probes[j+1],probes[j+2]).height-(equipment?.groundHeight??0);
-  for(let i=0;i<wheelCount;i++){
-    const slopeOffset=padCount+wheelCount+2*i,slope=pads.subarray(slopeOffset,slopeOffset+2);
-    const x=wheelProbe[3*i],y=wheelProbe[3*i+1],z=wheelProbe[3*i+2];
-    const {height}=surface(x,y,z,slope);
-    const intercept=height-slope[0]*x-slope[1]*y;
-    pads[padCount+i]=equipment?equipment.localPlane(intercept,slope):intercept;
+function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsules,equipment,needsPads){
+  let pads;
+  if(needsPads){
+    const padCount=probes.length/3,wheelCount=wheelProbe?.length/3||0;
+    pads=new Float64Array(padCount+3*wheelCount);
+    for(let j=0;j<probes.length;j+=3)pads[j/3]=surface(probes[j],probes[j+1],probes[j+2]).height-(equipment?.groundHeight??0);
+    for(let i=0;i<wheelCount;i++){
+      const slopeOffset=padCount+wheelCount+2*i,slope=pads.subarray(slopeOffset,slopeOffset+2);
+      const x=wheelProbe[3*i],y=wheelProbe[3*i+1],z=wheelProbe[3*i+2];
+      const {height}=surface(x,y,z,slope);
+      const intercept=height-slope[0]*x-slope[1]*y;
+      pads[padCount+i]=equipment?equipment.localPlane(intercept,slope):intercept;
+    }
   }
   const {x,y}=surface(rig[0],rig[1],rig[2]);
   return {pads,nearby:nearby({x,y,z:top+rig[2]+.05},modelCapsules)};
@@ -122,7 +125,8 @@ async function handle(data){
       for(let i=0;i<steps;i++){
         const job=beginWorkerJob(data.motion??'walk',microduckDt*1000);
         try{
-          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose,data.modelCapsules,equipment):null;
+          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose,data.modelCapsules,equipment,
+            !!taxiPort||session.needsGroundInputs):null;
           const nearby=inputs?.nearby??data.obstacles;
           if(nearby){obstacles=nearby;session.setObstacles(equipment?equipment.obstacles(obstacles):obstacles);}
           job?.phase('Terrain and obstacle inputs', 'input');

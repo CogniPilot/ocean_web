@@ -124,7 +124,7 @@ async function loadRuntime(terrain,rollers,positionServo,boardwalkRequested){
     });
   }
   return {open,warm,numericFall,boardwalk,
-    motionPolicy,collisionBindings,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
+    motionPolicy,collisionBindings,obstacleInputs,tensor:values=>new ort.Tensor('float32',values,[1,61])};
 }
 
 function runtimeFor(terrain,rollers,positionServo,boardwalk=false){
@@ -150,6 +150,8 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   const tofValues=new Float64Array(129);
   const inputs=new Float64Array(controlNames.length);
   const directInputs=new Float64Array(17);
+  const observationValues=new Float32Array(61);
+  const observationTensor=tensor(observationValues);
   const flatSkateGround=rollers?new Float64Array(29):null;
   const encode=names=>JSON.stringify(names);
   function bindValues(){
@@ -199,7 +201,8 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   }
   async function infer(motion,observation){
     const policy=await motionPolicy(motion);
-    const result=await policy.run({[policy.inputNames[0]]:tensor(observation)});
+    observationValues.set(observation);
+    const result=await policy.run({[policy.inputNames[0]]:observationTensor});
     const actions=result[policy.outputNames[0]]?.data;
     if(actions?.length!==14||!actions.every(Number.isFinite))throw Error('Invalid MicroDuck '+motion+' policy output');
     return actions;
@@ -248,7 +251,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     inputs[20]=1;
   }
   try{bindValues();}catch(error){model.free();throw error;}
-  return {frame,
+  return {frame,get needsGroundInputs(){return ground!==undefined;},
     checkpoint(){
       if(!model.checkpoint)throw Error('This MicroDuck FMI component does not support state transfer');
       return {plant:model.checkpoint(),clockStart,stepIndex,priorMotion,inputs:inputs.slice(),directInputs:directInputs.slice()};},
