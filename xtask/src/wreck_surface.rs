@@ -552,6 +552,39 @@ mod tests {
     }
 
     #[test]
+    fn refuses_one_shell_that_touches_itself_at_a_point() {
+        // A ring of triangular section whose section shrinks to the single point 0: a cone from
+        // that point to the first section, two lengths of tube, and a cone back to the point.
+        // It is one shell joined through its edges, closed and free of pierced faces. Only the
+        // two fans of faces at point 0 show that it touches itself.
+        let points: [Point; 10] = [
+            [0.0, 0.0, 0.0],
+            [3.0, 2.6, 0.0],
+            [3.0, 1.7, 0.5],
+            [3.0, 1.7, -0.5],
+            [6.6, 0.0, 0.0],
+            [5.7, 0.0, 0.5],
+            [5.7, 0.0, -0.5],
+            [3.0, -2.6, 0.0],
+            [3.0, -1.7, 0.5],
+            [3.0, -1.7, -0.5],
+        ];
+        let mut faces: Vec<[u32; 3]> = vec![[0, 2, 1], [0, 3, 2], [0, 1, 3]];
+        for section in [1, 4] {
+            for (a, b) in [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (section + a, section + b)) {
+                faces.extend([[a, b, b + 3], [a, b + 3, a + 3]]);
+            }
+        }
+        faces.extend([[7, 8, 0], [8, 9, 0], [9, 7, 0]]);
+        let found = topology(&points, &faces);
+        assert_eq!(
+            (found.open, found.shells, found.pierced, found.pinched),
+            (0, 1, 0, 1)
+        );
+        assert!(closed_shell(&found).is_err());
+    }
+
+    #[test]
     fn counts_the_fans_around_a_point() {
         assert_eq!(fans(0, &[[0, 1, 2], [0, 2, 3], [0, 3, 1]]), 1);
         assert_eq!(
