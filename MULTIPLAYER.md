@@ -10,7 +10,7 @@
 
 ## Follow a connection step by step
 
-Add `?mpdebug=1` to the page address, or `&mpdebug=1` to an invitation link, on each device. The page then logs every step of joining: the signaling relays in use and whether each accepted the page's events, every WebRTC connection's states, the size of each offer and answer and whether it carries the data channel, the kinds of ICE candidate found, ICE server errors, and the route of an established connection. A line in capitals marks a failure, such as `NO DATA CHANNEL`, `REJECTED` or `JOIN ERROR`. The log holds no addresses and no message contents.
+Add `?mpdebug=1` to the page address, or `&mpdebug=1` to an invitation link, on each device. The page then logs every step of joining: the signaling relays in use and whether each accepted the page's events, every WebRTC connection's states, the size of each offer and answer and whether it carries the data channel, the kinds of ICE candidate found, ICE server errors, and the route of an established connection. A line in capitals marks a failure, such as `NO DATA CHANNEL`, `REJECTED` or `JOIN ERROR`. The log holds no addresses and no messages between players. A relay's own notices and rejection reasons appear as the relay sent them, up to 160 characters.
 
 Lines go to the browser console and to a **Multiplayer log** panel at the bottom of the page. **Copy** puts the whole log on the clipboard, which is the way to collect it from a phone. Compare the logs of the two players who cannot connect.
 

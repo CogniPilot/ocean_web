@@ -1,7 +1,9 @@
 // Verbose multiplayer log, switched on by ?mpdebug=1. It follows every signaling socket and
-// WebRTC connection from this page: relay verdicts, connection states, the size and content
-// of each description, and the kinds of ICE candidate found. It records no addresses and no
-// message contents. Lines go to the console, to a panel on the page for phones, and to
+// WebRTC connection from this page: relay verdicts, connection states, the size of each
+// description and whether it carries the data channel, and the kinds of ICE candidate found.
+// It records no addresses and no messages between players. What a relay itself says in a
+// NOTICE, a CLOSED or a rejection is logged as the relay sent it, up to 160 characters.
+// Lines go to the console, to a panel on the page for phones, and to
 // globalThis.oceanMultiplayerLog.
 const enabled=new URLSearchParams(globalThis.location?.search??'').get('mpdebug')==='1';
 const lines=[],started=globalThis.performance?.now()??0;
