@@ -12,7 +12,7 @@ function attitudeNedFrd(R) {
   return [Math.atan2(m[2][1], m[2][2]), -Math.asin(Math.max(-1, Math.min(1, m[2][0]))), Math.atan2(m[1][0], m[0][0])];
 }
 const enc = new TextEncoder();
-let plant, physics, frames = 0, plantMs = 0, t0, lastFrame = -1, lastLine, repeats = 0, refused = 0;
+let plant, physics, frames = 0, plantMs = 0, t0, lastFrame = -1, lastLine, repeats = 0, held = 0, replies = 0, refused = 0;
 const report = (pos, R, gyro, extra) => postMessage({type: 'state', time: plant.time, height: pos[2], x: pos[0], y: pos[1], tilt: Math.acos(Math.min(1, R[8])) * 180 / Math.PI,
   heading: (90 - Math.atan2(R[3], R[0]) * 180 / Math.PI + 360) % 360, yawRate: gyro[2] * 180 / Math.PI,
   wall: (performance.now() - t0) / 1000, plantShare: plantMs / (performance.now() - t0), frames, ...extra});
@@ -27,8 +27,15 @@ onmessage = async ({data}) => {
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (bytes.byteLength < 40 || v.getUint16(0, true) !== 18458 || v.getUint16(2, true) === 0) { refused++; return; }
     const rate = v.getUint16(2, true), frame = v.getUint32(4, true);
-    // ArduPilot re-sends a frame when a reply is late; answer it again without stepping, so time stays in lockstep.
-    if (frame === lastFrame && lastLine) { repeats++; physics.postMessage(lastLine); return; }
+    // ArduPilot reads one sensor line per frame, and the first line it ever reads only starts its buffer (SIM_JSON
+    // parses the line between the last two line ends). So until it first moves past frame 0, a repeated frame is
+    // answered again. After that a repeat only means a reply is late; the reply still arrives and is read, and a
+    // second answer would wait in its socket and leave every later reading one frame old.
+    if (frame === lastFrame && lastLine) {
+      repeats++;
+      if (frame === 0) { replies++; physics.postMessage(lastLine); } else held++;
+      return;
+    }
     lastFrame = frame;
     const u = [0, 1, 2, 3].map(k => Math.min(1, Math.max(0, (v.getUint16(8 + 2 * k, true) - 1000) / 1000)));
     const f0 = performance.now();
@@ -37,10 +44,13 @@ onmessage = async ({data}) => {
     const [pos, vel, R, gyro, acc] = ['positionEnu', 'velocityBodyFlu', 'bodyToWorld', 'gyroFlu', 'specificForceFlu'].map(k => plant.get(k));
     plantMs += performance.now() - f0;
     const vw = [0, 1, 2].map(i => R[3 * i] * vel[0] + R[3 * i + 1] * vel[1] + R[3 * i + 2] * vel[2]);
+    replies++;
     physics.postMessage(lastLine = enc.encode(JSON.stringify({timestamp: plant.time, imu: {gyro: frd(gyro), accel_body: frd(acc)},
       position: ned(pos), attitude: attitudeNedFrd(R), velocity: ned(vw),
       rc: {rc_1: 1500, rc_2: 1500, rc_3: 1000, rc_4: 1500, rc_5: 1000}}) + '\n'));
-    if (++frames % 120 === 0) report(pos, R, gyro, {refused, repeats});
+    // backlog: replies beyond one per frame stepped, i.e. lines that wait in ArduPilot's socket and age every reading
+    // it takes. Only frame 0's primer repeats may add to it, so it stays at a small constant.
+    if (++frames % 120 === 0) report(pos, R, gyro, {refused, repeats, held, backlog: replies - frames});
   };
 };
 
@@ -61,7 +71,7 @@ const lat0 = 47, lon0 = 8, mPerDegLat = 111320, mPerDegLon = 111320 * Math.cos(l
 function betaflight({motors: motorBuffer, pilot: pilotBuffer}) {
   const motors = new Float32Array(motorBuffer), pilot = new Int32Array(pilotBuffer), tick = new Int32Array(new SharedArrayBuffer(4));
   const dt = 0.001, fdm = new DataView(new ArrayBuffer(144)), rc = new DataView(new ArrayBuffer(40));
-  let integral = 0, lastRc = -1, armedSince = -1, next = performance.now(), out = [0, 0, 0, 0];
+  let integral = 0, lastRc = -1, armedSince = -1, switchOnAt = -1, toggles = 0, next = performance.now(), out = [0, 0, 0, 0];
   for (;;) {
     const wait = next - performance.now();
     if (wait > 0) Atomics.wait(tick, 0, 0, wait);
@@ -74,15 +84,23 @@ function betaflight({motors: motorBuffer, pilot: pilotBuffer}) {
     plantMs += performance.now() - f0;
     const vw = [0, 1, 2].map(r => R[3 * r] * vel[0] + R[3 * r + 1] * vel[1] + R[3 * r + 2] * vel[2]);
     if (plant.time - lastRc >= 0.02) {
-      // The pilot: AUX1 arms, AUX2 is ANGLE mode. Betaflight arms only with throttle low, so the switch goes on a
-      // second before the climb; Betaflight has no altitude hold, so throttle holds the commanded height (PI).
+      // The pilot: AUX1 arms, AUX2 is ANGLE mode. Betaflight arms only with throttle low, so the climb starts a second
+      // after it has armed (its motors spin); Betaflight has no altitude hold, so throttle holds the commanded height (PI).
+      // It refuses to arm during its boot grace, and an arm switch that is already on then keeps it disarmed until the
+      // switch is toggled: if it has not armed 2 s after the switch went on, the switch goes off for 0.5 s and on again.
       lastRc = plant.time;
-      const flying = pilot[pilotSlots.command] === 1;
-      if (!flying) { armedSince = -1; integral = 0; } else if (armedSince < 0) armedSince = plant.time;
-      const climbing = flying && plant.time - armedSince >= 1, err = pilot[pilotSlots.heightCm] / 100 - pos[2];
+      const flying = pilot[pilotSlots.command] === 1, spinning = out.some(m => m > 0);
+      if (!flying) { armedSince = -1; switchOnAt = -1; integral = 0; }
+      else {
+        if (switchOnAt < 0) switchOnAt = plant.time;
+        if (spinning && armedSince < 0) armedSince = plant.time;
+        if (!spinning && armedSince < 0 && plant.time - switchOnAt > 2) { switchOnAt = plant.time + 0.5; toggles++; }
+      }
+      const armSwitch = flying && plant.time >= switchOnAt;
+      const climbing = flying && armedSince >= 0 && plant.time - armedSince >= 1, err = pilot[pilotSlots.heightCm] / 100 - pos[2];
       if (climbing) integral = Math.max(-300, Math.min(300, integral + err * 0.02));
       const throttle = climbing ? Math.max(1000, Math.min(1900, 1500 + 120 * err - 80 * vw[2] + 40 * integral)) : 1000;
-      const ch = [1500 + pilot[pilotSlots.roll], 1500 + pilot[pilotSlots.pitch], throttle, 1500 + pilot[pilotSlots.yaw], flying ? 2000 : 1000, 2000];
+      const ch = [1500 + pilot[pilotSlots.roll], 1500 + pilot[pilotSlots.pitch], throttle, 1500 + pilot[pilotSlots.yaw], armSwitch ? 2000 : 1000, 2000];
       rc.setFloat64(0, plant.time, true);
       for (let k = 0; k < 16; k++) rc.setUint16(8 + 2 * k, Math.round(ch[k] ?? 1500), true);
       physics.postMessage({port: 9004, bytes: new Uint8Array(rc.buffer.slice(0))});
@@ -95,6 +113,6 @@ function betaflight({motors: motorBuffer, pilot: pilotBuffer}) {
     physics.postMessage({port: 9003, bytes: new Uint8Array(fdm.buffer.slice(0))});
     // "armed" here means the motors spin: Betaflight idles them when armed, unless motor_stop is set, in which case an
     // armed, idle Betaflight would read as disarmed. The RDD2 configuration leaves motor_stop off.
-    if (++frames % 100 === 0) report(pos, R, gyro, {armed: out.some(m => m > 0), motors: out});
+    if (++frames % 100 === 0) report(pos, R, gyro, {armed: out.some(m => m > 0), motors: out, armToggles: toggles});
   }
 }

@@ -34,12 +34,17 @@ async function main() {
         await page.waitForTimeout(2000); seen = await state();
         if (!settled && seen.time > 60) settled = seen;
       }
-      console.log('sitl/: ' + JSON.stringify({time: seen.time?.toFixed(1), armed: seen.armed, mode: seen.mode, height: seen.height?.toFixed(2), tilt: seen.tilt?.toFixed(1), repeats: seen.repeats}));
+      console.log('sitl/: ' + JSON.stringify({time: seen.time?.toFixed(1), armed: seen.armed, mode: seen.mode, height: seen.height?.toFixed(2), tilt: seen.tilt?.toFixed(1), repeats: seen.repeats, held: seen.held, backlog: seen.backlog}));
       if (!(seen.time > 90)) report('the flight stopped at ' + seen.time + ' s: ' + seen.log.split('\n').slice(-4).join(' | '));
       else {
         if (!seen.armed) report('ArduPilot did not arm');
         if (!(seen.height > 8 && seen.height < 12)) report('the drone is at ' + seen.height + ' m, not near 10 m');
         if (!(seen.tilt < 30)) report('the drone is tilted ' + seen.tilt + '°');
+        // A second reply to one frame waits in ArduPilot's socket, and every later reading is a frame older; enough of
+        // them flip the copter. Only frame 0's repeats may add to the count, so it stays small and never grows in flight,
+        // which turns a return of double replies red even while the copter still flies.
+        if (!(seen.backlog <= 2) || seen.backlog !== settled?.backlog)
+          report('the plant has sent ' + seen.backlog + ' replies beyond one per frame (at 60 s: ' + settled?.backlog + '), so ArduPilot reads that many frames late');
         // A wrong yaw sign anywhere in the coupling shows as a spin that the height and tilt rows miss.
         if (!(Math.abs(seen.yawRate) < 10) || !settled || !(angle(seen.heading, settled.heading) < 20))
           report('the drone does not hold its heading: ' + JSON.stringify({yawRate: seen.yawRate, from: settled?.heading, to: seen.heading}));
@@ -69,6 +74,20 @@ async function main() {
           .catch(async () => { const after = await bfState(); report('Betaflight did not land and disarm: ' + JSON.stringify({armed: after.armed, height: after.height})); });
       }
       await bf.close();
+
+      // Betaflight refuses to arm in its boot grace, and an arm switch that is already on then keeps it disarmed until
+      // it is toggled. A takeoff asked for inside the grace (a slow tab can still be in it when the button opens) must
+      // still arm and climb: the page's pilot toggles the switch when Betaflight has not armed.
+      const early = await context.newPage();
+      await early.goto(new URL('sitl/?build=' + pinnedBetaflight.id, site).href);
+      await early.waitForFunction(() => window.sitlState?.time > 0.5 && window.takeoff, null, {timeout: 120000});
+      await early.evaluate(() => window.takeoff());
+      await early.waitForFunction(() => window.sitlState.time > 30, null, {timeout: 120000}).catch(() => {});
+      const grace = await early.evaluate(() => ({...window.sitlState}));
+      console.log('sitl/ Betaflight, takeoff in boot grace: ' + JSON.stringify({time: grace.time?.toFixed(1), armed: grace.armed, height: grace.height?.toFixed(2), toggles: grace.armToggles}));
+      if (!grace.armed || !(Math.abs(grace.height - 2) < 0.3))
+        report('a takeoff asked for in Betaflight\'s boot grace did not arm and climb: ' + JSON.stringify({armed: grace.armed, height: grace.height, toggles: grace.armToggles}));
+      await early.close();
 
       // A .wasm that is not the pinned one is refused by name: its bytes are changed on the way, at the real address.
       const index = await (await fetch(buildsUrl)).json();
