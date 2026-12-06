@@ -10,6 +10,8 @@ export const pinnedBuild = {
     'arducopter.wasm': 'c200f41f5eac480a0ccc242db346afc810fed0b7883d70470533e35a4ec02d8b',
   },
 };
+/** The firmwares the RDD2 panel offers, each by the pinned build that the page opens. */
+export const firmwareChoices = () => [['ArduPilot', pinnedBuild.id], ['Betaflight', pinnedBetaflight.id]];
 // The Betaflight build the same check flies (to 2 m and down again), under the same rules.
 export const pinnedBetaflight = {
   id: 'betaflight-sitl-master-2026-12-06',

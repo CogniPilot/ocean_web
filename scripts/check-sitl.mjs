@@ -11,7 +11,7 @@ import {withSite, vehiclePage} from './check-timing-panel.mjs';
 import {vehicleCatalog} from '../viewer/vehicle-catalog.mjs';
 
 // The build CI flies is the page's own pin: one definition, read by both.
-import {buildsUrl, pinnedBetaflight, pinnedBuild} from '../viewer/sitl/pinned.mjs';
+import {buildsUrl, firmwareChoices, pinnedBetaflight, pinnedBuild} from '../viewer/sitl/pinned.mjs';
 const angle = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
 
 async function main() {
@@ -124,11 +124,18 @@ async function main() {
       const outside = await game.evaluate(() => ({isolated: crossOriginIsolated, controlled: Boolean(navigator.serviceWorker?.controller)}));
       if (outside.isolated || outside.controlled) report('the game page is under the sitl/ service worker: ' + JSON.stringify(outside));
 
-      // The drone's panel offers ArduPilot, which opens sitl/ and leaves the built-in controller selected.
+      // The drone's panel offers every pinned firmware. Each opens sitl/ with its own build and leaves the Modelica controller selected.
       await game.locator('#startupScreen').waitFor({state: 'hidden', timeout: 240000});
-      const [popup] = await Promise.all([context.waitForEvent('page', {timeout: 30000}), game.locator('#flightController').selectOption('ardupilot')]);
-      if (new URL(popup.url()).pathname !== new URL('sitl/', site).pathname) report('the ArduPilot option opened ' + popup.url());
-      if (await game.locator('#flightController').inputValue() !== 'builtin') report('the drone panel did not go back to the built-in controller');
+      const offered = await game.locator('#flightController option').evaluateAll(options => options.map(option => option.value));
+      const expected = ['modelica', ...firmwareChoices().map(([, build]) => build)];
+      if (JSON.stringify(offered) !== JSON.stringify(expected)) report('the drone panel offers ' + JSON.stringify(offered) + ', not ' + JSON.stringify(expected));
+      for (const [name, build] of firmwareChoices()) {
+        const [popup] = await Promise.all([context.waitForEvent('page', {timeout: 30000}), game.locator('#flightController').selectOption(build)]).catch(() => [null]);
+        const opened = popup && new URL(popup.url());
+        if (!opened || opened.pathname !== new URL('sitl/', site).pathname || opened.searchParams.get('build') !== build) report('the ' + name + ' option opened ' + popup?.url());
+        if (await game.locator('#flightController').inputValue() !== 'modelica') report('after ' + name + ' the drone panel did not go back to the Modelica controller');
+        await popup?.close();
+      }
     } finally {
       await context.close();
     }

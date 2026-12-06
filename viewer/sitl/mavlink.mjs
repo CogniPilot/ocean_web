@@ -1,6 +1,6 @@
 // Minimal MAVLink 2 for the SITL page (Apache-2.0): framing with each message's CRC_EXTRA, a parser for a byte
 // stream, and the few payloads the page's ground station sends.
-const crcExtra = {0: 50, 11: 89, 76: 152, 77: 143, 253: 83};
+const crcExtra = {0: 50, 11: 89, 76: 152, 77: 143, 84: 143, 253: 83};
 
 export function x25(bytes, crc = 0xffff) {
   for (const b of bytes) { let t = (b ^ (crc & 0xff)) & 0xff; t = (t ^ (t << 4)) & 0xff; crc = ((crc >> 8) ^ (t << 8) ^ (t << 3) ^ (t >> 4)) & 0xffff; }
@@ -47,6 +47,13 @@ export function commandLong(command, params) {
 /** SET_MODE (11) for system 1: custom mode, with the custom-mode flag set. */
 export function setMode(mode) {
   const d = new DataView(new ArrayBuffer(6)); d.setUint32(0, mode, true); d.setUint8(4, 1); d.setUint8(5, 1);
+  return new Uint8Array(d.buffer);
+}
+/** SET_POSITION_TARGET_LOCAL_NED (84) for system 1: a position only (type mask 0xDF8) in the local frame, given east, north, up. */
+export function positionTargetLocal([east, north, up]) {
+  const d = new DataView(new ArrayBuffer(53));
+  d.setFloat32(4, north, true); d.setFloat32(8, east, true); d.setFloat32(12, -up, true);
+  d.setUint16(48, 0xdf8, true); d.setUint8(50, 1); d.setUint8(51, 1); d.setUint8(52, 1);
   return new Uint8Array(d.buffer);
 }
 /** A ground station's HEARTBEAT (0): type GCS, autopilot invalid, MAVLink version 3. */
