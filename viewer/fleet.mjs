@@ -20,7 +20,7 @@ import {classicBuoyFrameSize,createWhaler,raceBuoyFrameSize,raceCourseFrame,race
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
 import {packSailContact,unpackSailContact,sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
-import {packSailView,unpackSailView,blendSailView,sailViewPeriod} from './fleet-sail-view.mjs';
+import {packSailView,unpackSailView,blendSailView,sailViewPeriod,sailViewFarPeriod,sailViewNear} from './fleet-sail-view.mjs';
 import {mpDebug,mpLog} from './fleet-debug.mjs';
 import {readSailPanels} from './board/sail-battens.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
@@ -31,7 +31,7 @@ const packetFloats=sailFloats+16; // two presence flags and two xyz/xyzw poses
 const dronePoseFloats=13,poseFormat=2,rigFormat=1,sailViewFormat=1;
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
-// Metres within which a boat sends its mast and sail shape. Farther away its last shape stays.
+// Metres within which a boat sends its mast and sail shape at all. Farther away its last shape stays.
 const sailViewRange=400;
 // Deployed copies use this wire identifier to discover the same rooms.
 const fleetAppId='pelagic-sailing-v1';
@@ -217,8 +217,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const starters=new Map(),engineStates=new Map();
   // Peers that have announced they read the sail shape. The transport keeps every packet of an action
   // the receiver has not registered, so a shape is sent to no one else.
-  const sailViewPeers=new Set();
-  let sailViewChannel,nextSailViewAt=-Infinity,sailViewTargets,hobiePanels;
+  // Each is sent the next shape when its own time comes: often when close, seldom when far.
+  const sailViewPeers=new Map();
+  let sailViewChannel,sailViewTargets,hobiePanels;
   // The Hobie's sail panel layout, read once from the model, so another player's sails are cut like the player's own.
   const hobieSailPanels=()=>hobiePanels??=loadInstance('Hobie16',{windEast:0,windNorth:8}).then(model=>{
     try{return readSailPanels(model);}finally{model.close();}
@@ -741,7 +742,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     const sailViewProtocol=room.makeAction('view-format');
     sailViewProtocol.onMessage=(format,{peerId})=>{
-      if(room===active&&participants.has(peerId)&&format===sailViewFormat)sailViewPeers.add(peerId);
+      if(room===active&&participants.has(peerId)&&format===sailViewFormat&&!sailViewPeers.has(peerId))sailViewPeers.set(peerId,-Infinity);
     };
     const rigProtocol=room.makeAction('rig-format');
     rigProtocol.onMessage=(format,{peerId})=>{
@@ -765,6 +766,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       const view=unpackSailView(packet);
       if(!view||view.stamp<=(peer.sailView?.stamp??0))return;
       view.at=performance.now();
+      // The copy reaches a new shape in the time the sender left between the last two.
+      view.span=Math.max(sailViewPeriod,Math.min(sailViewFarPeriod,view.at-(peer.sailView?.at??-Infinity)));
       const shown=peer.sailShape;
       peer.sailViewBefore=shown?{rig:shown.rig.map(part=>part.slice()),cloth:shown.cloth.map(part=>part.slice())}:peer.sailView;
       peer.sailView=view;
@@ -935,23 +938,30 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     }else if(packet){
       action.send(new Uint8Array(packet.buffer)).catch(()=>{});
     }
-    if(packet&&kind==='boat'&&cat&&now>=nextSailViewAt){
-      const shape=sailView?.(),bytes=shape&&packSailView(packet[215],shape.rig,shape.cloth);
+    if(packet&&kind==='boat'&&cat&&sailViewPeers.size){
+      // A boat close by is sent the shape often, one farther off seldom, and one too far away to
+      // show it keeps the last it was sent.
+      let within=0;
+      const targets=[];
+      for(const [id,dueAt] of sailViewPeers){
+        if(!participants.has(id))continue;
+        const data=peers.get(id)?.timeline.latest?.data,range=data?Math.hypot(s[0]-data[0],s[1]-data[1]):0;
+        if(range>sailViewRange)continue;
+        within++;
+        if(now>=dueAt){targets.push(id);sailViewPeers.set(id,now+(range<=sailViewNear?sailViewPeriod:sailViewFarPeriod));}
+      }
+      const shape=targets.length?sailView?.():undefined,bytes=shape&&packSailView(packet[215],shape.rig,shape.cloth);
       if(bytes){
-        nextSailViewAt=now+sailViewPeriod;
-        // A boat too far away to show its sail shape keeps the last one it was sent.
-        const targets=[...sailViewPeers].filter(id=>{
-          if(!participants.has(id))return false;
-          const data=peers.get(id)?.timeline.latest?.data;
-          return !data||Math.hypot(s[0]-data[0],s[1]-data[1])<=sailViewRange;
-        });
         if(targets.length===participants.size)sailViewChannel.send(bytes).catch(()=>{});
         else for(const target of targets)sailViewChannel.send(bytes,{target}).catch(()=>{});
-        if(mpDebug&&sailViewTargets!==targets.length+'/'+participants.size){
-          sailViewTargets=targets.length+'/'+participants.size;
-          mpLog('sail shape sent to',targets.length,'of',participants.size,'peers');
-        }
       }
+      if(mpDebug&&sailViewTargets!==within+'/'+participants.size){
+        sailViewTargets=within+'/'+participants.size;
+        mpLog('sail shape sent to',within,'of',participants.size,'peers');
+      }
+    }else if(mpDebug&&packet&&kind==='boat'&&cat&&participants.size&&sailViewTargets!=='0/'+participants.size){
+      sailViewTargets='0/'+participants.size;
+      mpLog('sail shape sent to 0 of',participants.size,'peers');
     }
     if(packet&&kind==='boat'&&cat){
       const hostNeedsRig=npc.habitat.vessels.some(row=>row.kind==='hobie');
@@ -1105,7 +1115,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         peer.rigDrawAt=now;
         // With a shape from the sender the copy has the sender's own mast and cloth. Without one it is drawn from the pose alone.
         const view=peer.sailPanels?peer.sailView:undefined;
-        const shape=view?(peer.sailShape=blendSailView(peer.sailViewBefore,view,(now-view.at)/sailViewPeriod,peer.sailShape)):
+        const shape=view?(peer.sailShape=blendSailView(peer.sailViewBefore,view,(now-view.at)/view.span,peer.sailShape)):
           peer.sailPanels?peer.sailShape:undefined;
         peer.mesh.update(rig,rig.subarray(208,210),peer.cat?rig.subarray(210,212):null,null,
           null,null,null,undefined,{mastRotation:rig[216]===0&&rig[218]===1&&Math.abs(rig[217])<2?rig[217]:undefined,

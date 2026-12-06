@@ -1,13 +1,14 @@
 // Another player's Hobie 16 is drawn with the mast and sails of the boat it stands for. This check
 // sails the model, packs the solver's mast and cloth as the fleet sends them, and requires that what
-// arrives is the solver's shape to within the packet's resolution. If the model's rig or cloth ever
+// arrives is the solver's shape to within the packet's resolution: a third of a millimetre for the
+// mast and its fittings, and half a step of one byte across each sail for the cloth. If the model's rig or cloth ever
 // changes size, packing fails here instead of every copy falling back silently to the pose alone.
 // With an engine named it then checks the same end to end in the game, as described further down.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
 import {geometryScale} from '../viewer/sail-contact-data.mjs';
-import {packSailView, unpackSailView, blendSailView, sailViewBytes, sailViewParts, sailViewPeriod} from '../viewer/fleet-sail-view.mjs';
+import {packSailView, unpackSailView, blendSailView, sailViewBytes, sailViewParts, sailViewPeriod, sailViewFarPeriod, sailViewNear} from '../viewer/fleet-sail-view.mjs';
 
 // The fields the game reads for its own boat: sailingRigFields in board/boat.mjs and the cloth vertices
 // named by sailPanelFields in board/sail-battens.mjs. Those modules need a browser, so the names are repeated.
@@ -28,15 +29,26 @@ assert.deepEqual(parts(last).map(part => part.length), sailViewParts, 'The solve
 const moved = Math.max(...parts(last).flatMap((part, index) => part.map((value, i) => Math.abs(value - parts(first)[index][i]))));
 assert(moved > .01, 'The sails changed shape while sailing (' + moved.toFixed(3) + ' m), so the comparison is not of a rig at rest');
 
-// One step of the 16-bit scale, plus what a 32-bit float adds at mast height.
+// Half a step of the 16-bit scale, plus what a 32-bit float adds at mast height.
 const resolution = .5 / geometryScale + 1e-6;
 const bytes = packSailView(12.5, last.rig, last.cloth);
 assert.equal(bytes?.byteLength, sailViewBytes, 'A shape packs into one packet of ' + sailViewBytes + ' bytes');
 const arrived = unpackSailView(bytes);
 assert.equal(arrived.stamp, 12.5);
-let worst = 0;
-for (const [index, part] of parts(arrived).entries()) for (const [i, value] of part.entries()) worst = Math.max(worst, Math.abs(value - parts(last)[index][i]));
-assert(worst <= resolution, 'Every value arrives within ' + (1000 * resolution).toFixed(2) + ' mm of the solver (worst ' + (1000 * worst).toFixed(3) + ' mm)');
+let worst = 0, worstCloth = 0, coarsest = 0;
+for (const [index, part] of arrived.rig.entries()) for (const [i, value] of part.entries()) worst = Math.max(worst, Math.abs(value - last.rig[index][i]));
+assert(worst <= resolution, 'Every value of the mast and its fittings arrives within ' + (1000 * resolution).toFixed(2) + ' mm of the solver (worst ' + (1000 * worst).toFixed(3) + ' mm)');
+for (const [index, part] of arrived.cloth.entries()) {
+  // One byte spans a sail's extent along each axis, and the extent is rounded outward by at most one 16-bit step.
+  const step = [0, 1, 2].map(axis => { const along = last.cloth[index].filter((_, i) => i % 3 === axis); return (Math.max(...along) - Math.min(...along) + 2 / geometryScale) / 255; });
+  coarsest = Math.max(coarsest, ...step);
+  for (const [i, value] of part.entries()) {
+    const off = Math.abs(value - last.cloth[index][i]);
+    assert(off <= step[i % 3] / 2 + 1e-6, 'Cloth value ' + i + ' of sail ' + (index + 1) + ' arrives within half a step (' + (1000 * off).toFixed(2) + ' mm against ' + (500 * step[i % 3]).toFixed(2) + ' mm)');
+    worstCloth = Math.max(worstCloth, off);
+  }
+}
+assert(coarsest < .035, 'One byte is at most 3.5 cm of cloth (' + (100 * coarsest).toFixed(2) + ' cm)');
 // The masthead is the last mast station. A copy drawn from the pose alone had it a third of a metre to one side.
 const top = shape => shape.rig[0].slice(-3), offset = Math.hypot(...top(arrived).map((value, k) => value - top(last)[k]));
 assert(offset <= 2 * resolution, 'The masthead arrives where the solver has it (' + (1000 * offset).toFixed(3) + ' mm away)');
@@ -49,9 +61,15 @@ assert.equal(packSailView(1, last.rig.slice(0, 2), last.cloth), undefined, 'A mi
 assert.equal(packSailView(1, last.rig, [last.cloth[0], last.cloth[1].slice(1)]), undefined, 'A part of another length is not packed');
 assert.equal(packSailView(1, last.rig, undefined), undefined, 'A boat with no cloth sends nothing');
 for (const bad of [NaN, Infinity, 21]) {
-  const rig = last.rig.map(part => part.slice()); rig[0][5] = bad;
-  assert.equal(packSailView(1, rig, last.cloth), undefined, 'A value of ' + bad + ' is not packed');
+  const rig = last.rig.map(part => part.slice()), cloth = last.cloth.map(part => part.slice()); rig[0][5] = bad; cloth[1][7] = bad;
+  assert.equal(packSailView(1, rig, last.cloth), undefined, 'A mast value of ' + bad + ' is not packed');
+  assert.equal(packSailView(1, last.rig, cloth), undefined, 'A cloth value of ' + bad + ' is not packed');
 }
+// A sail that is flat along one axis still packs, and comes back flat.
+const flat = last.cloth.map(part => part.map((value, i) => i % 3 === 1 ? .25 : value)), flatBack = unpackSailView(packSailView(1, last.rig, flat));
+assert(flatBack.cloth.every(part => part.every((value, i) => i % 3 !== 1 || Math.abs(value - .25) <= 1 / geometryScale)), 'A sail with no extent along one axis keeps it');
+const upsideDown = bytes.slice(); new DataView(upsideDown.buffer).setInt16(4 + 2 * 33, 30000, true);
+assert.equal(unpackSailView(upsideDown), undefined, 'Bounds that are the wrong way round are refused');
 assert.equal(unpackSailView(bytes.subarray(1)), undefined, 'A packet of another length is refused');
 assert.equal(unpackSailView(Array.from(bytes)), undefined, 'Only bytes are read');
 const stale = bytes.slice(); new DataView(stale.buffer).setFloat32(0, NaN, true);
@@ -66,10 +84,10 @@ assert.deepEqual(blendSailView(undefined, arrived, 0), {rig: arrived.rig, cloth:
 const shown = blendSailView(before, arrived, .25);
 assert.equal(blendSailView(before, arrived, .75, shown), shown, 'The shown shape is updated in place');
 
-const fleet = 10, bytesPerSecond = sailViewBytes * 1000 / sailViewPeriod;
-console.log('A Hobie 16 sends its mast and sails in ' + sailViewBytes + ' bytes, ' + (1000 / sailViewPeriod) + ' times a second (' + (bytesPerSecond / 1000).toFixed(2) +
-  ' kB/s to each other boat, ' + ((fleet - 1) * bytesPerSecond / 1000).toFixed(1) + ' kB/s each way in a fleet of ' + fleet + '). The shape arrives within ' +
-  (1000 * worst).toFixed(2) + ' mm of the solver.');
+const near = sailViewBytes * 1000 / sailViewPeriod, far = sailViewBytes * 1000 / sailViewFarPeriod;
+console.log('A Hobie 16 sends its mast and sails in ' + sailViewBytes + ' bytes: ' + (1000 / sailViewPeriod) + ' times a second to a boat within ' + sailViewNear + ' m (' + (near / 1000).toFixed(2) +
+  ' kB/s) and ' + (1000 / sailViewFarPeriod) + ' a second to one farther off (' + (far / 1000).toFixed(2) + ' kB/s). In a fleet of ten with two boats close that is ' + ((2 * near + 7 * far) / 1000).toFixed(1) +
+  ' kB/s each way. The mast arrives within ' + (1000 * worst).toFixed(2) + ' mm of the solver and the cloth within ' + (100 * worstCloth).toFixed(2) + ' cm.');
 
 // With an engine named, the same is checked end to end in the game: two tabs of one browser join a
 // room, and the copy one tab draws of the other's boat is compared with that boat, in the boat's frame.
