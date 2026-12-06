@@ -49,11 +49,14 @@ export function rightOfWayCall(a,b,windFrom,previousA,previousB){
 }
 
 const markNames=['start pin','mark 1','mark 2'];
+// RRS 44.1: a Part 2 rule (10-16) costs the Two-Turns Penalty, touching a mark (31) the One-Turn Penalty.
+export const penaltyTurns=rule=>rule==='31'?1:2;
 export function raceRules(){
   const encounters=new Map();
-  // `pending` holds the calls whose turn is still owed, `calls` every call of the heat with whether its turn is done.
+  // `pending` holds the calls whose turns are still owed, `calls` every call of the heat with the turns it owes and has done.
   const pending=[],calls=[];
   let lastBoat,lastTime,rotation=0,distance=0,marked=[false,false,false],lastStage=0;
+  const owed=()=>pending.reduce((sum,call)=>sum+call.turns-call.turned,0);
   function reset(){
     pending.length=calls.length=0;encounters.clear();lastBoat=lastTime=undefined;
     distance=rotation=0;marked.fill(false);lastStage=0;
@@ -96,7 +99,7 @@ export function raceRules(){
     // A new heat starts its list again, keeping the calls whose turn is still owed.
     if(stage===0&&lastStage>0)calls.splice(0,calls.length,...pending);
     if(reasons.length){
-      const made=reasons.map(reason=>({...reason,done:false}));
+      const made=reasons.map(reason=>({...reason,turns:penaltyTurns(reason.rule),turned:0,done:false}));
       pending.push(...made);calls.push(...made);
       distance=rotation=0;
     }
@@ -110,8 +113,14 @@ export function raceRules(){
           rotation+=delta;
           // A continuous turn necessarily crosses both head-to-wind and
           // dead downwind. The hull also has to move through the water.
+          // A two-turns penalty's second turn goes the same way as its first (RRS 44.2).
+          const call=pending[0],way=call.way??Math.sign(rotation);
           if(Math.abs(rotation)>=fullTurn-.05&&distance>1){
-            pending.shift().done=true;distance=rotation=0;
+            if(Math.sign(rotation)===way){
+              call.way=way;
+              if(++call.turned===call.turns)pending.shift().done=true;
+            }
+            distance=rotation=0;
           }
         }else{
           distance=rotation=0;
@@ -119,7 +128,7 @@ export function raceRules(){
       }
     }
     lastBoat=own;lastTime=time;lastStage=stage;
-    return {remaining:pending.length,reason:pending[0],degrees:Math.round(Math.abs(rotation)*180/Math.PI),wellClear,calls};
+    return {remaining:owed(),reason:pending[0],degrees:Math.round(Math.abs(rotation)*180/Math.PI),wellClear,calls};
   }
   return {update,reset};
 }

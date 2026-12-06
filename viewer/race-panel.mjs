@@ -84,14 +84,17 @@ export function readRaceLeg(message){
   return {heat,stage,leg,range:range<0?undefined:range,lap};
 }
 
-/** The penalties called on this boat in the heat: the rule, what happened, and whether its turn is owed or done. */
+/** The penalties called on this boat in the heat: the rule, what happened, and whether its turns are owed or done. */
 export function foulRows(calls,degrees=0){
   let first=true;
-  return calls.map(({rule,detail,done})=>{
+  return calls.map(({rule,detail,done,turns=1,turned=0})=>{
     const owed=!done&&first;
     if(!done)first=false;
+    const penalty=turns===2?'Two turns (720°)':'360° turn',progress=[];
+    if(!done&&turned)progress.push(turned+' of '+turns+' done');
+    if(owed&&degrees)progress.push(Math.min(350,Math.floor(degrees/10)*10)+'° turned');
     return {text:'RRS '+rule+' · '+detail,state:done?'done':'owed',
-      detail:done?'360° turn done':owed&&degrees?'360° turn owed · '+Math.min(350,Math.floor(degrees/10)*10)+'° turned':'360° turn owed'};
+      detail:[penalty+(done?' done':' owed'),...progress].join(' · ')};
   });
 }
 
