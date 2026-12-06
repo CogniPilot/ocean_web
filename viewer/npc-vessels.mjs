@@ -392,7 +392,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         const blend=Math.max(contactBlend,Math.min(1,age/entry.interval));
         const lead=(1-contactBlend)*Math.min(.18,Math.max(0,age-entry.interval));
         const [stage,elapsed,lapTime,heatStart,penalty,turnDegrees]=snapshot.slice(8,14);
-        const status={stage,elapsed,lapTime,heatStart,penalty,turnDegrees};
+        const status={stage,elapsed,lapTime,heatStart,penalty,turnDegrees,east:snapshot[0],north:snapshot[1]};
         entry.raceStatus=status;
         if(stage===5&&lapTime>0&&heatStart!==entry.finishedHeat){
           entry.finishedHeat=heatStart;

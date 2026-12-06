@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/lib/workers/comms.worker.ts b/apps/web/src/lib/workers/comms.worker.ts
-index 5bd5f32..9620571 100644
+index 06d28c7..d8b4732 100644
 --- a/apps/web/src/lib/workers/comms.worker.ts
 +++ b/apps/web/src/lib/workers/comms.worker.ts
 @@ -12,6 +12,12 @@ import {
@@ -15,7 +15,7 @@ index 5bd5f32..9620571 100644
    decodeRuntimeParameterReply,
    decodeSynapseLogFrames,
    extractPlotSeriesUpdates,
-@@ -32,6 +38,8 @@ import zenohWasmUrl from '../zenohWasmUrl';
+@@ -31,6 +37,8 @@ import { ZenohWasmTransport } from '@electrode/sdk/transport';
  type WorkerIn =
    | { type: 'connect'; mode: RuntimeMode; url: string; vehicleId: string }
    | { type: 'disconnect' }
@@ -24,7 +24,7 @@ index 5bd5f32..9620571 100644
    | { type: 'setSubscriptions'; keys: string[] }
    | { type: 'setMocapDisplaySource'; source: 'auto' | 'raw' | 'external' }
    | { type: 'virtualManual'; enabled: boolean; input?: VirtualManualInput }
-@@ -73,6 +81,10 @@ let vehicleId = 'electrode-01';
+@@ -72,6 +80,10 @@ let vehicleId = 'electrode-01';
  let state: VehicleState = createInitialVehicleState(vehicleId);
  let mode: RuntimeMode = 'zenoh';
  let zenoh: ZenohWasmTransport | null = null;
@@ -35,7 +35,7 @@ index 5bd5f32..9620571 100644
  let staleTimer: ReturnType<typeof setInterval> | null = null;
  let replayTimer: ReturnType<typeof setInterval> | null = null;
  let recording = false;
-@@ -109,6 +121,10 @@ ctx.addEventListener('message', (event: MessageEvent<WorkerIn>) => {
+@@ -108,6 +120,10 @@ ctx.addEventListener('message', (event: MessageEvent<WorkerIn>) => {
    if (message.type === 'connect') {
      vehicleId = message.vehicleId || vehicleId;
      connect(message.mode, message.url);
@@ -46,7 +46,7 @@ index 5bd5f32..9620571 100644
    } else if (message.type === 'disconnect') {
      disconnect();
    } else if (message.type === 'setSubscriptions') {
-@@ -128,7 +144,7 @@ ctx.addEventListener('message', (event: MessageEvent<WorkerIn>) => {
+@@ -127,7 +143,7 @@ ctx.addEventListener('message', (event: MessageEvent<WorkerIn>) => {
      recording = true;
      recorder = new SynapseLogRecorder({
        vehicleId,
@@ -55,7 +55,7 @@ index 5bd5f32..9620571 100644
        description: `electrode ${vehicleId} ${mode} session`
      });
      ctx.postMessage({ type: 'recording', recording, count: recorder.frameCount });
-@@ -196,7 +212,98 @@ function connect(nextMode: RuntimeMode, url: string): void {
+@@ -194,7 +210,98 @@ function connect(nextMode: RuntimeMode, url: string): void {
    }
  }
  
@@ -155,7 +155,7 @@ index 5bd5f32..9620571 100644
    if (runtimeRefreshTimer !== null) clearTimeout(runtimeRefreshTimer);
    runtimeRefreshTimer = null;
 diff --git a/apps/web/src/routes/+page.svelte b/apps/web/src/routes/+page.svelte
-index dbb5eaf..db75daf 100644
+index dbb5eaf..1d85ad6 100644
 --- a/apps/web/src/routes/+page.svelte
 +++ b/apps/web/src/routes/+page.svelte
 @@ -57,6 +57,8 @@
@@ -305,7 +305,7 @@ index dbb5eaf..db75daf 100644
        } else if (message.type === 'runtimeCommandStatus') {
          runtimeCommandStatus = message.message;
        } else if (message.type === 'runtimeParameterValue') {
-@@ -846,10 +894,28 @@
+@@ -846,10 +894,40 @@
        }
      });
  
@@ -323,7 +323,18 @@ index dbb5eaf..db75daf 100644
 +      oceanPortAccepted = true;
 +      worker.postMessage({ type: 'connectOcean', port }, [port]);
 +    };
-+    if (oceanEmbedded) {
++    const oceanChannel = oceanChannelName(parameters);
++    let oceanBroadcast: BroadcastChannel | null = null;
++    if (oceanChannel && worker) {
++      // The same messages as through the frame's port, carried both ways over the named channel.
++      const link = new MessageChannel();
++      oceanBroadcast = new BroadcastChannel(oceanChannel);
++      oceanBroadcast.onmessage = (event) => link.port1.postMessage(event.data);
++      link.port1.onmessage = (event) => oceanBroadcast?.postMessage(event.data);
++      oceanPortAccepted = true;
++      worker.postMessage({ type: 'connectOcean', port: link.port2 }, [link.port2]);
++      oceanBroadcast.postMessage({ type: 'ocean-rdd2-ready' });
++    } else if (oceanEmbedded) {
 +      window.addEventListener('message', acceptOceanPort);
 +      window.parent.postMessage({ type: 'ocean-rdd2-ready' }, window.location.origin);
 +    } else {
@@ -332,17 +343,26 @@ index dbb5eaf..db75daf 100644
 +    }
  
      return () => {
++      oceanBroadcast?.close();
 +      window.removeEventListener('message', acceptOceanPort);
        clearInterval(autopilotTimer);
        clearInterval(manualBridgeTimer);
        window.removeEventListener('keydown', keydown);
-@@ -883,13 +949,19 @@
+@@ -883,13 +961,27 @@
      worker?.postMessage({ type: 'connect', mode: runtimeMode, url, vehicleId });
    }
  
++  // A simulator page that cannot hold this page in a frame (Ocean Web's isolated SITL page) opens it in its own
++  // window instead and names a same-origin BroadcastChannel to talk over.
++  function oceanChannelName(parameters: URLSearchParams): string | null {
++    const name = parameters.get('oceanChannel');
++    return name && /^ocean-gcs-[0-9a-f]{16,32}$/.test(name) && parameters.get('airframe') === 'drone' &&
++      parameters.get('connect') === '0' ? name : null;
++  }
++
 +  function isOceanEmbed(parameters: URLSearchParams): boolean {
-+    return window.parent !== window && parameters.get('airframe') === 'drone' &&
-+      parameters.get('connect') === '0';
++    return (window.parent !== window || oceanChannelName(parameters) !== null) &&
++      parameters.get('airframe') === 'drone' && parameters.get('connect') === '0';
 +  }
 +
    function initialMapViewMode(): MapViewMode {
@@ -358,7 +378,7 @@ index dbb5eaf..db75daf 100644
    }
  
    function initialGroundStationPage(): GroundStationPage {
-@@ -1253,6 +1325,7 @@
+@@ -1253,6 +1345,7 @@
      </div>
  
      <div class="header-actions">
@@ -366,7 +386,7 @@ index dbb5eaf..db75daf 100644
        <div class="airframe-switch" aria-label="Airframe dashboard">
          {#each dashboardProfiles as entry}
            <button
-@@ -1267,6 +1340,7 @@
+@@ -1267,6 +1360,7 @@
            </button>
          {/each}
        </div>
@@ -374,7 +394,7 @@ index dbb5eaf..db75daf 100644
        <details class="settings-menu">
          <summary class="icon-button quiet" aria-label="Settings" title="Settings">
            <Settings size={18} />
-@@ -1483,7 +1557,42 @@
+@@ -1483,7 +1577,42 @@
        </div>
      </section>
  
@@ -418,7 +438,7 @@ index dbb5eaf..db75daf 100644
        <section class="panel telemetry-panel">
          <div class="panel-heading">
            <div>
-@@ -1629,7 +1738,7 @@ vehicle built -S mocap-gnss; the default build drops injected fixes."
+@@ -1629,7 +1758,7 @@ vehicle built -S mocap-gnss; the default build drops injected fixes."
  
      <!-- Both airframes fly on mocap indoors, so the capture link is configured
           from either dashboard rather than only the one it was asked for on. -->
@@ -427,7 +447,7 @@ index dbb5eaf..db75daf 100644
        <div class="panel-heading">
          <div>
            <h2>Mocap</h2>
-@@ -1753,13 +1862,13 @@ disconnects the link."
+@@ -1753,13 +1882,13 @@ disconnects the link."
          <div>
            <h2>Map</h2>
            <p>
@@ -443,7 +463,7 @@ index dbb5eaf..db75daf 100644
              <!-- Two independent toggles, not a two-way switch: comparing the
                   sources means seeing both. Also drives Control Surfaces, so it
                   stays available in 2D. -->
-@@ -1845,7 +1954,7 @@ disconnects the link."
+@@ -1845,7 +1974,7 @@ disconnects the link."
                </g>
              </svg>
            </div>
@@ -452,7 +472,7 @@ index dbb5eaf..db75daf 100644
          </div>
        {:else}
          <IndoorScene
-@@ -1868,7 +1977,7 @@ disconnects the link."
+@@ -1868,7 +1997,7 @@ disconnects the link."
        {/if}
      </section>
  
@@ -461,7 +481,7 @@ index dbb5eaf..db75daf 100644
        <div class="panel-heading">
          <div>
            <h2>Control Surfaces</h2>
-@@ -2248,7 +2357,7 @@ disconnects the link."
+@@ -2248,7 +2377,7 @@ disconnects the link."
        </div>
      </section>
  
@@ -470,7 +490,7 @@ index dbb5eaf..db75daf 100644
        <div class="panel-heading">
          <div>
            <h2>Discovery</h2>
-@@ -2337,6 +2446,36 @@ disconnects the link."
+@@ -2337,6 +2466,36 @@ disconnects the link."
  </main>
  
  <style>
@@ -508,7 +528,7 @@ index dbb5eaf..db75daf 100644
      background: #f6f7f8;
      color: #171b1f;
 diff --git a/packages/electrode-sdk/src/index.ts b/packages/electrode-sdk/src/index.ts
-index 5d6fd93..da8eed1 100644
+index 00a29b3..fa0320d 100644
 --- a/packages/electrode-sdk/src/index.ts
 +++ b/packages/electrode-sdk/src/index.ts
 @@ -1,4 +1,5 @@

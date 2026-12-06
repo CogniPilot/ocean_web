@@ -12,7 +12,13 @@ on:
       - 'viewer/wreck-contact.mjs'
       - 'viewer/piccard-geometry.mjs'
       - 'viewer/assets/red-sea/*/collision.json'
+      - 'viewer/assets/red-sea/*/cfd-wall.glb'
+      - 'viewer/assets/wreck-flow/mesh-inspection/*-game.json'
+      - 'viewer/assets/wreck-flow/mesh-inspection/*-locator.bin.gz'
+      - 'viewer/assets/wreck-flow/mesh-inspection/*-velocity.i16.gz'
+      - 'viewer/wreck-game-current.mjs'
       - 'scripts/check-scan-primitives.mjs'
+      - 'scripts/check-wreck-walls.mjs'
       - 'tools/bench-wreck-parry/**'
 permissions:
   contents: read
@@ -35,4 +41,5 @@ jobs:
       - run: cargo build --locked --release
       - run: cargo build --locked --release --lib --target wasm32-unknown-unknown
       - run: node ../../scripts/check-scan-primitives.mjs
+      - run: node ../../scripts/check-wreck-walls.mjs ../../viewer
       - run: node compare.mjs target/release/wreck-scan-parry-query target/wasm32-unknown-unknown/release/parry_wreck_wasm.wasm

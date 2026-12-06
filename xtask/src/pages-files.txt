@@ -173,6 +173,9 @@ fmi3/OnrtWake.fmu
 fmi3/OnrtWake.json
 fmi3/OnrtWake.mjs
 fmi3/OnrtWake.wasm
+fmi3/Rdd2ArduPilot.json
+fmi3/Rdd2ArduPilot.mjs
+fmi3/Rdd2ArduPilot.wasm
 fmi3/Rdd2Survey.fmu
 fmi3/Rdd2Survey.json
 fmi3/Rdd2Survey.mjs
@@ -327,6 +330,7 @@ piccard-geometry.mjs
 piccard-hoist.mjs
 propulsion.js
 race-course.mjs
+race-panel.mjs
 race-rules.mjs
 red-sea-sites.mjs
 regatta.mjs
@@ -428,5 +432,19 @@ yru-pressure-plot.mjs
 yru-tunnel-controls.mjs
 yru-tunnel-facility.mjs
 yru-tunnel-geometry.mjs
+sitl/ardupilot-worker.mjs
+sitl/betaflight-worker.mjs
+sitl/builds.mjs
+sitl/ground.mjs
+sitl/index.html
+sitl/mavlink.mjs
+sitl/pilot.mjs
+sitl/pinned.mjs
+sitl/plant-px4.mjs
+sitl/plant-worker.mjs
+sitl/px4-worker.mjs
+sitl/rdd2.parm
+sitl/sitl.mjs
+sitl/sw.js
 yru-tunnel.html
 yru-tunnel.mjs

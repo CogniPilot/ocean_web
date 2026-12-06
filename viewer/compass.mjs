@@ -52,21 +52,18 @@ const marks=Array.from({length:36},(_,i)=>{
   const major=i%3===0,a=i*Math.PI/18;
   return {major,sine:Math.sin(a),cosine:Math.cos(a),cardinal:{0:'N',9:'E',18:'S',27:'W'}[i],label:String(i*10)};
 });
-export function drawRaceDial(canvas,{heading,boatSpeed,reading,pointer,noGo,target,detailed=false,
-  timing,speedLabel='Boat speed',drone=false}){
-  const ctx=canvas.getContext('2d');
-  const centerX=51,centerY=48,r=39;
-  const {bearing,trueSpeed,sector,apparentSpeed,apparentFrom,inside,currentSpeed,currentBearing,hasWind}=reading;
-  const selectedFrom=pointer==='apparent'?apparentFrom:sector;
-  if(canvas.height!==192)canvas.height=192;
-  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,274,132);
-  ctx.save();ctx.translate(centerX,centerY);
+const dialRadius=39,targetColor='#ffade3';
+// The compass face about the origin: the no-go sector, the wind pointer, the true card under a fixed
+// bow index, the hull and the mark. `small` is the face drawn a few millimetres across, where only
+// north is lettered and the strokes are heavier.
+function drawDialFace(ctx,{heading,sector,selectedFrom,noGo,inside,target,detailed=false,small=false}){
+  const r=dialRadius,heavy=small?2:1;
   ctx.beginPath();ctx.arc(0,0,r,0,2*Math.PI);ctx.fillStyle='#112a34';ctx.fill();
   if(sector!==null&&Number.isFinite(noGo)){
     ctx.save();ctx.rotate(sector-Math.PI/2);
     ctx.fillStyle='rgba(242,104,81,.28)';ctx.beginPath();ctx.moveTo(0,0);
     ctx.arc(0,0,r,-noGo,noGo);ctx.closePath();ctx.fill();
-    ctx.strokeStyle='#f28c74';ctx.lineWidth=1.5;
+    ctx.strokeStyle='#f28c74';ctx.lineWidth=1.5*heavy;
     for(const limit of [-noGo,noGo]){
       ctx.beginPath();ctx.moveTo(11*Math.cos(limit),11*Math.sin(limit));ctx.lineTo(r*Math.cos(limit),r*Math.sin(limit));ctx.stroke();
     }
@@ -75,14 +72,14 @@ export function drawRaceDial(canvas,{heading,boatSpeed,reading,pointer,noGo,targ
   }
   if(selectedFrom!==null){
     ctx.save();ctx.rotate(selectedFrom-Math.PI/2);
-    ctx.fillStyle='#ffd091';ctx.beginPath();ctx.moveTo(r-14,0);ctx.lineTo(r+3,-4);ctx.lineTo(r+3,4);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#ffd091';ctx.beginPath();ctx.moveTo(r-14*heavy,0);ctx.lineTo(r+3,-4*heavy);ctx.lineTo(r+3,4*heavy);ctx.closePath();ctx.fill();
     ctx.restore();
   }
   // True compass card rotates beneath a fixed bow index.
   const bowBearing=Math.PI/2-heading;
   const c=Math.cos(bowBearing),s=Math.sin(bowBearing);
-  for(const major of [false,true]){
-    ctx.strokeStyle=major?'#d2e4e8':'#77949c';ctx.lineWidth=major?1.5:1;
+  for(const major of small?[true]:[false,true]){
+    ctx.strokeStyle=major?'#d2e4e8':'#77949c';ctx.lineWidth=(major?1.5:1)*heavy;
     ctx.beginPath();
     for(const m of marks)if(m.major===major){
       const x=m.sine*c-m.cosine*s,y=-(m.cosine*c+m.sine*s);
@@ -91,21 +88,42 @@ export function drawRaceDial(canvas,{heading,boatSpeed,reading,pointer,noGo,targ
     ctx.stroke();
   }
   ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.font='bold 10px monospace';
-  for(const {major,sine,cosine,cardinal,label} of marks)if(major&&(cardinal||detailed)){
+  ctx.font=small?'bold 19px monospace':'bold 10px monospace';
+  for(const {major,sine,cosine,cardinal,label} of marks)if(major&&(small?cardinal==='N':cardinal||detailed)){
+    const at=small?r-18:r-15;
     ctx.fillStyle=cardinal==='N'?'#ffc46e':'#e2eff0';
-    ctx.fillText(cardinal||label,(r-15)*(sine*c-cosine*s),-(r-15)*(cosine*c+sine*s));
+    ctx.fillText(cardinal||label,at*(sine*c-cosine*s),-at*(cosine*c+sine*s));
   }
   ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-r+2);
   ctx.lineTo(-4,-r-7);ctx.lineTo(4,-r-7);ctx.closePath();ctx.fill();
   ctx.beginPath();ctx.moveTo(0,-21);ctx.quadraticCurveTo(11,-7,7,15);ctx.lineTo(-7,15);ctx.quadraticCurveTo(-11,-7,0,-21);
   ctx.fillStyle=inside?'#ffb6a4':'#f0f8f6';ctx.fill();
-  const targetColor='#ffade3';
   if(target){
     ctx.save();ctx.rotate(heading-target.angle);
     ctx.beginPath();ctx.moveTo(0,-31);ctx.lineTo(4,-21);ctx.lineTo(0,-23);ctx.lineTo(-4,-21);ctx.closePath();
     ctx.strokeStyle='#172831';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle=targetColor;ctx.fill();ctx.restore();
   }
+}
+
+/** The compass alone, for a control a few millimetres across: heading under the bow index and where the true wind comes from. */
+export function drawMiniCompass(canvas,{heading,reading,noGo,target}){
+  const ctx=canvas.getContext('2d'),scale=canvas.width/100;
+  ctx.setTransform(scale,0,0,scale,0,0);ctx.clearRect(0,0,100,100);
+  ctx.save();ctx.translate(50,53);
+  drawDialFace(ctx,{heading,sector:reading.sector,selectedFrom:reading.sector,noGo,inside:reading.inside,target,small:true});
+  ctx.restore();
+}
+
+export function drawRaceDial(canvas,{heading,boatSpeed,reading,pointer,noGo,target,detailed=false,
+  timing,speedLabel='Boat speed',drone=false}){
+  const ctx=canvas.getContext('2d');
+  const centerX=51,centerY=48;
+  const {bearing,trueSpeed,sector,apparentSpeed,apparentFrom,inside,currentSpeed,currentBearing,hasWind}=reading;
+  const selectedFrom=pointer==='apparent'?apparentFrom:sector;
+  if(canvas.height!==192)canvas.height=192;
+  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,274,132);
+  ctx.save();ctx.translate(centerX,centerY);
+  drawDialFace(ctx,{heading,sector,selectedFrom,noGo,inside,target,detailed});
   ctx.restore();
   ctx.textAlign='left';
   function text(msg,x,y,color,font,align='left'){

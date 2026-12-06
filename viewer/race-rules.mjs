@@ -51,10 +51,11 @@ export function rightOfWayCall(a,b,windFrom,previousA,previousB){
 const markNames=['start pin','mark 1','mark 2'];
 export function raceRules(){
   const encounters=new Map();
-  const pending=[];
+  // `pending` holds the calls whose turn is still owed, `calls` every call of the heat with whether its turn is done.
+  const pending=[],calls=[];
   let lastBoat,lastTime,rotation=0,distance=0,marked=[false,false,false],lastStage=0;
   function reset(){
-    pending.length=0;encounters.clear();lastBoat=lastTime=undefined;
+    pending.length=calls.length=0;encounters.clear();lastBoat=lastTime=undefined;
     distance=rotation=0;marked.fill(false);lastStage=0;
   }
   function update({time,stage,countdown,boat,peers,marks,windFrom}){
@@ -92,8 +93,11 @@ export function raceRules(){
       marked[i]=touch||marked[i]&&near;
       if(near)wellClear=false;
     });
+    // A new heat starts its list again, keeping the calls whose turn is still owed.
+    if(stage===0&&lastStage>0)calls.splice(0,calls.length,...pending);
     if(reasons.length){
-      pending.push(...reasons);
+      const made=reasons.map(reason=>({...reason,done:false}));
+      pending.push(...made);calls.push(...made);
       distance=rotation=0;
     }
     if(pending.length){
@@ -107,7 +111,7 @@ export function raceRules(){
           // A continuous turn necessarily crosses both head-to-wind and
           // dead downwind. The hull also has to move through the water.
           if(Math.abs(rotation)>=fullTurn-.05&&distance>1){
-            pending.shift();distance=rotation=0;
+            pending.shift().done=true;distance=rotation=0;
           }
         }else{
           distance=rotation=0;
@@ -115,7 +119,7 @@ export function raceRules(){
       }
     }
     lastBoat=own;lastTime=time;lastStage=stage;
-    return {remaining:pending.length,reason:pending[0],degrees:Math.round(Math.abs(rotation)*180/Math.PI),wellClear};
+    return {remaining:pending.length,reason:pending[0],degrees:Math.round(Math.abs(rotation)*180/Math.PI),wellClear,calls};
   }
   return {update,reset};
 }

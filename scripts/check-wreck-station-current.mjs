@@ -19,7 +19,7 @@ for(const patch of field.patches){
     const expected=meta.incident[0]*east[6*cell+d]+meta.incident[1]*north[6*cell+d];
     assert(Math.abs(expected-velocity[6*cell+3+d]/1000)<.000501);
   }
-  for(let cell=0;cell<meta.cells;cell+=31){
+  for(let cell=0;cell<meta.cells;cell++){
     const i=cell*6;
     assert.equal(patch.locate(velocity[i]/1000,velocity[i+1]/1000,velocity[i+2]/1000),cell+1);
     checked++;

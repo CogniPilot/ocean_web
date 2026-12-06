@@ -311,12 +311,12 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <use href="#diverLens" fill="none" stroke="#628381" stroke-opacity=".55" stroke-width="2" vector-effect="non-scaling-stroke"/>
 </svg>
 <div id="crtOverlay" aria-hidden="true"><div class="crt-glass"></div></div>
-<canvas id="physicsCanvas" aria-hidden="true" hidden></canvas><div id="fpvVideo" aria-hidden="true" hidden></div><header class="hud-panel"><small>OCEAN_WEB / RUMOCA FMI 3</small><div class="hud-heading"><button id="hudMinimize" type="button" aria-label="Minimize instruments" aria-controls="hudReadouts" aria-expanded="true" title="Minimize instruments"></button><h1>Sailboat</h1>
+<canvas id="physicsCanvas" aria-hidden="true" hidden></canvas><div id="fpvVideo" aria-hidden="true" hidden></div><header class="hud-panel"><small>OCEAN_WEB / RUMOCA FMI 3</small><div class="hud-heading"><button id="hudMinimize" type="button" aria-label="Minimize instruments" aria-controls="hudReadouts" aria-expanded="true" title="Minimize instruments"><canvas id="hudMiniCompass" width="120" height="120" aria-hidden="true" hidden></canvas></button><h1>Sailboat</h1>
 <div id="hudShortcuts" role="group" aria-label="Instrument shortcuts">
   <button id="hudMusic" type="button" aria-label="Radio" aria-controls="musicRadio" aria-expanded="false" title="Open radio"><span aria-hidden="true">♫</span></button>
   <button id="showPlayerNames" type="button" aria-label="Player and NPC nameplates" aria-controls="fleetNameplates" aria-keyshortcuts="Tab" aria-pressed="false" title="Player and NPC nameplates (Tab)"><span aria-hidden="true"></span></button>
 </div></div><output id="vesselLoss" role="status" aria-live="polite" hidden></output>
-<output id="hudCompactReadout" aria-live="off"></output><div id="hudReadouts"><output id="hudBrief" aria-live="off"></output><output id="readout" aria-live="off">Starting vehicle…</output><output id="hudRaceStatus" aria-live="off">Race · Waiting for start</output><output id="feedingHeat" aria-live="off" hidden></output><output id="subAim" aria-live="off" hidden></output><output id="subBattery" aria-live="off" hidden></output><output id="runStats" aria-live="off">— FPS · —× real time</output><canvas class="race-navigation" id="dial" width="548" height="264" hidden></canvas><output id="droneCovariance" aria-live="off" hidden></output><output id="cruiserIntegrity" hidden></output><div id="cabinControls" hidden><button id="cabinLight" type="button" aria-pressed="false">Cabin light</button> <button id="cabinRadio" type="button" aria-label="Cabin radio" aria-pressed="false">Radio <span id="cabinRadioState" aria-hidden="true">Off</span></button><output id="cabinRadioStatus" aria-live="polite"></output></div></div>
+<output id="hudCompactReadout" aria-live="off" role="button" tabindex="0" aria-controls="hudReadouts" aria-label="Open instruments"></output><button id="hudRaceClock" type="button" aria-controls="racePanel" aria-expanded="false" hidden></button><div id="hudReadouts"><output id="hudBrief" aria-live="off"></output><output id="readout" aria-live="off">Starting vehicle…</output><output id="hudRaceStatus" aria-live="off">Race · Waiting for start</output><output id="feedingHeat" aria-live="off" hidden></output><output id="subAim" aria-live="off" hidden></output><output id="subBattery" aria-live="off" hidden></output><output id="runStats" aria-live="off">— FPS · —× real time</output><canvas class="race-navigation" id="dial" width="548" height="264" hidden></canvas><output id="droneCovariance" aria-live="off" hidden></output><output id="cruiserIntegrity" hidden></output><div id="cabinControls" hidden><button id="cabinLight" type="button" aria-pressed="false">Cabin light</button> <button id="cabinRadio" type="button" aria-label="Cabin radio" aria-pressed="false">Radio <span id="cabinRadioState" aria-hidden="true">Off</span></button><output id="cabinRadioStatus" aria-live="polite"></output></div></div>
 <details class="hud-panel" id="roomChat" hidden>
 <summary id="roomChatTitle">Room chat</summary>
 <button id="chatClose" type="button" aria-label="Close room chat">Close</button>
@@ -332,6 +332,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div id="flightModeLabel" hidden>
   <label for="flightMode">Flight mode</label>
   <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="acro-policy" hidden disabled>Acro position (RL)</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
+  <label for="flightController">Flight controller</label>
+  <select id="flightController"><option value="modelica">Modelica (Cerebri)</option></select>
   <button id="cutMotors" type="button" aria-pressed="false" aria-keyshortcuts="Shift+C">Disarm</button>
   <button id="droneLights" type="button" aria-pressed="false" aria-keyshortcuts="X">Lights</button>
   <output id="flightModeStatus" aria-live="polite"></output>
@@ -350,12 +352,18 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <details id="racePanel" open>
 <summary><span class="race-title">Race committee</span><span class="compact-race-title">Race</span><output id="countdown" aria-label="Next fleet start">—</output></summary>
 <div><small id="raceCourse"></small><output id="raceStatus"></output><output id="raceWinner" aria-live="polite" hidden></output></div>
+<details id="raceDetail"><summary>Race in detail</summary><div><section id="raceSequence" aria-labelledby="raceSequenceTitle"><h3 id="raceSequenceTitle">Start sequence</h3><ol></ol><p></p></section>
+<section id="raceLegs" aria-labelledby="raceLegsTitle"><h3 id="raceLegsTitle">Legs and marks</h3><ol></ol></section>
+<section id="racePositions" aria-labelledby="racePositionsTitle"><h3 id="racePositionsTitle">Positions</h3><ol></ol><p data-empty>No boat is in a heat.</p></section>
+<section id="raceFouls" aria-labelledby="raceFoulsTitle"><h3 id="raceFoulsTitle">Penalties</h3><ul></ul><p data-empty>No penalty called on you in this heat.</p></section></div></details>
 <button id="openRaceCourse" type="button" aria-haspopup="dialog" aria-controls="raceCourseDialog">Set course</button>
 <p id="racePenalty" role="status" hidden></p><section id="bestLaps" aria-label="Best laps"><label>Leaderboard <select aria-label="Leaderboard event"></select></label><small></small><ol tabindex="0" aria-label="Leaderboard results" hidden></ol><p>No finished laps yet.</p><button id="clearRoomLeaderboard" type="button" hidden>Clear room leaderboard</button></section>
 </details><details id="fleetRoster"><summary>Players &amp; NPCs <span id="fleetCount"></span></summary><div><table aria-label="Players and NPCs"><thead><tr><th scope="col">Name</th><th scope="col">Model</th></tr></thead><tbody id="fleetEntries"></tbody></table></div></details><section id="mastPanel" aria-label="Live mast cameras" hidden><button type="button" id="mastClose" aria-label="Close mast cameras">Close</button><label>Mast camera <select id="mastPort"><option value="0">Forward</option><option value="1">Port</option><option value="2">Aft</option><option value="3">Starboard</option></select></label><canvas id="mastImage" width="256" height="256" aria-label="Live mast fisheye image"></canvas><button type="button" id="mastExport">Export calibrated capture</button></section></aside><footer class="hud-panel" aria-label="Simulator controls">
 <div class="control-toolbar"><div class="control-row">
 <button type="button" id="harborMapButton" aria-controls="harborMap" aria-expanded="false" aria-haspopup="dialog" aria-keyshortcuts="M">Map</button>
 <button id="collapsePanel" aria-controls="vehicleControls" aria-expanded="false">Controls</button>
+<button id="hobieTrimButton" type="button" aria-controls="crewTrim" aria-expanded="false" hidden>Trim</button>
+<button type="button" id="hudPlayers" aria-controls="fleetRoster" aria-expanded="false">Players<span id="hudPlayersCount"></span></button>
 <button type="button" id="hudInstruments" aria-expanded="false" aria-controls="hudCustomize">Instruments</button>
 <button id="settings" aria-expanded="false" aria-controls="setup">Settings</button>
 <button type="button" id="hudMore" aria-expanded="false" aria-controls="hudActions">Menu</button>
@@ -651,7 +659,6 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="trim-stepper"><input id="hobieRudder" type="range" min="-100" max="100" step="1" value="0"></div>
 </div>
 <div id="hobieQuickTrim" class="hud-panel" hidden></div>
-<button id="hobieTrimButton" type="button" aria-controls="crewTrim" aria-expanded="false" hidden>Trim</button>
 </section>
 <dialog id="groundStation" aria-labelledby="groundStationTitle">
   <header><h2 id="groundStationTitle">RDD2 ground station</h2><form method="dialog"><button>Close</button></form></header>
