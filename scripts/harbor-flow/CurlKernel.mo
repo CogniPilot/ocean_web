@@ -3,5 +3,5 @@ model CurlKernel
   output Real curl[3];
   output Boolean valid;
 equation
-  (curl,valid)=Meshing.Flow.cellVorticity(positions,velocities);
+  (curl,valid)=Rumoca.CFD.FiniteVolume.cellVorticity(positions,velocities);
 end CurlKernel;
