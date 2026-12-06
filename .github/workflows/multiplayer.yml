@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
   pull_request:
     types: [opened, reopened, synchronize, closed]
-    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
   push:
     branches: [main]
-    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
 permissions:
   contents: read
 concurrency:
@@ -56,6 +56,9 @@ jobs:
         run: npm install --prefix "${{ runner.temp }}/fleet-model-test" --no-save --ignore-scripts @cognipilot/rumoca@0.11.0
       - run: node scripts/check-fleet-browser.cjs ${{ matrix.engine }}
       - run: node scripts/check-fleet-stale-offer.mjs ${{ matrix.engine }}
+      - name: Check that the opening dialog shows its start button at every window size
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
+        run: node scripts/check-entry-dialog.mjs chromium
       - run: node scripts/check-fleet-debug.mjs ${{ matrix.engine }}
         env:
           OCEAN_TEST_RUMOCA_NPM_DIR: ${{ runner.os == 'Linux' && matrix.engine == 'chromium' && format('{0}/fleet-model-test/node_modules/@cognipilot/rumoca', runner.temp) || '' }}

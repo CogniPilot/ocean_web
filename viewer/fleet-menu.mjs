@@ -52,6 +52,7 @@ export async function chooseVehicle(url){
   };
   mapDialog.onclose=()=>mapButton.focus({preventScroll:true});
   const browser=$('fleetBrowser'),list=$('publicFleets'),launch=$('launchFleet'),status=$('fleetLaunchStatus');
+  const moreOptions=$('entryOptions');
   const playerName=$('entryPlayerName'),savePlayerName=bindPlayerName(playerName);
   const nameField=$('fleetName'),access=$('fleetAccess'),password=$('fleetPassword'),sort=$('fleetSort');
   const invited=url.searchParams.get('join')==='1',room=url.searchParams.get('room')?.trim()||publicRoom;
@@ -86,6 +87,10 @@ export async function chooseVehicle(url){
     const count=host?undefined:target.named?rows.find(row=>row.id===target.room)?.count:
       target.room===publicRoom?rows.find(row=>row.fleet===target.fleet)?.count:undefined;
     const full=count>=10||(choice()==='invite'&&inviteFull);
+    // One line names the fleet or the world that the folded choices have set.
+    const fleetName=!multi?null:host?'Host a server':choice()==='invite'?invitedFleet.querySelector('span').textContent:
+      choice()==='any'?'First available public fleet':target.named?.name??'Regatta '+target.fleet;
+    $('entryChoice').textContent=fleetName??world.selectedOptions[0]?.textContent??'';
     $('fleetHostFields').hidden=!host;
     $('fleetPasswordLabel').hidden=!locked;
     password.disabled=busy||!locked;
@@ -161,6 +166,8 @@ export async function chooseVehicle(url){
     browser.hidden=!multi;
     $('entryPlayerNameLabel').hidden=playerName.disabled=!multi;
     status.textContent=multi&&invited&&!validInvite?'Invalid room name in invite. Choose a public fleet.':'';
+    // A visitor who must pick a server sees the list. One with a usable invitation, or alone, does not need it.
+    if(multi&&!(invited&&validInvite))moreOptions.open=true;
     if(multi){display();startDirectory();}else update();
   }
   fleetNetworkChanges.addEventListener('change',()=>{directoryRows=[];serviceRows=[];mode(multi);},{signal:mapLifetime.signal});
@@ -181,6 +188,7 @@ export async function chooseVehicle(url){
     const radio=event.target.closest('tr')?.querySelector('input');
     if(radio&&!radio.disabled&&!browser.disabled&&!event.target.closest('label'))radio.click();
   };
+  password.oninput=()=>{status.textContent='';};
   browser.onchange=event=>{
     if(event.target.name==='fleetChoice'||event.target===access)password.value='';
     status.textContent='';
@@ -210,13 +218,15 @@ export async function chooseVehicle(url){
       password.value='';
       dialog.close();finish({vehicle,spawnPoint,...target,fleet:seat?.fleet??target.fleet,seat});
     }catch(error){
-      if(error.message==='Fleet full'&&choice()==='invite')inviteFull=true;
+      if(error.message==='Fleet full'&&choice()==='invite'){inviteFull=true;moreOptions.open=true;}
       status.textContent=error.message==='Fleet full'?'That fleet is full. Choose the first available public fleet.':'Could not join the room. Try again.';
     }finally{busy=false;update();}
   };
   dialog.oncancel=e=>e.preventDefault();
   mode(invited||url.searchParams.get('menu')==='fleet');
   dialog.showModal();
+  // Enter joins straight from an invitation.
+  if(multi&&invited&&validInvite)launch.focus();
   const result=await chosen;
   observer?.disconnect();mapLifetime.abort();
   discovery?.abort();

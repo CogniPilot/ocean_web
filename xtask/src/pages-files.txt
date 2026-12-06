@@ -40,6 +40,7 @@ drone-flow.mjs
 drone-sensors.mjs
 drone.mjs
 fauna.js
+favicon.svg
 feeding-harbor.mjs
 fish-body.mjs
 fish-finder.mjs

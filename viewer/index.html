@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="ocean-lobby-endpoint" content=""><meta name="ocean-turn-endpoint" content=""><meta name="ocean-electrode-url" content=""><title>ocean_web · Ocean robotics</title><style>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="favicon.svg" type="image/svg+xml"><meta name="ocean-lobby-endpoint" content=""><meta name="ocean-turn-endpoint" content=""><meta name="ocean-electrode-url" content=""><title>ocean_web · Ocean robotics</title><style>
 :root{--hud-gutter:14px}
 *{box-sizing:border-box}body{margin:0;background:#092f39;color:#f0f8f6;font:15px system-ui,sans-serif}canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}body>header,footer{position:fixed;left:max(var(--hud-gutter),env(safe-area-inset-left));padding:15px 20px}body>header{top:20px;pointer-events:none}h1{font:normal clamp(23px,3vw,36px) Georgia,serif;margin:.12em 0}small,output{font:12px ui-monospace,monospace;color:#a4e4d9}footer{bottom:18px;max-width:calc(100% - 24px)}select,button{background:#103540;color:#effdf9;border:1px solid #659995;border-radius:5px;padding:7px}button[aria-pressed=true]{background:#2c655d}label{font-size:13px}p{margin:8px 0 0;color:#c7dcdf;font-size:13px}nav{margin-top:8px;display:flex;gap:5px}button{touch-action:none}a{color:#c5eee5}
 aside{position:fixed;right:18px;top:20px;padding:10px 16px;display:grid;gap:2px}#countdown{font:600 clamp(26px,4vw,54px)/1.05 ui-monospace,monospace;color:#ffc371}#raceStatus{font-size:12px}footer{max-height:43vh;overflow:auto}@media(max-width:650px){header{max-width:55%;padding:8px}aside{right:6px;max-width:40%;padding:7px}footer{padding:8px}}
@@ -271,7 +271,20 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #fleetBrowser tbody tr:has(:checked){background:#24545e}
 #fleetBrowser tbody tr:has(:disabled){opacity:.65}
 #serverTable{max-height:24dvh;overflow:auto;margin-top:6px}
-#vehiclePicker{max-height:92dvh;overflow:auto}
+/* The fields scroll. The button that starts the simulation sits below them, so it is in view at any window height. */
+#vehiclePicker{max-height:92dvh;overflow:hidden}
+#vehiclePicker[open]{display:flex;flex-direction:column}
+#vehiclePicker .entry-fields{flex:1 1 auto;min-height:0;overflow:auto;margin:-3px;padding:3px}
+#vehiclePicker .entry-actions{flex:none}
+/* The fleet or the world is named in one line and the vehicle is chosen here; the world, the server list and the rest are behind More options. */
+#vehiclePicker h2{font-size:clamp(24px,6.4vw,32px)}
+#entryChoice{margin:0 0 8px;color:#b5d5d6;overflow-wrap:anywhere}
+#vehiclePicker label[for=vehicleType]{display:block;margin:6px 0 5px}
+#entryPlayerNameLabel:not([hidden]),#fleetPasswordLabel:not([hidden]){display:flex;align-items:center;gap:8px;min-height:44px}
+#entryPlayerNameLabel input,#fleetPasswordLabel input{flex:1;min-width:0;min-height:30px}
+#entryOptions>summary{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;color:#b5d5d6}
+#entryOptions>summary::before{content:'▸'}
+#entryOptions[open]>summary::before{content:'▾'}
 #vehiclePicker .mode-switch{display:flex;gap:6px;margin-bottom:16px}
 #vehiclePicker .mode-switch button{flex:1}
 #vehiclePicker [aria-pressed=true]{border-color:#a4e4d9;background:#24545e;box-shadow:inset 0 0 0 1px #a4e4d9}
@@ -735,8 +748,14 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </div>
 <output id="fleetNetworkStatus" role="status"></output>
 </dialog>
-<dialog id="vehiclePicker" aria-labelledby="vehiclePickerTitle"><h2 id="vehiclePickerTitle">Choose a world and vehicle</h2>
-<div class="mode-switch" role="group" aria-label="Play mode"><button id="pickSolo" type="button" aria-pressed="true">Solo</button><button id="pickFleet" type="button" aria-pressed="false">Multiplayer</button></div>
+<dialog id="vehiclePicker" aria-labelledby="vehiclePickerTitle"><div class="entry-fields"><h2 id="vehiclePickerTitle">Choose a world and vehicle</h2>
+<div class="mode-switch" role="group" aria-label="Play mode"><button id="pickSolo" type="button" aria-pressed="true" autofocus>Solo</button><button id="pickFleet" type="button" aria-pressed="false">Multiplayer</button></div>
+<p id="entryChoice"></p>
+<label id="entryPlayerNameLabel" for="entryPlayerName" hidden>Player name <input id="entryPlayerName" form="entryForm" type="text" maxlength="24" autocomplete="nickname" placeholder="Automatic"></label>
+<label for="fleetPassword" id="fleetPasswordLabel" hidden>Password <input id="fleetPassword" type="password" maxlength="128" autocomplete="off"></label>
+<label for="vehicleType">Vehicle type</label>
+<select id="vehicleType"></select>
+<details id="entryOptions"><summary>More options</summary>
 <label for="worldType">World</label>
 <select id="worldType"><option value="ocean">Open ocean</option><option value="basin">Iowa wave basin</option><option value="tunnel">Twisted Flow Wind Tunnel</option></select>
 <p id="basinInfo" hidden>Compare the simulated hull motion with measurements from the Iowa wave basin.</p>
@@ -750,19 +769,15 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
   <label for="fleetName">Server name</label><input id="fleetName" type="text" maxlength="64" autocomplete="off">
   <label for="fleetAccess">Access <select id="fleetAccess"><option value="public">Public</option><option value="private">Password required</option></select></label>
 </div>
-<label for="fleetPassword" id="fleetPasswordLabel" hidden>Password <input id="fleetPassword" type="password" maxlength="128" autocomplete="off"></label>
 <output id="fleetDirectoryStatus" aria-live="polite"></output></fieldset>
 <button type="button" data-fleet-network aria-haspopup="dialog" aria-controls="fleetNetworkDialog">Network settings</button>
-<form method="dialog">
-<label id="entryPlayerNameLabel" for="entryPlayerName" hidden>Player name <input id="entryPlayerName" type="text" maxlength="24" autocomplete="nickname" placeholder="Automatic"></label>
-<label for="vehicleType">Vehicle type</label>
-<select id="vehicleType"></select>
+<form method="dialog" id="entryForm">
 <div id="entrySpawnFields" hidden><label for="entrySpawn">Spawn point</label>
 <div class="entry-spawn-row"><select id="entrySpawn"></select><button type="button" id="entryMapOpen" aria-haspopup="dialog" aria-controls="entryMap">Choose on map</button></div></div>
-<button id="launchFleet" type="submit">Start simulation</button>
 <button id="entryModelTraining" type="button" aria-haspopup="dialog" aria-controls="modelTraining">Model training</button>
 <button type="button" data-about-ocean aria-haspopup="dialog" aria-controls="aboutOcean">About</button>
-</form><output id="fleetLaunchStatus" aria-live="polite"></output>
+</form></details></div>
+<div class="entry-actions"><button id="launchFleet" type="submit" form="entryForm">Start simulation</button><output id="fleetLaunchStatus" aria-live="polite"></output></div>
 </dialog>
 <dialog id="aboutOcean" class="hud-panel" aria-labelledby="aboutOceanTitle">
   <header><h2 id="aboutOceanTitle">About Ocean Web</h2><form method="dialog"><button type="submit" autofocus>Close</button></form></header>
