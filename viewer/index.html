@@ -332,6 +332,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div id="flightModeLabel" hidden>
   <label for="flightMode">Flight mode</label>
   <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="acro-policy" hidden disabled>Acro position (RL)</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
+  <label for="flightController">Flight controller</label>
+  <select id="flightController"><option value="builtin">Built-in</option><option value="ardupilot">ArduPilot (wasm)</option></select>
   <button id="cutMotors" type="button" aria-pressed="false" aria-keyshortcuts="Shift+C">Disarm</button>
   <button id="droneLights" type="button" aria-pressed="false" aria-keyshortcuts="X">Lights</button>
   <output id="flightModeStatus" aria-live="polite"></output>

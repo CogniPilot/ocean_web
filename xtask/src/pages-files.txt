@@ -173,6 +173,9 @@ fmi3/OnrtWake.fmu
 fmi3/OnrtWake.json
 fmi3/OnrtWake.mjs
 fmi3/OnrtWake.wasm
+fmi3/Rdd2ArduPilot.json
+fmi3/Rdd2ArduPilot.mjs
+fmi3/Rdd2ArduPilot.wasm
 fmi3/Rdd2Survey.fmu
 fmi3/Rdd2Survey.json
 fmi3/Rdd2Survey.mjs
@@ -427,5 +430,12 @@ yru-pressure-plot.mjs
 yru-tunnel-controls.mjs
 yru-tunnel-facility.mjs
 yru-tunnel-geometry.mjs
+sitl/ardupilot-worker.mjs
+sitl/index.html
+sitl/pinned.mjs
+sitl/plant-worker.mjs
+sitl/rdd2.parm
+sitl/sitl.mjs
+sitl/sw.js
 yru-tunnel.html
 yru-tunnel.mjs

@@ -1,0 +1,95 @@
+// The RDD2 drone can fly under ArduPilot on its own page, sitl/. That page alone is cross-origin isolated
+// (its service worker's scope is the sitl/ folder), so the game and multiplayer keep running as before. The
+// firmware is the pinned autopilot_wasm build: the page loads it only when its files match the SHA-256 in
+// the builds list, and with it ArduPilot arms, takes the plant to 10 m and holds it level. The drone's
+// panel offers the page as its flight controller.
+// Run as `node scripts/check-sitl.mjs [engine] [directory]`. It fetches the firmware from autopilot_wasm's
+// published builds, so it needs the network.
+import assert from 'node:assert/strict';
+import {withSite, vehiclePage} from './check-timing-panel.mjs';
+import {vehicleCatalog} from '../viewer/vehicle-catalog.mjs';
+
+// The build CI flies is the page's own pin: one definition, read by both.
+import {buildsUrl, pinnedBuild} from '../viewer/sitl/pinned.mjs';
+const angle = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+
+async function main() {
+  const [engine = 'chromium', directory = 'build/pages'] = process.argv.slice(2);
+  const failures = [], report = message => { failures.push(message); console.error(message); };
+  await withSite(directory, async (browser, site) => {
+    const context = await browser.newContext({viewport: {width: 1100, height: 800}});
+    try {
+      const page = await context.newPage();
+      const state = () => page.evaluate(() => ({...window.sitlState, log: document.getElementById('log').textContent}));
+
+      // The pinned build flies. The first visit installs the service worker and loads the page once more.
+      await page.goto(new URL('sitl/?speedup=100&auto=1&build=' + pinnedBuild.id, site).href);
+      await page.waitForFunction(() => crossOriginIsolated && window.sitlState?.build, null, {timeout: 120000});
+      let seen = await state(), settled;
+      if (seen.build !== pinnedBuild.id) report('the page loaded ' + seen.build + ', not the pinned ' + pinnedBuild.id);
+      assert.deepEqual(seen.sha256, pinnedBuild.sha256, 'the builds list no longer gives the pinned files');
+      const end = Date.now() + 360000;
+      while (Date.now() < end && !(seen.time > 90) && !/worker error|Crash/.test(seen.log)) {
+        await page.waitForTimeout(2000); seen = await state();
+        if (!settled && seen.time > 60) settled = seen;
+      }
+      console.log('sitl/: ' + JSON.stringify({time: seen.time?.toFixed(1), armed: seen.armed, mode: seen.mode, height: seen.height?.toFixed(2), tilt: seen.tilt?.toFixed(1), repeats: seen.repeats}));
+      if (!(seen.time > 90)) report('the flight stopped at ' + seen.time + ' s: ' + seen.log.split('\n').slice(-4).join(' | '));
+      else {
+        if (!seen.armed) report('ArduPilot did not arm');
+        if (!(seen.height > 8 && seen.height < 12)) report('the drone is at ' + seen.height + ' m, not near 10 m');
+        if (!(seen.tilt < 30)) report('the drone is tilted ' + seen.tilt + '°');
+        // A wrong yaw sign anywhere in the coupling shows as a spin that the height and tilt rows miss.
+        if (!(Math.abs(seen.yawRate) < 10) || !settled || !(angle(seen.heading, settled.heading) < 20))
+          report('the drone does not hold its heading: ' + JSON.stringify({yawRate: seen.yawRate, from: settled?.heading, to: seen.heading}));
+      }
+
+      // A .wasm that is not the pinned one is refused by name: its bytes are changed on the way, at the real address.
+      const index = await (await fetch(buildsUrl)).json();
+      const entry = index.builds.find(build => build.id === pinnedBuild.id);
+      assert(entry, 'the builds list no longer has ' + pinnedBuild.id);
+      const wasmUrl = new URL(entry.path + entry.wasm, buildsUrl).href;
+      await context.route(wasmUrl, async route => {
+        const body = Buffer.from(await (await route.fetch()).body()); body[body.length - 1] ^= 1;
+        await route.fulfill({body, headers: {'content-type': 'application/wasm', 'access-control-allow-origin': '*'}});
+      });
+      const refused = await context.newPage();
+      await refused.goto(new URL('sitl/', site).href);
+      const refusal = await refused.waitForFunction(() => /arducopter\.wasm does not match its SHA-256/.test(document.getElementById('log').textContent), null, {timeout: 60000})
+        .then(() => true, () => false);
+      if (!refusal || await refused.evaluate(() => Boolean(window.sitlState.build))) report('a .wasm that does not match the pin was not refused');
+      await refused.close();
+      await context.unroute(wasmUrl);
+
+      // The page takes no builds list from its address: a list in ?builds= naming another module is ignored.
+      const probes = [];
+      context.on('request', request => { if (request.url().startsWith('https://probe.invalid/')) probes.push(request.url()); });
+      const foreign = {schema: 1, builds: [{...entry, path: 'https://probe.invalid/', module: 'probe.js', wasm: 'probe.wasm',
+        files: {'probe.js': {sha256: '0'.repeat(64)}, 'probe.wasm': {sha256: '0'.repeat(64)}}}]};
+      const linked = await context.newPage();
+      await linked.goto(new URL('sitl/?builds=' + encodeURIComponent('data:application/json,' + JSON.stringify(foreign)), site).href);
+      // A page that followed the list never loads a build; read its state either way.
+      const took = await linked.waitForFunction(() => window.sitlState?.build, null, {timeout: 120000}).catch(() => {}).then(() => linked.evaluate(() => window.sitlState));
+      if (took.build !== pinnedBuild.id || probes.length) report('the page followed a builds list from its address: ' + JSON.stringify({build: took.build, probes}));
+      await linked.close();
+
+      // Isolation stays in sitl/: the game, opened in the same browser after the worker is installed, is not under it.
+      const game = await context.newPage();
+      await game.goto(vehiclePage(site, vehicleCatalog.drone));
+      const outside = await game.evaluate(() => ({isolated: crossOriginIsolated, controlled: Boolean(navigator.serviceWorker?.controller)}));
+      if (outside.isolated || outside.controlled) report('the game page is under the sitl/ service worker: ' + JSON.stringify(outside));
+
+      // The drone's panel offers ArduPilot, which opens sitl/ and leaves the built-in controller selected.
+      await game.locator('#startupScreen').waitFor({state: 'hidden', timeout: 240000});
+      const [popup] = await Promise.all([context.waitForEvent('page', {timeout: 30000}), game.locator('#flightController').selectOption('ardupilot')]);
+      if (new URL(popup.url()).pathname !== new URL('sitl/', site).pathname) report('the ArduPilot option opened ' + popup.url());
+      if (await game.locator('#flightController').inputValue() !== 'builtin') report('the drone panel did not go back to the built-in controller');
+    } finally {
+      await context.close();
+    }
+  }, engine);
+  assert.deepEqual(failures, [], failures.join('; '));
+  console.log('ArduPilot ' + pinnedBuild.id + ' flew RDD2 on sitl/, a tampered build was refused, and the game page stayed outside the isolation.');
+}
+
+await main();

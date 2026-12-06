@@ -105,6 +105,7 @@ pub fn fmi() -> io::Result<()> {
             "Rdd2Telemetry"
             | "MicroduckCocktail"
             | "Rdd2TaxiRope"
+            | "Rdd2ArduPilot"
             | "MicroduckPerception"
             | "MicroduckSingalong" => Path::new("models").join(format!("{name}.mo")),
             _ if name.starts_with("Wreck.") => "Wreck/package.mo".into(),
