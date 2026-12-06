@@ -3490,11 +3490,15 @@ async function run(saved=readReset(),carried){
     for(const slider of cockpit.querySelectorAll('[data-trim]')){
       const id=slider.dataset.trim,control=$(id),readout=slider.closest('.trim-control').querySelector('output');
       slider.min=control.min;slider.max=control.max;slider.step=control.step||1;
-      trimSync.push(()=>{
+      const sync=()=>{
         slider.value=control.value;slider.disabled=control.disabled;
         const value=$(id+'Value').value;
         if(readout.value!==value){readout.value=value;slider.setAttribute('aria-valuetext',value);}
-      });
+      };
+      trimSync.push(sync);
+      // The cockpit follows a change in the controls at once, not on the next drawn frame. The
+      // microtask runs after the control's own handler has written its readout.
+      control.addEventListener('input',()=>queueMicrotask(()=>{sync();for(const step of trimStepSync)step();}));
       slider.oninput=()=>{
         control.value=slider.value;control.dispatchEvent(new Event('input'));drawCockpit();
       };

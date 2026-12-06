@@ -53,8 +53,10 @@ async function main() {
 
     // The cockpit's + moves the crew forward, its − aft; it shows the same readout.
     await page.evaluate(slide, 0);
-    // The cockpit slider follows the controls on the next frame.
-    await page.waitForFunction(() => document.getElementById('cockpitBallX').valueAsNumber === 0, null, {timeout: 20000});
+    // The cockpit slider follows the controls at once, without waiting for a drawn frame.
+    // A miss is reported with the rest rather than thrown, so the report also shows where the crew got to above.
+    await page.waitForFunction(() => document.getElementById('cockpitBallX').valueAsNumber === 0, null, {timeout: 20000})
+      .catch(async () => report('20 s after the controls were set to 0 the cockpit fore-aft slider reads ' + await page.evaluate(() => document.getElementById('cockpitBallX').value)));
     const press = label => page.evaluate(label => { document.querySelector('button[aria-label="' + label + '"]').click(); return document.getElementById('ballX').valueAsNumber; }, label);
     const plus = await press('Increase Crew fore–aft'), minus = (await press('Decrease Crew fore–aft'), await press('Decrease Crew fore–aft'));
     if (!(plus > 0)) report('the cockpit + left the crew at ' + plus + ' cm on the fore-aft slider, not forward');
