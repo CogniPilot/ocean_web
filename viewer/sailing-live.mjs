@@ -2219,8 +2219,10 @@ async function run(saved=readReset(),carried){
       trim();
     };
     applyCrewRule();
+    // Trimming by hand takes over from automatic crew weight, except while the host forbids it: then the sliders
+    // already hold the crew's place, and the choice of automatic is kept for when it is allowed again.
     for(const id of ['ballX','ballY'])$(id).oninput=()=>{
-      if($('autoTrim').checked){
+      if($('autoTrim').checked&&roomAllowsCrew){
         const other=id==='ballX'?'ballY':'ballX';
         $(other).value=Math.round(other==='ballX'?100*model.get('ballastX'):-100*model.get('ballastY'));
         $('autoTrim').checked=false;
@@ -2230,7 +2232,7 @@ async function run(saved=readReset(),carried){
     trim();
     moveBallast=(code,gain)=>{
       const foreAft=$('ballX'),athwartships=$('ballY');
-      if($('autoTrim').checked){
+      if($('autoTrim').checked&&roomAllowsCrew){
         const [x,y]=model.getMany(['ballastX','ballastY']);
         foreAft.value=Math.round(100*x);
         athwartships.value=Math.round(-100*y);

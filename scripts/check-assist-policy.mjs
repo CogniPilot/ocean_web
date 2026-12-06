@@ -2,7 +2,8 @@
 // autopilot, and automatic crew weight. Every player sees the policy in the race panel. A forbidden assist is off
 // and cannot be turned back on: forcing its checkbox leaves the boat trimmed by hand (its readout is not 'Auto').
 // A player who arrives later gets the same policy, and allowing an assist again gives it back. The cockpit's own Auto
-// crew weight toggle (beside Auto jib and Auto travelers) follows the same rule.
+// crew weight toggle (beside Auto jib and Auto travelers) follows the same rule. Trimming the crew by hand while
+// automatic is forbidden keeps the choice, so automatic comes back when the host allows it.
 // Run as `node scripts/check-assist-policy.mjs [engine] [directory]`.
 import assert from 'node:assert/strict';
 import {withSite} from './check-timing-panel.mjs';
@@ -56,6 +57,12 @@ await withSite(directory, async (browser, site) => {
     if (state.cockpitCrew !== true) problems.push(who + "'s cockpit Auto crew weight toggle is " + (state.cockpitCrew === null ? 'missing' : 'enabled'));
   };
   forbidden('the guest', seen.guest);
+  // Trimming the crew by hand while automatic is forbidden keeps the choice of automatic for later.
+  await guest.evaluate(() => { const slider = document.getElementById('ballX'); slider.value = slider.valueAsNumber + 5; slider.dispatchEvent(new Event('input')); });
+  await guest.locator('canvas').first().click({position: {x: 550, y: 300}});
+  await guest.keyboard.press('ArrowUp');
+  seen.nudged = await guest.evaluate(() => document.getElementById('autoTrim').checked);
+  if (!seen.nudged) problems.push('trimming by hand while crew weight is forbidden dropped the choice of automatic');
 
   // A player who arrives later gets the same policy.
   const late = await join();
@@ -66,6 +73,8 @@ await withSite(directory, async (browser, site) => {
   // Crew weight allowed again: the guest can use it, the rest stay off.
   await setRules(host, [false, false, true]);
   await guest.waitForFunction(policy, 'Assists allowed: crew weight', {timeout: 60000}).catch(() => {});
+  seen.kept = await guest.evaluate(() => ({checked: document.getElementById('autoTrim').checked, readout: document.getElementById('ballXValue').value}));
+  if (!seen.kept.checked || seen.kept.readout !== 'Auto') problems.push('allowed again, the guest\'s automatic crew weight did not come back: ' + JSON.stringify(seen.kept));
   seen.crewAgain = await guest.evaluate(look);
   if (seen.crewAgain.boxes.autoTrim.disabled || seen.crewAgain.cockpitCrew !== false || seen.crewAgain.forcedCrew !== 'Auto') problems.push('with crew weight allowed again the guest cannot use it: ' + JSON.stringify(seen.crewAgain));
   if (seen.crewAgain.forcedTravelers === 'Auto') problems.push('allowing crew weight also allowed the travelers');
