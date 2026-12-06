@@ -7,6 +7,9 @@ import {installTwistVanes} from './yru-vanes.mjs';
 import {roomView} from './yru-room.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
 import {createAerodynamicsView,createAerodynamicsSlice} from './aerodynamics-view.mjs';
+import {mountWorkerTimingPanel} from './worker-timing-panel.mjs';
+
+const timing=mountWorkerTimingPanel('Wind tunnel',{place:button=>document.querySelector('aside h1').after(button)});
 
 const el=id=>document.getElementById(id),canvas=el('canvas');
 const renderer=new T.WebGLRenderer({canvas,antialias:true});
@@ -83,7 +86,8 @@ const aero=createAerodynamicsView(T);
 const section=createAerodynamicsSlice(T);
 body.add(aero.group,section.mesh);aero.group.visible=false;
 let orbit=new T.Spherical();
-function draw(){
+function draw(){timing.draw(drawScene);}
+function drawScene(){
   const width=canvas.clientWidth,height=canvas.clientHeight;
   renderer.setSize(width,height,false);
   camera.aspect=width/height;camera.updateProjectionMatrix();

@@ -12,7 +12,7 @@ import {fleetNameplates} from './fleet-nameplates.mjs';
 import {simulationProgress} from './simulation-progress.mjs';
 import {renderProbe,responsivenessLog} from './responsiveness.mjs';
 import {WaterReflectionBudget,waterReflectionTiers} from './water-reflection-budget.mjs';
-import {performanceHud} from './performance-hud.mjs';
+import {createPerformancePanel,performanceHud} from './performance-hud.mjs';
 import {createMusicRadio} from './music-radio.mjs';
 import {fixedSpawnPoints,entryPose,islandPad,committeePad,islandWalk} from './spawn-sites.mjs';
 import {droneSensors,placeDownCamera} from './drone-sensors.mjs';
@@ -652,7 +652,10 @@ async function run(saved=readReset(),carried){
     performanceTimeline.setGpuSupported(renderDiagnostics.gpuSupported);
     return renderDiagnostics;
   }
-  const performanceTimeline=performanceHud($('performanceTimeline'),{
+  const performancePanel=createPerformancePanel();
+  $('stallWarning').after(performancePanel);
+  cleanup(()=>performancePanel.remove());
+  const performanceTimeline=performanceHud(performancePanel,{
     signal,buttons:[$('performanceSettings'),$('performanceInstrument')],targetMs:renderInterval,
     mode:mode?'World worker':'Split runtime',primaryFmu:world?.modelName??(model?vessel:undefined),
     network:now=>remote.networkPerformance(now),

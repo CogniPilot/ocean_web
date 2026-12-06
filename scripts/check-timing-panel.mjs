@@ -75,14 +75,11 @@ export async function expectTimingPanel(page, site, vehicle, {startMs = 240000, 
   return panel;
 }
 
-async function main() {
-  const [target, ...names] = process.argv.slice(2);
-  assert(target, 'Usage: node scripts/check-timing-panel.mjs SITE [VEHICLE...]');
-  const vehicles = names.length ? names.map(name => {
-    const vehicle = oceanVehicles.find(vehicle => vehicle.id === name);
-    assert(vehicle, 'Unknown vehicle ' + name + '. Known: ' + oceanVehicles.map(vehicle => vehicle.id).join(', '));
-    return vehicle;
-  }) : oceanVehicles;
+/**
+ * Start Chromium and call `run(browser, site)`. `target` is a packaged site directory, which is
+ * served for the duration of the call, or the address of a running site.
+ */
+export async function withSite(target, run) {
   let site = target, server;
   if (!/^https?:/.test(target)) {
     server = spawn(process.execPath, [fileURLToPath(new URL('serve-viewer.mjs', import.meta.url)), target, '0'], {stdio: ['ignore', 'pipe', 'inherit']});
@@ -92,8 +89,24 @@ async function main() {
   const {default: playwright} = await import('playwright');
   const browser = await playwright.chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
     args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
-  const failures = [];
   try {
+    return await run(browser, site);
+  } finally {
+    await browser.close();
+    server?.kill();
+  }
+}
+
+async function main() {
+  const [target, ...names] = process.argv.slice(2);
+  assert(target, 'Usage: node scripts/check-timing-panel.mjs SITE [VEHICLE...]');
+  const vehicles = names.length ? names.map(name => {
+    const vehicle = oceanVehicles.find(vehicle => vehicle.id === name);
+    assert(vehicle, 'Unknown vehicle ' + name + '. Known: ' + oceanVehicles.map(vehicle => vehicle.id).join(', '));
+    return vehicle;
+  }) : oceanVehicles;
+  const failures = [];
+  await withSite(target, async (browser, site) => {
     for (const vehicle of vehicles) {
       // A slow runner can miss the start limit. That alone earns one more try. A panel that was
       // read and found incomplete is a result and is never retried.
@@ -112,10 +125,7 @@ async function main() {
         break;
       }
     }
-  } finally {
-    await browser.close();
-    server?.kill();
-  }
+  });
   assert.deepEqual(failures, [], 'Timing panel incomplete for: ' + failures.join(', '));
   console.log('The Performance timeline showed a complete physics bar for ' + vehicles.length + ' vehicle' + (vehicles.length === 1 ? '' : 's') + '.');
 }
