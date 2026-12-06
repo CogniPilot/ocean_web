@@ -170,7 +170,7 @@
  		clearAnswering(state, answerPeer);
  		ctx.disconnectPeer(answerPeer, peerId);
  		ctx.checkDeactivate();
-@@ -266,22 +322,6 @@
+@@ -266,30 +322,20 @@
  		close: onAnswerPeerClosedOrError,
  		error: onAnswerPeerClosedOrError
  	});
@@ -193,7 +193,31 @@
  	if (answerPeer.isDead) {
  		clearAnswering(state, answerPeer);
  		return;
-@@ -327,7 +367,7 @@
+ 	}
+ 	const peerTopic = await sha1(topicPath(ctx.rootTopicPlaintext, peerId));
+ 	if (ctx.isLeaving()) return;
++	// A direct answer still goes out when its peer has already failed and TURN can be
++	// fetched: without the answer the offerer never retries with TURN. A browser with no
++	// usable candidate fails ICE before the answer is encrypted.
++	const answerOutlivesDirectPeer = (signal) => signal.type === "answer" && !turnFallback && !!ctx.config.loadTurnServers &&
++		!state.connectedPeer && (state.answeringPeer === answerPeer || state.answeringPeer === null);
++	const stillAnswering = (signal) => state.answeringPeer === answerPeer && !answerPeer.isDead || answerOutlivesDirectPeer(signal);
+ 	answerPeer.setHandlers({ signal: (signal) => {
+-		if (ctx.isLeaving() || state.answeringPeer !== answerPeer || answerPeer.isDead) return;
++		if (ctx.isLeaving() || !stillAnswering(signal)) return;
+ 		if (signal.type !== "answer" && signal.type !== "candidate") return;
+ 		publishCipheredSignalingMessage(ctx, signal, peerTopic, signalPeer, (sdp) => {
+ 			const payloadToSend = { peerId: selfId };
+@@ -300,7 +346,7 @@
+ 			if (offerId) payloadToSend["offerId"] = offerId;
+ 			if (ctx.isPassive) payloadToSend["passive"] = true;
+ 			return payloadToSend;
+-		}, () => state.answeringPeer === answerPeer && !answerPeer.isDead);
++		}, () => stillAnswering(signal));
+ 	} });
+ 	await answerPeer.signal(plainOffer);
+ 	await flushBufferedCandidates(state, answerPeer, offerId);
+@@ -327,7 +373,7 @@
  	}
  	targetPeer.signal(plainCandidate);
  };
@@ -202,7 +226,7 @@
  	let plainAnswer;
  	try {
  		plainAnswer = await ctx.toPlain({
-@@ -354,7 +394,26 @@
+@@ -354,7 +400,26 @@
  		const state = ctx.peerStates[peerId];
  		if (!state || !state.offerPeer || state.offerAnswered || offerId && state.offerId && offerId !== state.offerId || state.offerPeer.isDead) return;
  		state.offerAnswered = true;
@@ -230,7 +254,7 @@
  		state.offerPeer.signal(plainAnswer);
  	}
  };
-@@ -430,11 +489,11 @@
+@@ -430,11 +495,11 @@
  		return;
  	}
  	if (isAnnouncement) return handleAnnouncement(ctx, relayId, peerId, shared, signalPeer);

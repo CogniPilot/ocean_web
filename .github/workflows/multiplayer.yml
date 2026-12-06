@@ -70,8 +70,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends coturn
-          export OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
-          export OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
+          OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
+          OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
+          export OCEAN_TURN_SECRET OCEAN_TURN_INVITE
           export OCEAN_ORIGINS='http://localhost:43810'
           export OCEAN_TURN_URLS='turn:127.0.0.1:43478?transport=tcp'
           node services/turn-credentials.mjs &

@@ -287,9 +287,14 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       window.received=[];
       window.joinErrors=[];
       window.turnRequests=0;
-      const loader=fleetTurnLoader({...config,turnProviders:[hasTurn?
-        new URL('/ice',location.href).href:'http://127.0.0.1:1/unavailable']});
-      const loadTurnServers=()=>{turnRequests++;return loader.load();};
+      if(hasTurn){
+        const meta=document.createElement('meta');
+        meta.name='ocean-turn-endpoint';
+        meta.content=new URL('/ice',location.href).href;
+        document.head.append(meta);
+      }
+      const loader=fleetTurnLoader(config);
+      const loadTurnServers=loader.load?()=>{turnRequests++;return loader.load();}:undefined;
       const signalingRelays=config.signaling==='torrent'?config.torrentTrackers:config.discoveryRelays;
       window.handshakeStarted=performance.now();
       window.fleet=joinFleetRoom(transport,{

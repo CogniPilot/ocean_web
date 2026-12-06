@@ -15,7 +15,7 @@ export const staleOfferWaitMs = 60000;
 async function joinInPage({id, name, listed, host}) {
   const {joinFleetRoom} = await import('/fleet-room.mjs');
   const {namedRoomChannel, observeDirectory} = await import('/fleet-directory.mjs');
-  const {fleetNetwork, fleetSignaling} = await import('/fleet-network.mjs');
+  const {fleetNetwork, fleetSignaling, fleetTurnLoader} = await import('/fleet-network.mjs');
   const network = fleetNetwork(), transport = await fleetSignaling(network);
   const directory = new AbortController();
   if (listed && host) {
@@ -34,19 +34,35 @@ async function joinInPage({id, name, listed, host}) {
   window.peers = new Set();
   window.fleet = joinFleetRoom(transport, {
     appId: 'ocean-fleet-ci', relayConfig: {urls: network.discoveryRelays, warnOnRelayFailure: false},
-    rtcConfig: {iceServers: []}
+    rtcConfig: {iceServers: network.stunServers.map(urls => ({urls}))}, loadTurnServers: fleetTurnLoader(network).load,
   }, listed ? await namedRoomChannel(id) : id, {onJoinError({error}) { window.joinErrors.push(String(error)); }});
   fleet.onPeerJoin = peer => peers.add(peer);
   fleet.onPeerLeave = peer => peers.delete(peer);
   window.addEventListener('pagehide', () => { void fleet.leave(); }, {once: true});
 }
 
-// Runs in the page before its scripts. Records every local description without a data channel.
-function traceOffers() {
+// Runs in the page before its scripts. Keep failure diagnostics free of SDP and addresses.
+function traceOffers({peerId, relayOnly}) {
   globalThis.BroadcastChannel = undefined;
+  sessionStorage.setItem('ocean-web-peer-id', peerId);
   const Native = globalThis.RTCPeerConnection;
   globalThis.emptyDescriptions = [];
+  globalThis.peerConnections = [];
   globalThis.RTCPeerConnection = class extends Native {
+    constructor(config) {
+      super(relayOnly ? {...config, iceTransportPolicy: 'relay'} : config);
+      this.createdAt = performance.now();
+      this.turnConfigured = config?.iceServers?.some(({urls}) => [].concat(urls).some(url => /^turns?:/.test(url))) ?? false;
+      this.candidates = {};
+      this.candidateErrors = [];
+      this.addEventListener('icecandidate', ({candidate}) => {
+        if (!candidate) return;
+        const type = candidate.type ?? 'unknown';
+        this.candidates[type] = (this.candidates[type] ?? 0) + 1;
+      });
+      this.addEventListener('icecandidateerror', ({errorCode}) => this.candidateErrors.push(errorCode));
+      peerConnections.push(this);
+    }
     async setLocalDescription(description) {
       const result = await super.setLocalDescription(description);
       const {type, sdp} = this.localDescription ?? {};
@@ -58,56 +74,95 @@ function traceOffers() {
 
 /**
  * `open()` returns a new page in its own browser profile, on an origin that serves viewer/ and
- * whose saved network settings name a reachable signaling relay. Hosts join by link and through
- * the server directory, wait `waitMs`, and then a guest joins each.
+ * whose saved network settings name a reachable signaling relay. Exercise the link and server
+ * directory joins in separate sessions, each with one host that waits `waitMs` before a guest joins.
  */
-export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs, connectMs = 30000} = {}) {
+export async function expectJoinAfterStaleOffer(open, {
+  waitMs = staleOfferWaitMs, connectMs = 30000, guestEngine, relayOnly = false,
+} = {}) {
   const paths = [
     {label: 'link', listed: false, id: 'stale-' + randomUUID().slice(0, 8)},
     {label: 'server list', listed: true, id: 'fleet-o-' + randomUUID().replaceAll('-', ''), name: 'Stale offer'},
   ];
-  for (const path of paths) {
-    path.host = await open();
-    await path.host.addInitScript(traceOffers);
-    await path.host.reload();
-    await path.host.evaluate(joinInPage, {...path, host: true, label: undefined});
-    if (path.listed) await path.host.waitForFunction(() => window.directoryStatus === 'A discovery relay accepted this server listing.');
-  }
-  await new Promise(resolve => setTimeout(resolve, waitMs));
   const seconds = {};
-  await Promise.all(paths.map(async path => {
-    const guest = await open();
-    await guest.addInitScript(traceOffers);
-    await guest.reload();
-    const started = Date.now();
-    await guest.evaluate(joinInPage, {...path, host: undefined, label: undefined});
+  for (const {label, ...room} of paths) {
+    const host = await open();
+    let guest;
     try {
-      await Promise.all([path.host, guest].map(page => page.waitForFunction(() => peers.size === 1, null, {timeout: connectMs})));
-    } catch {
-      const [hostTrace, guestTrace] = await Promise.all([path.host, guest].map(page =>
-        page.evaluate(() => ({joinErrors: joinErrors.slice(0, 2), emptyDescriptions: emptyDescriptions.slice(0, 4)}))));
-      assert.fail('After the host waited ' + waitMs / 1000 + ' s, the ' + path.label + ' guest did not connect within ' +
-        connectMs / 1000 + ' s. Host: ' + JSON.stringify(hostTrace) + ' Guest: ' + JSON.stringify(guestTrace));
+      // If both sides start an offer, Trystero gives precedence to the lower ID.
+      await host.addInitScript(traceOffers, {peerId: 'a'.repeat(20), relayOnly});
+      await host.reload();
+      await host.evaluate(joinInPage, {...room, host: true});
+      if (room.listed) await host.waitForFunction(() => window.directoryStatus === 'A discovery relay accepted this server listing.');
+      await host.waitForFunction(() => peerConnections.some(pc => pc.localDescription?.type === 'offer'));
+      const warmThrough = await host.evaluate(() => performance.now());
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+
+      guest = await open('', guestEngine);
+      await guest.addInitScript(traceOffers, {peerId: 'z'.repeat(20), relayOnly});
+      await guest.reload();
+      const started = Date.now();
+      await guest.evaluate(joinInPage, room);
+      const pages = [host, guest];
+      try {
+        await Promise.all(pages.map(page => page.waitForFunction(() => peers.size === 1, null, {timeout: connectMs})));
+      } catch {
+        const [hostTrace, guestTrace] = await Promise.all(pages.map(page => page.evaluate(() => ({
+          joinErrors: joinErrors.slice(0, 2), emptyDescriptions: emptyDescriptions.slice(0, 4),
+          connections: peerConnections.length,
+          ice: peerConnections.filter(pc => pc.turnConfigured || pc.connectionState !== 'closed' && pc.remoteDescription).slice(-4).map(pc => ({
+            gathering: pc.iceGatheringState, ice: pc.iceConnectionState, peer: pc.connectionState,
+            turn: pc.turnConfigured, candidates: pc.candidates, candidateErrors: pc.candidateErrors,
+          })),
+        }))));
+        assert.fail('After the host waited ' + waitMs / 1000 + ' s, the ' + label + ' guest did not connect within ' +
+          connectMs / 1000 + ' s. Host: ' + JSON.stringify(hostTrace) + ' Guest: ' + JSON.stringify(guestTrace));
+      }
+      seconds[label] = (Date.now() - started) / 1000;
+      for (const page of pages)
+        assert.deepEqual(await page.evaluate(() => emptyDescriptions), [], 'Every local description carries the data channel');
+      const reusedOffer = await host.evaluate(warmThrough => peerConnections.some(pc => pc.connectionState === 'connected' &&
+        pc.localDescription?.type === 'offer' && pc.createdAt <= warmThrough), warmThrough);
+      assert.equal(reusedOffer, false, 'If the idle host offered, its offer should come from a fresh peer for the ' + label + ' join');
+      if (relayOnly) for (const page of pages) {
+        const usedTurn = await page.evaluate(() => peerConnections.some(pc => pc.connectionState === 'connected' && pc.turnConfigured));
+        assert.equal(usedTurn, true, 'The ' + label + ' join should connect through TURN when direct candidates are disabled');
+      }
+    } finally {
+      await Promise.all([host.close(), guest?.close()]);
     }
-    seconds[path.label] = (Date.now() - started) / 1000;
-    for (const page of [path.host, guest])
-      assert.deepEqual(await page.evaluate(() => emptyDescriptions), [], 'Every local description carries the data channel');
-  }));
+  }
   return seconds;
 }
 
 /**
  * Serve viewer/ with a local signaling relay, start `engine` and call `run(open)`. `open(query)`
- * returns a page in its own browser profile whose saved network settings name that relay.
+ * returns a page in an independent browser process whose saved network settings name that relay.
+ * Pass `open(query, peerEngine)` to test a different engine on one side of the same connection.
  */
-export async function withFleetBrowser(engine, run) {
+export async function withFleetBrowser(engine, run, {turnProvider, useStun = false} = {}) {
   const {default: playwright} = await import('playwright');
   const {attachSignalRelay} = await import('./fleet-signal-relay.mjs');
   const viewer = new URL('../viewer/', import.meta.url);
   const server = createServer(async (request, response) => {
-    if (new URL(request.url, 'http://localhost').pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Fleet check</title>'); return; }
+    const pathname = new URL(request.url, 'http://localhost').pathname;
+    if (pathname === '/') {
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<!doctype html><title>Fleet check</title>' + (turnProvider ?
+        `<meta name="ocean-turn-endpoint" content="${origin}/ice">` : ''));
+      return;
+    }
+    if (pathname === '/ice' && turnProvider) {
+      try {
+        const upstream = await fetch(turnProvider, {signal: AbortSignal.timeout(2000), headers: {Origin: 'http://localhost:43810'}});
+        const body = await upstream.text();
+        response.writeHead(upstream.status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+        response.end(body);
+      } catch { response.writeHead(502).end(); }
+      return;
+    }
     try {
-      const target = new URL('.' + new URL(request.url, 'http://localhost').pathname, viewer);
+      const target = new URL('.' + pathname, viewer);
       if (!target.href.startsWith(viewer.href)) throw Error('Outside viewer/');
       const file = await readFile(fileURLToPath(target));
       response.setHeader('Content-Type', 'text/javascript');
@@ -117,22 +172,27 @@ export async function withFleetBrowser(engine, run) {
   const relay = attachSignalRelay(server);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
-  const settings = JSON.stringify({discoveryRelays: ['ws://127.0.0.1:' + server.address().port + '/signal'], stunServers: []});
-  const browser = await playwright[engine].launch({
-    executablePath: engine === 'chromium' ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE : undefined,
-    ...(engine === 'chromium' ? {args: ['--disable-features=WebRtcHideLocalIpsWithMdns']} : {}),
-    ...(engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
+  const settings = JSON.stringify({discoveryRelays: ['ws://127.0.0.1:' + server.address().port + '/signal'],
+    ...(useStun ? {} : {stunServers: []}),
   });
+  const browsers = [];
   try {
-    const open = async (query = '') => {
-      const page = await (await browser.newContext()).newPage();
+    const open = async (query = '', peerEngine = engine) => {
+      const browser = await playwright[peerEngine].launch({
+        executablePath: peerEngine === 'chromium' ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE : undefined,
+        ...(peerEngine === 'chromium' ? {args: ['--disable-features=WebRtcHideLocalIpsWithMdns']} : {}),
+        ...(peerEngine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
+      });
+      browsers.push(browser);
+      const page = await browser.newPage();
       await page.addInitScript(settings => localStorage.setItem('ocean-web-network-v1', settings), settings);
-      await page.goto(origin + '/' + query);
+      const pageOrigin = useStun && peerEngine === 'webkit' ? origin.replace('127.0.0.1', 'localhost') : origin;
+      await page.goto(pageOrigin + '/' + query);
       return page;
     };
     return await run(open);
   } finally {
-    await browser.close();
+    await Promise.all(browsers.map(browser => browser.close()));
     for (const socket of relay.clients) socket.terminate();
     relay.close(); server.close();
   }
@@ -140,9 +200,17 @@ export async function withFleetBrowser(engine, run) {
 
 async function main() {
   const engine = process.argv[2] ?? 'chromium';
-  const seconds = await withFleetBrowser(engine, open => expectJoinAfterStaleOffer(open));
-  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a guest joined by link in ' +
-    seconds.link.toFixed(1) + ' s and from the server list in ' + seconds['server list'].toFixed(1) + ' s.');
+  const turnProvider = process.env.OCEAN_TEST_TURN_PROVIDER;
+  // Match the WebKit interoperability smoke: a desktop Chromium host, a WebKit guest,
+  // separate origins, and the game's default STUN list.
+  const useStun = engine === 'webkit' && !turnProvider;
+  const hostEngine = useStun ? 'chromium' : engine;
+  const seconds = await withFleetBrowser(hostEngine, open => expectJoinAfterStaleOffer(open, {
+    guestEngine: engine, relayOnly: Boolean(turnProvider),
+  }), {turnProvider, useStun});
+  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + hostEngine + ', a ' + engine + ' guest joined' +
+    (turnProvider ? ' via TURN' : '') + ' by link in ' + seconds.link.toFixed(1) + ' s and from the server list in ' +
+    seconds['server list'].toFixed(1) + ' s.');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main().catch(error => { console.error(error); process.exitCode = 1; });
