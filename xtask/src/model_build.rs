@@ -312,6 +312,7 @@ pub fn duck_source(site: &Path, path: &Path, variant: &str) -> io::Result<()> {
     if rollers {
         sources::patch_file(&file, "compiler/microduck-rollers.patch")?;
     }
+    sources::patch_file(&file, "compiler/microduck-pose.patch")?;
     use std::io::Write;
     let mut assembled = fs::OpenOptions::new().append(true).open(&file)?;
     for model in [

@@ -1,10 +1,11 @@
 import {beginWorkerJob} from './worker-profile.mjs';
-import {microduckDt,microduckWalkingBatch,openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
+import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
+import {openMicroduck,preloadMicroduck} from './microduck-runtime.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
 
-let session,obstacles,rollers=false,positionServo=false,terrain,contactPose,equipment;
+let session,obstacles,rollers=false,positionServo=false,terrain,contactPose,equipment,spawn,boardwalk=false;
 
 function terrainFor({layout,roof,site,top,obstacles,shelfSamples},frame){
   if(shelfSamples)globalThis.harborBed.shelf.samples=shelfSamples;
@@ -27,16 +28,19 @@ function terrainFor({layout,roof,site,top,obstacles,shelfSamples},frame){
   }};
 }
 
-function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsules,equipment){
-  const padCount=probes.length/3,wheelCount=wheelProbe?.length/3||0;
-  const pads=new Float64Array(padCount+3*wheelCount);
-  for(let j=0;j<probes.length;j+=3)pads[j/3]=surface(probes[j],probes[j+1],probes[j+2]).height-(equipment?.groundHeight??0);
-  for(let i=0;i<wheelCount;i++){
-    const slopeOffset=padCount+wheelCount+2*i,slope=pads.subarray(slopeOffset,slopeOffset+2);
-    const x=wheelProbe[3*i],y=wheelProbe[3*i+1],z=wheelProbe[3*i+2];
-    const {height}=surface(x,y,z,slope);
-    const intercept=height-slope[0]*x-slope[1]*y;
-    pads[padCount+i]=equipment?equipment.localPlane(intercept,slope):intercept;
+function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsules,equipment,needsPads){
+  let pads;
+  if(needsPads){
+    const padCount=probes.length/3,wheelCount=wheelProbe?.length/3||0;
+    pads=new Float64Array(padCount+3*wheelCount);
+    for(let j=0;j<probes.length;j+=3)pads[j/3]=surface(probes[j],probes[j+1],probes[j+2]).height-(equipment?.groundHeight??0);
+    for(let i=0;i<wheelCount;i++){
+      const slopeOffset=padCount+wheelCount+2*i,slope=pads.subarray(slopeOffset,slopeOffset+2);
+      const x=wheelProbe[3*i],y=wheelProbe[3*i+1],z=wheelProbe[3*i+2];
+      const {height}=surface(x,y,z,slope);
+      const intercept=height-slope[0]*x-slope[1]*y;
+      pads[padCount+i]=equipment?equipment.localPlane(intercept,slope):intercept;
+    }
   }
   const {x,y}=surface(rig[0],rig[1],rig[2]);
   return {pads,nearby:nearby({x,y,z:top+rig[2]+.05},modelCapsules)};
@@ -45,17 +49,17 @@ function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsule
 function publish(frame){
   if(terrain)contactPose={time:frame.time,rig:frame.rig.slice(0,12),probes:frame.probes.slice(),wheelProbe:frame.wheelProbe?.slice()};
   frame.positionServo=positionServo;
-  self.postMessage(frame,Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
+  self.postMessage(frame,[frame.rig.buffer]);
 }
 function canContinueWalk({rig}){
   const [x,y,z]=rig;
   return terrain.top+z>0&&!microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
 }
 let taxiPort,pendingTof;
-function callParent(message,transfer=[]){
+function callParent(port,message,transfer=[]){
   return new Promise((resolve,reject)=>{
-    taxiPort.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
-    taxiPort.postMessage(message,transfer);
+    port.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+    port.postMessage(message,transfer);
   });
 }
 async function handle(data){
@@ -63,17 +67,37 @@ async function handle(data){
   const switchPlant=nextRollers!==rollers||nextServo!==positionServo;
   try{
     if(data.parentPort){
-      taxiPort=data.parentPort;
-      const saved=session.checkpoint();
-      await callParent({saved,rollers,positionServo},[saved.plant.bytes.buffer]);return;
+      const port=data.parentPort;
+      try{
+        if(taxiPort)throw Error('MicroDuck already has a taxi physics owner');
+        const saved=session.checkpoint();
+        const {ready}=await callParent(port,{saved,rollers,positionServo,boardwalk,spawn},[saved.plant.bytes.buffer]);
+        if(!ready)throw Error('Taxi did not acknowledge the MicroDuck state');
+        taxiPort=port;
+        self.postMessage({taxiHandoff:'attached',taxiId:data.taxiId});
+      }catch(error){port.close();throw error;}
+      return;
     }
     if(data.detachParent){
-      if(taxiPort){const {saved}=await callParent({detach:true});session.restore(saved);taxiPort.close();taxiPort=undefined;}
+      if(taxiPort){
+        const {saved}=await callParent(taxiPort,{detach:true});
+        session.restore(saved);
+        if(pendingTof)session.setTof(pendingTof);
+        const {released}=await callParent(taxiPort,{release:true});
+        if(!released)throw Error('Taxi did not release the MicroDuck state');
+        pendingTof=undefined;
+        taxiPort.close();taxiPort=undefined;
+      }
+      self.postMessage({taxiHandoff:'detached',taxiId:data.taxiId});
       return;
     }
     if(data.tof){if(taxiPort)pendingTof=data.tof;else session?.setTof(data.tof);return;}
     if(!session||switchPlant){
-      const next=await openMicroduck(true,nextRollers,nextServo);
+      if(data.terrain){
+        spawn={site:{...data.terrain.site},top:data.terrain.top};
+        boardwalk=data.boardwalk===true;
+      }
+      const next=await openMicroduck(true,nextRollers,nextServo,{spawn,boardwalk});
       let registration;
       try{
         const nextFrame=next.frame();
@@ -102,12 +126,13 @@ async function handle(data){
       for(let i=0;i<steps;i++){
         const job=beginWorkerJob(data.motion??'walk',microduckDt*1000);
         try{
-          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose,data.modelCapsules,equipment):null;
+          const start=performance.now(),inputs=terrain?terrainInputs(terrain,contactPose,data.modelCapsules,equipment,
+            !!taxiPort||session.needsGroundInputs):null;
           const nearby=inputs?.nearby??data.obstacles;
           if(nearby){obstacles=nearby;session.setObstacles(equipment?equipment.obstacles(obstacles):obstacles);}
           job?.phase('Terrain and obstacle inputs', 'input');
           const pads=inputs?.pads??data.heights;
-          const frame=taxiPort?(await callParent({environment:data.environment,obstacles:equipment?equipment.obstacles(obstacles):obstacles,
+          const frame=taxiPort?(await callParent(taxiPort,{environment:data.environment,obstacles:equipment?equipment.obstacles(obstacles):obstacles,
             twist:data.twist,pads,motion:data.motion,tof:pendingTof})).frame:await session.advance(data.twist,pads,data.motion,job);
           pendingTof=undefined;
           equipment?.place(frame);
@@ -130,7 +155,10 @@ async function handle(data){
       const alternate=!rollers;
       setTimeout(()=>preloadMicroduck(alternate,positionServo).catch(error=>console.warn('MicroDuck alternate runtime:',error)),750);
     }
-  }catch(error){self.postMessage({error:error.message,recoverable:!!session&&switchPlant});}
+  }catch(error){
+    if(data.parentPort||data.detachParent){self.postMessage({taxiHandoff:'failed',taxiId:data.taxiId,error:error.message});return;}
+    self.postMessage({error:error.message,recoverable:!!session&&switchPlant});
+  }
 }
 
 let queue=Promise.resolve();

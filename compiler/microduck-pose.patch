@@ -1,0 +1,14 @@
+--- a/MicroduckWholeSystem.mo
++++ b/MicroduckWholeSystem.mo
+@@ -2488,4 +2488,5 @@
+   output Real filteredCommand[3];
+   output Real positionCommand[15] "Native proposed joint positions, before physical joint limits";
++  output Real poseFallen(min=0, max=1) "Fall status included in the numeric pose observation";
+   output Real normalizedPolicyAction[15];
+   output Real clippedPolicyActions;
+@@ -2681,4 +2682,5 @@
+   filteredCommand=controller.filteredCommand;
+   positionCommand=controller.positionCommand;
++  poseFallen=if fallen then 1.0 else 0.0;
+   normalizedPolicyAction=controller.action;
+   clippedPolicyActions=controller.clippedPolicyActions;

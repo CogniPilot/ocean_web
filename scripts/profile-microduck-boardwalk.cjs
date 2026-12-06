@@ -7,7 +7,7 @@ const {parseArgs} = require('node:util');
 const {chromium} = require('playwright');
 const terrain = require('./fixtures/microduck-boardwalk.json');
 
-async function walk({terrain, positionServo, profile, phases}) {
+async function walk({terrain, positionServo, boardwalk, profile, phases}) {
   const updates = 279, warmup = 50;
   const {boardwalkSurfaceFromLayout} = await import('./microduck-ground.mjs');
   const deck = boardwalkSurfaceFromLayout(terrain.layout, terrain.roof);
@@ -51,7 +51,7 @@ async function walk({terrain, positionServo, profile, phases}) {
     hashes.push(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
   }
   try {
-    const initial = await request({terrain, rollers: false, positionServo, warmAlternate: false});
+    const initial = await request({terrain, rollers: false, positionServo, boardwalk, warmAlternate: false});
     await record(initial);
     let x, y;
     for (let i = 0; i < updates; i++) {
@@ -143,10 +143,11 @@ async function openPerfControl(controlPath, ackPath) {
 
 async function main() {
   const {values, positionals: sites} = parseArgs({
-    options: {actuator: {type: 'string', default: 'position'},
+    options: {actuator: {type: 'string', default: 'position'}, boardwalk: {type: 'boolean'},
       'perf-control': {type: 'string'}, 'perf-ack': {type: 'string'}, phases: {type: 'boolean'}}, allowPositionals: true,
   });
   assert(['position', 'electrical'].includes(values.actuator), 'Use --actuator position or electrical');
+  assert(!values.boardwalk || values.actuator==='position', 'The articulated boardwalk FMU uses position servos');
   assert(sites.length, 'Pass one or more local Ocean site URLs');
   const profile = Boolean(values['perf-control']);
   assert.equal(profile, Boolean(values['perf-ack']), 'Pass --perf-control and --perf-ack together');
@@ -163,8 +164,8 @@ async function main() {
         await page.route(url, route => route.fulfill({contentType: 'text/html', body: '<title>Boardwalk replay</title>'}));
         if (perf) await page.exposeFunction('setPerfRecording', command => perf.set(command));
         await page.goto(url);
-        const result = await page.evaluate(walk, {terrain, positionServo: values.actuator === 'position', profile, phases: values.phases});
-        console.log(JSON.stringify({site, actuator: values.actuator, ...result}));
+        const result = await page.evaluate(walk, {terrain, positionServo: values.actuator === 'position', boardwalk:values.boardwalk, profile, phases: values.phases});
+        console.log(JSON.stringify({site, actuator: values.actuator, boardwalk:values.boardwalk, ...result}));
       } finally {
         await page.close();
       }

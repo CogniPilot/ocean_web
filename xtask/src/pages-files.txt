@@ -279,6 +279,7 @@ microduck-model.mjs
 microduck-patrol.mjs
 microduck-physics.mjs
 microduck-play.mjs
+microduck-runtime.mjs
 microduck-skates.mjs
 microduck-tof.mjs
 microduck-listening.mjs
