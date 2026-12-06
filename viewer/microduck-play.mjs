@@ -411,7 +411,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     if(ride&&from+microduckDt>ride.start+ride.time-ride.flightStart+1e-8)return;
     if(pickAt!==undefined&&pickPhase()>=.7){pickAt=undefined;touchGrab=false;}
     if(!ride&&ropeReady&&!state.rollers&&(controller||touchGrab)&&pickAt===undefined&&behavior==='walk'&&speed<.06)pickAt=state.time;
-    if(!ride&&mayStep&&!mayStep(from+microduckDt)){
+    if(!ride&&mayStep&&!mayStep(from+microduckDt,clockRate>1?tick:undefined)){
       requestedAction=action;
       return;
     }
