@@ -38,7 +38,7 @@ function tileIndex(latitude, longitude, z) {
 export const satelliteImagery = Object.freeze({
   url: (z, x, y) => 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/' + z + '/' + y + '/' + x + '.jpg',
   minZoom: 3, maxZoom: 14,
-  attribution: 'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0',
+  attribution: 'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0, https://s2maps.eu',
 });
 
 /**
