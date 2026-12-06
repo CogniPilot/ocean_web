@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
   pull_request:
     types: [opened, reopened, synchronize, closed]
-    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'scripts/check-assist-policy.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
   push:
     branches: [main]
-    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'scripts/check-assist-policy.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
 permissions:
   contents: read
 concurrency:
@@ -71,6 +71,10 @@ jobs:
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
         timeout-minutes: 6
         run: node scripts/check-race-panel.mjs chromium
+      - name: Check that the race host's assist policy holds for every player
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
+        timeout-minutes: 5
+        run: node scripts/check-assist-policy.mjs chromium
       - run: node scripts/check-fleet-debug.mjs ${{ matrix.engine }}
         env:
           OCEAN_TEST_RUMOCA_NPM_DIR: ${{ runner.os == 'Linux' && matrix.engine == 'chromium' && format('{0}/fleet-model-test/node_modules/@cognipilot/rumoca', runner.temp) || '' }}
