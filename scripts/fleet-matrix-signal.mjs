@@ -15,7 +15,10 @@ import {parseArgs} from 'node:util';
 import {attachSignalRelay} from './fleet-signal-relay.mjs';
 
 const viewer = fileURLToPath(new URL('../viewer/', import.meta.url));
-const types = {'.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm'};
+// The game's own page and assets too, for scenarios that go through its multiplayer menu.
+const types = {'.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm',
+  '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.woff2': 'font/woff2'};
 
 /** Start the service; resolves to the listening server. */
 export async function startMatrixSignal({port = 0, host = '127.0.0.1', cert, key, turnProvider, origin} = {}) {
