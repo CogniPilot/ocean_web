@@ -4046,12 +4046,18 @@ async function run(saved=readReset(),carried){
   }
   let loadingDrone;
   const flightControl=$('flightMode'),droneLights=$('droneLights');
-  // RDD2 can also fly under ArduPilot. ArduPilot needs a cross-origin isolated page, so it runs on its own
-  // page, sitl/, and the game here stays as it is with the built-in controller.
-  $('flightController').onchange=event=>{
-    if(event.target.value!=='ardupilot')return;
-    event.target.value='builtin';
-    window.open(new URL('sitl/',location.href).href,'_blank','noopener');
+  // RDD2 can also fly under an unmodified upstream firmware. The firmwares run on threads, which need a
+  // cross-origin isolated page, so they fly on their own page, sitl/, with the build pinned for each, and
+  // the game here stays as it is with the Modelica controller.
+  const flightController=$('flightController');
+  import('./sitl/pinned.mjs').then(({firmwareChoices})=>{
+    flightController.append(...firmwareChoices().map(([name,build])=>new Option(name+' (wasm)',build)));
+  }).catch(error=>console.warn('Firmware list unavailable',error));
+  flightController.onchange=event=>{
+    const build=event.target.value;
+    if(build==='modelica')return;
+    event.target.value='modelica';
+    window.open(new URL('sitl/?build='+encodeURIComponent(build),location.href).href,'_blank','noopener');
   };
   const launchPadPosition=new T.Vector3();
   let takeoffPad;

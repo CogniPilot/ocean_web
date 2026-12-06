@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: CogniPilot/electrode_web
-          ref: 626c38c96933010210c030aaad96db7f694dba9a
+          ref: 290481aeb4996358129d6a2dcd81733013d74ca1
           path: .deps/electrode-web
       - uses: ./.github/actions/ci-tools
         with:
