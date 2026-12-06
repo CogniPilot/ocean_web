@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {once} from 'node:events';
-import {credentialsServer} from '../services/turn-credentials.mjs';
+import {credentialsServer, turnUrlsProblem} from '../services/turn-credentials.mjs';
 
 const secret = 'test-turn-secret-long-enough-for-tests';
 const invite = 'test-invitation-long-enough-to-use';
@@ -33,4 +33,9 @@ try {
 } finally {
   await new Promise(resolve => server.close(resolve));
 }
-console.log('Home TURN invite, CORS, credential HMAC, expiry and rate limit passed.');
+// A turns: address must name its host: Firefox does not use one given as an IP address.
+assert.equal(turnUrlsProblem(['turn:203.0.113.5:3478', 'turns:turn.example.org:443?transport=tcp']), null);
+assert.match(turnUrlsProblem(['turns:203.0.113.5:443?transport=tcp']), /hostname/);
+assert.match(turnUrlsProblem(['turns:[2001:db8::1]:443']), /hostname/);
+assert.match(turnUrlsProblem(['stun:turn.example.org']), /OCEAN_TURN_URLS/);
+console.log('Home TURN invite, CORS, credential HMAC, expiry, rate limit and turns: hostnames passed.');

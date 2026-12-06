@@ -9,7 +9,7 @@
 //   node scripts/fleet-matrix-driver.mjs --spec SPEC.json
 //
 // SPEC: {engine, base, relay, room, password, name, host, stunServers,
-//        turnProvider, seconds, log, commands, relayOnly, debug, proxy, ui, serverName, webrtc}
+//        turnProvider, seconds, log, commands, relayOnly, debug, proxy, ui, serverName, webrtc, firefoxProfile}
 //
 // ui: join through the game's own multiplayer menu instead of the fleet modules: client 1 hosts
 // serverName, the others pick it from the server list. Each status then records the lines the
@@ -32,7 +32,7 @@ const executablePath = spec.engine === 'chromium' ? process.env.PLAYWRIGHT_CHROM
 // proxy: the browser's HTTP proxy, as a corporate gateway sets it. Chromium also trusts every certificate then,
 // as a managed device trusts the gateway's own CA; that covers TURN over TLS, which the context's
 // HTTPS setting does not reach.
-const browser = await engine.launch({
+const options = {
   executablePath,
   ...(spec.proxy ? {proxy: {server: spec.proxy}} : {}),
   ...(spec.engine === 'chromium' ? {args: ['--mute-audio', '--disable-features=WebRtcHideLocalIpsWithMdns',
@@ -40,7 +40,13 @@ const browser = await engine.launch({
     ...(spec.webrtc === 'proxied-only' ? ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] : [])]} : {}),
   ...(spec.engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false,
     ...(spec.webrtc === 'off' ? {'media.peerconnection.enabled': false} : {})}} : {}),
-});
+};
+// firefoxProfile: a Firefox profile prepared with the matrix CA in its certificate database, as a managed
+// device has the organisation's CA. Firefox checks TURN over TLS against that database, which the
+// context's HTTPS setting does not reach.
+const persistent = spec.engine === 'firefox' && spec.firefoxProfile ?
+  await engine.launchPersistentContext(spec.firefoxProfile, {...options, ignoreHTTPSErrors: true}) : null;
+const browser = persistent ? {newContext: async () => persistent, close: () => persistent.close()} : await engine.launch(options);
 
 // Runs in the page: join the room through the production modules.
 async function joinInPage({room, password, name, host}) {

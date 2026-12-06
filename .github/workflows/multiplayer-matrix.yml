@@ -63,7 +63,7 @@ jobs:
         run: sudo find /etc/apt -type f \( -name '*.sources' -o -name '*.list' \) -exec sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
       - run: npx playwright install --with-deps ${{ matrix.engine }}
       - if: matrix.topology == 'netns'
-        run: sudo apt-get install -y --no-install-recommends coturn tcpdump
+        run: sudo apt-get install -y --no-install-recommends coturn tcpdump libnss3-tools
       - run: node scripts/check-fleet-matrix.mjs --scenario ${{ matrix.scenario }} --topology ${{ matrix.topology }} --engine ${{ matrix.engine }}
       - if: always()
         uses: actions/upload-artifact@v4

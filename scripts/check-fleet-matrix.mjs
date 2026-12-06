@@ -69,11 +69,6 @@ const scenarios = {
   // TURN over TLS is offered by name, as it would be in production: Firefox ignores a turns: URL on an IP address.
   'proxy-only-turn-tls': {clients: 2, ...fresh, turn: true, turnTls: true, proxy: {allowPorts: [8443, 443]},
     dns: {allow: ['signal', 'relay']},
-    // Firefox opens TURN over TLS through the proxy but gathers no relay candidate; the relay's certificate,
-    // which no CA it trusts signed, is the likely cause and is not yet proven.
-    knownGap: {engines: ['firefox'], reason: 'Firefox gathers no relay candidate over TURN over TLS through the proxy',
-      failure: neverMet,
-      evidence: {log: 'proxy', match: {event: 'tunnel', port: 443}}},
     expectRoute: /(^|\/)relay\//, netnsOnly: true},
   // A TLS-inspecting proxy for web traffic, with UDP still allowed out, so only signaling is in its path.
   // It refuses WebSocket upgrades, as restrictive inspection policies do.
@@ -204,6 +199,15 @@ if (values.topology === 'host') {
   };
   signal = await startSignal();
   for (let n = 1; n <= total; n++) services.push(net.capture(n, join(out, 'router-' + n + '.pcap')));
+  // TURN over TLS: Firefox checks the relay's certificate against its own profile's database, which the
+  // context's HTTPS setting does not reach. Each Firefox client gets a profile that trusts the matrix
+  // certificate, as a browser trusts a public relay's certificate. Chromium's are covered by its flag.
+  if (scenario.turnTls && values.engine === 'firefox') scenario.firefoxProfile = n => {
+    const profile = mkdtempSync(join(secrets, 'firefox-' + n + '-'));
+    execFileSync('certutil', ['-N', '-d', 'sql:' + profile, '--empty-password'], {stdio: 'ignore'});
+    execFileSync('certutil', ['-A', '-n', 'matrix', '-t', 'P,,', '-i', cert, '-d', 'sql:' + profile], {stdio: 'ignore'});
+    return profile;
+  };
   if (scenario.dns) {
     const dnsArgs = ['--name', net.SIGNAL_NAME + '=' + net.SIGNAL_IP, '--name', net.RELAY_NAME + '=' + net.RELAY_IP,
       ...scenario.dns.allow.flatMap(service => ['--allow', {signal: net.SIGNAL_NAME, relay: net.RELAY_NAME}[service]])];
@@ -246,6 +250,7 @@ function startClient(n) {
   const spec = {engine: values.engine, base, relay: base.replace(/^http/, 'ws') + 'signal', room, password: 'matrix',
     name: 'Matrix room', host: n === 1, stunServers, turnProvider: Boolean(scenario.turn), debug: Boolean(scenario.turn || scenario.proxy),
     relayOnly: Boolean(scenario.relayOnly), proxy: scenario.proxy ? scenario.net.proxyUrl(n) : undefined, seconds,
+    firefoxProfile: scenario.firefoxProfile?.(n),
     ui: Boolean(scenario.ui), serverName: 'Matrix ' + room.slice(-6), webrtc: scenario.webrtc,
     log: join(out, name + '.jsonl'), commands: join(out, name + '.commands')};
   writeFileSync(join(out, name + '.spec.json'), JSON.stringify(spec, null, 1));
@@ -343,8 +348,7 @@ if (!failure && scenario.expectRoute) {
   for (const step of cleanup.reverse()) try { step(); } catch (error) { console.error(String(error)); }
 }
 
-const gap = scenario.knownGap && (!scenario.knownGap.engines || scenario.knownGap.engines.includes(values.engine))
-  ? scenario.knownGap : null;
+const gap = scenario.knownGap ?? null;
 // evidence: a gap also names what its failure looks like in a service log (the proxy's or the resolver's),
 // since many failures end in the same verdict. Without that entry the scenario failed some other way.
 const evidenced = !gap?.evidence || readdirSync(out).filter(file => file.startsWith(gap.evidence.log + '-') && file.endsWith('.jsonl'))

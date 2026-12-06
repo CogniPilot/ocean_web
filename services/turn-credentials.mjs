@@ -4,6 +4,20 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {iceServers, reply} from './relay-http.mjs';
 
+/**
+ * Why `urls` cannot be handed to browsers as TURN addresses, or null. A turns: address must name its
+ * host: Firefox does not use one given as an IP address, and the TLS certificate is checked against
+ * the name.
+ */
+export function turnUrlsProblem(urls) {
+  if (urls.length > 8 || urls.some(url => !/^turns?:[^\s,]+$/.test(url))) {
+    return 'Set OCEAN_TURN_URLS to the comma-separated public TURN addresses.';
+  }
+  const literal = urls.find(url => /^turns:(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:.]+\])(:\d+)?(\?|$)/i.test(url));
+  if (literal) return 'Use the TLS certificate\'s hostname in ' + literal + ': Firefox does not use a turns: address given as an IP.';
+  return null;
+}
+
 export function credentialsServer({secret, urls, invite, origins, monotonic = () => performance.now() / 1000}) {
   const expected = Buffer.from('/ice/' + invite);
   let allowance = 60;
@@ -35,9 +49,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (secret.length < 24 || !/^[A-Za-z0-9_-]{24,128}$/.test(invite)) {
     throw new Error('Set separate high-entropy OCEAN_TURN_SECRET and OCEAN_TURN_INVITE values.');
   }
-  if (urls.length > 8 || urls.some(url => !/^turns?:[^\s,]+$/.test(url))) {
-    throw new Error('Set OCEAN_TURN_URLS to the comma-separated public TURN addresses.');
-  }
+  const problem = turnUrlsProblem(urls);
+  if (problem) throw new Error(problem);
   if (origins.some(origin => !/^https?:\/\/[^/\s]+$/.test(origin))) {
     throw new Error('Set OCEAN_ORIGINS to the comma-separated game origins.');
   }
