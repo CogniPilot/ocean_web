@@ -4907,6 +4907,8 @@ async function run(saved=readReset(),carried){
         job?.phase('Wave inputs and scene upload','waves');
       }
       wakeTicks++;
+      // The loop's own checks since the last phase, so that they are not counted as the helm's.
+      job?.phase('Step control','other');
       learnedHelm?.step(roomAllowsHelm&&roomAllowsSails&&!animalId&&!sub?.active&&!drone?.active&&(!cat||$('hobieController').value==='rl'));
       job?.phase('Helm policy','control');
       if(splitProfile)checkpoint=performance.now();
