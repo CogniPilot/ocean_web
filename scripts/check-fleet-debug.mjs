@@ -6,16 +6,19 @@ import {withFleetBrowser} from './check-fleet-stale-offer.mjs';
 
 async function joinInPage(room) {
   const {joinFleetRoom} = await import('/fleet-room.mjs');
-  const {fleetNetwork, fleetSignaling} = await import('/fleet-network.mjs');
+  const {fleetNetwork, fleetSignaling, fleetTurnLoader} = await import('/fleet-network.mjs');
   const network = fleetNetwork(), transport = await fleetSignaling(network);
+  const turnConfig = await fleetTurnLoader(network).load?.();
   window.peers = new Set();
   window.fleet = joinFleetRoom(transport, {
-    appId: 'ocean-fleet-ci', relayConfig: {urls: network.discoveryRelays, warnOnRelayFailure: false}, rtcConfig: {iceServers: []}
+    appId: 'ocean-fleet-ci', relayConfig: {urls: network.discoveryRelays, warnOnRelayFailure: false},
+    rtcConfig: {iceServers: []}, turnConfig,
   }, room);
   fleet.onPeerJoin = peer => peers.add(peer);
 }
 
 const engine = process.argv[2] ?? 'chromium';
+const turnProvider = process.env.OCEAN_TEST_TURN_PROVIDER;
 await withFleetBrowser(engine, async open => {
   const room = 'debug-' + randomUUID().slice(0, 8);
   const quiet = await open();
@@ -23,21 +26,36 @@ await withFleetBrowser(engine, async open => {
   assert.deepEqual(await quiet.evaluate(() => [typeof oceanMultiplayerLog, document.querySelector('#multiplayerLog'),
     /native code/.test(String(RTCPeerConnection)), /native code/.test(String(WebSocket))]), ['undefined', null, true, true],
   'Without the switch nothing is logged or wrapped');
-  const pages = [await open('?mpdebug=1', engine === 'webkit' ? 'chromium' : engine), await open('?mpdebug=1')];
+  await quiet.close();
+  const firstEngine = engine === 'webkit' && !turnProvider ? 'chromium' : engine;
+  const pages = [await open('?mpdebug=1', firstEngine), await open('?mpdebug=1')];
   for (const page of pages) {
-    await page.addInitScript(() => { globalThis.BroadcastChannel = undefined; });
+    await page.addInitScript(relayOnly => {
+      globalThis.BroadcastChannel = undefined;
+      if (relayOnly) {
+        const Native = globalThis.RTCPeerConnection;
+        globalThis.RTCPeerConnection = class extends Native {
+          constructor(config) { super({...config, iceTransportPolicy: 'relay'}); }
+        };
+      }
+    }, Boolean(turnProvider));
     await page.reload();
     await page.evaluate(joinInPage, room);
   }
-  await Promise.all(pages.map(page => page.waitForFunction(() => peers.size === 1, null, {timeout: 30000})));
+  try {
+    await Promise.all(pages.map(page => page.waitForFunction(() => peers.size === 1, null, {timeout: 30000})));
+  } catch (error) {
+    const traces = await Promise.all(pages.map(page => page.evaluate(() => oceanMultiplayerLog.slice(-25))));
+    throw new Error(error.message + ' ' + JSON.stringify(traces), {cause: error});
+  }
   for (const page of pages) {
     await page.waitForFunction(() => [/ connected via /, /connections prepared so far/].every(step => oceanMultiplayerLog.some(line => step.test(line))));
     const log = await page.evaluate(() => oceanMultiplayerLog.join('\n'));
-    // The route is host to host on one machine and can be peer-reflexive on a hosted runner.
+    const route = turnProvider ? /pc\d+ connected via relay ↔ relay/ : /pc\d+ connected via \w+ ↔ \w+ \(\w+\)/;
     for (const step of [/signaling nostr · relays 127\.0\.0\.1:\d+ · STUN 0/, /relay 127\.0\.0\.1:\d+ open/,
       /relay 127\.0\.0\.1:\d+ accepted the first event/, /room joined as \w{6}/, /connections prepared so far/,
       /pc\d+ local (offer|answer) · \d+ bytes · data channel/, /pc\d+ remote (offer|answer) · \d+ bytes · data channel/,
-      /pc\d+ ICE connected/, /pc\d+ connected via \w+ ↔ \w+ \(\w+\)/, /peer joined \w{6}/])
+      /pc\d+ ICE connected/, route, /peer joined \w{6}/])
       assert.match(log, step);
     assert.doesNotMatch(log, /NO DATA CHANNEL|REJECTED|JOIN ERROR|ERROR|FAILED/, 'The join logs no failure');
     assert.doesNotMatch(log, /a=candidate|candidate:\d| typ \w+|ice-ufrag|ice-pwd|fingerprint/, 'No candidate address or session secret is logged');
@@ -45,4 +63,4 @@ await withFleetBrowser(engine, async open => {
   }
   console.log('With ?mpdebug=1 in ' + engine + ', both pages logged relay verdicts, descriptions, ICE states and the route. ' +
     'Without it nothing was wrapped.');
-});
+}, {turnProvider});

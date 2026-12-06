@@ -52,6 +52,7 @@ jobs:
       - run: node scripts/check-fleet-stale-offer.mjs ${{ matrix.engine }}
         if: matrix.engine != 'webkit'
       - run: node scripts/check-fleet-debug.mjs ${{ matrix.engine }}
+        if: matrix.engine != 'webkit'
         env:
           OCEAN_TEST_RUMOCA_NPM_DIR: ${{ runner.os == 'Linux' && matrix.engine == 'chromium' && format('{0}/fleet-model-test/node_modules/@cognipilot/rumoca', runner.temp) || '' }}
       - name: Verify independent home signaling and TURN credentials
@@ -93,6 +94,7 @@ jobs:
           export OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE"
           if [ "$RUNNER_OS" = macOS ]; then
             node scripts/check-fleet-stale-offer.mjs webkit
+            node scripts/check-fleet-debug.mjs webkit
           else
             node scripts/check-fleet-browser.cjs chromium
           fi
