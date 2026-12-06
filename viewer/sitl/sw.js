@@ -1,4 +1,4 @@
-// Cross-origin isolation for the software-in-the-loop page only. ArduPilot's WebAssembly build runs on
+// Cross-origin isolation for the software-in-the-loop page only. The firmware WebAssembly builds run on
 // threads, which a browser allows only in a cross-origin isolated page, and GitHub Pages cannot send the
 // headers that turn it on. This service worker adds them to same-origin responses. It lives in sitl/, so
 // its scope is this folder at most: the game and multiplayer pages are never under it.

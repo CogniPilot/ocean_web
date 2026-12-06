@@ -3,7 +3,8 @@
 // WebSocket constructor, so this Worker supplies one before loading the module: the datagrams ArduPilot's
 // JSON backend sends to its simulator port go to the plant Worker as bytes, and the plant's sensor lines
 // come back as socket messages. ArduPilot sees an ordinary UDP peer.
-import {buildsUrl, pinnedBuild} from './pinned.mjs';
+import {fetchChecked, findBuild} from './builds.mjs';
+import {pinnedBuild} from './pinned.mjs';
 let physics, physicsSocket;
 const pendingLines = [];
 class SimulatorSocket {
@@ -42,21 +43,9 @@ onmessage = async ({data}) => {
     // address): fetched, checked against its SHA-256, and run from a Blob (pthread Workers must be same-origin;
     // each receives the compiled module by message). The build CI flies is pinned with its own hashes too, so a
     // changed list cannot change what runs by default.
-    const response = await fetch(buildsUrl);
-    if (!response.ok) throw new Error(buildsUrl + ': ' + response.status);
-    const copters = (await response.json()).builds.filter(b => b.firmware === 'ardupilot' && b.vehicle === 'copter');
-    const id = data.build ?? pinnedBuild.id, entry = copters.find(b => b.id === id);
-    if (!entry) throw new Error('no ArduPilot copter build ' + id + ' in ' + buildsUrl);
-    if (!/^[0-9a-f]{40}$/.test(entry.commit)) throw new Error(id + ' does not name a full upstream commit');
-    const pinned = id === pinnedBuild.id;
-    const base = new URL(entry.path, buildsUrl);
-    const [js, wasm] = await Promise.all([entry.module, entry.wasm].map(async name => {
-      const expected = pinned ? pinnedBuild.sha256[name] : entry.files[name]?.sha256;
-      const bytes = await (await fetch(new URL(name, base))).arrayBuffer();
-      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
-      if (!expected || digest !== expected || digest !== entry.files[name]?.sha256) throw new Error(name + ' does not match its SHA-256' + (pinned ? ' pinned for ' + id : ' in ' + buildsUrl));
-      return bytes;
-    }));
+    const id = data.build ?? pinnedBuild.id, pinned = id === pinnedBuild.id;
+    const build = await findBuild('ardupilot', id, 'copter'), {entry, base} = build;
+    const [js, wasm] = await fetchChecked(build, pinned ? pinnedBuild.sha256 : undefined);
     // ArduPilot's own default copter parameters come from upstream at the build's commit (GPLv3, like the
     // firmware), then the RDD2 airframe's parameters from this folder override them.
     const text = async url => { const response = await fetch(url); if (!response.ok) throw new Error(url + ': ' + response.status); return response.text(); };

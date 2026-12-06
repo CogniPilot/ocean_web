@@ -10,3 +10,11 @@ export const pinnedBuild = {
     'arducopter.wasm': 'c200f41f5eac480a0ccc242db346afc810fed0b7883d70470533e35a4ec02d8b',
   },
 };
+// The Betaflight build the same check flies (to 2 m and down again), under the same rules.
+export const pinnedBetaflight = {
+  id: 'betaflight-sitl-master-2026-12-06',
+  sha256: {
+    'betaflight_sitl.js': '4af40168baa9d8ffb29cea0e69bdda89abc562922359c4a8e682c9c16f89edfd',
+    'betaflight_sitl.wasm': '9149fcd32ec9441d9b432f76984ea812bad09965910f7fdd68dd1688d8e429fb',
+  },
+};
