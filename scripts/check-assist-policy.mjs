@@ -25,17 +25,23 @@ function look() {
     vmg: get('hobieController').querySelector('[value="vmg"]').disabled,
     cockpitCrew: document.querySelector('[data-trim-toggle="autoTrim"]')?.disabled ?? null};
 }
+// Each phase is printed as it ends, with the seconds since the start, so a run that times out names where it stopped.
+const started = Date.now(), phase = name => console.log('[' + Math.round((Date.now() - started) / 1000) + ' s] ' + name);
 await withSite(directory, async (browser, site) => {
   const context = await browser.newContext({viewport: {width: 1100, height: 700}});
   await context.addInitScript(offline);
+  // Players load at the same time (as check-race-panel's do); each is ready once its startup screen has gone.
   const join = async () => {
     const tab = await context.newPage();
     await tab.goto(site + 'index.html?boat=Hobie16&room=assist-policy&join=1&quality=fast&mpdebug=1');
-    await tab.locator('#startupScreen').waitFor({state: 'hidden', timeout: 360000});
     return tab;
   };
+  const ready = tab => tab.locator('#startupScreen').waitFor({state: 'hidden', timeout: 360000});
   const host = await join(), guest = await join();
+  await Promise.all([host, guest].map(ready));
+  phase('host and guest started');
   await Promise.all([host, guest].map(tab => tab.waitForFunction(() => /\b2 online/.test(document.querySelector('#online')?.textContent ?? ''), null, {timeout: 360000})));
+  phase('host and guest see each other');
   // The host is the first to join; it sets the rules from its host controls.
   const setRules = (tab, [sails, helm, crew]) => tab.evaluate(([sails, helm, crew]) => {
     for (const [id, value] of [['roomAutoSails', sails], ['roomAutoHelm', helm], ['roomAutoCrew', crew]]) {
@@ -57,6 +63,7 @@ await withSite(directory, async (browser, site) => {
     if (state.cockpitCrew !== true) problems.push(who + "'s cockpit Auto crew weight toggle is " + (state.cockpitCrew === null ? 'missing' : 'enabled'));
   };
   forbidden('the guest', seen.guest);
+  phase('the guest is held to the policy');
   // Trimming the crew by hand while automatic is forbidden keeps the choice of automatic for later.
   await guest.evaluate(() => { const slider = document.getElementById('ballX'); slider.value = slider.valueAsNumber + 5; slider.dispatchEvent(new Event('input')); });
   await guest.locator('canvas').first().click({position: {x: 550, y: 300}});
@@ -66,9 +73,13 @@ await withSite(directory, async (browser, site) => {
 
   // A player who arrives later gets the same policy.
   const late = await join();
+  await ready(late);
+  phase('a later player started');
   await late.waitForFunction(policy, none, {timeout: 120000}).catch(() => {});
   seen.late = await late.evaluate(look);
   forbidden('a later player', seen.late);
+  phase('the later player is held to the policy');
+  await late.close();
 
   // Crew weight allowed again: the guest can use it, the rest stay off.
   await setRules(host, [false, false, true]);
