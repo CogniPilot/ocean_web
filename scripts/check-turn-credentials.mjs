@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {once} from 'node:events';
-import {credentialsServer, turnUrlsProblem} from '../services/turn-credentials.mjs';
+import {credentialsServer} from '../services/turn-credentials.mjs';
+import {turnsHostProblem, turnUrlsProblem} from '../services/turn-urls.mjs';
 
 const secret = 'test-turn-secret-long-enough-for-tests';
 const invite = 'test-invitation-long-enough-to-use';
@@ -38,4 +39,7 @@ assert.equal(turnUrlsProblem(['turn:203.0.113.5:3478', 'turns:turn.example.org:4
 assert.match(turnUrlsProblem(['turns:203.0.113.5:443?transport=tcp']), /hostname/);
 assert.match(turnUrlsProblem(['turns:[2001:db8::1]:443']), /hostname/);
 assert.match(turnUrlsProblem(['stun:turn.example.org']), /OCEAN_TURN_URLS/);
+// The rule alone, as a hosted provider's list is held to it: stun: entries and many servers are fine.
+assert.equal(turnsHostProblem(['stun:203.0.113.5:3478', ...Array(9).fill('turns:relay.example.org:443')]), null);
+assert.match(turnsHostProblem(['stun:relay.example.org', 'turns:203.0.113.5:443']), /hostname/);
 console.log('Home TURN invite, CORS, credential HMAC, expiry, rate limit and turns: hostnames passed.');

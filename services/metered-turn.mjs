@@ -1,5 +1,6 @@
 // Use a METERED_ICE_SERVERS JSON secret, or fetch the settings from Metered
 // with METERED_WORKSPACE and METERED_CREDENTIAL_API_KEY.
+import {turnsHostProblem} from './turn-urls.mjs';
 export default {
   async fetch(request,env){
     const origin=env.OCEAN_ORIGIN??'https://cognipilot.github.io';
@@ -11,6 +12,9 @@ export default {
       let iceServers;
       if(env.METERED_ICE_SERVERS){
         iceServers=JSON.parse(env.METERED_ICE_SERVERS);
+        // An operator's list is held to the rule the home relay's is; Metered's own answer names its hosts.
+        const problem=Array.isArray(iceServers)?turnsHostProblem(iceServers.flatMap(server=>[].concat(server?.urls??[]))):null;
+        if(problem)return reply({error:problem},503);
       }else{
         const workspace=env.METERED_WORKSPACE;
         if(!workspace||!/^[a-z0-9_-]+$/i.test(workspace)||!env.METERED_CREDENTIAL_API_KEY)
