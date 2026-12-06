@@ -2196,20 +2196,21 @@ async function run(saved=readReset(),carried){
       $('ballY').min=-reach;
       $('ballY').max=reach;
     }
+    // The fore-aft slider reads forward to the right (cm forward of centre); the port-starboard one, starboard to the right.
     const trim=()=>{
       const auto=$('autoTrim').checked;
       const x=$('ballX').valueAsNumber,y=$('ballY').valueAsNumber;
-      $('ballXValue').value=auto?'Auto':positionText(x,'aft','forward');
+      $('ballXValue').value=auto?'Auto':positionText(x,'forward','aft');
       $('ballYValue').value=auto?'Auto':positionText(y,'starboard','port');
       model.set('ballastManual',Number(!auto));
-      model.set('ballastCmdX',-x/100);
+      model.set('ballastCmdX',x/100);
       model.set('ballastCmdY',-y/100);
     };
     $('autoTrim').oninput=trim;
     for(const id of ['ballX','ballY'])$(id).oninput=()=>{
       if($('autoTrim').checked){
         const other=id==='ballX'?'ballY':'ballX';
-        $(other).value=Math.round(-100*model.get(other==='ballX'?'ballastX':'ballastY'));
+        $(other).value=Math.round(other==='ballX'?100*model.get('ballastX'):-100*model.get('ballastY'));
         $('autoTrim').checked=false;
       }
       trim();
@@ -2219,12 +2220,12 @@ async function run(saved=readReset(),carried){
       const foreAft=$('ballX'),athwartships=$('ballY');
       if($('autoTrim').checked){
         const [x,y]=model.getMany(['ballastX','ballastY']);
-        foreAft.value=Math.round(-100*x);
+        foreAft.value=Math.round(100*x);
         athwartships.value=Math.round(-100*y);
         $('autoTrim').checked=false;
       }
       const slider=code==='ArrowUp'||code==='ArrowDown'?foreAft:athwartships;
-      const direction=code==='ArrowUp'||code==='ArrowLeft'?-1:1;
+      const direction=code==='ArrowDown'||code==='ArrowLeft'?-1:1;
       slider.value=slider.valueAsNumber+direction*5*gain;
       trim();
     };
