@@ -28,12 +28,18 @@ readbacks. Each scenario discards 200 warmup ticks and measures 400 ticks in
 three alternating pairs. The median paired step-cost increase must stay within
 25%. The workflow reports throughput and p95 step time and uploads the raw JSON.
 
-The comparison also stops at the first run that is far too slow, and names it.
+The comparison also stops at the first run of the PR that is far too slow, and names it.
 A single step may take 5 s of wall time and a whole run 120 s. Healthy runs on
 the hosted runners take about 4 s to 35 s, estimated from the duration of the
 comparison step before the MicroDuck regression. A step past its limit is
-reported with its number and duration. When the slow run is the base commit's, the report says
-that the cost was there before the PR.
+reported with its number and duration. Those limits apply to the PR's own runs.
+When the base commit's run fails them, the pairs that both builds had finished
+are still judged against the 25% limit. With no finished pair, that model is
+reported as not compared and the PR passes if its own runs are within the limits. A PR that repairs a
+slow base can therefore pass, and a PR that leaves it slow still fails. The job
+summary carries a warning that names the model and the base run's error. No
+cost ratio exists for that model, so a slowdown that stays inside the limits is
+not measured until the base runs again.
 
 The Hobie retains its two Swell cases with wakes on and off. The remaining
 jobs cover the coupled world, the isolated sailing, motorboat, flight,

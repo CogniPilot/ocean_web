@@ -40,6 +40,8 @@ jobs:
         run: node scripts/check-world-worker-queue.mjs
       - name: Check the FMI Co-Simulation contract
         run: node scripts/check-co-simulation.mjs
+      - name: Check how the comparison judges its pairs
+        run: node scripts/check-physics-comparison.mjs
       - run: npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
       - name: Package both shipped sailing models with the same runtime
         run: |
