@@ -573,7 +573,7 @@ async function run(saved=readReset(),carried){
       }
     }
   }
-  const race=world?.race??await loadInstance(raceCourseRuntime?'race/Regatta':'Regatta',{...startGate,windBearing,east:model.get('east'),north:model.get('north'),utc:Date.now()/1000,
+  const race=world?.race??await loadInstance(raceCourseRuntime?'RegattaRace':'Regatta',{...startGate,windBearing,east:model.get('east'),north:model.get('north'),utc:Date.now()/1000,
     hullStations:model.get('stationX'),hullWidths:model.get('beamHalf'),hullOffset:model.get('halfSpacing')});
   const windField=world?.wind??await loadInstance('MarineWind',{meanEast:inputs.windEast,meanNorth:inputs.windNorth,east:model.get('east'),north:model.get('north')});
   let mast,lastMastPreview=-Infinity;
@@ -876,7 +876,7 @@ async function run(saved=readReset(),carried){
   roomField.value=namedRoom?.name??roomName;
   roomField.disabled=Boolean(namedRoom&&!namedRoom.host);
   const laps=lapLeaderboard(mode==='flight'?'RDD2':hasBoat?vessel:'Hobie16',roomName,$('racePanel'),signal);
-  const roleRace=controlledRace((inputs,optional)=>loadInstance(inputs.courseBuoyCount?'race/Regatta':'Regatta',
+  const roleRace=controlledRace((inputs,optional)=>loadInstance(inputs.courseBuoyCount?'RegattaRace':'Regatta',
     {...startGate,windBearing,externalCourse:1,...inputs},undefined,optional));
   const feedingScore=rollingFeedingScore(),raceReadout=$('hudRaceStatus'),feedingReadout=$('feedingHeat');
   let feedingIdentity;

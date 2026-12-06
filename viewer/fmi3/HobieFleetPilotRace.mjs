@@ -1,13 +1,18 @@
-export default async function create({locateFile,wasmBinary}={}){
-  const filename="HobieFleetPilot.wasm";
+export default async function create({locateFile,wasmBinary,wasmModule}={}){
+  const filename="HobieFleetPilotRace.wasm";
   const url=new URL(locateFile?.(filename)??filename,import.meta.url);
-  const bytes=wasmBinary??(url.protocol==='file:'?await (await import('node:fs/promises')).readFile(url):await fetch(url).then(response=>{
+  const imports={wasi_snapshot_preview1:{
+    fd_close(){return 8;},fd_seek(){return 8;},fd_write(){return 8;},proc_exit(code){throw Error('FMI reactor exited '+code);}
+  }};
+  async function loadBytes(){
+    if(wasmBinary)return wasmBinary;
+    if(url.protocol==='file:')return (await import('node:fs/promises')).readFile(url);
+    const response=await fetch(url);
     if(!response.ok)throw Error('Could not load '+url);
     return response.arrayBuffer();
-  }));
-  const {instance}=await WebAssembly.instantiate(bytes,{wasi_snapshot_preview1:{
-    fd_close(){return 8;},fd_seek(){return 8;},fd_write(){return 8;},proc_exit(code){throw Error('FMI reactor exited '+code);}
-  }});
+  }
+  const instance=wasmModule?await WebAssembly.instantiate(wasmModule,imports):
+    (await WebAssembly.instantiate(await loadBytes(),imports)).instance;
   const e=instance.exports;e._initialize?.();
   const api={get HEAPF64(){return new Float64Array(e.memory.buffer);},get HEAPU32(){return new Uint32Array(e.memory.buffer);},
     ccall(name,_type,argTypes,args){

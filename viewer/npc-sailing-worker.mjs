@@ -28,7 +28,7 @@ self.onmessage=async({data})=>{
         const loadStart=profile?performance.now():0;
         const kind=racer.controller??'vmg';
         const pilot=await raceController(kind,racer.weights);
-        const model=await loadInstance(expanded?'race/HobieFleetPilot':'HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
+        const model=await loadInstance(expanded?'HobieFleetPilotRace':'HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
           undefined,courseGateEnds?{courseGateEnds}:{});
         if(model.has('collisionRank'))model.set('collisionRank',sailCollisionRank(racer.id));
         entry={model,pilot,expanded,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
