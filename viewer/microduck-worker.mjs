@@ -4,7 +4,7 @@ import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEqu
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
 
-let session,obstacles,rollers=false,positionServo=false,terrain,contactPose,equipment;
+let session,obstacles,rollers=false,positionServo=false,terrain,contactPose,equipment,spawn,boardwalk=false;
 
 function terrainFor({layout,roof,site,top,obstacles,shelfSamples},frame){
   if(shelfSamples)globalThis.harborBed.shelf.samples=shelfSamples;
@@ -67,7 +67,7 @@ async function handle(data){
       try{
         if(taxiPort)throw Error('MicroDuck already has a taxi physics owner');
         const saved=session.checkpoint();
-        const {ready}=await callParent(port,{saved,rollers,positionServo},[saved.plant.bytes.buffer]);
+        const {ready}=await callParent(port,{saved,rollers,positionServo,boardwalk,spawn},[saved.plant.bytes.buffer]);
         if(!ready)throw Error('Taxi did not acknowledge the MicroDuck state');
         taxiPort=port;
         self.postMessage({taxiHandoff:'attached',taxiId:data.taxiId});
@@ -89,7 +89,11 @@ async function handle(data){
     }
     if(data.tof){if(taxiPort)pendingTof=data.tof;else session?.setTof(data.tof);return;}
     if(!session||switchPlant){
-      const next=await openMicroduck(true,nextRollers,nextServo);
+      if(data.terrain){
+        spawn={site:{...data.terrain.site},top:data.terrain.top};
+        boardwalk=data.boardwalk===true;
+      }
+      const next=await openMicroduck(true,nextRollers,nextServo,{spawn,boardwalk});
       let registration;
       try{
         const nextFrame=next.frame();

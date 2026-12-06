@@ -27,14 +27,17 @@ const probeNames=flatMatrix('groundProbe',17,3);
 const collisionOutputs=['groundShapes','headGroundWire','selfShapes','selfContactStatus','obstacleContactStatus'];
 const islandObstacles=['obstacleBoxes','obstacleCapsules'];
 const rollerOutputs=['wheelPose','wheelRate','wheelLoad','wheelProbe','wheelDimensions'];
-async function loadRuntime(terrain,rollers,positionServo){
+async function loadRuntime(terrain,rollers,positionServo,boardwalkRequested){
   const directory=new URL(rollers?'rollers/':terrain?'island/':'prebuilt/',assets);
   const [{loadFmuIndex,openFmuSession},{modelOptions},{wholeModelOptions,PAGE_FIXED_VALUES,scalarNames},ort,response]=await Promise.all([
     import(new URL('fmu-session.js',assets)),import(new URL('simulation-options.js',assets)),import(new URL('fmu-page-contract.js',assets)),
     import(new URL('vendor/onnxruntime-1.31.1/ort.js',assets)),fetch(new URL('manifest.json',directory),{cache:'no-cache'})
   ]);
   if(!response.ok)throw Error('MicroDuck runtime manifest could not be loaded');
-  const manifest=await response.json(),offer=terrain?manifest:manifest.models.MicroduckJawLocked.fmu;
+  const manifest=await response.json();
+  const boardwalk=boardwalkRequested?manifest.boardwalk:undefined;
+  if(boardwalkRequested&&!boardwalk)throw Error('This Ocean build does not include the MicroDuck boardwalk FMU');
+  const offer=boardwalk??(terrain?manifest:manifest.models.MicroduckJawLocked.fmu);
   const base=new URL(offer.index,directory);
   const vendor=new URL('vendor/onnxruntime-1.31.1/',assets);
   ort.env.wasm.numThreads=1;
@@ -50,7 +53,11 @@ async function loadRuntime(terrain,rollers,positionServo){
     }
     return actions.get(motion);
   }
-  const [index]=await Promise.all([loadFmuIndex(base,offer.sha256),motionPolicy(rollers?'roller':'walk')]);
+  const [index,,hulls]=await Promise.all([loadFmuIndex(base,offer.sha256),motionPolicy(rollers?'roller':'walk'),
+    boardwalk&&fetch(new URL(boardwalk.hulls.file,directory),{integrity:boardwalk.hulls.integrity}).then(response=>{
+      if(!response.ok)throw Error('MicroDuck boardwalk collision geometry could not be loaded');
+      return response.json();
+    })]);
   requireComponentCoSimulation(index);
   const numericFall=index.variables.some(variable=>variable.name==='poseFallen'&&variable.type==='Float64'&&!variable.dimensions?.length);
   if(terrain&&!rollers){
@@ -71,7 +78,7 @@ async function loadRuntime(terrain,rollers,positionServo){
   const options={parameters,fixedValues:PAGE_FIXED_VALUES};
   let direct;
   function warm(){
-    if(!terrain)return;
+    if(!terrain||boardwalk)return;
     const files=positionServo?offer.positionServo:offer.browser;
     if(!files&&positionServo)throw Error('MicroDuck position-servo build is missing');
     if(!files)return;
@@ -82,11 +89,27 @@ async function loadRuntime(terrain,rollers,positionServo){
       });
     return direct;
   }
-  async function open(){
+  async function open(spawn){
     const create=await warm();
     if(create){
       try{return await create(options);}
       catch(error){if(positionServo)throw error;console.warn('MicroDuck direct initialization:',error);}
+    }
+    if(boardwalk){
+      const origin={};
+      if(spawn){
+        const point=[spawn.site.x,spawn.site.y,spawn.top];
+        for(const name of ['localOrigin','spawnSurface']){
+          indexed(name,3).forEach((key,i)=>{origin[key]=point[i];});
+        }
+      }
+      const session=await openFmuSession({index,base,parameters:{...hulls,...origin}});
+      if(!session.dimensions){
+        const shapes=new Map(index.variables.map(({name,dimensions})=>[name,dimensions??[]]));
+        session.dimensions=name=>shapes.get(name);
+      }
+      session.fittedGround=true;
+      return session;
     }
     const fittedGround=index.variables.some(variable=>variable.name==='plant.leftSoleContact.vertices');
     const session=await openFmuSession({index,base,...options,parameters:groundParameters(parameters,fittedGround)});
@@ -100,13 +123,13 @@ async function loadRuntime(terrain,rollers,positionServo){
       return shape?[[name,scalarNames(name,shape)]]:[];
     });
   }
-  return {open,warm,numericFall,
+  return {open,warm,numericFall,boardwalk,
     motionPolicy,collisionBindings,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
 }
 
-function runtimeFor(terrain,rollers,positionServo){
-  const key=(rollers?'rollers':terrain?'island':'flat')+(positionServo?'-position':'');
-  if(!runtimes.has(key))runtimes.set(key,loadRuntime(terrain,rollers,positionServo).catch(error=>{runtimes.delete(key);throw error;}));
+function runtimeFor(terrain,rollers,positionServo,boardwalk=false){
+  const key=(rollers?'rollers':terrain?'island':'flat')+(positionServo?'-position':'')+(boardwalk?'-boardwalk':'');
+  if(!runtimes.has(key))runtimes.set(key,loadRuntime(terrain,rollers,positionServo,boardwalk).catch(error=>{runtimes.delete(key);throw error;}));
   return runtimes.get(key);
 }
 
@@ -114,9 +137,10 @@ export async function preloadMicroduck(rollers,positionServo=false){
   await (await runtimeFor(true,rollers,positionServo)).warm();
 }
 
-export async function openMicroduck(terrain=false,rollers=false,positionServo=false){
-  const {open,motionPolicy,collisionBindings,obstacleInputs,numericFall,tensor}=await runtimeFor(terrain,rollers,positionServo);
-  const model=await open();
+export async function openMicroduck(terrain=false,rollers=false,positionServo=false,{spawn,boardwalk:requested=false}={}){
+  const {open,motionPolicy,collisionBindings,obstacleInputs,numericFall,tensor,boardwalk}=await runtimeFor(terrain,rollers,positionServo,
+    requested&&terrain&&positionServo&&!rollers);
+  const model=await open(spawn);
   // A direct plant may export a different manifold from the component FMU.
   const collisions=collisionBindings(model);
   // Position-servo reactors have their own inventory, independent of the component index.
@@ -130,7 +154,8 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   const encode=names=>JSON.stringify(names);
   function bindValues(){
     tofBinding=undefined;environment=gripOffset=neckRead=undefined;
-    const frameNames=[...bodyNames,hasNumericFall?'poseFallen':'fallen',...(terrain?[...probeNames,...contactForces]:[]),
+    const soles=boardwalk?indexed('soleForce',2):contactForces;
+    const frameNames=[...bodyNames,hasNumericFall?'poseFallen':'fallen',...(terrain?[...probeNames,...soles]:[]),
       ...collisions.flatMap(([,names])=>names)];
     if(model.dimensions?.('gripActive')){
       environment=model.bind_inputs(encode(['gripActive',...indexed('gripTarget',3),...indexed('gripVelocity',3),'waterHeight',...indexed('waterVelocity',3)]));
@@ -143,7 +168,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     commands=model.bind_outputs(encode([...indexed('filteredCommand',3),...indexed('positionCommand',15)]));
     poses=model.bind_outputs(encode(frameNames));
     if(terrain){
-      ground=model.bind_inputs(encode([...indexed('groundHeight',17),...(rollers?[...indexed('wheelGroundHeight',4),...flatMatrix('wheelGroundSlope',4,2)]:[])]));
+      if(!boardwalk)ground=model.bind_inputs(encode([...indexed('groundHeight',17),...(rollers?[...indexed('wheelGroundHeight',4),...flatMatrix('wheelGroundSlope',4,2)]:[])]));
       if(obstacleInputs.length)obstacleBinding=model.bind_inputs(encode(obstacleInputs));
       if(obstacleBinding!==undefined&&obstacleValues)model.write_bound(obstacleBinding,obstacleValues);
       direct=model.bind_inputs(encode([...indexed('policyPosition',15),'usePolicyController','usePolicyPosition']));

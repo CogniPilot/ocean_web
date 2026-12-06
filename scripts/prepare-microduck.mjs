@@ -77,6 +77,19 @@ async function copyBrowser(target,assets){
   }
   return files;
 }
+async function copyBoardwalk(target){
+  const archive=await readFile(resolve(modelRoot,'MicroDuckBoardwalkSystem.fmu')).catch(error=>{
+    if(error.code!=='ENOENT')throw error;
+  });
+  if(!archive)return;
+  const hulls=await readFile(resolve(modelRoot,'MicroDuckBoardwalkHulls.json'));
+  const digest=createHash('sha256').update(hulls);
+  const file='boardwalk-hulls.'+digest.copy().digest('hex').slice(0,16)+'.json';
+  const {files,indexFile,indexSha256}=await buildFmu(archive,{jco});
+  await writeBuildFiles(target,files);
+  await writeFile(resolve(target,file),hulls);
+  return {index:indexFile,sha256:indexSha256,hulls:{file,integrity:'sha256-'+digest.digest('base64')}};
+}
 for(const {directory,archive,browser:assets} of variants){
   const target=resolve(output,directory);
   const {indexFile,files:runtimeFiles}=await buildFmu(archive,{jco});
@@ -84,5 +97,6 @@ for(const {directory,archive,browser:assets} of variants){
   const sha256=createHash('sha256').update(await readFile(resolve(target,indexFile))).digest('hex');
   const browser=await copyBrowser(target,assets);
   const positionServo=await copyBrowser(target,await positionAssets(directory));
-  await writeFile(resolve(target,'manifest.json'),JSON.stringify({index:indexFile,sha256,browser,positionServo})+'\n');
+  const boardwalk=directory==='island'?await copyBoardwalk(target):undefined;
+  await writeFile(resolve(target,'manifest.json'),JSON.stringify({index:indexFile,sha256,browser,positionServo,boardwalk})+'\n');
 }

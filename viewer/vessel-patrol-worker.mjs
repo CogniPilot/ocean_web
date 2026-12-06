@@ -15,7 +15,7 @@ function takePassenger(port){
     if(data.saved){
       if(plant)throw Error('Taxi already owns a MicroDuck physics instance');
       const {openMicroduck}=await import('./microduck-physics.mjs');
-      const next=await openMicroduck(true,data.rollers,data.positionServo);
+      const next=await openMicroduck(true,data.rollers,data.positionServo,{spawn:data.spawn,boardwalk:data.boardwalk});
       try{next.restore(data.saved);}catch(error){next.close();throw error;}
       plant=next;
       port.postMessage({ready:true});return;
