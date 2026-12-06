@@ -8,6 +8,7 @@
 // Run as `node scripts/check-sitl.mjs [engine] [directory]`. It fetches the firmware from autopilot_wasm's
 // published builds, so it needs the network.
 import assert from 'node:assert/strict';
+import {worldOrigin} from '../viewer/geo-origin.mjs';
 import {withSite, vehiclePage} from './check-timing-panel.mjs';
 import {vehicleCatalog} from '../viewer/vehicle-catalog.mjs';
 
@@ -46,6 +47,9 @@ async function main() {
         // which turns a return of double replies red even while the copter still flies.
         if (!(seen.backlog <= 2) || seen.backlog !== settled?.backlog)
           report('the plant has sent ' + seen.backlog + ' replies beyond one per frame (at 60 s: ' + settled?.backlog + '), so ArduPilot reads that many frames late');
+        // ArduPilot's home is the world's origin on the Earth, where the map's imagery is.
+        if (!(Math.abs(seen.latitude - worldOrigin.latitude) < 1e-4 && Math.abs(seen.longitude - worldOrigin.longitude) < 1e-4))
+          report('ArduPilot is at ' + seen.latitude + ', ' + seen.longitude + ', not the world origin');
         // A wrong yaw sign anywhere in the coupling shows as a spin that the height and tilt rows miss.
         if (!(Math.abs(seen.yawRate) < 10) || !settled || !(angle(seen.heading, settled.heading) < 20))
           report('the drone does not hold its heading: ' + JSON.stringify({yawRate: seen.yawRate, from: settled?.heading, to: seen.heading}));

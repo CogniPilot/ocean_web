@@ -3,6 +3,7 @@
 // WebSocket constructor, so this Worker supplies one before loading the module: the datagrams ArduPilot's
 // JSON backend sends to its simulator port go to the plant Worker as bytes, and the plant's sensor lines
 // come back as socket messages. ArduPilot sees an ordinary UDP peer.
+import {worldOrigin} from '../geo-origin.mjs';
 import {fetchChecked, findBuild} from './builds.mjs';
 import {pinnedBuild} from './pinned.mjs';
 let physics, physicsSocket;
@@ -57,7 +58,9 @@ onmessage = async ({data}) => {
     postMessage({type: 'build', id: entry.id, label: entry.label, pinned, commit: entry.commit, license: entry.license, source: new URL('SOURCE.md', base).href,
       sha256: Object.fromEntries([entry.module, entry.wasm].map(name => [name, entry.files[name].sha256]))});
     ap = await factory({
-      arguments: ['--model', 'JSON', '--speedup', String(data.speedup ?? 1), '-I0', '--serial0', 'wasm', '--serial1', 'none', '--serial2', 'none', '--defaults', '/copter.parm,/rdd2.parm'],
+      arguments: ['--model', 'JSON', '--speedup', String(data.speedup ?? 1), '-I0', '--serial0', 'wasm', '--serial1', 'none', '--serial2', 'none', '--defaults', '/copter.parm,/rdd2.parm',
+        // Home is the world's origin on the Earth (sea level, facing north), so ArduPilot's position is the map's.
+        '--home', [worldOrigin.latitude, worldOrigin.longitude, 0, 0].join(',')],
       preRun: [m => { m.FS.writeFile('/copter.parm', defaults); m.FS.writeFile('/rdd2.parm', rdd2); }], print: () => {}, printErr: text => { if (logged++ < 20) postMessage({type: 'log', text: 'ArduPilot: ' + text}); },
       // The glue resolves its .wasm next to its own URL, which is a blob here; name the published copy (already in hand).
       mainScriptUrlOrBlob: moduleBlob, wasmBinary: new Uint8Array(wasm), locateFile: name => {

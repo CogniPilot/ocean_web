@@ -54,7 +54,13 @@ log('Starting ArduPilot and the RDD2 plant…');
 // MAVLink 2 (mavlink.mjs): SET_MODE and COMMAND_LONG out; HEARTBEAT and STATUSTEXT in.
 const frame = framer(255, 190), send = (id, payload) => ap.postMessage({type: 'mavlink', bytes: frame(id, payload)});
 const receive = parser(({msgid, component, body}) => {
-  if (msgid === 0 && component === 1) { Object.assign(state, readHeartbeat(body)); state.heartbeats = (state.heartbeats ?? 0) + 1; }
+  if (msgid === 0 && component === 1) {
+    Object.assign(state, readHeartbeat(body)); state.heartbeats = (state.heartbeats ?? 0) + 1;
+    // Ask for GLOBAL_POSITION_INT five times a second (MAV_CMD_SET_MESSAGE_INTERVAL), until it arrives.
+    if (state.latitude === undefined && state.heartbeats % 5 === 1) send(76, commandLong(511, [33, 200000, 0, 0, 0, 0, 0]));
+  }
+  // GLOBAL_POSITION_INT: where ArduPilot believes it is on the Earth.
+  if (msgid === 33 && component === 1) { const d = new DataView(body.buffer); state.latitude = d.getInt32(4, true) / 1e7; state.longitude = d.getInt32(8, true) / 1e7; }
   if (msgid === 253) log('ArduPilot: ' + readStatusText(body));
 });
 const ground = groundStation({state: () => state, pilot: {goto(point) { send(11, setMode(4)); send(84, positionTargetLocal(point)); }}});

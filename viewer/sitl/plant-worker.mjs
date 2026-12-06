@@ -3,6 +3,7 @@
 // line. Betaflight (its Gazebo protocol): the plant runs on its own clock, as Gazebo does, since Betaflight paces
 // its scheduler to the rate state arrives; see betaflight() below. PX4 (simulator_mavlink): plant-px4.mjs.
 import {loadInstance} from '../fmi3/instance.mjs';
+import {worldOrigin} from '../geo-origin.mjs';
 import {pilotSlots} from './pilot.mjs';
 import {px4} from './plant-px4.mjs';
 const frd = v => [v[0], -v[1], -v[2]], ned = v => [v[1], v[0], -v[2]];
@@ -71,7 +72,8 @@ function quaternion(R) { // body FLU -> world ENU, from the row-major matrix
   if (e > i) { const s = Math.sqrt(1 + e - a - i) * 2; return [(c - g) / s, (b + d) / s, s / 4, (f + h) / s]; }
   const s = Math.sqrt(1 + i - a - e) * 2; return [(d - b) / s, (c + g) / s, (f + h) / s, s / 4];
 }
-const lat0 = 47, lon0 = 8, mPerDegLat = 111320, mPerDegLon = 111320 * Math.cos(lat0 * Math.PI / 180);
+// The virtual GPS is placed at the world's origin on the Earth, where the map's imagery is.
+const {latitude: lat0, longitude: lon0} = worldOrigin, mPerDegLat = 111320, mPerDegLon = 111320 * Math.cos(lat0 * Math.PI / 180);
 function betaflight({motors: motorBuffer, pilot: pilotBuffer}) {
   const motors = new Float32Array(motorBuffer), pilot = new Int32Array(pilotBuffer), tick = new Int32Array(new SharedArrayBuffer(4));
   const dt = 0.001, fdm = new DataView(new ArrayBuffer(144)), rc = new DataView(new ArrayBuffer(40));
