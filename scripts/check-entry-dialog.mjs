@@ -1,6 +1,8 @@
 // The opening dialog keeps the button that starts the simulation in view at every window size: for a
 // solo visitor, for one who follows an invitation and for one who hosts a private server. Every other
-// control can still be scrolled into view clear of it. Every page names the site icon.
+// control can still be scrolled into view clear of it. A solo and an invited visitor get the short
+// dialog, with the world, the server list and the vehicle behind More options, and an invited
+// visitor's fits a phone without scrolling. Every page names the site icon.
 // The pages are opened with `menu` in the address, which shows the dialog from a source tree as a packaged site does.
 // Run as `node scripts/check-entry-dialog.mjs [engine] [directory]`.
 import assert from 'node:assert/strict';
@@ -10,10 +12,13 @@ import {withSite} from './check-timing-panel.mjs';
 /** Laptop, short laptop, phone upright and phone on its side. */
 export const entrySizes = [[1280, 800], [1366, 650], [390, 760], [740, 360]];
 const visits = [
-  {name: 'a solo visitor', query: '?menu=1', button: 'Start simulation', start: page => page.locator('#launchFleet').click()},
+  {name: 'a solo visitor', query: '?menu=1', button: 'Start simulation', folded: true, focus: 'pickSolo', start: page => page.locator('#launchFleet').click()},
   // The button is outside the form it submits. A click on it and Enter in a field both start the simulation.
-  {name: 'an invited visitor', query: '?menu=1&room=entry-check&join=1', button: 'Join this fleet', start: page => page.locator('#entryPlayerName').press('Enter')},
-  {name: 'a visitor hosting a private server', query: '?menu=fleet', async prepare(page) {
+  // The focus is on the start button, so Enter joins straight from an invitation.
+  {name: 'an invited visitor', query: '?menu=1&room=entry-check&join=1', button: 'Join this fleet', folded: true, focus: 'launchFleet', fits: '390×760',
+    start: page => page.locator('#entryPlayerName').press('Enter')},
+  // A visitor who has to pick or host a server gets the options open.
+  {name: 'a visitor hosting a private server', query: '?menu=fleet', folded: false, focus: 'pickSolo', async prepare(page) {
     await page.getByLabel('Host a server').check();
     await page.locator('#fleetAccess').selectOption('private');
   }},
@@ -25,14 +30,15 @@ function measure() {
   const dialog = document.getElementById('vehiclePicker'), button = document.getElementById('launchFleet');
   const edges = node => { const {top, bottom, left, width, height} = node.getBoundingClientRect(); return {top, bottom, x: left + width / 2, y: top + height / 2}; };
   const drawn = (node, at) => { const found = document.elementFromPoint(at.x, at.y); return found === node || node.contains(found); };
-  const controls = [...dialog.querySelectorAll('button, select, input')].filter(node => node !== button && node.getClientRects().length);
+  const controls = [...dialog.querySelectorAll('button, select, input')].filter(node => node !== button && node.checkVisibility());
   const last = controls.at(-1);
   last.scrollIntoView({block: 'end'});
   const lastAt = edges(last), beside = edges(button), lastDrawn = drawn(last, lastAt);
   // Back to how the dialog opens, whichever element does the scrolling.
   for (const node of [dialog, ...dialog.querySelectorAll('*')]) node.scrollTop = 0;
   const at = edges(button);
-  return {text: button.textContent.trim(), button: at, buttonDrawn: drawn(button, at), dialog: edges(dialog), height: innerHeight,
+  const scrolls = [dialog, ...dialog.querySelectorAll('*')].some(node => node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY));
+  return {text: button.textContent.trim(), scrolls, button: at, buttonDrawn: drawn(button, at), dialog: edges(dialog), height: innerHeight,
     last: last.textContent.trim() || last.id, lastAt, beside, lastDrawn};
 }
 
@@ -51,11 +57,19 @@ async function main() {
       await page.locator('#vehiclePicker[open]').waitFor({timeout: 120000});
       // The scrolling region can take the focus a dialog gives on opening, and then shows a focus ring around every field.
       const focused = await page.evaluate(() => document.activeElement.id || document.activeElement.className);
-      if (focused !== 'pickSolo') problems.push(visit.name + ': the dialog opens with the focus on ' + focused);
+      if (focused !== visit.focus) problems.push(visit.name + ': the dialog opens with the focus on ' + focused);
+      if (await page.evaluate(() => document.getElementById('entryOptions').open) === visit.folded)
+        problems.push(visit.name + ': More options is ' + (visit.folded ? 'open' : 'closed') + ' when the dialog opens');
       await visit.prepare?.(page);
-      for (const [width, height] of entrySizes) {
+      // A folded dialog is measured as it opens and again with its options shown.
+      for (const shown of visit.folded ? [false, true] : [true]) for (const [width, height] of entrySizes) {
+        if (shown && visit.folded && width === entrySizes[0][0]) {
+          await page.locator('#entryOptions > summary').click();
+          if (!await page.locator('#vehicleType').isVisible()) problems.push(visit.name + ': More options does not show the vehicle');
+        }
         await page.setViewportSize({width, height});
-        const seen = await page.evaluate(measure), where = visit.name + ' at ' + width + '×' + height + ': ';
+        const seen = await page.evaluate(measure), where = visit.name + (shown && visit.folded ? ' with More options' : '') + ' at ' + width + '×' + height + ': ';
+        if (!shown && visit.fits === width + '×' + height && seen.scrolls) problems.push(where + 'the short dialog has to be scrolled');
         const span = at => Math.round(at.top) + ' to ' + Math.round(at.bottom);
         if (visit.button && seen.text !== visit.button) problems.push(where + 'the start button reads ' + seen.text);
         if (seen.button.top < seen.dialog.top || seen.button.bottom > seen.dialog.bottom || seen.button.bottom > seen.height || !seen.buttonDrawn)
