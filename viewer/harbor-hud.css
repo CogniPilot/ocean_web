@@ -163,7 +163,21 @@ body:has(#hobieCockpit:not([hidden])) #bestLaps select {width:100%;min-width:0}
   body:has(#hobieCockpit:not([hidden])) #harborMap {right:calc(290px + 2 * var(--hud-gutter))}
 }
 
-#hudCompactReadout,.compact-race-title {display:none}
+#hudCompactReadout,.compact-race-title,#hudRaceClock {display:none}
+/* Under its clock the race panel lists the start sequence, the legs, the order of the boats and the penalties. */
+#raceDetail {margin:4px 0}
+#raceDetail > summary {cursor:pointer;color:#a4e4d9;font:11px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
+#raceDetail > div {display:grid;gap:6px;margin-top:4px}
+#raceDetail h3 {margin:0;color:#a4e4d9;font:11px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
+#raceDetail :is(ol,ul) {margin:2px 0 0;padding:0;list-style:none;display:grid;gap:1px;font-size:12px;line-height:1.35}
+#raceDetail p {margin:2px 0 0;font-size:12px;color:#b9d3d3}
+#raceDetail li[data-state=done] {color:#8fb0b1}
+#raceDetail li[data-state=done]::before {content:'✓ '}
+#raceDetail li[data-state=now],#racePositions li[aria-current] {color:#ffc371;font-weight:600}
+#raceDetail li[data-state=now]::before {content:'▸ '}
+#raceDetail li[data-state=next]::before {content:'· '}
+#raceFouls li[data-state=owed] {color:#ffc371}
+#raceFouls li[data-state=owed]::before {content:'🚩 '}
 body[data-hud-compact=true] {
   --hud-gutter:8px;
   --hud-left:max(var(--hud-gutter),env(safe-area-inset-left));
@@ -196,6 +210,12 @@ body[data-hud-compact=true]:has(#hobieCockpit:not([hidden])) > header {max-width
 body[data-hud-compact=true]:not(:has(#performanceTimeline:not([hidden]))) #runStats {display:none}
 body[data-hud-compact=true] header:has(#dial:not([hidden])) #hudRaceStatus {display:none}
 body[data-hud-compact=true] header:has(#hudReadouts:not([hidden])) #hudCompactReadout {display:none}
+/* The time to the start is a button at the end of the closed header's line. A tap on it opens the race panel. */
+body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) #hudRaceClock:not([hidden]) {
+  display:block;flex:none;margin-inline-start:auto;min-width:44px;min-height:44px;padding:0 8px;pointer-events:auto;cursor:pointer;
+  border:1px solid #6f9a96;border-radius:8px;background:#0d2f3acc;color:#ffc371;font:600 13px/1.1 ui-monospace,monospace;white-space:nowrap}
+body[data-hud-compact=true] #hudRaceClock[aria-expanded=true] {background:#1d4b55;border-color:#ffc371}
+body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) #hudCompactReadout {min-width:0}
 body[data-hud-compact=true][data-hud-performance=false] #stallWarning {display:none}
 
 body[data-hud-compact=true] > footer:has(#vehiclePanel) {
@@ -245,6 +265,9 @@ body[data-hud-compact=true]:has(#hobieCockpit) #raceSidebar {
 body[data-hud-compact=true] #raceSidebar:has(details[open],#mastPanel:not([hidden])) {
   top:calc(var(--hud-header-bottom,60px) + 6px);padding:8px 10px;max-height:42dvh;overflow:auto;
 }
+/* Asked for from the race clock, the race panel may use the height down to the controls. */
+body[data-hud-compact=true] #raceSidebar:has(#racePanel[open]:not([data-hud-dismissed=true])) {max-height:calc(100dvh - var(--hud-header-bottom,60px) - 190px)}
+body[data-hud-compact=true] #raceDetail > summary {min-height:32px;line-height:32px}
 body[data-hud-compact=true] #raceSidebar #racePanel:not([open])>summary {min-height:44px;line-height:32px;white-space:nowrap}
 body[data-hud-compact=true] #raceSidebar #racePanel:not([open]) .race-title {display:none}
 body[data-hud-compact=true] #raceSidebar #racePanel:not([open]) .compact-race-title {display:inline}
@@ -280,4 +303,9 @@ body[data-hud-compact=true]:has(#vehiclePanel:not([hidden])) :is(#raceSidebar,#s
   body[data-hud-compact=true]:has(#hobieCockpit:not([hidden])) #raceSidebar {
     inset:calc(var(--hud-header-bottom,60px) + 6px) auto auto var(--hud-left);max-width:min(320px,46vw);
   }
+  /* Sideways there is width to spare and little height: the open race panel is wider and its lists stand in two columns. */
+  body[data-hud-compact=true]:has(#hobieCockpit:not([hidden])) #raceSidebar:has(#racePanel[open]:not([data-hud-dismissed=true])) {
+    max-width:min(470px,62vw);max-height:calc(100dvh - var(--hud-header-bottom,60px) - 76px);
+  }
+  body[data-hud-compact=true] #raceDetail > div {grid-template-columns:1fr 1fr;column-gap:14px}
 }

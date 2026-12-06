@@ -22,13 +22,14 @@ import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.m
 import {packSailContact,unpackSailContact,sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
 import {packSailView,unpackSailView,blendSailView,sailViewPeriod,sailViewFarPeriod,sailViewNear} from './fleet-sail-view.mjs';
 import {mpDebug,mpLog} from './fleet-debug.mjs';
+import {readRaceLeg} from './race-panel.mjs';
 import {readSailPanels} from './board/sail-battens.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 const channels=4;
 const visiblePeerLimit=9;
 const sailFloats=216;
 const packetFloats=sailFloats+16; // two presence flags and two xyz/xyzw poses
-const dronePoseFloats=13,poseFormat=2,rigFormat=1,sailViewFormat=1;
+const dronePoseFloats=13,poseFormat=2,rigFormat=1,sailViewFormat=1,raceLegFormat=1;
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
 // Metres within which a boat sends its mast and sail shape at all. Farther away its last shape stays.
@@ -219,6 +220,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   // the receiver has not registered, so a shape is sent to no one else.
   // Each is sent the next shape when its own time comes: often when close, seldom when far.
   const sailViewPeers=new Map();
+  // Where each player stands in the race. A player sends it once a second to those who announce that they read it.
+  const raceLegPeers=new Set(),raceLegs=new Map();
+  let raceLegChannel,ourRaceLeg=null,lastRaceLegSend=-Infinity,raceLegTargets;
   let sailViewChannel,sailViewTargets,hobiePanels;
   // The Hobie's sail panel layout, read once from the model, so another player's sails are cut like the player's own.
   const hobieSailPanels=()=>hobiePanels??=loadInstance('Hobie16',{windEast:0,windNorth:8}).then(model=>{
@@ -415,7 +419,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   function remove(id){
     lifts.leave(id);
-    penalties.delete(id);starters.delete(id);engineStates.delete(id);
+    penalties.delete(id);starters.delete(id);engineStates.delete(id);raceLegs.delete(id);
     clearWake(id);
     const peer=peers.get(id);
     if(peer){discardPeerBoat(peer);peer.sub?.removeFromParent();peer.drone?.removeFromParent();peer.motorboat?.removeFromParent();
@@ -429,7 +433,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       roomClosing=closing;
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
     }
-    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();sailViewPeers.clear();failedPeers.clear();
+    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();sailViewPeers.clear();raceLegPeers.clear();raceLegs.clear();failedPeers.clear();
     nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
     poseCount=missedPoseSlots=poseLateness.length=0;report();}
   function setControlPolicy(kind,label){
@@ -744,6 +748,17 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     sailViewProtocol.onMessage=(format,{peerId})=>{
       if(room===active&&participants.has(peerId)&&format===sailViewFormat&&!sailViewPeers.has(peerId))sailViewPeers.set(peerId,-Infinity);
     };
+    const raceLegProtocol=room.makeAction('leg-format');
+    raceLegProtocol.onMessage=(format,{peerId})=>{
+      if(room===active&&participants.has(peerId)&&format===raceLegFormat)raceLegPeers.add(peerId);
+    };
+    raceLegChannel=room.makeAction('race-leg');
+    raceLegChannel.onMessage=(message,{peerId})=>{
+      if(room!==active||!participants.has(peerId))return;
+      const leg=readRaceLeg(message);
+      if(leg)raceLegs.set(peerId,leg);
+      else raceLegs.delete(peerId);
+    };
     const rigProtocol=room.makeAction('rig-format');
     rigProtocol.onMessage=(format,{peerId})=>{
       if(room===active&&participants.has(peerId)&&format===rigFormat)packedRigPeers.add(peerId);
@@ -791,6 +806,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       whalerProtocol.send(whalerPoseFormat,{target:id}).catch(()=>{});
       rigProtocol.send(rigFormat,{target:id}).catch(()=>{});
       sailViewProtocol.send(sailViewFormat,{target:id}).catch(()=>{});
+      raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});
       if(localName)nameChannel.send(localName,{target:id}).catch(()=>{});
       laps?.send(id);
       if(npc.host)for(const {heat,at,name} of finishes.history())
@@ -802,7 +818,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     room.onPeerLeave=id=>{
       if(room!==active)return;
-      duckRadio.forget(id);lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);packedRigPeers.delete(id);sailViewPeers.delete(id);npc.leave(id);lampStates.delete(id);
+      duckRadio.forget(id);lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);packedRigPeers.delete(id);sailViewPeers.delete(id);raceLegPeers.delete(id);raceLegs.delete(id);npc.leave(id);lampStates.delete(id);
       membershipChanged=performance.now();
       wakeOptOut.delete(id);seaClock.remove(id);gustReports.delete(id);
       controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);
@@ -1019,6 +1035,15 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(newcomer)void npc.kick(newcomer);
     }
     syncLeaderboard();
+    if(participants.size&&now-lastRaceLegSend>=1000){
+      lastRaceLegSend=now;
+      if(mpDebug&&raceLegTargets!==raceLegPeers.size+'/'+participants.size){
+        raceLegTargets=raceLegPeers.size+'/'+participants.size;
+        mpLog('race leg sent to',raceLegPeers.size,'of',participants.size,'peers');
+      }
+      // An empty list says that this player is not racing.
+      for(const target of raceLegPeers)raceLegChannel.send(ourRaceLeg??[],{target}).catch(()=>{});
+    }
     if(participants.size&&now-lastPenaltySend>=1500){
       lastPenaltySend=now;
       penaltyChannel.send(ourPenalty).catch(()=>{});
@@ -1337,7 +1362,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   function players(){
     return [...participants].map(id=>{
       const model=peers.get(id)?.vehicle.id;
-      return {id,name:roster.get(id)??'Player',model,penalty:penalties.get(id)??0,controlPolicy:controlPolicies.get(id)};
+      return {id,name:roster.get(id)??'Player',model,penalty:penalties.get(id)??0,raceLeg:raceLegs.get(id),controlPolicy:controlPolicies.get(id)};
     });
   }
   const carrierPosition=new T.Vector3(),carrierTarget=new T.Vector3();
@@ -1555,5 +1580,5 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   return {duckRadio,repositoryModels,diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
     if(ourPenalty!==turns){ourPenalty=turns;lastPenaltySend=-Infinity;}
-  },setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
+  },setRaceLeg(leg){ourRaceLeg=leg;},setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
 }

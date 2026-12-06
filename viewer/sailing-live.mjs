@@ -49,6 +49,7 @@ import {classicBuoyFrameSize,courseScene,raceBuoyFrameSize,raceBuoyPositions,rac
 import {courseExamples,courseInputs,courseMarkName,describeRaceCourse,formatRaceCourse,parseRaceCourse} from './race-course.mjs';
 import {sha256Hex} from './vendor/sha256.mjs';
 import {raceRules} from './race-rules.mjs';
+import {currentLeg,foulRows,legNames,legRows,packRaceLeg,positions,racePanelView,startSequence} from './race-panel.mjs';
 import {lapLeaderboard,lapClock,controlledRace,rollingFeedingScore} from "./lap-board.mjs";
 import {animalSticks,controlGain,keyboardAxisKey,keyboardSticks,pilotSticks,preferredKeyboardLayout,saveKeyboardLayout} from './keyboard-sticks.mjs';
 import {abyssEncounter} from './abyss-encounter.mjs';
@@ -878,12 +879,13 @@ async function run(saved=readReset(),carried){
   let feedingIdentity;
   let scoreEpoch=0,scoreIdentity,lapStartedHere=false,scoreRoom;
   cleanup(()=>roleRace.reset());
-  const ruleTracker=raceRules(),penaltyFlag=$('racePenalty');
-  let penaltyTurns=0;
+  const ruleTracker=raceRules(),penaltyFlag=$('racePenalty'),raceLists=racePanelView($('racePanel'));
+  let penaltyTurns=0,penaltyCalls=[],penaltyDegrees=0,raceListsAt=-Infinity;
   const turnCount=turns=>turns+' turn'+(turns===1?'':'s');
   function updatePenalty(status){
     if(!status)return;
     const {remaining,reason,degrees,wellClear}=status;
+    penaltyCalls=status.calls??[];penaltyDegrees=degrees??0;
     if(remaining!==penaltyTurns){
       penaltyTurns=remaining;
       remote.setPenalty(remaining);
@@ -5613,6 +5615,27 @@ async function run(saved=readReset(),carried){
         const winnerLabel=winner?'First across · '+winner.name:'';
         if(winnerLine.textContent!==winnerLabel)winnerLine.textContent=winnerLabel;
         winnerLine.hidden=!winner;
+        // Four times a second: tell the fleet where this boat stands, and bring the lists under the clock up to date if they show.
+        if(now-raceListsAt>=250){
+          raceListsAt=now;
+          const names=legNames(labels),ownLeg=scorer?.has('courseLeg')?scorer.get('courseLeg'):undefined;
+          const own=scorer&&heat!==undefined?{heat,stage,leg:currentLeg(stage,names.length,ownLeg),range:courseTarget?.range,lap:tenths}:null;
+          remote.setRaceLeg(own&&sailing?packRaceLeg(own):null);
+          if(racePanel.open&&racePanel.dataset.hudDismissed!=='true'&&$('raceDetail').open){
+            const racers=own?[{...own,name:remote.playerName(),self:true,turns:sailing?penaltyTurns:0}]:[];
+            for(const peer of remote.players())if(peer.raceLeg)racers.push({...peer.raceLeg,name:peer.name,turns:peer.penalty});
+            for(const i of remote.npc.habitat.vessels.keys()){
+              const id='npc-'+(i+1),status=npcTraffic?.raceStatus?.(id);
+              if(!status)continue;
+              const mark=raceTargetPoint(race,status.stage,raceDefinition,undefined);
+              racers.push({name:remote.npcName(id),heat:status.heatStart,stage:status.stage,leg:currentLeg(status.stage,names.length),
+                range:mark&&Number.isFinite(status.east)?Math.hypot(mark.x-status.east,mark.y-status.north):undefined,
+                lap:Math.round(status.lapTime*10),turns:status.penalty});
+            }
+            raceLists.update({sequence:startSequence(left,stage,Boolean(scorer?.has('earlyStart')&&scorer.get('earlyStart'))),
+              legs:legRows(stage,labels,ownLeg,courseTarget),order:positions(racers),legLabels:names,fouls:foulRows(penaltyCalls,penaltyDegrees)});
+          }
+        }
       }
       frameCost=.94*frameCost+.06*Math.min(120,now-prev);
       const denseFleet=remote.npc.habitat.vessels.length>=3;
@@ -6765,10 +6788,17 @@ async function run(saved=readReset(),carried){
         const compactBrief=Number.isFinite(sailSpeed)?[
           (knotsPerMetrePerSecond*sailSpeed).toFixed(1)+' kn',
           (cups?'AW ':'Wind ')+(knotsPerMetrePerSecond*apparent).toFixed(0)+' kn',
-          courseTarget?courseTarget.label+' '+courseTarget.bearing+' '+Math.round(courseTarget.range)+' m':'',
-          courseDial?.timing?.next.replace(/^Next start/,'Next').replace(/^Starts in/,'In')??''].filter(Boolean).join(' · '):
+          courseTarget?courseTarget.label+' '+courseTarget.bearing+' '+Math.round(courseTarget.range)+' m':''].filter(Boolean).join(' · '):
           (brief||$('readout').textContent).split(' · ',3).join(' · ');
         if(compactReadout.value!==compactBrief)compactReadout.value=compactBrief;
+        // The time to the start has its own button at the end of the line, which opens the race panel.
+        const raceClockButton=$('hudRaceClock'),next=sailing?courseDial?.timing?.next:undefined;
+        const clockText=next?next.replace(/^Next start/,'Next').replace(/^Starts in/,'In'):'';
+        if(raceClockButton.textContent!==clockText){
+          raceClockButton.textContent=clockText;
+          raceClockButton.setAttribute('aria-label',next?next+'. Race panel':'Race panel');
+        }
+        raceClockButton.hidden=!next;
       }
       document.body.dataset.runtime=mode??'fleet';document.body.dataset.simTime=t;document.body.dataset.east=focus[0];
       if(starting)finishStartup();

@@ -64,10 +64,11 @@ export function harborHud(signal,role){
   const panelInputs=new Map();
   const trim=byId('crewTrim'),trimButton=byId('hobieTrimButton'),quickTrim=byId('hobieQuickTrim');
   const mainsheet=byId('mainsheetControl'),trimGrid=mainsheet.parentElement;
-  const roster=byId('fleetRoster'),playersButton=byId('hudPlayers');
+  const roster=byId('fleetRoster'),playersButton=byId('hudPlayers'),racePanel=byId('racePanel'),raceClock=byId('hudRaceClock'),raceDetail=byId('raceDetail');
   function panelFocus(id){
     const input=panelInputs.get(id);
     const control=input&&selected==='instruments'?input:id==='crewTrim'&&compact?trimButton:id==='fleetRoster'?playersButton:
+      id==='racePanel'&&compact&&!raceClock.hidden&&hudReadouts.hidden?raceClock:
       compact?byId('hudMore'):byId('hudInstruments');
     control.focus({preventScroll:true});
   }
@@ -79,6 +80,7 @@ export function harborHud(signal,role){
     details.open=visible&&(!collapsible||enabled(id+'Expanded',expanded));
     if(id==='crewTrim')trimButton.setAttribute('aria-expanded',String(details.open));
     if(id==='fleetRoster')playersButton.setAttribute('aria-expanded',String(details.open));
+    if(id==='racePanel')raceClock.setAttribute('aria-expanded',String(details.open));
   }
   const panelVisible=id=>collapsiblePanels.has(id)?enabled(id):byId(id).open;
   for(const [id,label] of Object.entries(panelNames)){
@@ -97,6 +99,7 @@ export function harborHud(signal,role){
     details.addEventListener('toggle',()=>{
       if(id==='crewTrim')trimButton.setAttribute('aria-expanded',String(details.open));
       if(id==='fleetRoster')playersButton.setAttribute('aria-expanded',String(details.open));
+      if(id==='racePanel')raceClock.setAttribute('aria-expanded',String(details.open));
       const input=panelInputs.get(id);
       if(input)input.checked=panelVisible(id);
       if(returnFocus&&!details.open)panelFocus(id);
@@ -179,6 +182,9 @@ export function harborHud(signal,role){
     quickTrim.hidden=trimButton.hidden=!compact;
     header();placeShortcuts();
     for(const id of ['racePanel','crewTrim','fleetRoster'])setPanelVisible(id,enabled(id));
+    // On a small screen the race panel is asked for, so it opens with its lists showing. On a large one it is
+    // always there, and its lists open on a click.
+    if(raceDetail.dataset.compact!==String(compact)){raceDetail.dataset.compact=String(compact);raceDetail.open=compact;}
     playersButton.hidden=!available(roster);
     if(selected==='instruments')instruments();
   }
@@ -246,6 +252,15 @@ export function harborHud(signal,role){
     if(show)save('fleetRosterExpanded',true);
     setPanelVisible('fleetRoster',show);
     const input=panelInputs.get('fleetRoster');
+    if(input)input.checked=show;
+  },{signal});
+  // The time to the start in the closed header opens the race panel with all of it showing, and the next tap puts it away.
+  raceClock.addEventListener('click',()=>{
+    const show=!(panelVisible('racePanel')&&racePanel.open);
+    save('racePanel',show);
+    if(show)save('racePanelExpanded',true);
+    setPanelVisible('racePanel',show);
+    const input=panelInputs.get('racePanel');
     if(input)input.checked=show;
   },{signal});
   const headcount=new MutationObserver(()=>{

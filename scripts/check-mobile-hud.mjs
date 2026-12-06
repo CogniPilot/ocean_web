@@ -1,5 +1,6 @@
 // On a phone-sized touch screen the Hobie 16's instruments and controls leave the middle of the screen
-// to the boat. The closed header is one row: a small compass, then speed, apparent wind, next mark and time to the start. The
+// to the boat. The closed header is one row: a small compass, then speed, apparent wind and next mark, and at its end the time
+// to the start, which is the button that opens the race panel. The
 // rudder and the mainsheet are one row each, directly above a bottom bar that holds Trim and Players.
 // Held sideways, the rudder is under the left thumb, the mainsheet under the right, and the bar is at the top right.
 // The list of players and the trim panel open from that bar and close again, the frame rate stays with
@@ -24,7 +25,7 @@ function measure() {
   const parts = {header: box(document.querySelector('body > header')), bar: box(document.querySelector('.control-toolbar'))};
   // A drag in the middle of the foot of the screen has to reach the view behind the controls.
   parts.middleFree = document.elementFromPoint(innerWidth / 2, innerHeight - 30)?.tagName === 'CANVAS';
-  for (const id of ['hobieRudderPanel', 'hobieQuickTrim', 'hobieTrimButton', 'hudPlayers', 'hudCompactReadout', 'runStats', 'fleetRoster', 'racePanel', 'crewTrim', 'dial']) parts[id] = at(id);
+  for (const id of ['hobieRudderPanel', 'hobieQuickTrim', 'hobieTrimButton', 'hudPlayers', 'hudCompactReadout', 'hudRaceClock', 'runStats', 'fleetRoster', 'racePanel', 'crewTrim', 'dial']) parts[id] = at(id);
   const targets = [...document.querySelectorAll('body > header button, #hobieCockpit button, #hobieCockpit input[type=range], .control-toolbar button')]
     .filter(node => node.checkVisibility()).map(node => { const {width, height} = node.getBoundingClientRect(); return [node.id || node.textContent.trim(), Math.round(width * 10) / 10, Math.round(height * 10) / 10]; });
   const covered = ['header', 'hobieRudderPanel', 'hobieQuickTrim', 'bar'].reduce((sum, name) => sum + parts[name].width * parts[name].height, 0) / (innerWidth * innerHeight);
@@ -32,7 +33,7 @@ function measure() {
   const mini = document.getElementById('hudMiniCompass'), ink = mini.checkVisibility() ? mini.getContext('2d').getImageData(0, 0, mini.width, mini.height).data : [];
   let painted = 0; for (let i = 3; i < ink.length; i += 4) if (ink[i]) painted++;
   parts.compass = {...box(mini), painted: painted / (mini.width * mini.height)};
-  return {...parts, targets, covered, compact: document.body.dataset.hudCompact, line: document.getElementById('hudCompactReadout').textContent.trim(),
+  return {...parts, targets, covered, compact: document.body.dataset.hudCompact, line: document.getElementById('hudCompactReadout').textContent.trim(), clock: document.getElementById('hudRaceClock').textContent.trim(),
     players: document.getElementById('hudPlayers').textContent.trim(), rosterOpen: document.getElementById('hudPlayers').getAttribute('aria-expanded'),
     trimOpen: document.getElementById('hobieTrimButton').getAttribute('aria-expanded'), rows: document.querySelectorAll('#fleetEntries tr').length};
 }
@@ -52,7 +53,7 @@ async function main() {
       const tap = id => page.locator('#' + id).tap({timeout: 10000}).catch(() => report(id + ' cannot be tapped'));
       await page.goto(site + 'index.html?boat=Hobie16');
       await page.locator('#hobieCockpit:not([hidden]) #hobieRudderPanel').waitFor({timeout: 240000});
-      await page.waitForFunction(() => /\d/.test(document.getElementById('hudPlayers').textContent) && /\d:\d\d/.test(document.getElementById('hudCompactReadout').textContent), null, {timeout: 120000});
+      await page.waitForFunction(() => /\d/.test(document.getElementById('hudPlayers').textContent) && /\d:\d\d/.test(document.getElementById('hudRaceClock').textContent), null, {timeout: 120000});
       await page.locator('#startupScreen').waitFor({state: 'hidden', timeout: 120000});
       const seen = await page.evaluate(measure);
       if (seen.compact !== 'true') report('the small-screen layout is not in use');
@@ -60,8 +61,9 @@ async function main() {
       if (seen.compass.top < seen.header.top - .5 || seen.compass.bottom > seen.header.bottom + .5 || seen.compass.left < seen.header.left - .5) report('the small compass is outside the header');
       if (!seen.compass.shown || seen.compass.width < 40 || seen.compass.painted < .5) report('the closed header shows no compass: ' + JSON.stringify([seen.compass.shown, Math.round(seen.compass.width), seen.compass.painted.toFixed(2)]));
       if (seen.header.height > 50) report('the closed header is ' + Math.round(seen.header.height) + ' px tall, more than one row');
-      // One line in the header: speed, apparent wind, and the time to the start.
-      if (!seen.hudCompactReadout.shown || !/^\d+\.\d kn · AW \d+ kn · .*\d+:\d\d$/.test(seen.line)) report('the header line reads ' + JSON.stringify(seen.line));
+      // One line in the header: speed, apparent wind and the next mark. The time to the start is the button at its end.
+      if (!seen.hudCompactReadout.shown || !/^\d+\.\d kn · AW \d+ kn( · .+ \d+ m)?$/.test(seen.line)) report('the header line reads ' + JSON.stringify(seen.line));
+      if (!seen.hudRaceClock.shown || !/^(In|Next) \d+:\d\d$/.test(seen.clock)) report('the race clock reads ' + JSON.stringify(seen.clock));
       // On the narrowest screen the line may fold once. It still fits the one row beside its button.
       if (seen.hudCompactReadout.height > 34) report('the header text takes ' + Math.round(seen.hudCompactReadout.height) + ' px, more than two lines');
       const sideways = width > height, rudder = seen.hobieRudderPanel, sheet = seen.hobieQuickTrim;

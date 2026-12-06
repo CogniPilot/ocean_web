@@ -326,6 +326,7 @@ piccard-geometry.mjs
 piccard-hoist.mjs
 propulsion.js
 race-course.mjs
+race-panel.mjs
 race-rules.mjs
 red-sea-sites.mjs
 regatta.mjs
