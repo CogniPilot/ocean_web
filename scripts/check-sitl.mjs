@@ -75,6 +75,20 @@ async function main() {
       }
       await bf.close();
 
+      // Betaflight refuses to arm in its boot grace, and an arm switch that is already on then keeps it disarmed until
+      // it is toggled. A takeoff asked for inside the grace (a slow tab can still be in it when the button opens) must
+      // still arm and climb: the page's pilot toggles the switch when Betaflight has not armed.
+      const early = await context.newPage();
+      await early.goto(new URL('sitl/?build=' + pinnedBetaflight.id, site).href);
+      await early.waitForFunction(() => window.sitlState?.time > 0.5 && window.takeoff, null, {timeout: 120000});
+      await early.evaluate(() => window.takeoff());
+      await early.waitForFunction(() => window.sitlState.time > 30, null, {timeout: 120000}).catch(() => {});
+      const grace = await early.evaluate(() => ({...window.sitlState}));
+      console.log('sitl/ Betaflight, takeoff in boot grace: ' + JSON.stringify({time: grace.time?.toFixed(1), armed: grace.armed, height: grace.height?.toFixed(2), toggles: grace.armToggles}));
+      if (!grace.armed || !(Math.abs(grace.height - 2) < 0.3))
+        report('a takeoff asked for in Betaflight\'s boot grace did not arm and climb: ' + JSON.stringify({armed: grace.armed, height: grace.height, toggles: grace.armToggles}));
+      await early.close();
+
       // A .wasm that is not the pinned one is refused by name: its bytes are changed on the way, at the real address.
       const index = await (await fetch(buildsUrl)).json();
       const entry = index.builds.find(build => build.id === pinnedBuild.id);
