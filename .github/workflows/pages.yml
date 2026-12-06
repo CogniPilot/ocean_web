@@ -10,22 +10,23 @@ jobs:
     concurrency:
       group: github-pages-build-${{ github.ref }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: CogniPilot/microduck_web
           ref: f567b8c452d5c759436a568ffad5632dc1046916
           path: .deps/microduck_web
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: CogniPilot/electrode_web
           ref: 626c38c96933010210c030aaad96db7f694dba9a
           path: .deps/electrode-web
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/ci-tools
         with:
-          node-version: 24
+          profile: ci-build
+          browsers: chromium
       - run: npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
       - name: Build the on-demand RDD2 ground station
         working-directory: .deps/electrode-web
@@ -37,7 +38,7 @@ jobs:
           npm run build
       - run: cargo xtask package-pages build/pages --world
       - run: cargo xtask package-portable build/ocean-web-portable.tar.gz build/pages
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ocean-web-portable
           path: build/ocean-web-portable.tar.gz
@@ -48,34 +49,16 @@ jobs:
           OCEAN_ELECTRODE_URL: /${{ github.event.repository.name }}/electrode/
           OCEAN_LOBBY_ENDPOINT: ${{ vars.OCEAN_LOBBY_ENDPOINT }}
           OCEAN_TURN_ENDPOINT: ${{ vars.OCEAN_TURN_ENDPOINT }}
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: build/pages
-  # The browser check runs on Ubuntu 24.04, which the pinned Playwright supports. The site is built once.
-  timing-panel:
-    name: Check the timing panel before deploying
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@v4
-        with:
-          name: github-pages
-          path: build/pages-artifact
-      - run: mkdir build/pages && tar -xf build/pages-artifact/artifact.tar -C build/pages
-      - run: npm install --no-save playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
       - name: Check the timing panel for three vehicles
         run: node scripts/check-timing-panel.mjs build/pages hobie sub microduck
       - name: Check the timing panel on the basin, tunnel and wreck pages
         run: node scripts/check-timing-pages.mjs build/pages
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/pages
   deploy:
-    needs: [build, timing-panel]
+    needs: build
     # A run started by hand on another branch builds and checks the site, and publishes nothing.
     if: github.ref == 'refs/heads/main'
     concurrency:
@@ -102,5 +85,5 @@ jobs:
             sleep 5
           done
           exit 1
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
         id: publish

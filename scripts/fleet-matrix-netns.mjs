@@ -19,6 +19,13 @@
 // allocation after one such send.
 import {execFileSync, spawn} from 'node:child_process';
 import {createWriteStream, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+
+// sudo's secure PATH does not include the Nix profile used by CI.
+export function networkTool(name) {
+  const bin = process.env.OCEAN_CI_NETWORK_BIN;
+  return bin ? join(bin, name) : name;
+}
 
 const sudo = (...args) => execFileSync('sudo', args, {stdio: ['ignore', 'pipe', 'pipe']}).toString();
 const inNs = (ns, ...args) => sudo('ip', 'netns', 'exec', ns, ...args);
@@ -128,7 +135,7 @@ export function spawnIn(ns, command, args, options = {}) {
 
 /** Capture a router's uplink traffic to a pcap until the returned child is killed. */
 export function capture(n, file) {
-  return spawn('sudo', ['ip', 'netns', 'exec', routerNs(n), 'tcpdump', '-q', '-n', '-i', 'up' + n, '-w', file],
+  return spawn('sudo', ['ip', 'netns', 'exec', routerNs(n), networkTool('tcpdump'), '-q', '-n', '-i', 'up' + n, '-w', file],
     {stdio: 'ignore'});
 }
 
@@ -208,7 +215,7 @@ export function startTurn({dir, logFile, origin, cert, key, randomHex, tls = fal
   writeFileSync(conf, lines.join('\n') + '\n', {mode: 0o600});
   // coturn runs as root; its log goes through this process into a file the runner can upload.
   // No -n here: -n tells coturn to ignore every config file, including this one.
-  const turn = spawn('sudo', ['ip', 'netns', 'exec', PUBLIC, 'turnserver', '-c', conf], {stdio: ['ignore', 'pipe', 'pipe']});
+  const turn = spawn('sudo', ['ip', 'netns', 'exec', PUBLIC, networkTool('turnserver'), '-c', conf], {stdio: ['ignore', 'pipe', 'pipe']});
   const log = createWriteStream(logFile);
   turn.stdout.pipe(log);
   turn.stderr.pipe(log);

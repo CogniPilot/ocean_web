@@ -3,71 +3,76 @@ on:
   workflow_dispatch:
   pull_request:
     paths: ['viewer/fleet*.mjs', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
-      'scripts/fleet-matrix-*.mjs', 'scripts/fleet-signal-relay.mjs', '.github/workflows/multiplayer-matrix.yml']
+      'scripts/fleet-matrix-*.mjs', 'scripts/fleet-signal-relay.mjs', '.github/workflows/multiplayer-matrix.yml',
+      '.github/actions/ci-tools/**', 'flake.nix', 'flake.lock']
   push:
     branches: [main]
     paths: ['viewer/fleet*.mjs', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
-      'scripts/fleet-matrix-*.mjs', 'scripts/fleet-signal-relay.mjs', '.github/workflows/multiplayer-matrix.yml']
+      'scripts/fleet-matrix-*.mjs', 'scripts/fleet-signal-relay.mjs', '.github/workflows/multiplayer-matrix.yml',
+      '.github/actions/ci-tools/**', 'flake.nix', 'flake.lock']
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  scenario:
+  scenarios:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {scenario: baseline, topology: host, engine: chromium}
-          - {scenario: baseline, topology: netns, engine: chromium}
-          - {scenario: baseline, topology: netns, engine: firefox}
-          - {scenario: symmetric-nat, topology: netns, engine: chromium}
-          - {scenario: symmetric-nat-turn, topology: netns, engine: chromium}
-          - {scenario: symmetric-nat-turn, topology: netns, engine: firefox}
-          - {scenario: udp-blocked, topology: netns, engine: chromium}
-          - {scenario: udp-blocked-turn, topology: netns, engine: chromium}
-          - {scenario: udp-blocked-turn, topology: netns, engine: firefox}
-          - {scenario: relay-only-turn, topology: netns, engine: chromium}
-          - {scenario: relay-only-turn, topology: netns, engine: firefox}
-          - {scenario: proxy-only, topology: netns, engine: chromium}
-          - {scenario: proxy-only, topology: netns, engine: firefox}
-          - {scenario: proxy-only-turn-tls, topology: netns, engine: chromium}
-          - {scenario: proxy-only-turn-tls, topology: netns, engine: firefox}
-          - {scenario: inspecting-proxy, topology: netns, engine: chromium}
-          - {scenario: inspecting-proxy, topology: netns, engine: firefox}
-          - {scenario: inspecting-proxy-websocket, topology: netns, engine: chromium}
-          - {scenario: inspecting-proxy-websocket, topology: netns, engine: firefox}
-          - {scenario: dns-allow-list, topology: netns, engine: chromium}
-          - {scenario: dns-allow-list, topology: netns, engine: firefox}
-          - {scenario: dns-names, topology: netns, engine: chromium}
-          - {scenario: webrtc-disabled, topology: host, engine: firefox}
-          - {scenario: webrtc-proxied-only, topology: host, engine: chromium}
-          - {scenario: netem-mobile, topology: netns, engine: chromium}
-          - {scenario: netem-lossy, topology: netns, engine: chromium}
-          - {scenario: link-drop, topology: netns, engine: chromium}
-          - {scenario: link-drop, topology: netns, engine: firefox}
-          - {scenario: network-switch, topology: netns, engine: chromium}
-          - {scenario: signal-restart, topology: netns, engine: chromium}
-          - {scenario: churn, topology: netns, engine: chromium}
-    name: ${{ matrix.scenario }} (${{ matrix.topology }}, ${{ matrix.engine }})
+          - group: Connectivity
+            engine: chromium
+            scenarios: >-
+              host/baseline host/webrtc-proxied-only netns/baseline
+              netns/symmetric-nat netns/symmetric-nat-turn netns/udp-blocked
+              netns/udp-blocked-turn netns/relay-only-turn netns/proxy-only
+              netns/proxy-only-turn-tls netns/inspecting-proxy
+              netns/inspecting-proxy-websocket
+          - group: Recovery
+            engine: chromium
+            scenarios: >-
+              netns/dns-allow-list netns/dns-names netns/netem-mobile netns/netem-lossy
+              netns/link-drop netns/network-switch netns/signal-restart netns/churn
+          - group: Connectivity and recovery
+            engine: firefox
+            scenarios: >-
+              host/webrtc-disabled netns/baseline netns/symmetric-nat-turn
+              netns/udp-blocked-turn netns/relay-only-turn netns/proxy-only
+              netns/proxy-only-turn-tls netns/inspecting-proxy
+              netns/inspecting-proxy-websocket netns/dns-allow-list netns/link-drop
+    name: ${{ matrix.group }} (${{ matrix.engine }})
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
+        id: tools
         with:
-          node-version: 24
-      - run: npm install --no-save playwright@1.56.1 ws@8.18.3
-      - name: Use the Ubuntu archive for browser and STUN packages
-        run: sudo find /etc/apt -type f \( -name '*.sources' -o -name '*.list' \) -exec sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
-      - if: matrix.topology == 'netns'
-        run: sudo apt-get install -y --no-install-recommends coturn tcpdump libnss3-tools
-      - run: node scripts/check-fleet-matrix.mjs --scenario ${{ matrix.scenario }} --topology ${{ matrix.topology }} --engine ${{ matrix.engine }}
+          profile: ci-network
+          browsers: ${{ matrix.engine }}
+      - name: Run network scenarios
+        env:
+          SCENARIOS: ${{ matrix.scenarios }}
+          ENGINE: ${{ matrix.engine }}
+          OCEAN_CI_NETWORK_BIN: ${{ steps.tools.outputs.bin }}
+        run: |
+          read -r -a cases <<< "$SCENARIOS"
+          status=0
+          for entry in "${cases[@]}"; do
+            topology=${entry%%/*}
+            scenario=${entry#*/}
+            echo "::group::$scenario ($topology)"
+            if ! node scripts/check-fleet-matrix.mjs --scenario "$scenario" --topology "$topology" --engine "$ENGINE"; then
+              echo "::error::Network scenario $scenario failed ($topology, $ENGINE)"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: fleet-matrix-${{ matrix.scenario }}-${{ matrix.topology }}-${{ matrix.engine }}
+          name: fleet-matrix-${{ matrix.group }}-${{ matrix.engine }}
           path: build/fleet-matrix
           if-no-files-found: ignore

@@ -5,6 +5,9 @@ on:
     types: [opened, reopened, synchronize, closed]
     paths:
       - '.github/workflows/wreck-collision.yml'
+      - '.github/actions/ci-tools/**'
+      - 'flake.nix'
+      - 'flake.lock'
       - 'viewer/convex-scan.mjs'
       - 'viewer/wreck-contact.mjs'
       - 'viewer/piccard-geometry.mjs'
@@ -25,12 +28,11 @@ jobs:
       run:
         working-directory: tools/bench-wreck-parry
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
         with:
-          node-version: 22
-      - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
-      - run: cargo +1.95.0 build --locked --release
-      - run: cargo +1.95.0 build --locked --release --lib --target wasm32-unknown-unknown
+          profile: ci-wreck
+      - run: cargo build --locked --release
+      - run: cargo build --locked --release --lib --target wasm32-unknown-unknown
       - run: node ../../scripts/check-scan-primitives.mjs
       - run: node compare.mjs target/release/wreck-scan-parry-query target/wasm32-unknown-unknown/release/parry_wreck_wasm.wasm
