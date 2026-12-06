@@ -9,7 +9,7 @@
 //   node scripts/fleet-matrix-driver.mjs --spec SPEC.json
 //
 // SPEC: {engine, base, relay, room, password, name, host, stunServers,
-//        turnProvider, seconds, log, commands}
+//        turnProvider, seconds, log, commands, relayOnly, debug, proxy}
 import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import playwright from 'playwright';
@@ -23,9 +23,14 @@ const record = (event, data = {}) =>
 
 const engine = playwright[spec.engine];
 const executablePath = spec.engine === 'chromium' ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined : undefined;
+// proxy: the browser's HTTP proxy, as a corporate gateway sets it. Chromium also trusts every certificate then,
+// as a managed device trusts the gateway's own CA; that covers TURN over TLS, which the context's
+// HTTPS setting does not reach.
 const browser = await engine.launch({
   executablePath,
-  ...(spec.engine === 'chromium' ? {args: ['--mute-audio', '--disable-features=WebRtcHideLocalIpsWithMdns']} : {}),
+  ...(spec.proxy ? {proxy: {server: spec.proxy}} : {}),
+  ...(spec.engine === 'chromium' ? {args: ['--mute-audio', '--disable-features=WebRtcHideLocalIpsWithMdns',
+    ...(spec.proxy ? ['--ignore-certificate-errors'] : [])]} : {}),
   ...(spec.engine === 'firefox' ? {firefoxUserPrefs: {'media.peerconnection.ice.obfuscate_host_addresses': false}} : {}),
 });
 

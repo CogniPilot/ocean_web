@@ -56,6 +56,19 @@ const scenarios = {
   // Firefox fails the direct attempt at once here, so it also covers the TURN retry when no
   // direct answer could be made.
   'relay-only-turn': {clients: 2, ...fresh, turn: true, relayOnly: true, expectRoute: /^relay\/relay\//, netnsOnly: true},
+  // Corporate networks. Each router runs an HTTP proxy for its LAN, and the browsers are set to use it.
+  // Proxy only: nothing leaves the LAN except through the proxy, which allows HTTPS-like ports only
+  // (8443 for the signal service here, and 443). TURN is configured on 3478, which the proxy refuses.
+  'proxy-only': {clients: 2, ...fresh, turn: true, proxy: {allowPorts: [8443, 443]}, netnsOnly: true},
+  // The same with TURN over TLS on 443 offered too: the TURN transport a proxy can tunnel with CONNECT.
+  'proxy-only-turn-tls': {clients: 2, ...fresh, turn: true, turnTls: true, proxy: {allowPorts: [8443, 443]},
+    expectRoute: /(^|\/)relay\//, netnsOnly: true},
+  // A TLS-inspecting proxy for web traffic, with UDP still allowed out, so only signaling is in its path.
+  // It refuses WebSocket upgrades, as restrictive inspection policies do.
+  'inspecting-proxy': {clients: 2, ...fresh, proxy: {egress: true, inspect: true, allowPorts: [8443, 443]}, netnsOnly: true},
+  // The common inspection policy: WebSocket upgrades pass, so signaling over WSS works through it.
+  'inspecting-proxy-websocket': {clients: 2, ...fresh,
+    proxy: {egress: true, inspect: true, allowUpgrades: true, allowPorts: [8443, 443]}, netnsOnly: true},
   // A mobile link on one side: 150 ms ± 40 ms each way, 1 % loss, 2 Mbit/s.
   'netem-mobile': {clients: 2, ...fresh, maxAgeMs: 1500, maxGapMs: 1000, netns: {netem: {1: ['delay', '150ms', '40ms', 'loss', '1%', 'rate', '2mbit']}},
     netnsOnly: true},
@@ -97,6 +110,18 @@ const total = scenario.clients + (scenario.late ?? 0);
 // so a harness exception still tears all of it down.
 const services = [], cleanup = [], clients = new Map(), exits = [];
 let base, stunServers = [], launch, startSignal, signal, turnProvider = null, failure = null, routes = {};
+/** Resolve once `child` prints its {"event": marker} line; reject if it exits or takes over 15 s. */
+function listening(child, marker, what) {
+  return new Promise((ready, refused) => {
+    const timer = setTimeout(() => refused(Error(what + ' did not report listening within 15 s')), 15000);
+    let text = '';
+    child.stdout.on('data', chunk => {
+      text += chunk;
+      if (text.includes('"' + marker + '"')) { clearTimeout(timer); ready(); }
+    });
+    child.on('exit', code => { clearTimeout(timer); refused(Error(what + ' exited with ' + code)); });
+  });
+}
 const command = (n, text) => appendFileSync(clients.get(n).spec.commands, text + '\n');
 try {
 if (values.topology === 'host') {
@@ -129,7 +154,7 @@ if (values.topology === 'host') {
   base = 'https://' + net.SIGNAL_IP + ':8443/';
   if (scenario.turn) {
     const turn = net.startTurn({dir: secrets, logFile: join(out, 'turnserver.log'), origin: base.slice(0, -1), cert, key,
-      randomHex: bytes => randomBytes(bytes).toString('hex')});
+      randomHex: bytes => randomBytes(bytes).toString('hex'), tls: Boolean(scenario.turnTls)});
     services.push(...turn.children);
     turnProvider = turn.provider;
   } else {
@@ -140,20 +165,31 @@ if (values.topology === 'host') {
     const child = net.spawnIn(net.PUBLIC, process.execPath, [signalScript, '--host', net.SIGNAL_IP, '--port', '8443',
       '--cert', cert, '--key', key, '--origin', base.slice(0, -1)],
     {stdio: ['ignore', 'pipe', 'inherit'], env: {...process.env, OCEAN_MATRIX_TURN_PROVIDER: turnProvider ?? ''}});
-    await new Promise((ready, refused) => {
-      const timer = setTimeout(() => refused(Error('the signal service did not report listening within 15 s')), 15000);
-      let text = '';
-      child.stdout.on('data', chunk => {
-        text += chunk;
-        if (text.includes('\"signal-listening\"')) { clearTimeout(timer); ready(); }
-      });
-      child.on('exit', code => { clearTimeout(timer); refused(Error('the signal service exited with ' + code)); });
-    });
+    await listening(child, 'signal-listening', 'the signal service');
     // sudo passes the signal on to the service it started.
     return {stop: () => child.kill('SIGTERM')};
   };
   signal = await startSignal();
   for (let n = 1; n <= total; n++) services.push(net.capture(n, join(out, 'router-' + n + '.pcap')));
+  if (scenario.proxy) {
+    // Each router runs the LAN's proxy. The inspection CA's key stays with the other secrets.
+    const proxyArgs = ['--allow-ports', scenario.proxy.allowPorts.join(',')];
+    if (scenario.proxy.inspect) {
+      execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+        '-keyout', join(secrets, 'inspection-ca.key'), '-out', join(secrets, 'inspection-ca.crt'), '-days', '1',
+        '-subj', '/CN=Matrix inspection CA'], {stdio: 'ignore'});
+      proxyArgs.push('--inspect', '--ca-cert', join(secrets, 'inspection-ca.crt'), '--ca-key', join(secrets, 'inspection-ca.key'),
+        '--origin-ca', cert, ...(scenario.proxy.allowUpgrades ? ['--allow-upgrades'] : []));
+    }
+    for (let n = 1; n <= total; n++) {
+      if (!scenario.proxy.egress) net.blockEgress(n);
+      const work = mkdtempSync(join(secrets, 'proxy-' + n + '-'));
+      const child = net.startProxy(n, [...proxyArgs, '--work', work, '--log', join(out, 'proxy-' + n + '.jsonl')],
+        {stdio: ['ignore', 'pipe', 'inherit']});
+      services.push(child);
+      await listening(child, 'proxy-listening', 'the proxy of router ' + n);
+    }
+  }
   stunServers = ['stun:' + net.RELAY_IP + ':3478'];
   launch = (n, args) => net.spawnIn(net.clientNs(n), process.execPath, args, {stdio: ['ignore', 'inherit', 'inherit']});
   scenario.net = net;
@@ -166,8 +202,8 @@ const seconds = 600;
 function startClient(n) {
   const name = 'client-' + n;
   const spec = {engine: values.engine, base, relay: base.replace(/^http/, 'ws') + 'signal', room, password: 'matrix',
-    name: 'Matrix room', host: n === 1, stunServers, turnProvider: Boolean(scenario.turn), debug: Boolean(scenario.turn),
-    relayOnly: Boolean(scenario.relayOnly), seconds,
+    name: 'Matrix room', host: n === 1, stunServers, turnProvider: Boolean(scenario.turn), debug: Boolean(scenario.turn || scenario.proxy),
+    relayOnly: Boolean(scenario.relayOnly), proxy: scenario.proxy ? scenario.net.proxyUrl(n) : undefined, seconds,
     log: join(out, name + '.jsonl'), commands: join(out, name + '.commands')};
   writeFileSync(join(out, name + '.spec.json'), JSON.stringify(spec, null, 1));
   writeFileSync(spec.commands, '');

@@ -32,6 +32,14 @@ jobs:
           - {scenario: udp-blocked-turn, topology: netns, engine: firefox}
           - {scenario: relay-only-turn, topology: netns, engine: chromium}
           - {scenario: relay-only-turn, topology: netns, engine: firefox}
+          - {scenario: proxy-only, topology: netns, engine: chromium}
+          - {scenario: proxy-only, topology: netns, engine: firefox}
+          - {scenario: proxy-only-turn-tls, topology: netns, engine: chromium}
+          - {scenario: proxy-only-turn-tls, topology: netns, engine: firefox}
+          - {scenario: inspecting-proxy, topology: netns, engine: chromium}
+          - {scenario: inspecting-proxy, topology: netns, engine: firefox}
+          - {scenario: inspecting-proxy-websocket, topology: netns, engine: chromium}
+          - {scenario: inspecting-proxy-websocket, topology: netns, engine: firefox}
           - {scenario: netem-mobile, topology: netns, engine: chromium}
           - {scenario: netem-lossy, topology: netns, engine: chromium}
           - {scenario: link-drop, topology: netns, engine: chromium}

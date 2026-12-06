@@ -79,6 +79,8 @@ export function buildTopology({routers = 2, symmetric = []} = {}) {
     // Like a consumer router, drop unsolicited traffic to the router itself instead of
     // answering it. A port-unreachable reply to a peer's first connectivity check, sent
     // before this side has punched its own mapping, makes some browsers give up on the pair.
+    // Replies to the router's own connections (its proxy, when it runs one) still come in.
+    inNs(router, 'iptables', '-A', 'INPUT', '-i', 'up' + n, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT');
     inNs(router, 'iptables', '-A', 'INPUT', '-i', 'up' + n, '-j', 'DROP');
   }
 }
@@ -129,6 +131,23 @@ export function blockUdp(n) {
   inNs(routerNs(n), 'iptables', '-I', 'FORWARD', '-i', 'lan' + n, '-p', 'udp', '-j', 'DROP');
 }
 
+/** Drop everything forwarded from a router's LAN: only the router's own proxy reaches out. */
+export function blockEgress(n) {
+  inNs(routerNs(n), 'iptables', '-I', 'FORWARD', '-i', 'lan' + n, '-j', 'DROP');
+}
+
+/** The address of the proxy a router runs for its LAN, as browsers are given it. */
+export const proxyUrl = n => 'http://10.10.' + n + '.1:3128';
+
+/**
+ * Start the matrix proxy in a router, listening on its LAN address, as a corporate
+ * gateway would. `args` are the proxy's own options after the address. Returns the child.
+ */
+export function startProxy(n, args, options = {}) {
+  return spawnIn(routerNs(n), process.execPath, [new URL('./fleet-matrix-proxy.mjs', import.meta.url).pathname,
+    '--host', '10.10.' + n + '.1', '--port', '3128', ...args], options);
+}
+
 /** Apply a one-way netem profile in both directions through a router, or clear it. */
 export function netemBoth(n, profile) {
   for (const dev of ['lan' + n, 'up' + n]) {
@@ -157,10 +176,10 @@ export function moveClient(n, m) {
  * credential service in its environment, never on a command line. Returns
  * the children and the provider URL the signal service proxies on /ice.
  */
-export function startTurn({dir, logFile, origin, cert, key, randomHex}) {
+export function startTurn({dir, logFile, origin, cert, key, randomHex, tls = false}) {
   const secret = randomHex(32), invite = randomHex(24);
   const conf = dir + '/turnserver.conf';
-  const lines = ['listening-ip=' + RELAY_IP, 'relay-ip=' + RELAY_IP, 'listening-port=3478', 'tls-listening-port=5349',
+  const lines = ['listening-ip=' + RELAY_IP, 'relay-ip=' + RELAY_IP, 'listening-port=3478', 'tls-listening-port=443',
     'realm=fleet-matrix', 'use-auth-secret', 'static-auth-secret=' + secret, 'no-cli', 'no-dtls',
     'allow-loopback-peers', 'cert=' + cert, 'pkey=' + key, 'log-file=stdout', 'verbose'];
   writeFileSync(conf, lines.join('\n') + '\n', {mode: 0o600});
@@ -170,7 +189,9 @@ export function startTurn({dir, logFile, origin, cert, key, randomHex}) {
   const log = createWriteStream(logFile);
   turn.stdout.pipe(log);
   turn.stderr.pipe(log);
-  const urls = ['turn:' + RELAY_IP + ':3478', 'turn:' + RELAY_IP + ':3478?transport=tcp'].join(',');
+  // With tls, TURN over TLS on 443 is offered as well: the one TURN transport an HTTP proxy can carry.
+  const urls = ['turn:' + RELAY_IP + ':3478', 'turn:' + RELAY_IP + ':3478?transport=tcp',
+    ...(tls ? ['turns:' + RELAY_IP + ':443?transport=tcp'] : [])].join(',');
   const issuer = spawnIn(PUBLIC, process.execPath, [new URL('../services/turn-credentials.mjs', import.meta.url).pathname],
     {stdio: 'ignore', env: {...process.env, OCEAN_TURN_SECRET: secret, OCEAN_TURN_INVITE: invite,
       OCEAN_TURN_URLS: urls, OCEAN_ORIGINS: origin, OCEAN_TURN_PORT: '8788'}});
