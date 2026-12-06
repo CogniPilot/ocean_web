@@ -74,6 +74,8 @@ jobs:
         run: node scripts/check-timing-panel.mjs build/pages hobie sub microduck
   deploy:
     needs: [build, timing-panel]
+    # A run started by hand on another branch builds and checks the site, and publishes nothing.
+    if: github.ref == 'refs/heads/main'
     concurrency:
       group: github-pages
       cancel-in-progress: false
