@@ -108,6 +108,14 @@ exclude rendering and policy inference. Across separate walking and roller
 replays, all 15 joint angles agreed within 5e-15 rad, the three body position
 coordinates agreed within 7e-16 m, and every fall flag agreed.
 
+Rebuilding the continuous models with Rumoca `08bd69b42` preserved the full
+pose and contact traces in 279-tick browser replays for both actuator modes
+on the boardwalk and both actuator modes with rollers on flat ground. The
+position-controlled walking worker averaged 33.2 ms before the rebuild and
+22.7 ms after it, across two runs of each build. On the same Ryzen 9 5950X
+with an RTX 3090, Chromium at 1920 × 1080 on High measured 0.59–0.66×
+simulation headroom before the rebuild and 0.81–0.82× after it.
+
 ## Desktop simulation headroom
 
 In an offline vehicle, open **Settings** and choose **Test simulation headroom (15 s)**. The test advances the vehicle as quickly as possible and includes wildlife throughput when the session has wildlife. With wildlife active, the result uses the slower clock. The regular frame-rate test keeps normal pacing. Changing quality, pausing or hiding the tab interrupts the measurement.
