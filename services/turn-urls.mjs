@@ -1,5 +1,6 @@
-// What a TURN address list must satisfy before it is handed to browsers. Shared by the credential
-// services, so each refuses the same lists for the same reasons.
+// What a TURN address list must satisfy before it is handed to browsers. The home relay's credential
+// service refuses its list by these rules; the hosted Worker keeps its own copy of the turns: rule,
+// and check-turn-credentials holds the two to the same answers.
 
 /**
  * Why a list of ICE addresses cannot be handed to browsers, or null: a turns: address must name its

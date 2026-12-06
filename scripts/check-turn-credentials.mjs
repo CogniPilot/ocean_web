@@ -42,4 +42,29 @@ assert.match(turnUrlsProblem(['stun:turn.example.org']), /OCEAN_TURN_URLS/);
 // The rule alone, as a hosted provider's list is held to it: stun: entries and many servers are fine.
 assert.equal(turnsHostProblem(['stun:203.0.113.5:3478', ...Array(9).fill('turns:relay.example.org:443')]), null);
 assert.match(turnsHostProblem(['stun:relay.example.org', 'turns:203.0.113.5:443']), /hostname/);
-console.log('Home TURN invite, CORS, credential HMAC, expiry, rate limit and turns: hostnames passed.');
+// The hosted Worker serves an operator's list without the turns: entries Firefox cannot use, and
+// keeps everything else. Its own copy of the rule must agree with the home relay's on every case.
+const worker = (await import('../services/metered-turn.mjs')).default;
+const hosted = async servers => {
+  const response = await worker.fetch(new Request('https://relay.example/ice'), {METERED_ICE_SERVERS: JSON.stringify(servers)});
+  return {status: response.status, body: await response.json()};
+};
+const warn = console.warn;
+console.warn = () => {};
+try {
+  const cases = ['turns:203.0.113.5:443?transport=tcp', 'turns:[2001:db8::1]:443', 'turns:relay.example.org:443?transport=tcp',
+    'turns:1.2.3.4.example.org:443', 'turn:203.0.113.5:3478', 'stun:203.0.113.5:3478'];
+  const served = await hosted([{urls: cases, username: 'u', credential: 'c'}]);
+  assert.equal(served.status, 200);
+  assert.deepEqual(served.body.iceServers[0].urls, cases.filter(url => turnsHostProblem([url]) === null));
+  assert.deepEqual(served.body.iceServers[0].urls, cases.slice(2));
+  assert.equal(served.body.iceServers[0].username, 'u');
+  // A server left with no usable address goes; the others stay as they were.
+  const mixed = await hosted([{urls: 'turns:203.0.113.5:443'}, {urls: 'stun:relay.example.org'}]);
+  assert.deepEqual(mixed.body.iceServers, [{urls: 'stun:relay.example.org'}]);
+  // Nothing usable left: refused, as an empty list would be.
+  assert.equal((await hosted([{urls: ['turns:203.0.113.5:443']}])).status, 502);
+} finally {
+  console.warn = warn;
+}
+console.log('Home TURN invite, CORS, credential HMAC, expiry, rate limit and turns: hostnames passed, and the hosted list drops what Firefox cannot use.');
