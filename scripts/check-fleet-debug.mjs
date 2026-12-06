@@ -23,7 +23,7 @@ await withFleetBrowser(engine, async open => {
   assert.deepEqual(await quiet.evaluate(() => [typeof oceanMultiplayerLog, document.querySelector('#multiplayerLog'),
     /native code/.test(String(RTCPeerConnection)), /native code/.test(String(WebSocket))]), ['undefined', null, true, true],
   'Without the switch nothing is logged or wrapped');
-  const pages = [await open('?mpdebug=1'), await open('?mpdebug=1', engine === 'webkit' ? 'chromium' : engine)];
+  const pages = [await open('?mpdebug=1', engine === 'webkit' ? 'chromium' : engine), await open('?mpdebug=1')];
   for (const page of pages) {
     await page.addInitScript(() => { globalThis.BroadcastChannel = undefined; });
     await page.reload();

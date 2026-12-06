@@ -15,7 +15,7 @@ export const staleOfferWaitMs = 60000;
 async function joinInPage({id, name, listed, host}) {
   const {joinFleetRoom} = await import('/fleet-room.mjs');
   const {namedRoomChannel, observeDirectory} = await import('/fleet-directory.mjs');
-  const {fleetNetwork, fleetSignaling} = await import('/fleet-network.mjs');
+  const {fleetNetwork, fleetSignaling, fleetTurnLoader} = await import('/fleet-network.mjs');
   const network = fleetNetwork(), transport = await fleetSignaling(network);
   const directory = new AbortController();
   if (listed && host) {
@@ -34,7 +34,7 @@ async function joinInPage({id, name, listed, host}) {
   window.peers = new Set();
   window.fleet = joinFleetRoom(transport, {
     appId: 'ocean-fleet-ci', relayConfig: {urls: network.discoveryRelays, warnOnRelayFailure: false},
-    rtcConfig: {iceServers: []}
+    rtcConfig: {iceServers: []}, loadTurnServers: fleetTurnLoader(network).load,
   }, listed ? await namedRoomChannel(id) : id, {onJoinError({error}) { window.joinErrors.push(String(error)); }});
   fleet.onPeerJoin = peer => peers.add(peer);
   fleet.onPeerLeave = peer => peers.delete(peer);
@@ -42,15 +42,15 @@ async function joinInPage({id, name, listed, host}) {
 }
 
 // Runs in the page before its scripts. Keep failure diagnostics free of SDP and addresses.
-function traceOffers(peerId) {
+function traceOffers({peerId, relayOnly}) {
   globalThis.BroadcastChannel = undefined;
   sessionStorage.setItem('ocean-web-peer-id', peerId);
   const Native = globalThis.RTCPeerConnection;
   globalThis.emptyDescriptions = [];
   globalThis.peerConnections = [];
   globalThis.RTCPeerConnection = class extends Native {
-    constructor(...args) {
-      super(...args);
+    constructor(config) {
+      super(relayOnly ? {...config, iceTransportPolicy: 'relay'} : config);
       this.createdAt = performance.now();
       peerConnections.push(this);
     }
@@ -68,7 +68,9 @@ function traceOffers(peerId) {
  * whose saved network settings name a reachable signaling relay. Exercise the link and server
  * directory joins in separate sessions, each with one host that waits `waitMs` before a guest joins.
  */
-export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs, connectMs = 30000, guestEngine} = {}) {
+export async function expectJoinAfterStaleOffer(open, {
+  waitMs = staleOfferWaitMs, connectMs = 30000, guestEngine, relayOnly = false,
+} = {}) {
   const paths = [
     {label: 'link', listed: false, id: 'stale-' + randomUUID().slice(0, 8)},
     {label: 'server list', listed: true, id: 'fleet-o-' + randomUUID().replaceAll('-', ''), name: 'Stale offer'},
@@ -79,7 +81,7 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
     let guest;
     try {
       // If both sides start an offer, Trystero gives precedence to the lower ID.
-      await host.addInitScript(traceOffers, 'a'.repeat(20));
+      await host.addInitScript(traceOffers, {peerId: 'a'.repeat(20), relayOnly});
       await host.reload();
       await host.evaluate(joinInPage, {...room, host: true});
       if (room.listed) await host.waitForFunction(() => window.directoryStatus === 'A discovery relay accepted this server listing.');
@@ -88,7 +90,7 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
       await new Promise(resolve => setTimeout(resolve, waitMs));
 
       guest = await open('', guestEngine);
-      await guest.addInitScript(traceOffers, 'z'.repeat(20));
+      await guest.addInitScript(traceOffers, {peerId: 'z'.repeat(20), relayOnly});
       await guest.reload();
       const started = Date.now();
       await guest.evaluate(joinInPage, room);
@@ -112,6 +114,11 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
       const reusedOffer = await host.evaluate(warmThrough => peerConnections.some(pc => pc.connectionState === 'connected' &&
         pc.localDescription?.type === 'offer' && pc.createdAt <= warmThrough), warmThrough);
       assert.equal(reusedOffer, false, 'If the idle host offered, its offer should come from a fresh peer for the ' + label + ' join');
+      if (relayOnly) for (const page of pages) {
+        const usedTurn = await page.evaluate(() => peerConnections.some(pc => pc.connectionState === 'connected' &&
+          pc.getConfiguration().iceServers.some(({urls}) => [].concat(urls).some(url => /^turns?:/.test(url)))));
+        assert.equal(usedTurn, true, 'The ' + label + ' join should connect through TURN when direct candidates are disabled');
+      }
     } finally {
       await Promise.all([host.close(), guest?.close()]);
     }
@@ -124,14 +131,29 @@ export async function expectJoinAfterStaleOffer(open, {waitMs = staleOfferWaitMs
  * returns a page in an independent browser process whose saved network settings name that relay.
  * Pass `open(query, peerEngine)` to test a different engine on one side of the same connection.
  */
-export async function withFleetBrowser(engine, run) {
+export async function withFleetBrowser(engine, run, {turnProvider} = {}) {
   const {default: playwright} = await import('playwright');
   const {attachSignalRelay} = await import('./fleet-signal-relay.mjs');
   const viewer = new URL('../viewer/', import.meta.url);
   const server = createServer(async (request, response) => {
-    if (new URL(request.url, 'http://localhost').pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Fleet check</title>'); return; }
+    const pathname = new URL(request.url, 'http://localhost').pathname;
+    if (pathname === '/') {
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<!doctype html><title>Fleet check</title>' + (turnProvider ?
+        `<meta name="ocean-turn-endpoint" content="${origin}/ice">` : ''));
+      return;
+    }
+    if (pathname === '/ice' && turnProvider) {
+      try {
+        const upstream = await fetch(turnProvider, {signal: AbortSignal.timeout(2000), headers: {Origin: 'http://localhost:43810'}});
+        const body = await upstream.text();
+        response.writeHead(upstream.status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+        response.end(body);
+      } catch { response.writeHead(502).end(); }
+      return;
+    }
     try {
-      const target = new URL('.' + new URL(request.url, 'http://localhost').pathname, viewer);
+      const target = new URL('.' + pathname, viewer);
       if (!target.href.startsWith(viewer.href)) throw Error('Outside viewer/');
       const file = await readFile(fileURLToPath(target));
       response.setHeader('Content-Type', 'text/javascript');
@@ -166,11 +188,16 @@ export async function withFleetBrowser(engine, run) {
 
 async function main() {
   const engine = process.argv[2] ?? 'chromium';
-  // WebKit can rely on the other peer for a usable host address when local mDNS is unavailable.
-  const guestEngine = engine === 'webkit' ? 'chromium' : engine;
-  const seconds = await withFleetBrowser(engine, open => expectJoinAfterStaleOffer(open, {guestEngine}));
-  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a ' + guestEngine + ' guest joined by link in ' +
-    seconds.link.toFixed(1) + ' s and from the server list in ' + seconds['server list'].toFixed(1) + ' s.');
+  const turnProvider = process.env.OCEAN_TEST_TURN_PROVIDER;
+  // The hosted WebKit runner can block direct ICE from an idle WebKit host. Test its
+  // real TURN fallback with two WebKit peers and leave the ordinary direct smoke in place.
+  const guestEngine = engine === 'webkit' && !turnProvider ? 'chromium' : engine;
+  const seconds = await withFleetBrowser(engine, open => expectJoinAfterStaleOffer(open, {
+    guestEngine, relayOnly: Boolean(turnProvider),
+  }), {turnProvider});
+  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a ' + guestEngine + ' guest joined' +
+    (turnProvider ? ' via TURN' : '') + ' by link in ' + seconds.link.toFixed(1) + ' s and from the server list in ' +
+    seconds['server list'].toFixed(1) + ' s.');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main().catch(error => { console.error(error); process.exitCode = 1; });
