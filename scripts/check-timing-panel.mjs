@@ -79,7 +79,7 @@ export async function expectTimingPanel(page, site, vehicle, {startMs = 240000, 
  * Start Chromium and call `run(browser, site)`. `target` is a packaged site directory, which is
  * served for the duration of the call, or the address of a running site.
  */
-export async function withSite(target, run) {
+export async function withSite(target, run, engine = 'chromium') {
   let site = target, server;
   if (!/^https?:/.test(target)) {
     server = spawn(process.execPath, [fileURLToPath(new URL('serve-viewer.mjs', import.meta.url)), target, '0'], {stdio: ['ignore', 'pipe', 'inherit']});
@@ -87,8 +87,8 @@ export async function withSite(target, run) {
     site = line.match(/https?:\S+/)[0] + '/';
   }
   const {default: playwright} = await import('playwright');
-  const browser = await playwright.chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
-    args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
+  const browser = await playwright[engine].launch(engine === 'chromium' ? {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+    args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']} : {});
   try {
     return await run(browser, site);
   } finally {
