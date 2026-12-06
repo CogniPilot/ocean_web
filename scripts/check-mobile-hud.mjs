@@ -1,6 +1,7 @@
 // On a phone-sized touch screen the Hobie 16's instruments and controls leave the middle of the screen
 // to the boat. The closed header is one row: a small compass, then speed, apparent wind, next mark and time to the start. The
 // rudder and the mainsheet are one row each, directly above a bottom bar that holds Trim and Players.
+// Held sideways, the rudder is under the left thumb, the mainsheet under the right, and the bar is at the top right.
 // The list of players and the trim panel open from that bar and close again, the frame rate stays with
 // the timing panel, every control is a 44-pixel touch target, and all of it covers a bounded share of
 // the screen. Run as `node scripts/check-mobile-hud.mjs [engine] [directory]`.
@@ -21,6 +22,8 @@ function measure() {
   };
   const at = id => box(document.getElementById(id));
   const parts = {header: box(document.querySelector('body > header')), bar: box(document.querySelector('.control-toolbar'))};
+  // A drag in the middle of the foot of the screen has to reach the view behind the controls.
+  parts.middleFree = document.elementFromPoint(innerWidth / 2, innerHeight - 30)?.tagName === 'CANVAS';
   for (const id of ['hobieRudderPanel', 'hobieQuickTrim', 'hobieTrimButton', 'hudPlayers', 'hudCompactReadout', 'runStats', 'fleetRoster', 'racePanel', 'crewTrim', 'dial']) parts[id] = at(id);
   const targets = [...document.querySelectorAll('body > header button, #hobieCockpit button, #hobieCockpit input[type=range], .control-toolbar button')]
     .filter(node => node.checkVisibility()).map(node => { const {width, height} = node.getBoundingClientRect(); return [node.id || node.textContent.trim(), Math.round(width * 10) / 10, Math.round(height * 10) / 10]; });
@@ -61,16 +64,25 @@ async function main() {
       if (!seen.hudCompactReadout.shown || !/^\d+\.\d kn · AW \d+ kn · .*\d+:\d\d$/.test(seen.line)) report('the header line reads ' + JSON.stringify(seen.line));
       // On the narrowest screen the line may fold once. It still fits the one row beside its button.
       if (seen.hudCompactReadout.height > 34) report('the header text takes ' + Math.round(seen.hudCompactReadout.height) + ' px, more than two lines');
-      // The rudder above the mainsheet above the bar, at the foot of the screen, with Trim and Players on the bar.
-      const stack = [['hobieRudderPanel', 'hobieQuickTrim'], ['hobieQuickTrim', 'bar']];
-      for (const [upper, lower] of stack) {
-        if (!seen[upper].shown || !seen[upper].drawn) report(upper + ' is not in view');
-        if (seen[upper].bottom > seen[lower].top + .5) report(upper + ' (' + span(seen[upper]) + ') is not above ' + lower + ' (from ' + Math.round(seen[lower].top) + ')');
-        if (seen[upper].height > 48) report(upper + ' is ' + Math.round(seen[upper].height) + ' px tall, more than one row');
+      const sideways = width > height, rudder = seen.hobieRudderPanel, sheet = seen.hobieQuickTrim;
+      for (const id of ['hobieRudderPanel', 'hobieQuickTrim']) {
+        if (!seen[id].shown || !seen[id].drawn) report(id + ' is not in view');
+        if (seen[id].height > 48) report(id + ' is ' + Math.round(seen[id].height) + ' px tall, more than one row');
       }
-      if (seen.bar.bottom > height || seen.hobieRudderPanel.top < height * .55) report('the controls run from ' + Math.round(seen.hobieRudderPanel.top) + ' to ' + Math.round(seen.bar.bottom) + ', not at the foot of the screen');
+      if (sideways) {
+        // Two thumbs: the rudder in the bottom left corner, the mainsheet in the bottom right, the bar at the top right, and the middle of the foot left free.
+        if (rudder.left > 12 || rudder.right > width * .45 || rudder.bottom < height - 12) report('the rudder is not under the left thumb: ' + [rudder.left, rudder.right, rudder.bottom].map(Math.round));
+        if (sheet.right < width - 12 || sheet.left < width * .55 || sheet.bottom < height - 12) report('the mainsheet is not under the right thumb: ' + [sheet.left, sheet.right, sheet.bottom].map(Math.round));
+        if (seen.bar.top > 12 || seen.bar.right < width - 12 || seen.bar.left < seen.header.right) report('the bar is not at the top right, clear of the header: ' + [seen.bar.left, seen.bar.top, seen.bar.right].map(Math.round) + ' against a header ending at ' + Math.round(seen.header.right));
+        if (!seen.middleFree) report('the middle of the foot of the screen does not reach the view');
+      } else {
+        // The rudder above the mainsheet above the bar, at the foot of the screen.
+        for (const [upper, lower] of [['hobieRudderPanel', 'hobieQuickTrim'], ['hobieQuickTrim', 'bar']])
+          if (seen[upper].bottom > seen[lower].top + .5) report(upper + ' (' + span(seen[upper]) + ') is not above ' + lower + ' (from ' + Math.round(seen[lower].top) + ')');
+        if (seen.bar.bottom > height || rudder.top < height * .55) report('the controls run from ' + Math.round(rudder.top) + ' to ' + Math.round(seen.bar.bottom) + ', not at the foot of the screen');
+      }
       for (const id of ['hobieTrimButton', 'hudPlayers'])
-        if (!seen[id].shown || !seen[id].drawn || seen[id].top < seen.bar.top - .5 || seen[id].bottom > seen.bar.bottom + .5) report(id + ' is not on the bottom bar');
+        if (!seen[id].shown || !seen[id].drawn || seen[id].top < seen.bar.top - .5 || seen[id].bottom > seen.bar.bottom + .5) report(id + ' is not on the bar');
       // Nothing else is open until it is asked for, and the frame rate is not shown.
       for (const id of ['fleetRoster', 'racePanel', 'crewTrim', 'runStats']) if (seen[id].shown) report(id + ' is shown before it is asked for');
       shares.push(width + '×' + height + ' ' + (100 * seen.covered).toFixed(1) + '%');

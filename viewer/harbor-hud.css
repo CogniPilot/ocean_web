@@ -256,11 +256,28 @@ body[data-hud-compact=true]:has(#vehiclePanel:not([hidden])) :is(#raceSidebar,#s
   visibility:hidden;
 }
 @media(orientation:landscape){
-  body[data-hud-compact=true] > footer:has(#vehiclePanel) {left:auto;width:min(360px,calc(100vw - var(--hud-left) - var(--hud-right)))}
-  body[data-hud-compact=true] #hobieCockpit {left:auto;width:min(430px,calc(100vw - var(--hud-left) - var(--hud-right)))}
-  /* The cockpit fills the right of a phone on its side, so the race clock and the list of players go to the left, under the header. */
+  /* A phone held on its side is steered with two thumbs: the rudder under the left, the mainsheet
+     under the right, and the bar out of their way at the top right, with its drawer opening below it. */
+  body[data-hud-compact=true] > footer:has(#vehiclePanel) {
+    inset:var(--hud-top) var(--hud-right) auto auto;width:fit-content;max-width:calc(100vw - var(--hud-left) - var(--hud-right));
+  }
+  body[data-hud-compact=true] > footer:has(#vehiclePanel:not([hidden])) {width:min(360px,calc(100vw - var(--hud-left) - var(--hud-right)))}
+  body[data-hud-compact=true] > footer .control-toolbar {order:0}
+  body[data-hud-compact=true] > footer #vehiclePanel {order:1}
+  body[data-hud-compact=true] .control-toolbar .control-row {min-width:0}
+  body[data-hud-compact=true] .control-toolbar button {flex:0 0 auto;padding-inline:10px}
+  /* The cockpit spans the foot of the screen and takes touches only on its own controls. */
+  body[data-hud-compact=true] #hobieCockpit {
+    inset:auto var(--hud-right) var(--hud-bottom) var(--hud-left);width:auto;pointer-events:none;
+    grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,300px);
+  }
+  body[data-hud-compact=true] #hobieCockpit > * {pointer-events:auto}
+  body[data-hud-compact=true] #hobieCockpit #hobieRudderPanel {grid-column:1}
+  body[data-hud-compact=true] #hobieQuickTrim {grid-column:3}
+  /* The header leaves the top right to the bar. */
+  body[data-hud-compact=true]:has(#hobieCockpit:not([hidden])) > header {max-width:calc(100vw - var(--hud-left) - var(--hud-right) - 340px)}
+  /* The race clock and the list of players open on the left, under the header. */
   body[data-hud-compact=true]:has(#hobieCockpit:not([hidden])) #raceSidebar {
-    inset:calc(var(--hud-header-bottom,60px) + 6px) auto auto var(--hud-left);
-    max-width:max(180px,calc(100vw - 430px - var(--hud-left) - var(--hud-right) - 8px));
+    inset:calc(var(--hud-header-bottom,60px) + 6px) auto auto var(--hud-left);max-width:min(320px,46vw);
   }
 }
