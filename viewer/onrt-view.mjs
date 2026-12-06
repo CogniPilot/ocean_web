@@ -14,6 +14,9 @@ import {loadBasinMaterials} from './onrt-materials.mjs';
 import {createFacility} from './onrt-facility.mjs';
 import {wakeSamplingGLSL,createDeckHeightMap} from './onrt-wake-display.mjs';
 import {createWakePlayback} from './onrt-playback.mjs';
+import {mountWorkerTimingPanel} from './worker-timing-panel.mjs';
+
+const timing=mountWorkerTimingPanel('Model basin',{place:button=>document.querySelector('.basin-heading [role="group"]').append(button),continuous:true});
 
 const $=id=>document.getElementById(id);
 const canvas=$('view');
@@ -380,7 +383,8 @@ async function start() {
     $('gaugeError').textContent=count?'RMSE '+(1000*shown.at(-1).rmse).toFixed(1)+' mm · '+count+' samples':'';
   }
   $('comparison').ontoggle=()=>{readoutTick=-1;};
-  function frame(now) {
+  function frame(now){timing.draw(()=>drawFrame(now));}
+  function drawFrame(now) {
     const dt=Math.max(0,Math.min(.15,(now-last)*.001));last=now;
     if(canvas.width!==Math.floor(innerWidth*renderer.getPixelRatio())||canvas.height!==Math.floor(innerHeight*renderer.getPixelRatio())){
       renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;

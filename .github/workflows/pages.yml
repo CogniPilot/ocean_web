@@ -72,6 +72,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Check the timing panel for three vehicles
         run: node scripts/check-timing-panel.mjs build/pages hobie sub microduck
+      - name: Check the timing panel on the basin, tunnel and wreck pages
+        run: node scripts/check-timing-pages.mjs build/pages
   deploy:
     needs: [build, timing-panel]
     # A run started by hand on another branch builds and checks the site, and publishes nothing.

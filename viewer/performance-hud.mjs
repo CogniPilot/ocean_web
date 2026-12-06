@@ -54,6 +54,27 @@ function deadlines(cadence,physics,targetMs){
     physicsRoundTrip:deadlineStats(physics,sample=>sample.wallMs,batchBudget)};
 }
 
+const panelMarkup=`<div class="performance-heading"><button type="button" data-move aria-label="Move performance timeline" title="Drag to move, or use arrow keys. Home restores the default position.">↕</button><h2 id="performanceTitle">Performance timeline</h2><button type="button" data-close>Close</button></div>
+<output aria-live="off"></output>
+<label>Timing bars <select data-bar-window><option value="0">Live · every frame</option><option value="2000" selected>Worst · last 2 s</option><option value="10000">Worst · last 10 s</option></select></label>
+<label data-peak-control hidden>Peak hold <select data-peak-window><option value="0">Off</option><option value="2000" selected>2 s</option><option value="10000">10 s</option></select></label>
+<div class="frame-legend" role="group" aria-label="Timing categories for all bars"></div>
+<section class="frame-budget" aria-label="Selected frame time breakdown">
+  <header><strong>Main thread · frame time</strong><span data-frame-total>Waiting for a completed draw</span></header>
+  <div class="frame-segments" aria-hidden="true"></div>
+</section>
+<div data-worker-rows tabindex="0" role="region" aria-label="Worker task timings"></div>
+<div class="performance-actions"><button type="button" data-freeze>Freeze</button><button type="button" data-clear>Clear</button></div>`;
+
+/** Build the hidden Performance timeline panel that performanceHud drives. */
+export function createPerformancePanel(){
+  const panel=document.createElement('section');
+  panel.id='performanceTimeline';panel.className='hud-panel';panel.hidden=true;
+  panel.setAttribute('aria-labelledby','performanceTitle');
+  panel.innerHTML=panelMarkup;
+  return panel;
+}
+
 export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,state,network,onToggle}){
   const status=panel.querySelector('output');
   const barWindow=panel.querySelector('[data-bar-window]');
@@ -221,7 +242,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     const breakdown=draw?frameShares(draw):undefined;
     const work=draw?.durationMs;
     const label=breakdown?ms(work)+' / '+ms(targetMs)+(work>targetMs?' · '+ms(work-targetMs)+' over':'')+
-      (frame?' · '+ms(frame.gapMs)+' interval':''):'Waiting for a completed draw';
+      // A page that draws only when something changes has no frame interval: the gap is idle time.
+      (frame&&!frame.onDemand?' · '+ms(frame.gapMs)+' interval':''):'Waiting for a completed draw';
     frameTotal.closest('.frame-budget').classList.toggle('at-deadline',work>=targetMs);
     if(frameTotal.textContent!==label)frameTotal.textContent=label;
     drawSegments(frameSegments,breakdown??{},Math.max(work??0,targetMs));

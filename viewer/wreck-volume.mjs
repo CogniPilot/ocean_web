@@ -7,6 +7,9 @@ import {sectionLayer} from './wreck-volume-section.mjs';
 import {satilRoute,sternRoute} from './wreck-cabin-route.mjs';
 import {cabinTour} from './wreck-tour.mjs';
 import {installOrbit} from './onrt-orbit.mjs';
+import {mountWorkerTimingPanel} from './worker-timing-panel.mjs';
+
+const timing=mountWorkerTimingPanel('Wreck current',{place:button=>document.querySelector('#meshLink').before(button),side:'left'});
 
 const el=id=>document.getElementById(id);
 const canvas=el('volume'),status=el('status'),focus=el('focus'),mode=el('mode');
@@ -44,7 +47,8 @@ const doorway=new T.Vector3(...(isYatush?[-.4284,-.6427,3.4202]:[-3.6,0,3.4])),h
 const origin=()=>focus.value==='door'?doorway:hull;
 let distance=site.halfLength*3.6,yaw=-1.06,pitch=.46,data,wreck,wallError='',scheduled=false,visibleCells=[];
 const offset=new T.Vector3(),target=new T.Vector3();
-function draw(){
+function draw(){timing.draw(drawScene);}
+function drawScene(){
   if(touring){tour.pose(camera,travel);renderWreck(scene,camera,wreck,el('transparency').valueAsNumber/100);return;}
   target.copy(origin()).add(offset);
   const r=distance*Math.cos(pitch);
