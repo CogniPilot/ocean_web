@@ -76,11 +76,29 @@ await withFleetBrowser(engine, async open => {
     ['a=fingerprint:sha-256 AB:CD:EF:01', withheld],
     ['restricted: version 1.2.3 of the relay requires auth', 'restricted: version 1.2.3 of the relay requires auth'],
     ['x'.repeat(400), 'x'.repeat(160)],
+    // An address is withheld whatever stands against it. A label ending in a hexadecimal digit
+    // loses that ending, because it cannot be told from the address's first group.
+    ['from:2001:db8::77 rejected', 'from:' + withheld + ' rejected'],
+    ['ip:2001:db8::1', 'ip:' + withheld],
+    ['remote:2001:db8::77 refused', 'remot' + withheld + ' refused'],
+    ['ipv6:2001:db8::1', 'ipv' + withheld],
+    ['peer2001:db8::77x', 'peer' + withheld + 'x'],
+    ['::ffff:192.0.2.1', withheld + withheld],
+    ['from:198.51.100.4', 'from:' + withheld],
+    ['host198.51.100.4x', 'host' + withheld + 'x'],
+    ['no route to printer.office.local.', 'no route to ' + withheld],
+    ['error:bad:feed at relay.example:443, localhost', 'error:bad:feed at relay.example:443, localhost'],
   ];
-  assert.deepEqual(await pages[0].evaluate(async inputs => {
+  // Text as long as the log reads from a relay, in the shapes that would be slow to search carelessly.
+  const long = ['a', ':', 'a.', '1.'].map(part => part.repeat(65536 / part.length)).concat('a:' + 'b'.repeat(65534));
+  const {texts, lengths, ms} = await pages[0].evaluate(async ({inputs, long}) => {
     const {mpText} = await import('/fleet-debug.mjs');
-    return inputs.map(mpText);
-  }, rows.map(row => row[0])), rows.map(row => row[1]));
+    const texts = inputs.map(mpText), started = performance.now();
+    return {texts, lengths: long.map(text => mpText(text).length), ms: performance.now() - started};
+  }, {inputs: rows.map(row => row[0]), long});
+  assert.deepEqual(texts, rows.map(row => row[1]));
+  assert.deepEqual(lengths, [160, 10, 160, 160, 160], 'Long text is cut to 160 characters');
+  assert(ms < 2000, 'Five texts of 65536 characters are searched in ' + ms.toFixed(0) + ' ms, not seconds');
   // A description that the browser refuses. Its error can quote the candidate line it could not
   // parse, with the address in it. The last line is there so that every engine refuses it.
   const refused = await pages[0].evaluate(async () => {

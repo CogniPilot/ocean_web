@@ -38,17 +38,21 @@ function show(){
  * Text that this page did not write, made safe to log. A browser's error can quote the candidate
  * line it could not parse, and a relay's notice can name the address it saw. Candidate lines,
  * session secrets, IP addresses and local network names are replaced, and the rest is cut to 160
- * characters.
+ * characters. Each rule takes the whole run of characters an address could be written in and asks
+ * nothing of the text beside it, so a label such as 'from:' or a letter set against an address
+ * does not hide it. The price is that a clock time or a word's last letters can go with it.
  */
 export function mpText(text){
   const withheld='(withheld)';
   return String(text)
     .replace(/a=(?:candidate|ice-ufrag|ice-pwd|fingerprint)\b[^\r\n]*/gi,withheld)
-    .replace(/\bcandidate:[^\r\n]*/gi,withheld)
+    .replace(/candidate:[^\r\n]*/gi,withheld)
     // No lookbehind here: older Safari cannot parse it, and this module loads with the game.
-    .replace(/(^|[^0-9a-z.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9a-z])/gi,'$1'+withheld)
-    .replace(/(^|[^0-9a-z:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi,'$1'+withheld)
-    .replace(/(^|[^0-9a-z.-])[0-9a-z-]+\.local(?![0-9a-z])/gi,'$1'+withheld)
+    // Every pattern runs in time proportional to the text, which a relay can make 65536 long.
+    .replace(/(?:\d{1,3}\.){3}\d{1,3}/g,withheld)
+    // IPv6: groups of hexadecimal digits with at least two colons, starting at a group or at '::'.
+    .replace(/(?:[0-9a-f]{1,4}|(?=::))(?::[0-9a-f]*){2,}/gi,withheld)
+    .replace(/[0-9a-z.-]+/gi,name=>/\.local\.*$/i.test(name)?withheld:name)
     .slice(0,160);
 }
 
