@@ -83,11 +83,36 @@ async function main() {
         waiting.terminate();
         return idle;
       }), true, 'A worker that has started no task is idle');
+      // Work the page does on its own thread is one more row, recorded when a task finishes.
+      const pageTask = await page.evaluate(async () => {
+        const {createProfiledTask} = await import('./worker-profile.mjs');
+        const task = createProfiledTask('Boat'), row = () => workerSnapshot().find(row => row.id === 'page:Boat');
+        const before = row();
+        const job = task.begin('step');
+        job.phase('Inputs', 'input');
+        job.phase('Solve', 'solve');
+        job.finish(20);
+        const after = row();
+        task.begin('step').phase('Solve', 'solve');
+        const unfinishedLeftNoTrace = row().last.token === after.last.token && !row().running;
+        task.remove();
+        return {idleBefore: before.idle, name: after.name, operation: after.last.operation, budgetMs: after.last.budgetMs,
+          phases: after.last.phases.map(([name, , category]) => [name, category]), idleAfter: after.idle,
+          unfinishedLeftNoTrace, removed: row() === undefined};
+      });
+      assert.deepEqual(pageTask, {idleBefore: true, name: 'Boat', operation: 'step', budgetMs: 20,
+        phases: [['Inputs', 'input'], ['Solve', 'solve']], idleAfter: false, unfinishedLeftNoTrace: true, removed: true});
       await page.evaluate(() => { clearWorkerSamples(); workers[0].terminate(); });
       assert.deepEqual(await page.evaluate(() => workerSnapshot().map(row => row.measured)), [0, 0, 0, 0, 0]);
       await page.evaluate(() => { stopWatching(); workers.forEach(worker => worker.terminate()); });
+      assert.equal(await page.evaluate(async () => {
+        const {createProfiledTask} = await import('./worker-profile.mjs');
+        const task = createProfiledTask('Quiet'), job = task.begin('step');
+        task.remove();
+        return job === undefined;
+      }), true, 'A page task records nothing while no panel is watching');
       assert.equal(await page.evaluate(() => workerSnapshot().length), 0);
-      console.log('Six concurrent workers and a nested worker reported independent timings and deadlines.');
+      console.log('Six concurrent workers, a nested worker and a page task reported independent timings and deadlines.');
     } finally {
       await browser.close();
     }

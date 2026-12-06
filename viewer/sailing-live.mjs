@@ -1,7 +1,7 @@
 import {duckListening} from './microduck-listening.mjs';
 import {registerModelContacts} from './model-contacts.mjs';
 import {addSpawnedModel,modelSpawnEffects} from './model-spawn.mjs';
-import {createProfiledWorker} from './worker-profile.mjs';
+import {createProfiledTask,createProfiledWorker} from './worker-profile.mjs';
 import T from './vendor/three-browser.mjs';
 import {preloadCruiserWindshield} from './motorboat.mjs';
 import {createPlayablePolicy} from './live-policy-actor.mjs';
@@ -672,6 +672,9 @@ async function run(saved=readReset(),carried){
   if(diagnostics.monitor){getRenderProbe();world?.setPerformanceProfiling(true);}
   cleanup(()=>world?.setPerformanceProfiling(false));
   const profilePhysics=()=>!document.hidden&&(performanceTimeline.active||diagnostics.monitor);
+  // Without the world worker the page steps the boat itself. That work gets the bar the worker would have.
+  const pagePhysics=model&&!world?createProfiledTask(vehicleForRole('boat',cat).label):null;
+  cleanup(()=>pagePhysics?.remove());
   function recordPhysics(sample){
     const event={type:'physics-batch',slowestCallMs:sample.profile?.maxStepMs,...sample};
     performanceTimeline.physics(event);
@@ -4836,6 +4839,7 @@ async function run(saved=readReset(),carried){
     physicsWall=Math.max(physicsWall,now);
     if(starting||!running||document.hidden){acc=0;return;}
     const splitProfile=profilePhysics();
+    const job=pagePhysics?.begin('step');
     const started=performance.now();
     let checkpoint=started,windMs=0,waterMs=0,boatMs=0,regattaMs=0,flightMs=0,contactMs=0,steps=0;
     let maxStepMs=0,maxStepTime;
@@ -4852,6 +4856,7 @@ async function run(saved=readReset(),carried){
     if(drone?.hasDroneContact)drone.contactTraffic(remote.droneContacts(drone.position,now,npcTraffic?.droneContactRows));
     if(drone)supplyDroneDecks(now);
     const limit=stepLimit();
+    job?.phase('Traffic and deck inputs','input');
     while(acc>=.01&&model.time+.01<=limit+1e-9&&performance.now()<deadline){
       // One in-flight step. A slower device can display and accept controls
       // while the worker finishes, without dropping or reordering hull samples.
@@ -4876,6 +4881,7 @@ async function run(saved=readReset(),carried){
         model.set('windEast',localEast);model.set('windNorth',localNorth);ocean.updateWind(field);
         windPresentation.sample(wakeTicks,now);
         windMs+=elapsedPhase();
+        job?.phase('Wind field','waves');
       }
       if(wakeTicks%10===0){
         lastWaveFrame=waterFrame;
@@ -4898,13 +4904,18 @@ async function run(saved=readReset(),carried){
         if(!omitWake&&strips)ocean.updateHullFoam(strips,model.time,model.get('surge'),cat);
         wavePresentation.sample(wakeTicks,now);
         waterMs+=elapsedPhase();
+        job?.phase('Wave inputs and scene upload','waves');
       }
       wakeTicks++;
+      // The loop's own checks since the last phase, so that they are not counted as the helm's.
+      job?.phase('Step control','other');
       learnedHelm?.step(roomAllowsHelm&&roomAllowsSails&&!animalId&&!sub?.active&&!drone?.active&&(!cat||$('hobieController').value==='rl'));
+      job?.phase('Helm policy','control');
       if(splitProfile)checkpoint=performance.now();
       const stepTime=splitProfile?model.time:0;
       model.advance(.01);
       const boatStepMs=elapsedPhase();
+      job?.phase('FMI solve','solve');
       boatMs+=boatStepMs;
       if(boatStepMs>maxStepMs){maxStepMs=boatStepMs;maxStepTime=stepTime;}
       const raceTicks=cat?1:5;
@@ -4920,10 +4931,12 @@ async function run(saved=readReset(),carried){
         race.set('racerState',[1,...model.getMany(['heading','heel','pitch','heave','ve','vn','yawRate','vertical','rollRate','pitchRate'])]);
         race.set('utc',Date.now()/1000);race.advance(raceTicks*.01);
         regattaMs+=elapsedPhase();
+        job?.phase('Regatta and mark contacts','solve');
       }
       if(drone && (drone.active||!drone.manual)){
         drone.deck(race.get('deckState'));drone.sailDeck(model.get('landingDeck'),cat);drone.step(.005);drone.step(.005);
         flightMs+=elapsedPhase();
+        job?.phase('Drone input and FMI solve','solve');
       }
       const impact=race.get('racerLoad');
       const traffic=visitors.contacts();
@@ -4935,6 +4948,7 @@ async function run(saved=readReset(),carried){
       if(drone&&(drone.active||!drone.manual)){const load=drone.sailReaction;model.set('droneLoad',impact.map((v,i)=>v+load[i]));}
       else model.set('droneLoad',impact);
       contactMs+=elapsedPhase();
+      job?.phase('Wildlife and contact loads','solve');
       acc-=.01;
       steps++;
     }
@@ -4948,6 +4962,8 @@ async function run(saved=readReset(),carried){
               ['Wind field',windMs],['Water outputs and scene upload',waterMs],
               ['Controls and batch overhead',Math.max(0,serviceMs-boatMs-regattaMs-flightMs-contactMs-windMs-waterMs)]]}}:null)});
     }
+    // A batch has ten milliseconds for each solver step it advanced, as a world worker's batch has.
+    if(steps){job?.phase('Record batch','io');job?.finish(steps*10);}
     if(splitProfile)return serviceMs;
   }
   let nextPeerContactPoll=-Infinity;
