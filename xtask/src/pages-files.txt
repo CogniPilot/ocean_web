@@ -432,6 +432,7 @@ yru-tunnel-facility.mjs
 yru-tunnel-geometry.mjs
 sitl/ardupilot-worker.mjs
 sitl/index.html
+sitl/pinned.mjs
 sitl/plant-worker.mjs
 sitl/rdd2.parm
 sitl/sitl.mjs

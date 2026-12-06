@@ -9,14 +9,17 @@ function attitudeNedFrd(R) {
   return [Math.atan2(m[2][1], m[2][2]), -Math.asin(Math.max(-1, Math.min(1, m[2][0]))), Math.atan2(m[1][0], m[0][0])];
 }
 const enc = new TextEncoder();
-let plant, physics, frames = 0, plantMs = 0, t0, lastFrame = -1, lastLine, repeats = 0;
+let plant, physics, frames = 0, plantMs = 0, t0, lastFrame = -1, lastLine, repeats = 0, refused = 0;
 onmessage = async ({data}) => {
   if (data.type !== 'start') return;
   physics = data.physics;
   plant = await loadInstance('Rdd2ArduPilot', {'commands.motor': [0, 0, 0, 0]});
   t0 = performance.now();
   physics.onmessage = ({data: bytes}) => {
-    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), rate = v.getUint16(2, true), frame = v.getUint32(4, true);
+    // A servo packet: magic 18458, a loop rate, a frame count and 16 (or 32) PWM channels. Anything else is counted and ignored.
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes.byteLength < 40 || v.getUint16(0, true) !== 18458 || v.getUint16(2, true) === 0) { refused++; return; }
+    const rate = v.getUint16(2, true), frame = v.getUint32(4, true);
     // ArduPilot re-sends a frame when a reply is late; answer it again without stepping, so time stays in lockstep.
     if (frame === lastFrame && lastLine) { repeats++; physics.postMessage(lastLine); return; }
     lastFrame = frame;
@@ -31,6 +34,7 @@ onmessage = async ({data}) => {
       position: ned(pos), attitude: attitudeNedFrd(R), velocity: ned(vw),
       rc: {rc_1: 1500, rc_2: 1500, rc_3: 1000, rc_4: 1500, rc_5: 1000}}) + '\n'));
     if (++frames % 120 === 0) postMessage({type: 'state', time: plant.time, height: pos[2], x: pos[0], y: pos[1], tilt: Math.acos(Math.min(1, R[8])) * 180 / Math.PI,
+      heading: (90 - Math.atan2(R[3], R[0]) * 180 / Math.PI + 360) % 360, yawRate: gyro[2] * 180 / Math.PI, refused,
       wall: (performance.now() - t0) / 1000, plantShare: plantMs / (performance.now() - t0), frames, repeats});
   };
 };

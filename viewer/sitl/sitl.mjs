@@ -26,7 +26,7 @@ const params = new URLSearchParams(location.search);
 const ap = new Worker(new URL('ardupilot-worker.mjs', import.meta.url), {type: 'module'}), plant = new Worker(new URL('plant-worker.mjs', import.meta.url), {type: 'module'});
 const link = new MessageChannel();
 plant.postMessage({type: 'start', physics: link.port2}, [link.port2]);
-ap.postMessage({type: 'start', physics: link.port1, speedup: params.get('speedup') ?? 1, builds: params.get('builds') ?? undefined, build: params.get('build') ?? undefined}, [link.port1]);
+ap.postMessage({type: 'start', physics: link.port1, speedup: params.get('speedup') ?? 1, build: params.get('build') ?? undefined}, [link.port1]);
 log('Starting ArduPilot and the RDD2 plant…');
 
 // Minimal MAVLink 2: SET_MODE and COMMAND_LONG out; HEARTBEAT and STATUSTEXT in.
@@ -42,9 +42,10 @@ let pending = new Uint8Array(0);
 ap.onmessage = ({data}) => {
   if (data.type === 'log') { log(data.text); return; }
   if (data.type === 'build') {
-    state.build = data.id; state.sha256 = data.sha256;
+    state.build = data.id; state.sha256 = data.sha256; state.pinned = data.pinned;
     const a = document.createElement('a'); a.href = data.source; a.textContent = data.label;
-    $('build').replaceChildren('ArduPilot: ', a, ' (' + data.license + ', unmodified upstream ' + data.commit.slice(0, 9) + ')');
+    $('build').replaceChildren('ArduPilot: ', a, ' (' + data.license + ', unmodified upstream ' + data.commit.slice(0, 9) + ')' +
+      (data.pinned ? '' : '. Not the build this page is tested with.'));
     return;
   }
   const all = new Uint8Array(pending.length + data.bytes.length); all.set(pending); all.set(data.bytes, pending.length); pending = all;
@@ -53,7 +54,7 @@ ap.onmessage = ({data}) => {
     if (pending[i] !== 0xfd) { i++; continue; }
     const len = pending[i + 1], total = 12 + len + (pending[i + 2] & 1 ? 13 : 0);
     if (i + total > pending.length) break;
-    const id = pending[i + 7] | pending[i + 8] << 8 | pending[i + 9] << 16, body = new Uint8Array(64); body.set(pending.subarray(i + 10, i + 10 + len));
+    const id = pending[i + 7] | pending[i + 8] << 8 | pending[i + 9] << 16, body = new Uint8Array(256); body.set(pending.subarray(i + 10, i + 10 + len));
     if (id === 0 && pending[i + 6] === 1) { state.mode = new DataView(body.buffer).getUint32(0, true); state.armed = !!(body[6] & 128); state.heartbeats = (state.heartbeats ?? 0) + 1; }
     if (id === 253) log('ArduPilot: ' + new TextDecoder().decode(body.subarray(1, 51)).replace(/\0.*$/s, ''));
     i += total;

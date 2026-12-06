@@ -9,15 +9,9 @@ import assert from 'node:assert/strict';
 import {withSite, vehiclePage} from './check-timing-panel.mjs';
 import {vehicleCatalog} from '../viewer/vehicle-catalog.mjs';
 
-/** The build CI flies. A new autopilot_wasm release changes nothing here until this pin is moved. */
-export const pinnedBuild = {
-  id: 'ardupilot-copter-master-2026-12-06',
-  sha256: {
-    'arducopter.js': 'b6f482953aed4f1ba6d835e1c5efd1a31a79e099e15611b1002c8ba1e5241b1a',
-    'arducopter.wasm': 'c200f41f5eac480a0ccc242db346afc810fed0b7883d70470533e35a4ec02d8b',
-  },
-};
-const buildsUrl = 'https://cognipilot.github.io/autopilot_wasm/builds.json';
+// The build CI flies is the page's own pin: one definition, read by both.
+import {buildsUrl, pinnedBuild} from '../viewer/sitl/pinned.mjs';
+const angle = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
 
 async function main() {
   const [engine = 'chromium', directory = 'build/pages'] = process.argv.slice(2);
@@ -31,30 +25,53 @@ async function main() {
       // The pinned build flies. The first visit installs the service worker and loads the page once more.
       await page.goto(new URL('sitl/?speedup=100&auto=1&build=' + pinnedBuild.id, site).href);
       await page.waitForFunction(() => crossOriginIsolated && window.sitlState?.build, null, {timeout: 120000});
-      let seen = await state();
+      let seen = await state(), settled;
       if (seen.build !== pinnedBuild.id) report('the page loaded ' + seen.build + ', not the pinned ' + pinnedBuild.id);
       assert.deepEqual(seen.sha256, pinnedBuild.sha256, 'the builds list no longer gives the pinned files');
       const end = Date.now() + 360000;
-      while (Date.now() < end && !(seen.time > 90) && !/worker error|Crash/.test(seen.log)) { await page.waitForTimeout(2000); seen = await state(); }
+      while (Date.now() < end && !(seen.time > 90) && !/worker error|Crash/.test(seen.log)) {
+        await page.waitForTimeout(2000); seen = await state();
+        if (!settled && seen.time > 60) settled = seen;
+      }
       console.log('sitl/: ' + JSON.stringify({time: seen.time?.toFixed(1), armed: seen.armed, mode: seen.mode, height: seen.height?.toFixed(2), tilt: seen.tilt?.toFixed(1), repeats: seen.repeats}));
       if (!(seen.time > 90)) report('the flight stopped at ' + seen.time + ' s: ' + seen.log.split('\n').slice(-4).join(' | '));
       else {
         if (!seen.armed) report('ArduPilot did not arm');
         if (!(seen.height > 8 && seen.height < 12)) report('the drone is at ' + seen.height + ' m, not near 10 m');
         if (!(seen.tilt < 30)) report('the drone is tilted ' + seen.tilt + '°');
+        // A wrong yaw sign anywhere in the coupling shows as a spin that the height and tilt rows miss.
+        if (!(Math.abs(seen.yawRate) < 10) || !settled || !(angle(seen.heading, settled.heading) < 20))
+          report('the drone does not hold its heading: ' + JSON.stringify({yawRate: seen.yawRate, from: settled?.heading, to: seen.heading}));
       }
 
-      // A file that does not match its SHA-256 is refused by name. Only the hash differs from the real list.
+      // A .wasm that is not the pinned one is refused by name: its bytes are changed on the way, at the real address.
       const index = await (await fetch(buildsUrl)).json();
       const entry = index.builds.find(build => build.id === pinnedBuild.id);
-      const tampered = {...index, builds: [{...entry, path: new URL(entry.path, buildsUrl).href,
-        files: {...entry.files, 'arducopter.wasm': {...entry.files['arducopter.wasm'], sha256: '0'.repeat(64)}}}]};
+      assert(entry, 'the builds list no longer has ' + pinnedBuild.id);
+      const wasmUrl = new URL(entry.path + entry.wasm, buildsUrl).href;
+      await context.route(wasmUrl, async route => {
+        const body = Buffer.from(await (await route.fetch()).body()); body[body.length - 1] ^= 1;
+        await route.fulfill({body, headers: {'content-type': 'application/wasm', 'access-control-allow-origin': '*'}});
+      });
       const refused = await context.newPage();
-      await refused.goto(new URL('sitl/?build=' + pinnedBuild.id + '&builds=' + encodeURIComponent('data:application/json,' + JSON.stringify(tampered)), site).href);
+      await refused.goto(new URL('sitl/', site).href);
       const refusal = await refused.waitForFunction(() => /arducopter\.wasm does not match its SHA-256/.test(document.getElementById('log').textContent), null, {timeout: 60000})
         .then(() => true, () => false);
-      if (!refusal || await refused.evaluate(() => Boolean(window.sitlState.build))) report('a build whose hash does not match was not refused');
+      if (!refusal || await refused.evaluate(() => Boolean(window.sitlState.build))) report('a .wasm that does not match the pin was not refused');
       await refused.close();
+      await context.unroute(wasmUrl);
+
+      // The page takes no builds list from its address: a list in ?builds= naming another module is ignored.
+      const probes = [];
+      context.on('request', request => { if (request.url().startsWith('https://probe.invalid/')) probes.push(request.url()); });
+      const foreign = {schema: 1, builds: [{...entry, path: 'https://probe.invalid/', module: 'probe.js', wasm: 'probe.wasm',
+        files: {'probe.js': {sha256: '0'.repeat(64)}, 'probe.wasm': {sha256: '0'.repeat(64)}}}]};
+      const linked = await context.newPage();
+      await linked.goto(new URL('sitl/?builds=' + encodeURIComponent('data:application/json,' + JSON.stringify(foreign)), site).href);
+      // A page that followed the list never loads a build; read its state either way.
+      const took = await linked.waitForFunction(() => window.sitlState?.build, null, {timeout: 120000}).catch(() => {}).then(() => linked.evaluate(() => window.sitlState));
+      if (took.build !== pinnedBuild.id || probes.length) report('the page followed a builds list from its address: ' + JSON.stringify({build: took.build, probes}));
+      await linked.close();
 
       // Isolation stays in sitl/: the game, opened in the same browser after the worker is installed, is not under it.
       const game = await context.newPage();
