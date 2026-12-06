@@ -1,5 +1,6 @@
 import {beginWorkerJob} from './worker-profile.mjs';
-import {microduckDt,microduckWalkingBatch,openMicroduck,preloadMicroduck} from './microduck-physics.mjs';
+import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
+import {openMicroduck,preloadMicroduck} from './microduck-runtime.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
