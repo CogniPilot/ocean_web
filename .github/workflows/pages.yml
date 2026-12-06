@@ -61,6 +61,8 @@ jobs:
         run: node scripts/check-sitl-plant.mjs build/pages
       - name: Check the SITL page's link to the ground station
         run: node scripts/check-sitl-ground.mjs
+      - name: Check that the game opens cross-origin isolated under fw/ for a firmware, with nothing blocked
+        run: node scripts/check-firmware-isolation.mjs chromium build/pages
       # Reported but not yet gating: the flight has not been verified in Chromium, and it needs two outside hosts.
       - name: Check that ArduPilot flies RDD2 on its own isolated page
         continue-on-error: true

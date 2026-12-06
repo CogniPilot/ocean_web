@@ -42,6 +42,7 @@ drone.mjs
 fauna.js
 favicon.svg
 feeding-harbor.mjs
+firmware-mode.mjs
 fish-body.mjs
 fish-finder.mjs
 fish-obstacles.mjs
@@ -234,6 +235,8 @@ fmi3/race/Regatta.fmu
 fmi3/race/Regatta.json
 fmi3/race/Regatta.mjs
 fmi3/race/Regatta.wasm
+fw/index.html
+fw/sw.js
 gull.mjs
 harbor-aux.css
 harbor-current.mjs
