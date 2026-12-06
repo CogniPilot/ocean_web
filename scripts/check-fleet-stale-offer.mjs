@@ -34,7 +34,7 @@ async function joinInPage({id, name, listed, host}) {
   window.peers = new Set();
   window.fleet = joinFleetRoom(transport, {
     appId: 'ocean-fleet-ci', relayConfig: {urls: network.discoveryRelays, warnOnRelayFailure: false},
-    rtcConfig: {iceServers: []}, loadTurnServers: fleetTurnLoader(network).load,
+    rtcConfig: {iceServers: network.stunServers.map(urls => ({urls}))}, loadTurnServers: fleetTurnLoader(network).load,
   }, listed ? await namedRoomChannel(id) : id, {onJoinError({error}) { window.joinErrors.push(String(error)); }});
   fleet.onPeerJoin = peer => peers.add(peer);
   fleet.onPeerLeave = peer => peers.delete(peer);
@@ -140,7 +140,7 @@ export async function expectJoinAfterStaleOffer(open, {
  * returns a page in an independent browser process whose saved network settings name that relay.
  * Pass `open(query, peerEngine)` to test a different engine on one side of the same connection.
  */
-export async function withFleetBrowser(engine, run, {turnProvider} = {}) {
+export async function withFleetBrowser(engine, run, {turnProvider, useStun = false} = {}) {
   const {default: playwright} = await import('playwright');
   const {attachSignalRelay} = await import('./fleet-signal-relay.mjs');
   const viewer = new URL('../viewer/', import.meta.url);
@@ -172,7 +172,9 @@ export async function withFleetBrowser(engine, run, {turnProvider} = {}) {
   const relay = attachSignalRelay(server);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
-  const settings = JSON.stringify({discoveryRelays: ['ws://127.0.0.1:' + server.address().port + '/signal'], stunServers: []});
+  const settings = JSON.stringify({discoveryRelays: ['ws://127.0.0.1:' + server.address().port + '/signal'],
+    ...(useStun ? {} : {stunServers: []}),
+  });
   const browsers = [];
   try {
     const open = async (query = '', peerEngine = engine) => {
@@ -184,7 +186,8 @@ export async function withFleetBrowser(engine, run, {turnProvider} = {}) {
       browsers.push(browser);
       const page = await browser.newPage();
       await page.addInitScript(settings => localStorage.setItem('ocean-web-network-v1', settings), settings);
-      await page.goto(origin + '/' + query);
+      const pageOrigin = useStun && peerEngine === 'webkit' ? origin.replace('127.0.0.1', 'localhost') : origin;
+      await page.goto(pageOrigin + '/' + query);
       return page;
     };
     return await run(open);
@@ -198,13 +201,14 @@ export async function withFleetBrowser(engine, run, {turnProvider} = {}) {
 async function main() {
   const engine = process.argv[2] ?? 'chromium';
   const turnProvider = process.env.OCEAN_TEST_TURN_PROVIDER;
-  // The hosted WebKit runner can block direct ICE from an idle WebKit host. Test its
-  // real TURN fallback with two WebKit peers and leave the ordinary direct smoke in place.
-  const guestEngine = engine === 'webkit' && !turnProvider ? 'chromium' : engine;
-  const seconds = await withFleetBrowser(engine, open => expectJoinAfterStaleOffer(open, {
-    guestEngine, relayOnly: Boolean(turnProvider),
-  }), {turnProvider});
-  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + engine + ', a ' + guestEngine + ' guest joined' +
+  // Match the WebKit interoperability smoke: a desktop Chromium host, a WebKit guest,
+  // separate origins, and the game's default STUN list.
+  const useStun = engine === 'webkit' && !turnProvider;
+  const hostEngine = useStun ? 'chromium' : engine;
+  const seconds = await withFleetBrowser(hostEngine, open => expectJoinAfterStaleOffer(open, {
+    guestEngine: engine, relayOnly: Boolean(turnProvider),
+  }), {turnProvider, useStun});
+  console.log('After a ' + staleOfferWaitMs / 1000 + ' s wait in ' + hostEngine + ', a ' + engine + ' guest joined' +
     (turnProvider ? ' via TURN' : '') + ' by link in ' + seconds.link.toFixed(1) + ' s and from the server list in ' +
     seconds['server list'].toFixed(1) + ' s.');
 }

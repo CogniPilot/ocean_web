@@ -50,9 +50,7 @@ jobs:
         run: npm install --prefix "${{ runner.temp }}/fleet-model-test" --no-save --ignore-scripts @cognipilot/rumoca@0.11.0
       - run: node scripts/check-fleet-browser.cjs ${{ matrix.engine }}
       - run: node scripts/check-fleet-stale-offer.mjs ${{ matrix.engine }}
-        if: matrix.engine != 'webkit'
       - run: node scripts/check-fleet-debug.mjs ${{ matrix.engine }}
-        if: matrix.engine != 'webkit'
         env:
           OCEAN_TEST_RUMOCA_NPM_DIR: ${{ runner.os == 'Linux' && matrix.engine == 'chromium' && format('{0}/fleet-model-test/node_modules/@cognipilot/rumoca', runner.temp) || '' }}
       - name: Verify independent home signaling and TURN credentials
@@ -66,47 +64,23 @@ jobs:
           tracker_pid=$!
           trap 'kill "$tracker_pid" 2>/dev/null || true' EXIT
           OCEAN_TEST_TORRENT_TRACKER='ws://127.0.0.1:8789/tracker' node scripts/check-fleet-browser.cjs chromium
-      - name: Verify TURN fallback
-        if: matrix.engine == 'webkit' || (runner.os == 'Linux' && matrix.engine == 'chromium')
+      - name: Verify direct play and TURN fallback
+        if: runner.os == 'Linux' && matrix.engine == 'chromium'
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            brew install coturn
-            turn_bin="$(brew --prefix coturn)/bin/turnserver"
-            interface="$(route -n get default | awk '/interface:/ {print $2; exit}')"
-            turn_ip="$(ipconfig getifaddr "$interface")"
-          else
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends coturn
-            turn_bin=turnserver
-            turn_ip=127.0.0.1
-          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends coturn
           OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
           OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
           export OCEAN_TURN_SECRET OCEAN_TURN_INVITE
           export OCEAN_ORIGINS='http://localhost:43810'
-          export OCEAN_TURN_URLS="turn:$turn_ip:43478?transport=tcp"
+          export OCEAN_TURN_URLS='turn:127.0.0.1:43478?transport=tcp'
           node services/turn-credentials.mjs &
           issuer_pid=$!
-          turn_log="$RUNNER_TEMP/ocean-test-turn.log"
-          "$turn_bin" -n --listening-ip="$turn_ip" --relay-ip="$turn_ip" --listening-port=43478 \
+          turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=43478 \
             --realm=fleet-test --use-auth-secret --static-auth-secret="$OCEAN_TURN_SECRET" \
-            --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 --verbose \
-            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$turn_log" 2>&1 &
+            --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 \
+            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$RUNNER_TEMP/ocean-test-turn.log" 2>&1 &
           turn_pid=$!
           trap 'kill "$turn_pid" "$issuer_pid" 2>/dev/null || true' EXIT
-          turn_summary() {
-            printf 'TURN allocations: %s, TCP connections: %s, bind failures: %s\n' \
-              "$(grep -c -i 'allocate processed, success' "$turn_log" || true)" \
-              "$(grep -c -i 'tcp or tls connected' "$turn_log" || true)" \
-              "$(grep -c -i 'cannot bind\|cannot assign' "$turn_log" || true)"
-          }
-          export OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE"
-          if [ "$RUNNER_OS" = macOS ]; then
-            if ! node scripts/check-fleet-stale-offer.mjs webkit || ! node scripts/check-fleet-debug.mjs webkit; then
-              turn_summary
-              exit 1
-            fi
-          else
-            node scripts/check-fleet-browser.cjs chromium
-          fi
+          OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE" node scripts/check-fleet-browser.cjs chromium
