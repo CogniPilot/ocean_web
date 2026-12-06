@@ -1124,26 +1124,51 @@ package MicroduckPollenContact "Ground support on the convex surfaces of the Pol
     connect(frame_a,piece2.frame_a);
   end Head;
 
-  function supportPatch "Lowest point of each quadrant of the hull in the ground normal direction"
+  function supportPatch "Load centre of each quadrant of the hull on the ground"
     input Real vertices[:,3];
     input Integer ends[4];
     input Real normal[3];
-    input Real width;
+    input Real width "Vertices within this height of the quadrant's lowest point share the load [m]";
+    input Real clearance "Height of the hull's frame above the ground [m]";
+    input Real reach "Height above the ground at which the contact force ends [m]";
     output Real patch[4,3];
   protected
     Integer region;
-    Real best[4], height;
+    Real height[size(vertices,1)], lowest[4], centre[4,3], total[4], above, t, weight;
   algorithm
     patch := zeros(4,3);
-    best := fill(Modelica.Constants.inf,4);
+    lowest := fill(Modelica.Constants.inf,4);
     for i in 1:size(vertices,1) loop
       region := if i<=ends[1] then 1 else if i<=ends[2] then 2 else if i<=ends[3] then 3 else 4;
-      height := normal[1]*vertices[i,1]+normal[2]*vertices[i,2]+normal[3]*vertices[i,3];
-      if height<best[region] then
-        best[region] := height;
+      height[i] := normal[1]*vertices[i,1]+normal[2]*vertices[i,2]+normal[3]*vertices[i,3];
+      if height[i]<lowest[region] then
+        lowest[region] := height[i];
         patch[region,:] := vertices[i,:];
       end if;
     end for;
+    // A quadrant out of reach of the ground carries no force, so its lowest vertex serves. Within
+    // reach, a cubic smoothstep over the vertices near the lowest one keeps the load point
+    // continuous as the hull rolls between nearly level vertices. A hull that lies on the ground
+    // would otherwise switch its load point between distant vertices at every small rotation.
+    if clearance+min(lowest)<reach then
+      centre := zeros(4,3);
+      total := zeros(4);
+      for i in 1:size(vertices,1) loop
+        region := if i<=ends[1] then 1 else if i<=ends[2] then 2 else if i<=ends[3] then 3 else 4;
+        above := height[i]-lowest[region];
+        if above<width and clearance+lowest[region]<reach then
+          t := 1-above/width;
+          weight := t*t*(3-2*t);
+          centre[region,:] := centre[region,:]+weight*vertices[i,:];
+          total[region] := total[region]+weight;
+        end if;
+      end for;
+      for quadrant in 1:4 loop
+        if total[quadrant]>0 then
+          patch[quadrant,:] := centre[quadrant,:]/total[quadrant];
+        end if;
+      end for;
+    end if;
   end supportPatch;
 
   function softContactPoint "Load centre within one contact smoothing width of the support plane"
@@ -1162,7 +1187,7 @@ package MicroduckPollenContact "Ground support on the convex surfaces of the Pol
   function leftSolePatch
     input Real vertices[:,3];
     input Integer ends[4];
-    input Real normal[3], width;
+    input Real normal[3], width, clearance, reach;
     output Real patch[4,3];
   algorithm
     if width>0 then
@@ -1171,13 +1196,13 @@ package MicroduckPollenContact "Ground support on the convex surfaces of the Pol
       patch[3,:] := softContactPoint(vertices[80:117,:],normal,width);
       patch[4,:] := softContactPoint(vertices[118:154,:],normal,width);
     else
-      patch := supportPatch(vertices,ends,normal,width);
+      patch := supportPatch(vertices,ends,normal,width,clearance,reach);
     end if;
   end leftSolePatch;
   function rightSolePatch
     input Real vertices[:,3];
     input Integer ends[4];
-    input Real normal[3], width;
+    input Real normal[3], width, clearance, reach;
     output Real patch[4,3];
   algorithm
     if width>0 then
@@ -1186,7 +1211,7 @@ package MicroduckPollenContact "Ground support on the convex surfaces of the Pol
       patch[3,:] := softContactPoint(vertices[82:116,:],normal,width);
       patch[4,:] := softContactPoint(vertices[117:155,:],normal,width);
     else
-      patch := supportPatch(vertices,ends,normal,width);
+      patch := supportPatch(vertices,ends,normal,width,clearance,reach);
     end if;
   end rightSolePatch;
 
@@ -1205,7 +1230,8 @@ package MicroduckPollenContact "Ground support on the convex surfaces of the Pol
     Real local[4,3], scaled[4,3], f[3], tau[3];
   equation
     connect(frame_a,wrench.frame_b);
-    local=patchFunction(vertices,ends,frame_a.R.T[:,3].*scale,eps);
+    // The reach is the broad phase of groundWrench: beyond it a contact point carries no force.
+    local=patchFunction(vertices,ends,frame_a.R.T[:,3].*scale,eps,frame_a.r_0[3]-groundHeight,50*eps);
     for i in 1:4 loop
       scaled[i,:]=local[i,:].*scale;
       support[i,1:3]=frame_a.r_0+transpose(frame_a.R.T)*scaled[i,:];
