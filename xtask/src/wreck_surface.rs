@@ -50,6 +50,10 @@ pub fn clean(source: &Path, output: &Path, spacing: &str, half_thickness: &str) 
         .arg(spacing)
         .arg(half_thickness))?;
     let repaired = fs::read(&wall)?;
+    // A wall that is not one closed shell is of no use to the solver. It is checked before
+    // anything is written, so a failing wall leaves the output as it was.
+    let (points, triangles) = wall_mesh(&repaired)?;
+    closed_shell(&describe(&points, &triangles))?;
     fs::write(&glb, glb_from_stl(&repaired)?)?;
     let matrix = stage.0.join("wall.mat");
     write_enu_matrix(&matrix, &repaired)?;
@@ -228,8 +232,35 @@ struct Topology {
     /// Groups of triangles joined through shared edges.
     shells: usize,
     shortest: f64,
-    /// Edges that pass through the inside of a triangle holding neither end.
+    /// Edges that pass through the inside of a triangle holding neither end. A triangle that
+    /// shares a point with the edge is not tested, and neither is one that lies in a plane with it.
     pierced: usize,
+    /// Points whose faces form more than one fan, so the surface touches itself there.
+    pinched: usize,
+}
+
+/// The number of fans that the faces around `point` form. Two faces are in one fan when they
+/// share an edge that ends at the point. A closed surface has one fan at every point.
+fn fans(point: u32, faces: &[[u32; 3]]) -> usize {
+    let mut fan: Vec<usize> = (0..faces.len()).collect();
+    let root = |fan: &mut Vec<usize>, mut face: usize| {
+        while fan[face] != face {
+            fan[face] = fan[fan[face]];
+            face = fan[face];
+        }
+        face
+    };
+    let mut first: HashMap<u32, usize> = HashMap::new();
+    for (index, face) in faces.iter().enumerate() {
+        for &other in face.iter().filter(|&&corner| corner != point) {
+            let seen = *first.entry(other).or_insert(index);
+            let (a, b) = (root(&mut fan, seen), root(&mut fan, index));
+            fan[a] = b;
+        }
+    }
+    (0..faces.len())
+        .filter(|&face| root(&mut fan, face) == face)
+        .count()
 }
 
 fn topology(points: &[Point], triangles: &[[u32; 3]]) -> Topology {
@@ -310,6 +341,16 @@ fn topology(points: &[Point], triangles: &[[u32; 3]]) -> Topology {
             }
         }
     }
+    let mut around: HashMap<u32, Vec<[u32; 3]>> = HashMap::new();
+    for &triangle in triangles {
+        for point in triangle {
+            around.entry(point).or_default().push(triangle);
+        }
+    }
+    let pinched = around
+        .iter()
+        .filter(|&(&point, faces)| fans(point, faces) != 1)
+        .count();
     Topology {
         area,
         volume: volume.abs(),
@@ -318,20 +359,25 @@ fn topology(points: &[Point], triangles: &[[u32; 3]]) -> Topology {
         shells,
         shortest,
         pierced: pierced.len(),
+        pinched,
     }
 }
 
-/// Check that a cleaned wall is one closed, consistently oriented shell that no edge pierces.
-/// With an asset's mesh report, also measure the Piccard cabin route against the wall.
-pub fn check(wall: &Path, report: Option<&Path>) -> io::Result<()> {
-    let (corners, indices) = indexed(&fs::read(wall)?)?;
-    let points: Vec<Point> = corners.iter().map(|point| point.map(f64::from)).collect();
-    let triangles: Vec<[u32; 3]> = indices
-        .chunks_exact(3)
-        .map(|triangle| triangle.try_into().unwrap())
-        .collect();
-    let corners_of = |triangle: [u32; 3]| triangle.map(|point| points[point as usize]);
-    let found = topology(&points, &triangles);
+/// The points and triangles of a binary STL wall.
+fn wall_mesh(stl: &[u8]) -> io::Result<(Vec<Point>, Vec<[u32; 3]>)> {
+    let (corners, indices) = indexed(stl)?;
+    Ok((
+        corners.iter().map(|point| point.map(f64::from)).collect(),
+        indices
+            .chunks_exact(3)
+            .map(|triangle| triangle.try_into().unwrap())
+            .collect(),
+    ))
+}
+
+/// Measure a wall and print what was found.
+fn describe(points: &[Point], triangles: &[[u32; 3]]) -> Topology {
+    let found = topology(points, triangles);
     println!(
         "Wall: {} points, {} triangles, {:.2} m2, {:.2} m3",
         points.len(),
@@ -346,6 +392,27 @@ pub fn check(wall: &Path, report: Option<&Path>) -> io::Result<()> {
     println!("Shells: {}", found.shells);
     println!("Shortest edge: {:.3} mm", 1e3 * found.shortest);
     println!("Edges piercing a face: {}", found.pierced);
+    println!("Points where the surface touches itself: {}", found.pinched);
+    found
+}
+
+/// Refuse a wall that is not one closed, consistently oriented shell free of self-contact.
+fn closed_shell(found: &Topology) -> io::Result<()> {
+    if found.open != 0 || found.shells != 1 || found.pierced != 0 || found.pinched != 0 {
+        return Err(io::Error::other(
+            "The wall is not one closed shell free of self-intersection",
+        ));
+    }
+    Ok(())
+}
+
+/// Check that a cleaned wall is one closed, consistently oriented shell that no edge pierces and
+/// that touches itself at no point.
+/// With an asset's mesh report, also measure the Piccard cabin route against the wall.
+pub fn check(wall: &Path, report: Option<&Path>) -> io::Result<()> {
+    let (points, triangles) = wall_mesh(&fs::read(wall)?)?;
+    let corners_of = |triangle: [u32; 3]| triangle.map(|point| points[point as usize]);
+    let found = describe(&points, &triangles);
 
     if let Some(report) = report {
         let report: Value = serde_json::from_slice(&fs::read(report)?)?;
@@ -415,12 +482,7 @@ pub fn check(wall: &Path, report: Option<&Path>) -> io::Result<()> {
             ));
         }
     }
-    if found.open != 0 || found.shells != 1 || found.pierced != 0 {
-        return Err(io::Error::other(
-            "The wall is not one closed shell free of self-intersection",
-        ));
-    }
-    Ok(())
+    closed_shell(&found)
 }
 
 #[cfg(test)]
@@ -470,6 +532,42 @@ mod tests {
         let through = topology(&points, &faces);
         assert_eq!((through.open, through.shells), (0, 2));
         assert!(through.pierced > 0);
+    }
+
+    #[test]
+    fn counts_points_where_the_surface_touches_itself() {
+        // Two tetrahedra that meet at one corner. Every edge is shared by two opposed faces and no
+        // edge pierces a face, yet the corner has two fans of faces.
+        let mut points = CORNERS.to_vec();
+        points.extend([[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]);
+        let other = |corner: u32| if corner == 0 { 0 } else { corner + 3 };
+        let mut faces = FACES.to_vec();
+        faces.extend(FACES.map(|face| face.map(other)));
+        let found = topology(&points, &faces);
+        assert_eq!((found.open, found.pierced, found.pinched), (0, 0, 1));
+        assert!(closed_shell(&found).is_err());
+        let single = topology(&CORNERS, &FACES);
+        assert_eq!(single.pinched, 0);
+        assert!(closed_shell(&single).is_ok());
+    }
+
+    #[test]
+    fn counts_the_fans_around_a_point() {
+        assert_eq!(fans(0, &[[0, 1, 2], [0, 2, 3], [0, 3, 1]]), 1);
+        assert_eq!(
+            fans(
+                0,
+                &[
+                    [0, 1, 2],
+                    [0, 2, 3],
+                    [0, 3, 1],
+                    [0, 4, 5],
+                    [0, 5, 6],
+                    [0, 6, 4]
+                ]
+            ),
+            2
+        );
     }
 
     #[test]

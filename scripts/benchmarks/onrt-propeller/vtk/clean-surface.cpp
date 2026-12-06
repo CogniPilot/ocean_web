@@ -14,6 +14,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -83,7 +84,8 @@ int main(int argc, char **argv) {
         // Water is what a flood fill from the domain boundary reaches. Everything else is hull.
         const int nx=size[0], ny=size[1], nz=size[2];
         const auto index=[&](int i,int j,int k){return (static_cast<size_t>(k)*ny+j)*nx+i;};
-        struct Region { size_t nodes=0; double centre[3]={0,0,0}; int low[3], high[3]; };
+        // seed: one voxel of the region. sealed: the nodes of a hull piece that were sealed water.
+        struct Region { size_t nodes=0, seed=0, sealed=0; double centre[3]={0,0,0}; int low[3], high[3]; };
         const auto measure=[&](Region &region,size_t n){
             const int at[3]={static_cast<int>(n%nx),static_cast<int>(n/nx%ny),static_cast<int>(n/nx/ny)};
             for(int axis=0;axis<3;axis++){
@@ -94,7 +96,7 @@ int main(int argc, char **argv) {
             region.nodes++;
         };
         const auto describe=[&](const char *label,const Region &region){
-            std::cerr<<label<<": "<<region.nodes*pitch*pitch*pitch<<" m3, size";
+            std::cerr<<label<<": "<<(region.nodes-region.sealed)*pitch*pitch*pitch<<" m3, size";
             for(int axis=0;axis<3;axis++) std::cerr<<' '<<(region.high[axis]-region.low[axis]+1)*pitch;
             std::cerr<<" m, centre";
             for(int axis=0;axis<3;axis++) std::cerr<<' '<<lower[axis]+pitch*region.centre[axis]/region.nodes;
@@ -136,18 +138,16 @@ int main(int argc, char **argv) {
             if(label[n]>=0||distance[n]<=0) continue;
             label[n]=pocket;
             stack.push_back(n);
-            spread(pocket,true,&pockets.emplace_back());
+            pockets.emplace_back().seed=n;
+            spread(pocket,true,&pockets.back());
         }
         for(size_t n=0;n<voxels;n++) if(label[n]==pocket){distance[n]=-snap;label[n]=-1;}
         const auto volume=[&](const std::vector<Region> &regions){
             size_t nodes=0;
-            for(const auto &region:regions) nodes+=region.nodes;
+            for(const auto &region:regions) nodes+=region.nodes-region.sealed;
             return nodes*pitch*pitch*pitch;
         };
         const auto larger=[](const Region &a,const Region &b){return a.nodes>b.nodes;};
-        std::sort(pockets.begin(),pockets.end(),larger);
-        std::cerr<<"Sealed water filled: "<<pockets.size()<<" pockets, "<<volume(pockets)<<" m3\n";
-        for(size_t n=0;n<pockets.size()&&n<8;n++) describe("  pocket",pockets[n]);
 
         // Keep the largest hull piece. Pieces that reach it through no voxel face become water.
         std::vector<Region> pieces;
@@ -162,11 +162,31 @@ int main(int argc, char **argv) {
         if(pieces.empty()) throw std::runtime_error("No hull volume at this spacing");
         const int kept=first_piece+static_cast<int>(largest);
         for(size_t n=0;n<voxels;n++) if(label[n]>=first_piece&&label[n]!=kept) distance[n]=snap;
+        // A pocket inside a removed piece is water again. Count it there, and not as filled, so
+        // that the totals below do not overlap.
+        std::vector<Region> filled, reopened;
+        for(const auto &region:pockets){
+            if(label[region.seed]==kept) filled.push_back(region);
+            else {
+                pieces[label[region.seed]-first_piece].sealed+=region.nodes;
+                reopened.push_back(region);
+            }
+        }
+        std::sort(filled.begin(),filled.end(),larger);
+        const auto pocketCount=[](size_t count){return std::to_string(count)+(count==1?" pocket, ":" pockets, ");};
+        std::cerr<<"Sealed water filled: "<<pocketCount(filled.size())<<volume(filled)<<" m3\n";
+        for(size_t n=0;n<filled.size()&&n<8;n++) describe("  pocket",filled[n]);
+        const Region keptPiece=pieces[largest];
+        pieces.erase(pieces.begin()+static_cast<std::ptrdiff_t>(largest));
         std::sort(pieces.begin(),pieces.end(),larger);
-        describe("Hull",pieces[0]);
-        pieces.erase(pieces.begin());
+        describe("Hull",keptPiece);
         std::cerr<<"Detached pieces removed: "<<pieces.size()<<", "<<volume(pieces)<<" m3\n";
         for(size_t n=0;n<pieces.size()&&n<8;n++) describe("  piece",pieces[n]);
+        if(!reopened.empty()){
+            std::sort(reopened.begin(),reopened.end(),larger);
+            std::cerr<<"Sealed water inside removed pieces, open again: "<<pocketCount(reopened.size())<<volume(reopened)<<" m3\n";
+            for(size_t n=0;n<reopened.size()&&n<8;n++) describe("  pocket",reopened[n]);
+        }
 
         vtkNew<vtkFlyingEdges3D> envelope;
         envelope->SetInputData(field);
