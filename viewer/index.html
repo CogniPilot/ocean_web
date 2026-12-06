@@ -276,9 +276,10 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #vehiclePicker[open]{display:flex;flex-direction:column}
 #vehiclePicker .entry-fields{flex:1 1 auto;min-height:0;overflow:auto;margin:-3px;padding:3px}
 #vehiclePicker .entry-actions{flex:none}
-/* What will start is named in one line; the world, the server list and the vehicle are behind More options. */
+/* The fleet or the world is named in one line and the vehicle is chosen here; the world, the server list and the rest are behind More options. */
 #vehiclePicker h2{font-size:clamp(24px,6.4vw,32px)}
 #entryChoice{margin:0 0 8px;color:#b5d5d6;overflow-wrap:anywhere}
+#vehiclePicker label[for=vehicleType]{display:block;margin:6px 0 5px}
 #entryPlayerNameLabel:not([hidden]),#fleetPasswordLabel:not([hidden]){display:flex;align-items:center;gap:8px;min-height:44px}
 #entryPlayerNameLabel input,#fleetPasswordLabel input{flex:1;min-width:0;min-height:30px}
 #entryOptions>summary{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;color:#b5d5d6}
@@ -752,6 +753,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <p id="entryChoice"></p>
 <label id="entryPlayerNameLabel" for="entryPlayerName" hidden>Player name <input id="entryPlayerName" form="entryForm" type="text" maxlength="24" autocomplete="nickname" placeholder="Automatic"></label>
 <label for="fleetPassword" id="fleetPasswordLabel" hidden>Password <input id="fleetPassword" type="password" maxlength="128" autocomplete="off"></label>
+<label for="vehicleType">Vehicle type</label>
+<select id="vehicleType"></select>
 <details id="entryOptions"><summary>More options</summary>
 <label for="worldType">World</label>
 <select id="worldType"><option value="ocean">Open ocean</option><option value="basin">Iowa wave basin</option><option value="tunnel">Twisted Flow Wind Tunnel</option></select>
@@ -769,8 +772,6 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <output id="fleetDirectoryStatus" aria-live="polite"></output></fieldset>
 <button type="button" data-fleet-network aria-haspopup="dialog" aria-controls="fleetNetworkDialog">Network settings</button>
 <form method="dialog" id="entryForm">
-<label for="vehicleType">Vehicle type</label>
-<select id="vehicleType"></select>
 <div id="entrySpawnFields" hidden><label for="entrySpawn">Spawn point</label>
 <div class="entry-spawn-row"><select id="entrySpawn"></select><button type="button" id="entryMapOpen" aria-haspopup="dialog" aria-controls="entryMap">Choose on map</button></div></div>
 <button id="entryModelTraining" type="button" aria-haspopup="dialog" aria-controls="modelTraining">Model training</button>

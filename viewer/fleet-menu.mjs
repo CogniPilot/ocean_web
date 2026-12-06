@@ -87,11 +87,10 @@ export async function chooseVehicle(url){
     const count=host?undefined:target.named?rows.find(row=>row.id===target.room)?.count:
       target.room===publicRoom?rows.find(row=>row.fleet===target.fleet)?.count:undefined;
     const full=count>=10||(choice()==='invite'&&inviteFull);
-    // One line names what the start button will start, so the choices can stay folded.
+    // One line names the fleet or the world that the folded choices have set.
     const fleetName=!multi?null:host?'Host a server':choice()==='invite'?invitedFleet.querySelector('span').textContent:
       choice()==='any'?'First available public fleet':target.named?.name??'Regatta '+target.fleet;
-    $('entryChoice').textContent=[fleetName,world.value==='tunnel'?null:vehicles.selectedOptions[0]?.textContent,
-      multi?null:world.selectedOptions[0]?.textContent].filter(Boolean).join(' · ');
+    $('entryChoice').textContent=fleetName??world.selectedOptions[0]?.textContent??'';
     $('fleetHostFields').hidden=!host;
     $('fleetPasswordLabel').hidden=!locked;
     password.disabled=busy||!locked;

@@ -1,7 +1,7 @@
 // The opening dialog keeps the button that starts the simulation in view at every window size: for a
 // solo visitor, for one who follows an invitation and for one who hosts a private server. Every other
 // control can still be scrolled into view clear of it. A solo and an invited visitor get the short
-// dialog, with the world, the server list and the vehicle behind More options, and an invited
+// dialog, with the vehicle to choose and the world, the server list and the rest behind More options, and an invited
 // visitor's fits a phone without scrolling. Every page names the site icon.
 // The pages are opened with `menu` in the address, which shows the dialog from a source tree as a packaged site does.
 // Run as `node scripts/check-entry-dialog.mjs [engine] [directory]`.
@@ -60,12 +60,14 @@ async function main() {
       if (focused !== visit.focus) problems.push(visit.name + ': the dialog opens with the focus on ' + focused);
       if (await page.evaluate(() => document.getElementById('entryOptions').open) === visit.folded)
         problems.push(visit.name + ': More options is ' + (visit.folded ? 'open' : 'closed') + ' when the dialog opens');
+      if (!await page.locator('#vehicleType').isVisible()) problems.push(visit.name + ': the vehicle cannot be chosen when the dialog opens');
+      if (visit.folded && await page.locator('#worldType').isVisible()) problems.push(visit.name + ': the world is shown before More options is opened');
       await visit.prepare?.(page);
       // A folded dialog is measured as it opens and again with its options shown.
       for (const shown of visit.folded ? [false, true] : [true]) for (const [width, height] of entrySizes) {
         if (shown && visit.folded && width === entrySizes[0][0]) {
           await page.locator('#entryOptions > summary').click();
-          if (!await page.locator('#vehicleType').isVisible()) problems.push(visit.name + ': More options does not show the vehicle');
+          if (!await page.locator('#worldType').isVisible()) problems.push(visit.name + ': More options does not show the world');
         }
         await page.setViewportSize({width, height});
         const seen = await page.evaluate(measure), where = visit.name + (shown && visit.folded ? ' with More options' : '') + ' at ' + width + '×' + height + ': ';
