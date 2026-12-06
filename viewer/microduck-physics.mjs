@@ -52,6 +52,7 @@ async function loadRuntime(terrain,rollers,positionServo){
   }
   const [index]=await Promise.all([loadFmuIndex(base,offer.sha256),motionPolicy(rollers?'roller':'walk')]);
   requireComponentCoSimulation(index);
+  const numericFall=index.variables.some(variable=>variable.name==='poseFallen'&&variable.type==='Float64'&&!variable.dimensions?.length);
   if(terrain&&!rollers){
     for(const motion of ['stand','sit']){
       void motionPolicy(motion).catch(error=>{
@@ -99,7 +100,7 @@ async function loadRuntime(terrain,rollers,positionServo){
       return shape?[[name,scalarNames(name,shape)]]:[];
     });
   }
-  return {open,warm,
+  return {open,warm,numericFall,
     motionPolicy,collisionBindings,obstacleInputs,tensor:values=>new ort.Tensor('float32',Float32Array.from(values),[1,61])};
 }
 
@@ -114,10 +115,12 @@ export async function preloadMicroduck(rollers,positionServo=false){
 }
 
 export async function openMicroduck(terrain=false,rollers=false,positionServo=false){
-  const {open,motionPolicy,collisionBindings,obstacleInputs,tensor}=await runtimeFor(terrain,rollers,positionServo);
+  const {open,motionPolicy,collisionBindings,obstacleInputs,numericFall,tensor}=await runtimeFor(terrain,rollers,positionServo);
   const model=await open();
   // A direct plant may export a different manifold from the component FMU.
   const collisions=collisionBindings(model);
+  // Position-servo reactors have their own inventory, independent of the component index.
+  const hasNumericFall=model.dimensions?model.dimensions('poseFallen')?.length===0:numericFall;
   let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
   let obstacleBinding,obstacleValues,tofBinding,environment,gripOffset,neckRead;
   const tofValues=new Float64Array(129);
@@ -127,7 +130,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   const encode=names=>JSON.stringify(names);
   function bindValues(){
     tofBinding=undefined;environment=gripOffset=neckRead=undefined;
-    const frameNames=[...bodyNames,'fallen',...(terrain?[...probeNames,...contactForces]:[]),
+    const frameNames=[...bodyNames,hasNumericFall?'poseFallen':'fallen',...(terrain?[...probeNames,...contactForces]:[]),
       ...collisions.flatMap(([,names])=>names)];
     if(model.dimensions?.('gripActive')){
       environment=model.bind_inputs(encode(['gripActive',...indexed('gripTarget',3),...indexed('gripVelocity',3),'waterHeight',...indexed('waterVelocity',3)]));
