@@ -96,6 +96,7 @@ async function copyBoardwalk(target,{archive,hulls}){
   const file='boardwalk-hulls.'+digest.copy().digest('hex').slice(0,16)+'.json';
   const {files,index,indexFile,indexSha256}=await buildFmu(archive,{jco});
   requireComponentCoSimulation(index);
+  if(index.stateSerialization!==true)throw Error('MicroDuck boardwalk handoff requires FMI 3 state serialization and the MicroDuck browser state patch');
   await writeBuildFiles(target,files);
   await writeFile(resolve(target,file),hulls);
   return {index:indexFile,sha256:indexSha256,hulls:{file,integrity:'sha256-'+digest.digest('base64')}};
