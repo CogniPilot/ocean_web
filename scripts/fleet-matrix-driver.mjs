@@ -99,7 +99,7 @@ try {
   const page = await context.newPage();
   page.on('console', message => record('console', {type: message.type(), text: message.text().slice(0, 500)}));
   page.on('pageerror', error => record('page-error', {text: String(error).slice(0, 500)}));
-  await page.addInitScript(network => {
+  await page.addInitScript(({network, relayOnly}) => {
     // Tabs on one origin would otherwise meet over BroadcastChannel, not the network.
     globalThis.BroadcastChannel = undefined;
     localStorage.setItem('ocean-web-network-v1', JSON.stringify(network));
@@ -109,19 +109,21 @@ try {
     const Native = globalThis.RTCPeerConnection;
     globalThis.RTCPeerConnection = class extends Native {
       constructor(config) {
-        super(config);
+        // relayOnly: only relayed candidates are used, as on a network where only TURN gets through.
+        super(relayOnly ? {...config, iceTransportPolicy: 'relay'} : config);
         connections.add(this);
         this.addEventListener('connectionstatechange', () => {
           if (this.connectionState === 'closed') connections.delete(this);
         });
       }
     };
-  }, {discoveryRelays: [spec.relay], stunServers: spec.stunServers ?? [],
-    turnProviders: spec.turnProvider ? [new URL('/ice', spec.base).href] : []});
+  }, {network: {discoveryRelays: [spec.relay], stunServers: spec.stunServers ?? [],
+    turnProviders: spec.turnProvider ? [new URL('/ice', spec.base).href] : []}, relayOnly: Boolean(spec.relayOnly)});
   // A browser started just after the network was shaped can see it as a change and abort the first load.
   // The aborted load leaves Chromium navigating to its error page, so wait before trying again.
   for (let attempt = 1; ; attempt++) {
-    try { await page.goto(spec.base); break; } catch (error) {
+    // debug: the game's own ?mpdebug=1 connection log, which reaches the event log as console lines.
+    try { await page.goto(spec.debug ? new URL('?mpdebug=1', spec.base).href : spec.base); break; } catch (error) {
       if (attempt === 5 || !/ERR_NETWORK_CHANGED|interrupted by another navigation/.test(String(error))) throw error;
       record('retry-load', {attempt, text: String(error).slice(0, 200)});
       await new Promise(resolve => setTimeout(resolve, 2000));
