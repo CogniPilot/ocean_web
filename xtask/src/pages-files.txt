@@ -243,7 +243,9 @@ harbor-current.mjs
 harbor-hud.css
 harbor-hud.mjs
 harbor-map-input.mjs
+geo-origin.mjs
 harbor-map.mjs
+map-overlay.mjs
 harbor-sites.mjs
 harbor-traffic.mjs
 harbor-worker.mjs
