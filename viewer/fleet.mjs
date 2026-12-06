@@ -758,6 +758,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       const leg=readRaceLeg(message);
       if(leg)raceLegs.set(peerId,leg);
       else raceLegs.delete(peerId);
+      // A report in this format (or the empty list of a player not racing) shows that the peer reads reports too,
+      // so it is sent ours even if its announcement never arrived.
+      if(leg||Array.isArray(message)&&!message.length)raceLegPeers.add(peerId);
     };
     const rigProtocol=room.makeAction('rig-format');
     rigProtocol.onMessage=(format,{peerId})=>{
