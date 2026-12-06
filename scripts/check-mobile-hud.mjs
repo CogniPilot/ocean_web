@@ -1,5 +1,5 @@
 // On a phone-sized touch screen the Hobie 16's instruments and controls leave the middle of the screen
-// to the boat. The closed header is one row of speed, apparent wind, next mark and time to the start. The
+// to the boat. The closed header is one row: a small compass, then speed, apparent wind, next mark and time to the start. The
 // rudder and the mainsheet are one row each, directly above a bottom bar that holds Trim and Players.
 // The list of players and the trim panel open from that bar and close again, the frame rate stays with
 // the timing panel, every control is a 44-pixel touch target, and all of it covers a bounded share of
@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import {withSite} from './check-timing-panel.mjs';
 
 /** Two phones upright and one on its side, in CSS pixels, with the share of the screen the controls may cover. */
-export const phoneScreens = [[390, 760, .25], [360, 640, .30], [760, 390, .27]];
+// The header is as wide as its text, so the share moves by a few tenths of a percent with the readings.
+export const phoneScreens = [[390, 760, .26], [360, 640, .30], [760, 390, .27]];
 
 // Runs in the page. Where each part is, what is drawn at its centre, and the touch targets in view.
 function measure() {
@@ -24,6 +25,10 @@ function measure() {
   const targets = [...document.querySelectorAll('body > header button, #hobieCockpit button, #hobieCockpit input[type=range], .control-toolbar button')]
     .filter(node => node.checkVisibility()).map(node => { const {width, height} = node.getBoundingClientRect(); return [node.id || node.textContent.trim(), Math.round(width * 10) / 10, Math.round(height * 10) / 10]; });
   const covered = ['header', 'hobieRudderPanel', 'hobieQuickTrim', 'bar'].reduce((sum, name) => sum + parts[name].width * parts[name].height, 0) / (innerWidth * innerHeight);
+  // The small compass: in view, and with a face drawn on it.
+  const mini = document.getElementById('hudMiniCompass'), ink = mini.checkVisibility() ? mini.getContext('2d').getImageData(0, 0, mini.width, mini.height).data : [];
+  let painted = 0; for (let i = 3; i < ink.length; i += 4) if (ink[i]) painted++;
+  parts.compass = {...box(mini), painted: painted / (mini.width * mini.height)};
   return {...parts, targets, covered, compact: document.body.dataset.hudCompact, line: document.getElementById('hudCompactReadout').textContent.trim(),
     players: document.getElementById('hudPlayers').textContent.trim(), rosterOpen: document.getElementById('hudPlayers').getAttribute('aria-expanded'),
     trimOpen: document.getElementById('hobieTrimButton').getAttribute('aria-expanded'), rows: document.querySelectorAll('#fleetEntries tr').length};
@@ -48,6 +53,9 @@ async function main() {
       await page.locator('#startupScreen').waitFor({state: 'hidden', timeout: 120000});
       const seen = await page.evaluate(measure);
       if (seen.compact !== 'true') report('the small-screen layout is not in use');
+      // The compass is always in view: closed, it is the button that opens the header.
+      if (seen.compass.top < seen.header.top - .5 || seen.compass.bottom > seen.header.bottom + .5 || seen.compass.left < seen.header.left - .5) report('the small compass is outside the header');
+      if (!seen.compass.shown || seen.compass.width < 40 || seen.compass.painted < .5) report('the closed header shows no compass: ' + JSON.stringify([seen.compass.shown, Math.round(seen.compass.width), seen.compass.painted.toFixed(2)]));
       if (seen.header.height > 50) report('the closed header is ' + Math.round(seen.header.height) + ' px tall, more than one row');
       // One line in the header: speed, apparent wind, and the time to the start.
       if (!seen.hudCompactReadout.shown || !/^\d+\.\d kn · AW \d+ kn · .*\d+:\d\d$/.test(seen.line)) report('the header line reads ' + JSON.stringify(seen.line));
@@ -73,6 +81,7 @@ async function main() {
       await tap('hudCompactReadout');
       const opened = await page.evaluate(measure);
       if (!opened.dial.shown) report('a tap on the header does not open the compass');
+      if (opened.compass.shown) report('the open header shows two compasses');
       if (opened.runStats.shown) report('the open header shows the frame rate with the timing panel closed');
       await tap('hudMinimize');
       // Players: one tap shows the list clear of the controls, the next puts it away.

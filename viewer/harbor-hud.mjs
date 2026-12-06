@@ -39,7 +39,12 @@ export function harborHud(signal,role){
   }
   hudMinimize.addEventListener('click',()=>{save('headerExpanded',hudReadouts.hidden);header();},{signal});
   // On a small screen the closed header is one line, and a tap on the line opens it too.
-  byId('hudCompactReadout').addEventListener('click',()=>hudMinimize.click(),{signal});
+  const compactReadout=byId('hudCompactReadout');
+  compactReadout.addEventListener('click',()=>hudMinimize.click(),{signal});
+  compactReadout.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'&&event.key!==' ')return;
+    event.preventDefault();hudMinimize.click();
+  },{signal});
   const compassDefault=role==='boat'||role==='drone';
   const audioShortcuts=new Set(['sound','hudMusic']);
   const pinned=id=>enabled('pin-'+id,audioShortcuts.has(id));

@@ -186,6 +186,10 @@ body[data-hud-compact=true] #hudCompactReadout:not(:empty) {display:block;margin
 body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) {display:flex;align-items:center;gap:2px;padding:0 9px 0 4px}
 body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) :is(h1,#hudShortcuts) {display:none}
 body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) #hudMinimize {margin-inline-start:0}
+/* The button that opens the header is itself a small compass: heading under the bow mark, and where the wind is from. */
+#hudMiniCompass {display:none}
+body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) #hudMiniCompass:not([hidden]) {display:block;position:static;width:42px;height:42px}
+body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) #hudMinimize:has(#hudMiniCompass:not([hidden]))::before {content:none}
 /* With the race clock in that one line, the header may use the width the clock's own strip took. */
 body[data-hud-compact=true]:has(#hobieCockpit:not([hidden])) > header {max-width:calc(100vw - var(--hud-left) - var(--hud-right))}
 /* On a small screen the frame rate belongs to the timing panel, and the dial already names the mark and the start. */
