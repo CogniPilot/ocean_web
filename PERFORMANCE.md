@@ -50,7 +50,9 @@ plant and each playable wildlife model. MicroDuck has separate walking and
 roller-skate plant cases with identical prescribed joint targets on both
 releases. Those two cases use V8's Liftoff tier so the base roller artifact
 can enter the comparison. A separate check runs the PR's roller artifact with
-optimized V8 compilation. The benchmark measures headless physics and
+optimized V8 compilation. The walking case's joint targets tip the robot over
+within the warmup, so its timed ticks measure a robot lying on the ground. The
+benchmark measures headless physics and
 readback. Browser rendering, policy inference and phone performance have
 their own measurements.
 
@@ -1865,13 +1867,17 @@ The sole models retain 154 left and 155 right vertices from Pollen. Each of the 
 
 The battery, hips, shins and three head pieces also apply ground forces independently in four regions. Each source mesh is split along its longest axis, then each half is split along the second-longest axis using that half’s extent. The fit retains original Pollen vertices in each region. The test reads the regions from the Modelica model and compares their support heights with the source mesh along the six axes and 512 directions distributed over the sphere. On the latter directions the previous right-shin vertices missed the support height of one region by 6.82 mm. The revised vertices bring the largest difference on either shin to 0.47 mm.
 
-The ground solver averages sole vertices within 0.1 mm of the support plane in each region, weighting them by a cubic smoothstep. This keeps the load point continuous as the foot rolls between nearly level vertices. The other hulls use the lowest vertex in each region. It applies a compliant normal force and regularized friction at those points. The normal stiffness of 4,000 N/m and friction regularization speed of 0.04 m/s were selected against the reference simulator. The table records closed-loop tests on a flat surface, in millimetres. Kick lift is measured at the kicking ankle relative to its pre-kick height. Recovery height is measured one simulated second after the stand command.
+The ground solver averages sole vertices within 0.1 mm of the support plane in each region, weighting them by a cubic smoothstep. This keeps the load point continuous as the foot rolls between nearly level vertices. The other hulls use the same weighted average in each region that is within 5 mm of the ground, which is 50 smoothing widths and the height at which the contact force ends. A region farther from the ground carries no force and keeps its lowest vertex. It applies a compliant normal force and regularized friction at those points. The normal stiffness of 4,000 N/m and friction regularization speed of 0.04 m/s were selected against the reference simulator. The table records closed-loop tests on a flat surface, in millimetres. Kick lift is measured at the kicking ankle relative to its pre-kick height. Recovery height is measured one simulated second after the stand command.
 
 | Plant | Sit depth | Trunk height after rising | Left kick lift | Right kick lift |
 | --- | ---: | ---: | ---: | ---: |
 | Pollen, original meshes | 56.7 | 115.9 | 35.7 | 32.4 |
 | Pollen, fitted hulls | 56.8 | 116.0 | 37.0 | 33.6 |
 | Ocean position servo, fitted hulls | 56.9 | 116.4 | 32.0 | 26.4 |
+
+The battery, hips, shins and head pieces first used the lowest vertex of each region at any height. A hull that lies on the ground has many nearly level vertices, so its load point jumped between distant vertices with every small rotation. For a robot that had fallen over, one 20 ms update then took 5 to 14 s on both island plants. With the weighted average the same update takes 31 ms on the position-servo plant and 35 ms on the electrical one. These are means over 60 updates on a Ryzen 9 5950X in Node 22 with V8's Liftoff tier, using the joint targets of the CI benchmark. On the position-servo plant the fall stays within 0.13 mm and 0.0016 rad of the earlier plant through its first 80 updates and comes to rest at the same height.
+
+The 279-command boardwalk replay gives the same digest of every output as before, on both actuators. In desktop Chromium its median update takes about 10% longer: 21.8 ms against 19.8 ms for the position servo and 22.7 ms against 20.7 ms for the electrical model, over six alternating rounds. The sit, rise and kick rows above were measured before this change and have not been repeated.
 
 In Pollen’s simulator, both soles and both shins touched the floor during the sit/stand sequence. Only the soles touched during the two kicks. Replacing the original meshes with the fitted hulls preserved those sets of contacting links. The comparison samples MuJoCo’s contacts after every 5 ms physics step and also checks for contact between links on the robot. Neither geometry produced self-contact during these three actions.
 
