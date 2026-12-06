@@ -119,24 +119,26 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   // A direct plant may export a different manifold from the component FMU.
   const collisions=collisionBindings(model);
   let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
-  let obstacleBinding,obstacleValues,tofBinding,environment,gripRead,neckRead;
+  let obstacleBinding,obstacleValues,tofBinding,environment,gripOffset,neckRead;
   const tofValues=new Float64Array(129);
   const inputs=new Float64Array(controlNames.length);
   const directInputs=new Float64Array(17);
   const flatSkateGround=rollers?new Float64Array(29):null;
   const encode=names=>JSON.stringify(names);
   function bindValues(){
-    tofBinding=undefined;environment=gripRead=neckRead=undefined;
+    tofBinding=undefined;environment=gripOffset=neckRead=undefined;
+    const frameNames=[...bodyNames,'fallen',...(terrain?[...probeNames,...contactForces]:[]),
+      ...collisions.flatMap(([,names])=>names)];
     if(model.dimensions?.('gripActive')){
       environment=model.bind_inputs(encode(['gripActive',...indexed('gripTarget',3),...indexed('gripVelocity',3),'waterHeight',...indexed('waterVelocity',3)]));
-      gripRead=model.bind_outputs(encode([...indexed('gripForce',3),'gripUtilization',...indexed('beakVelocity',3),'gripCapacity']));
+      gripOffset=frameNames.length;
+      frameNames.push(...indexed('gripForce',3),'gripUtilization',...indexed('beakVelocity',3),'gripCapacity');
     }
     bind=model.bind_inputs(encode(controlNames));
     observe=model.bind_outputs(encode(indexed('policyObservation',61)));
     actionBinding=model.bind_inputs(encode(indexed('policyAction',14)));
     commands=model.bind_outputs(encode([...indexed('filteredCommand',3),...indexed('positionCommand',15)]));
-    poses=model.bind_outputs(encode([...bodyNames,'fallen',...(terrain?[...probeNames,...contactForces]:[]),
-      ...collisions.flatMap(([,names])=>names)]));
+    poses=model.bind_outputs(encode(frameNames));
     if(terrain){
       ground=model.bind_inputs(encode([...indexed('groundHeight',17),...(rollers?[...indexed('wheelGroundHeight',4),...flatMatrix('wheelGroundSlope',4,2)]:[])]));
       if(obstacleInputs.length)obstacleBinding=model.bind_inputs(encode(obstacleInputs));
@@ -154,7 +156,7 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
     const values=model.read_bound(poses);
     if(!values.every(Number.isFinite))throw Error('Nonfinite MicroDuck pose');
     const sample={rig:values.slice(0,180),fallen:!!values[180],time:model.time()};
-    if(gripRead)sample.grip=model.read_bound(gripRead);
+    if(gripOffset!==undefined)sample.grip=values.slice(gripOffset);
     if(terrain){
       sample.fittedGround=!!model.fittedGround;
       sample.probes=values.slice(181,232);sample.soleForces=values.slice(232,234);
