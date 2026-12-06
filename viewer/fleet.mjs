@@ -222,10 +222,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const sailViewPeers=new Map();
   // Where each player stands in the race. A player sends it once a second to those who announce that they read it.
   const raceLegPeers=new Set(),raceLegs=new Map();
-  // A peer's first report proves that it has our announcement. Until then the announcement is sent again
-  // once a second, at most `raceLegAnnouncements` times, since an older client keeps every one it is sent.
-  const raceLegHeard=new Set(),raceLegAsked=new Map(),raceLegAnnouncements=8;
-  let raceLegChannel,raceLegProtocol,ourRaceLeg=null,lastRaceLegSend=-Infinity,raceLegTargets;
+  let raceLegChannel,ourRaceLeg=null,lastRaceLegSend=-Infinity,raceLegTargets;
   let sailViewChannel,sailViewTargets,hobiePanels;
   // The Hobie's sail panel layout, read once from the model, so another player's sails are cut like the player's own.
   const hobieSailPanels=()=>hobiePanels??=loadInstance('Hobie16',{windEast:0,windNorth:8}).then(model=>{
@@ -422,7 +419,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   function remove(id){
     lifts.leave(id);
-    penalties.delete(id);starters.delete(id);engineStates.delete(id);raceLegs.delete(id);raceLegHeard.delete(id);raceLegAsked.delete(id);
+    penalties.delete(id);starters.delete(id);engineStates.delete(id);raceLegs.delete(id);
     clearWake(id);
     const peer=peers.get(id);
     if(peer){discardPeerBoat(peer);peer.sub?.removeFromParent();peer.drone?.removeFromParent();peer.motorboat?.removeFromParent();
@@ -436,7 +433,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       roomClosing=closing;
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
     }
-    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();sailViewPeers.clear();raceLegPeers.clear();raceLegs.clear();raceLegHeard.clear();raceLegAsked.clear();failedPeers.clear();
+    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();sailViewPeers.clear();raceLegPeers.clear();raceLegs.clear();failedPeers.clear();
     nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
     poseCount=missedPoseSlots=poseLateness.length=0;report();}
   function setControlPolicy(kind,label){
@@ -751,14 +748,13 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     sailViewProtocol.onMessage=(format,{peerId})=>{
       if(room===active&&participants.has(peerId)&&format===sailViewFormat&&!sailViewPeers.has(peerId))sailViewPeers.set(peerId,-Infinity);
     };
-    raceLegProtocol=room.makeAction('leg-format');
+    const raceLegProtocol=room.makeAction('leg-format');
     raceLegProtocol.onMessage=(format,{peerId})=>{
       if(room===active&&participants.has(peerId)&&format===raceLegFormat)raceLegPeers.add(peerId);
     };
     raceLegChannel=room.makeAction('race-leg');
     raceLegChannel.onMessage=(message,{peerId})=>{
       if(room!==active||!participants.has(peerId))return;
-      raceLegHeard.add(peerId);
       const leg=readRaceLeg(message);
       if(leg)raceLegs.set(peerId,leg);
       else raceLegs.delete(peerId);
@@ -810,7 +806,6 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       whalerProtocol.send(whalerPoseFormat,{target:id}).catch(()=>{});
       rigProtocol.send(rigFormat,{target:id}).catch(()=>{});
       sailViewProtocol.send(sailViewFormat,{target:id}).catch(()=>{});
-      raceLegHeard.delete(id);raceLegAsked.set(id,1);
       raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});
       if(localName)nameChannel.send(localName,{target:id}).catch(()=>{});
       laps?.send(id);
@@ -823,7 +818,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     room.onPeerLeave=id=>{
       if(room!==active)return;
-      duckRadio.forget(id);lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);packedRigPeers.delete(id);sailViewPeers.delete(id);raceLegPeers.delete(id);raceLegs.delete(id);raceLegHeard.delete(id);raceLegAsked.delete(id);npc.leave(id);lampStates.delete(id);
+      duckRadio.forget(id);lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);packedRigPeers.delete(id);sailViewPeers.delete(id);raceLegPeers.delete(id);raceLegs.delete(id);npc.leave(id);lampStates.delete(id);
       membershipChanged=performance.now();
       wakeOptOut.delete(id);seaClock.remove(id);gustReports.delete(id);
       controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);
@@ -1048,12 +1043,6 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       }
       // An empty list says that this player is not racing.
       for(const target of raceLegPeers)raceLegChannel.send(ourRaceLeg??[],{target}).catch(()=>{});
-      for(const id of participants){
-        const asked=raceLegAsked.get(id)??0;
-        if(raceLegHeard.has(id)||asked>=raceLegAnnouncements)continue;
-        raceLegAsked.set(id,asked+1);
-        raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});
-      }
     }
     if(participants.size&&now-lastPenaltySend>=1500){
       lastPenaltySend=now;
