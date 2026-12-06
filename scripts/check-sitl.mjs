@@ -34,12 +34,17 @@ async function main() {
         await page.waitForTimeout(2000); seen = await state();
         if (!settled && seen.time > 60) settled = seen;
       }
-      console.log('sitl/: ' + JSON.stringify({time: seen.time?.toFixed(1), armed: seen.armed, mode: seen.mode, height: seen.height?.toFixed(2), tilt: seen.tilt?.toFixed(1), repeats: seen.repeats}));
+      console.log('sitl/: ' + JSON.stringify({time: seen.time?.toFixed(1), armed: seen.armed, mode: seen.mode, height: seen.height?.toFixed(2), tilt: seen.tilt?.toFixed(1), repeats: seen.repeats, held: seen.held, backlog: seen.backlog}));
       if (!(seen.time > 90)) report('the flight stopped at ' + seen.time + ' s: ' + seen.log.split('\n').slice(-4).join(' | '));
       else {
         if (!seen.armed) report('ArduPilot did not arm');
         if (!(seen.height > 8 && seen.height < 12)) report('the drone is at ' + seen.height + ' m, not near 10 m');
         if (!(seen.tilt < 30)) report('the drone is tilted ' + seen.tilt + '°');
+        // A second reply to one frame waits in ArduPilot's socket, and every later reading is a frame older; enough of
+        // them flip the copter. Only frame 0's repeats may add to the count, so it stays small and never grows in flight,
+        // which turns a return of double replies red even while the copter still flies.
+        if (!(seen.backlog <= 2) || seen.backlog !== settled?.backlog)
+          report('the plant has sent ' + seen.backlog + ' replies beyond one per frame (at 60 s: ' + settled?.backlog + '), so ArduPilot reads that many frames late');
         // A wrong yaw sign anywhere in the coupling shows as a spin that the height and tilt rows miss.
         if (!(Math.abs(seen.yawRate) < 10) || !settled || !(angle(seen.heading, settled.heading) < 20))
           report('the drone does not hold its heading: ' + JSON.stringify({yawRate: seen.yawRate, from: settled?.heading, to: seen.heading}));

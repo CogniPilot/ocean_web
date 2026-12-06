@@ -12,7 +12,7 @@ function attitudeNedFrd(R) {
   return [Math.atan2(m[2][1], m[2][2]), -Math.asin(Math.max(-1, Math.min(1, m[2][0]))), Math.atan2(m[1][0], m[0][0])];
 }
 const enc = new TextEncoder();
-let plant, physics, frames = 0, plantMs = 0, t0, lastFrame = -1, lastLine, repeats = 0, refused = 0;
+let plant, physics, frames = 0, plantMs = 0, t0, lastFrame = -1, lastLine, repeats = 0, held = 0, replies = 0, refused = 0;
 const report = (pos, R, gyro, extra) => postMessage({type: 'state', time: plant.time, height: pos[2], x: pos[0], y: pos[1], tilt: Math.acos(Math.min(1, R[8])) * 180 / Math.PI,
   heading: (90 - Math.atan2(R[3], R[0]) * 180 / Math.PI + 360) % 360, yawRate: gyro[2] * 180 / Math.PI,
   wall: (performance.now() - t0) / 1000, plantShare: plantMs / (performance.now() - t0), frames, ...extra});
@@ -27,8 +27,15 @@ onmessage = async ({data}) => {
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (bytes.byteLength < 40 || v.getUint16(0, true) !== 18458 || v.getUint16(2, true) === 0) { refused++; return; }
     const rate = v.getUint16(2, true), frame = v.getUint32(4, true);
-    // ArduPilot re-sends a frame when a reply is late; answer it again without stepping, so time stays in lockstep.
-    if (frame === lastFrame && lastLine) { repeats++; physics.postMessage(lastLine); return; }
+    // ArduPilot reads one sensor line per frame, and the first line it ever reads only starts its buffer (SIM_JSON
+    // parses the line between the last two line ends). So until it first moves past frame 0, a repeated frame is
+    // answered again. After that a repeat only means a reply is late; the reply still arrives and is read, and a
+    // second answer would wait in its socket and leave every later reading one frame old.
+    if (frame === lastFrame && lastLine) {
+      repeats++;
+      if (frame === 0) { replies++; physics.postMessage(lastLine); } else held++;
+      return;
+    }
     lastFrame = frame;
     const u = [0, 1, 2, 3].map(k => Math.min(1, Math.max(0, (v.getUint16(8 + 2 * k, true) - 1000) / 1000)));
     const f0 = performance.now();
@@ -37,10 +44,13 @@ onmessage = async ({data}) => {
     const [pos, vel, R, gyro, acc] = ['positionEnu', 'velocityBodyFlu', 'bodyToWorld', 'gyroFlu', 'specificForceFlu'].map(k => plant.get(k));
     plantMs += performance.now() - f0;
     const vw = [0, 1, 2].map(i => R[3 * i] * vel[0] + R[3 * i + 1] * vel[1] + R[3 * i + 2] * vel[2]);
+    replies++;
     physics.postMessage(lastLine = enc.encode(JSON.stringify({timestamp: plant.time, imu: {gyro: frd(gyro), accel_body: frd(acc)},
       position: ned(pos), attitude: attitudeNedFrd(R), velocity: ned(vw),
       rc: {rc_1: 1500, rc_2: 1500, rc_3: 1000, rc_4: 1500, rc_5: 1000}}) + '\n'));
-    if (++frames % 120 === 0) report(pos, R, gyro, {refused, repeats});
+    // backlog: replies beyond one per frame stepped, i.e. lines that wait in ArduPilot's socket and age every reading
+    // it takes. Only frame 0's primer repeats may add to it, so it stays at a small constant.
+    if (++frames % 120 === 0) report(pos, R, gyro, {refused, repeats, held, backlog: replies - frames});
   };
 };
 
