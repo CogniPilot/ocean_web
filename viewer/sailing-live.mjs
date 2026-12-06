@@ -41,7 +41,7 @@ import {sailPanelFields,readSailPanels} from './board/sail-battens.mjs';
 import {bowFoamGrid,cruiserBowLength} from './bow-grid.mjs';
 import {viewport as piccardPort,piccardScale} from './piccard-geometry.mjs';
 import {waterCamera} from "./waterline.mjs";
-import {compassReading,compassWaypoint,drawRaceDial,raceClock,raceGroundTrack} from './compass.mjs';
+import {compassReading,compassWaypoint,drawMiniCompass,drawRaceDial,raceClock,raceGroundTrack} from './compass.mjs';
 import {forceDisplay,firstPersonInstruments} from './instrumentation.mjs?hud=2';
 import {mastCamera} from "./mast-camera.mjs";
 import {cameraCones} from './camera-cones.mjs';
@@ -5823,7 +5823,12 @@ async function run(saved=readReset(),carried){
             drawRaceDial($('dial'),{...courseDial,target:courseTarget,reading,
               pointer:sailing?compassWind.value:'true',noGo:sailing?noGo:undefined,
               detailed:sailing&&compassDetails.checked,drone:Boolean(courseDial.droneNav)});
+            // On a small screen the closed header keeps a compass in view, in the button that opens it.
+            const mini=$('hudMiniCompass');
+            mini.hidden=false;
+            if(hud.compact&&$('hudReadouts').hidden)drawMiniCompass(mini,{heading:courseDial.heading,reading,noGo:sailing?noGo:undefined,target:courseTarget});
           }else{
+            $('hudMiniCompass').hidden=true;
             const dial=$('dial');dial.getContext('2d').clearRect(0,0,dial.width,dial.height);
             dial.setAttribute('aria-label','Waiting for racer position');
           }
@@ -6754,8 +6759,14 @@ async function run(saved=readReset(),carried){
         const compactReadout=$('hudCompactReadout');
         const sailing=hasBoat&&!animalId&&!microduck&&!drone?.active&&!sub?.active;
         const sailSpeed=sailing?(courseDial?.boatSpeed??s?.[10]):undefined;
-        const compactBrief=Number.isFinite(sailSpeed)?(knotsPerMetrePerSecond*sailSpeed).toFixed(1)+' kn · Wind '+
-          (knotsPerMetrePerSecond*Math.hypot(...wind)).toFixed(0)+' kn':
+        // One line for a sailor: speed, apparent wind, the next mark and the time to the start.
+        // The masthead cups read apparent wind. Without them the line gives the true wind and says only 'Wind'.
+        const cups=sailing&&model?.has('cupSpeed'),apparent=cups?model.get('cupSpeed'):Math.hypot(...wind);
+        const compactBrief=Number.isFinite(sailSpeed)?[
+          (knotsPerMetrePerSecond*sailSpeed).toFixed(1)+' kn',
+          (cups?'AW ':'Wind ')+(knotsPerMetrePerSecond*apparent).toFixed(0)+' kn',
+          courseTarget?courseTarget.label+' '+courseTarget.bearing+' '+Math.round(courseTarget.range)+' m':'',
+          courseDial?.timing?.next.replace(/^Next start/,'Next').replace(/^Starts in/,'In')??''].filter(Boolean).join(' · '):
           (brief||$('readout').textContent).split(' · ',3).join(' · ');
         if(compactReadout.value!==compactBrief)compactReadout.value=compactBrief;
       }

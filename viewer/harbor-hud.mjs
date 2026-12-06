@@ -24,7 +24,9 @@ export function harborHud(signal,role){
     preferences[id]=value;
     try{localStorage.setItem(key,JSON.stringify(preferences));}catch{}
   }
-  const enabled=(id,initial=id==='crewTrim'||id==='fleetRoster'||id==='racePanel'&&(!compact||sailing))=>
+  // On a small screen the header's one line has the race clock, and the list of players is put away
+  // until the Players button asks for it.
+  const enabled=(id,initial=id==='crewTrim'||(id==='fleetRoster'||id==='racePanel')&&!compact)=>
     typeof preferences[id]==='boolean'?preferences[id]:initial;
   const hudMinimize=byId('hudMinimize'),hudReadouts=byId('hudReadouts');
   function header(){
@@ -36,6 +38,13 @@ export function harborHud(signal,role){
     hudMinimize.title=label;
   }
   hudMinimize.addEventListener('click',()=>{save('headerExpanded',hudReadouts.hidden);header();},{signal});
+  // On a small screen the closed header is one line, and a tap on the line opens it too.
+  const compactReadout=byId('hudCompactReadout');
+  compactReadout.addEventListener('click',()=>hudMinimize.click(),{signal});
+  compactReadout.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'&&event.key!==' ')return;
+    event.preventDefault();hudMinimize.click();
+  },{signal});
   const compassDefault=role==='boat'||role==='drone';
   const audioShortcuts=new Set(['sound','hudMusic']);
   const pinned=id=>enabled('pin-'+id,audioShortcuts.has(id));
@@ -55,9 +64,10 @@ export function harborHud(signal,role){
   const panelInputs=new Map();
   const trim=byId('crewTrim'),trimButton=byId('hobieTrimButton'),quickTrim=byId('hobieQuickTrim');
   const mainsheet=byId('mainsheetControl'),trimGrid=mainsheet.parentElement;
+  const roster=byId('fleetRoster'),playersButton=byId('hudPlayers');
   function panelFocus(id){
     const input=panelInputs.get(id);
-    const control=input&&selected==='instruments'?input:id==='crewTrim'&&compact?trimButton:
+    const control=input&&selected==='instruments'?input:id==='crewTrim'&&compact?trimButton:id==='fleetRoster'?playersButton:
       compact?byId('hudMore'):byId('hudInstruments');
     control.focus({preventScroll:true});
   }
@@ -68,6 +78,7 @@ export function harborHud(signal,role){
     const expanded=!(compact&&(id==='racePanel'||id==='crewTrim'));
     details.open=visible&&(!collapsible||enabled(id+'Expanded',expanded));
     if(id==='crewTrim')trimButton.setAttribute('aria-expanded',String(details.open));
+    if(id==='fleetRoster')playersButton.setAttribute('aria-expanded',String(details.open));
   }
   const panelVisible=id=>collapsiblePanels.has(id)?enabled(id):byId(id).open;
   for(const [id,label] of Object.entries(panelNames)){
@@ -85,6 +96,7 @@ export function harborHud(signal,role){
     },{signal});
     details.addEventListener('toggle',()=>{
       if(id==='crewTrim')trimButton.setAttribute('aria-expanded',String(details.open));
+      if(id==='fleetRoster')playersButton.setAttribute('aria-expanded',String(details.open));
       const input=panelInputs.get(id);
       if(input)input.checked=panelVisible(id);
       if(returnFocus&&!details.open)panelFocus(id);
@@ -166,7 +178,8 @@ export function harborHud(signal,role){
     else trimGrid.prepend(mainsheet);
     quickTrim.hidden=trimButton.hidden=!compact;
     header();placeShortcuts();
-    for(const id of ['racePanel','crewTrim'])setPanelVisible(id,enabled(id));
+    for(const id of ['racePanel','crewTrim','fleetRoster'])setPanelVisible(id,enabled(id));
+    playersButton.hidden=!available(roster);
     if(selected==='instruments')instruments();
   }
   function hideDrawer(){
@@ -226,6 +239,22 @@ export function harborHud(signal,role){
     save('crewTrim',true);save('crewTrimExpanded',expanded);
     setPanelVisible('crewTrim',true);
   },{signal});
+  // One tap on the bottom bar opens the list of players and NPCs, and the next puts it away.
+  playersButton.addEventListener('click',()=>{
+    const show=!(panelVisible('fleetRoster')&&roster.open);
+    save('fleetRoster',show);
+    if(show)save('fleetRosterExpanded',true);
+    setPanelVisible('fleetRoster',show);
+    const input=panelInputs.get('fleetRoster');
+    if(input)input.checked=show;
+  },{signal});
+  const headcount=new MutationObserver(()=>{
+    const count=byId('fleetCount').textContent;
+    byId('hudPlayersCount').textContent=count?' '+count:'';
+    playersButton.hidden=!available(roster);
+  });
+  headcount.observe(byId('fleetCount'),{childList:true,characterData:true,subtree:true});
+  signal.addEventListener('abort',()=>headcount.disconnect(),{once:true});
   compactLayout.addEventListener('change',event=>{compact=event.matches;layout();},{signal});
   drawer.addEventListener('keydown',event=>{
     if(event.key==='Escape')return;
