@@ -52,8 +52,30 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/pages
-  deploy:
+  # The browser check runs on Ubuntu 24.04, which the pinned Playwright supports. The site is built once.
+  timing-panel:
+    name: Check the timing panel before deploying
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: build/pages-artifact
+      - run: mkdir build/pages && tar -xf build/pages-artifact/artifact.tar -C build/pages
+      - run: npm install --no-save playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Check the timing panel for three vehicles
+        run: node scripts/check-timing-panel.mjs build/pages hobie sub microduck
+  deploy:
+    needs: [build, timing-panel]
+    # A run started by hand on another branch builds and checks the site, and publishes nothing.
+    if: github.ref == 'refs/heads/main'
     concurrency:
       group: github-pages
       cancel-in-progress: false
