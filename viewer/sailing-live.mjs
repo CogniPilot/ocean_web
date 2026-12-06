@@ -74,6 +74,7 @@ import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyF
 import {bindPlayerName} from './fleet-name.mjs';
 import {bindRepositoryMenu} from "./fleet-repository-menu.mjs";
 import {fleet} from "./fleet.mjs";
+import {mpDebug} from "./fleet-debug.mjs";
 const $=id=>document.getElementById(id);
 const renderInterval=1000/30,knotsPerMetrePerSecond=3600/1852;
 const objectDrawRange=5500,longSwell='1.5';
@@ -447,6 +448,8 @@ async function run(saved=readReset(),carried){
     model.has('travelerMounts')?model.get('travelerMounts'):undefined,
     model.has('forestayCordAnchor')?model.get('forestayCordAnchor'):undefined):null;
   if(boat)addSpawnedModel(scene,boat.group);
+  // With ?mpdebug=1 a check can compare this boat with the copy another page draws of it.
+  if(mpDebug&&boat)globalThis.oceanOwnBoat=boat;
   const compassWind=$('compassWind'),compassDetails=$('compassDetails');
   try{compassDetails.checked=saved?.fields.compassDetails??(localStorage.getItem('ocean-compass-details')==='on');}catch{}
   compassDetails.onchange=()=>{
@@ -5076,7 +5079,7 @@ async function run(saved=readReset(),carried){
       const [ballastX,ballastY,mainCar,jibCar,ve,vn,yawRate]=model.getMany(
         ['ballastX','ballastY','mainCar','jibCar','ve','vn','yawRate']);
       remote.publishPose(now,{kind,cat,poseTime,s:currentBoatPose(time),
-        extra:[cat?ballastX:0,cat?ballastY:0,mainCar,jibCar,ve,vn,yawRate,0],localRig:readLocalSailRig,
+        extra:[cat?ballastX:0,cat?ballastY:0,mainCar,jibCar,ve,vn,yawRate,0],localRig:readLocalSailRig,sailView,
         mastRotation:hasMastRotation?model.get('mastRotation'):undefined});
       return;
     }
@@ -5367,6 +5370,9 @@ async function run(saved=readReset(),carried){
   }
   const groundSpeed=raceGroundTrack(compass);
   let physicsTimer,courseTarget,courseDial,drawDeadline,appliedRaceStart=0;
+  // The mast and cloth the player's own boat was last drawn with. Other players' copies are posed from it.
+  let sailShape;
+  const sailView=()=>sailShape;
   let firstWarmFrame,lastWarmFrame;
   const warmIntervals=[];
   function finishStartup(){
@@ -5783,6 +5789,7 @@ async function run(saved=readReset(),carried){
             sheetPath:hasSheetPath?model.get('sheetPath'):null,
             forestay:cat&&model.has('forestayPath')?model.get('forestayPath'):null,
             cloth:hasClothPanels?model.getMany(verticesFields):null};
+          sailShape=geometry.rig&&geometry.cloth?geometry:undefined;
           boat.update(s,ballast,cat?[mainCar,jibCar]:null,sag,cat?model.get('shroudTail'):null,
             cat&&drawOcean?model.get('sailTail'):null,cat?model.get('stayPath'):null,t,geometry);
           ribbonsInView=drawOcean;
@@ -5925,7 +5932,7 @@ async function run(saved=readReset(),carried){
       const networkStarted=probe?performance.now():0;
       remote.frame(now,s,cat,extra,subPose,drone?.group,poseKind,lamp?.visible,drone,motor?.group,motorState,roomTime,mastRotation,sub?.frame?.rpm,
         sub?.active&&!sub.seatedOnLift?sub.frame?.time??NaN:t,tender?.group,whalerState,
-        {localRig:readLocalSailRig,cameraPosition:camera.position,playerPosition,workerPose:workerPublishesPose(poseKind)});
+        {localRig:readLocalSailRig,sailView,cameraPosition:camera.position,playerPosition,workerPose:workerPublishesPose(poseKind)});
       if(probe)networkFrameMs=performance.now()-networkStarted;
       if(!starting)updateEncounter(now,t,roomTime,running);
       reportFleet(now);

@@ -55,6 +55,7 @@ fleet-nameplates.mjs
 fleet-network.mjs
 fleet-numbers.mjs
 fleet-room.mjs
+fleet-sail-view.mjs
 fleet-sea-clock.mjs
 fleet-seat.mjs
 fleet-timeline.mjs
