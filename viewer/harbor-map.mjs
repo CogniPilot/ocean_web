@@ -2,12 +2,39 @@ import {abyssSite} from './harbor-sites.mjs';
 import {wreckSites} from './red-sea-sites.mjs';
 import {contour} from './cruiser-chart.mjs';
 import {raceGateEnds,raceRoute} from './regatta.mjs';
+import {geodetic,geodeticText,satelliteImagery,viewTiles} from './geo-origin.mjs';
+
+/** Metres per pixel at which the satellite imagery starts to show under the chart, and at which it is fully shown. */
+export const imageryFrom=4,imageryFull=16;
+/** The share of the satellite imagery shown at a map scale in pixels per metre. */
+export function imageryShare(scale){
+  const t=Math.max(0,Math.min(1,(Math.log(1/scale)-Math.log(imageryFrom))/(Math.log(imageryFull)-Math.log(imageryFrom))));
+  return t*t*(3-2*t);
+}
 
 export function harborMap(canvas,terrain,race,summary,abyss=abyssSite,signal,course){
   const ctx=canvas.getContext('2d');
   const shores=terrain?[-10,-6,-3,-1,0,1,2].map(level=>contour(terrain,level)):[];
   let width,height,scale,fitScale,east,north,manual=false,lastFrame,pins=[];
   const tiles=[];
+  // Satellite tiles by key, loaded when a view first needs them and kept for the page's life (at most 256).
+  const imagery=new Map();
+  function satelliteTile(tile){
+    let entry=imagery.get(tile.key);
+    if(!entry){
+      if(!canvas.ownerDocument)return;
+      if(imagery.size>=256)imagery.delete(imagery.keys().next().value);
+      const image=new Image();image.crossOrigin='anonymous';
+      entry={image,ready:false};imagery.set(tile.key,entry);
+      image.onload=()=>{entry.ready=true;if(!signal?.aborted)redraw();};
+      image.onerror=()=>{};
+      image.src=tile.url;
+    }
+    return entry.ready?entry.image:undefined;
+  }
+  let imageryShown=0;
+  // A map overlay of the player's own: an image laid over the given west, east, south and north metres.
+  let custom=null;
   async function loadScenery(){
     const manifest=new URL('./assets/chart/harbor.json',import.meta.url);
     manifest.search=new URL(import.meta.url).search;
@@ -69,12 +96,28 @@ export function harborMap(canvas,terrain,race,summary,abyss=abyssSite,signal,cou
       if(stroke){ctx.lineWidth=1.5;ctx.strokeStyle=stroke;ctx.stroke();}
     }
     ctx.fillStyle='#234957';ctx.fillRect(0,0,width,height);
+    // Zoomed out, the Earth under the world: satellite imagery, with the simulation's own island and harbor drawn over it.
+    imageryShown=imageryShare(scale);
+    if(imageryShown>0){
+      const view={west:east-width/(2*scale),east:east+width/(2*scale),south:north-height/(2*scale),north:north+height/(2*scale)};
+      ctx.globalAlpha=imageryShown;
+      for(const tile of viewTiles(view,1/scale).tiles){
+        const image=satelliteTile(tile);
+        if(image)ctx.drawImage(image,px(tile.west),py(tile.north),(tile.east-tile.west)*scale+.5,(tile.north-tile.south)*scale+.5);
+      }
+      ctx.globalAlpha=1;
+    }
     const colors=['#335c63','#426f71','#648d86','#90a99a','#b5b197','#929c73','#667d5c'];
     for(const [i,outline] of shores.entries()){
       path(outline);ctx.closePath();ctx.fillStyle=colors[i];ctx.fill();ctx.lineWidth=.8;ctx.strokeStyle='#c5d3bc55';ctx.stroke();
     }
     for(const tile of tiles){
       ctx.drawImage(tile.image,px(tile.west),py(tile.north),(tile.east-tile.west)*scale,(tile.north-tile.south)*scale);
+    }
+    if(custom){
+      ctx.globalAlpha=custom.opacity;
+      ctx.drawImage(custom.image,px(custom.west),py(custom.north),(custom.east-custom.west)*scale,(custom.north-custom.south)*scale);
+      ctx.globalAlpha=1;
     }
     let grid=5;while(grid*scale<50)grid*=2;
     ctx.strokeStyle='#ccf0ec24';ctx.lineWidth=1;ctx.beginPath();
@@ -151,17 +194,26 @@ export function harborMap(canvas,terrain,race,summary,abyss=abyssSite,signal,cou
     ctx.textBaseline='alphabetic';ctx.font='600 11px system-ui';ctx.fillStyle='#e9f3eb';
     ctx.fillText('N',width-22,18);
     ctx.beginPath();ctx.moveTo(width-18,22);ctx.lineTo(width-22,32);ctx.lineTo(width-14,32);ctx.closePath();ctx.fill();
-    ctx.fillRect(10,height-9,grid*scale,2);ctx.fillText(grid+' m',10,height-15);
+    ctx.fillRect(10,height-9,grid*scale,2);ctx.fillText(grid>=1000?grid/1000+' km':grid+' m',10,height-15);
+    if(imageryShown>0){
+      ctx.font='9px system-ui';ctx.textAlign='right';ctx.fillStyle='#e9f3ebcc';
+      ctx.fillText(satelliteImagery.attribution,width-6,height-4,Math.max(60,width-120));ctx.textAlign='left';
+    }
     if(!summary||!located)return;
-    const coordinates=Math.round(ownEast)+' E  ·  '+Math.round(ownNorth)+' N';
+    const coordinates=Math.round(ownEast)+' E  ·  '+Math.round(ownNorth)+' N  ·  '+geodeticText(geodetic(ownEast,ownNorth));
     if(summary.textContent!==coordinates)summary.textContent=coordinates;
   }
   function redraw(){if(lastFrame)draw(...lastFrame);}
   return {draw,fit(){manual=false;redraw();},
+    /** Lay `image` over the given bounds in metres, at `opacity`; nothing removes it. */
+    overlay(next){custom=next?{...next}:null;redraw();},
+    /** The built-in island chart's bounds, where a new overlay starts. */
+    islandBounds:()=>tiles.find(tile=>tile.id==='island')??{west:7,east:65,south:17,north:63},
     pan(dx,dy){if(!scale)return;manual=true;east-=dx/scale;north+=dy/scale;redraw();},
     zoom(factor,x=width/2,y=height/2){
       if(!scale)return;
-      const next=Math.min(fitScale*32,Math.max(fitScale*.5,scale*factor));
+      // Out to about 500 m a pixel, so the imagery around the world shows.
+      const next=Math.min(fitScale*32,Math.max(Math.min(fitScale*.5,1/500),scale*factor));
       east+=(x-width/2)*(1/scale-1/next);north-=(y-height/2)*(1/scale-1/next);
       manual=true;scale=next;redraw();
     },

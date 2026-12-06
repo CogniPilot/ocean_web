@@ -53,6 +53,8 @@ jobs:
         run: node scripts/check-timing-panel.mjs build/pages hobie sub microduck
       - name: Check the timing panel on the basin, tunnel and wreck pages
         run: node scripts/check-timing-pages.mjs build/pages
+      - name: Check the map's satellite imagery and overlay
+        run: node scripts/check-map-imagery.mjs chromium build/pages
       - name: Check that the opening dialog shows its start button at every window size
         run: node scripts/check-entry-dialog.mjs chromium build/pages
       - name: Check that the SITL plant answers ArduPilot's repeated frames as its JSON backend reads them

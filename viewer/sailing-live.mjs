@@ -4515,6 +4515,7 @@ async function run(saved=readReset(),carried){
     if(!localChart){
       localChart=harborMap(mapCanvas,island.userData.chartTerrain,race,$('harborMapRoster'),undefined,signal,()=>raceDefinition);
       chartNavigation(mapCanvas,localChart,chooseMapPoint,signal);
+      import('./map-overlay.mjs').then(({mapOverlay})=>mapOverlay($,localChart)).catch(error=>console.warn('Map overlay unavailable',error));
     }
     lastChart=-Infinity;
     mapDialog.show();
