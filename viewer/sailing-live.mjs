@@ -6754,8 +6754,13 @@ async function run(saved=readReset(),carried){
         const compactReadout=$('hudCompactReadout');
         const sailing=hasBoat&&!animalId&&!microduck&&!drone?.active&&!sub?.active;
         const sailSpeed=sailing?(courseDial?.boatSpeed??s?.[10]):undefined;
-        const compactBrief=Number.isFinite(sailSpeed)?(knotsPerMetrePerSecond*sailSpeed).toFixed(1)+' kn · Wind '+
-          (knotsPerMetrePerSecond*Math.hypot(...wind)).toFixed(0)+' kn':
+        // One line for a sailor: speed, apparent wind, the next mark and the time to the start.
+        const apparent=sailing&&model?.has('cupSpeed')?model.get('cupSpeed'):Math.hypot(...wind);
+        const compactBrief=Number.isFinite(sailSpeed)?[
+          (knotsPerMetrePerSecond*sailSpeed).toFixed(1)+' kn',
+          'AW '+(knotsPerMetrePerSecond*apparent).toFixed(0)+' kn',
+          courseTarget?courseTarget.label+' '+courseTarget.bearing+' '+Math.round(courseTarget.range)+' m':'',
+          courseDial?.timing?.next.replace(/^Next start/,'Next').replace(/^Starts in/,'In')??''].filter(Boolean).join(' · '):
           (brief||$('readout').textContent).split(' · ',3).join(' · ');
         if(compactReadout.value!==compactBrief)compactReadout.value=compactBrief;
       }

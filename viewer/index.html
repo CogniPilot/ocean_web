@@ -356,6 +356,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="control-toolbar"><div class="control-row">
 <button type="button" id="harborMapButton" aria-controls="harborMap" aria-expanded="false" aria-haspopup="dialog" aria-keyshortcuts="M">Map</button>
 <button id="collapsePanel" aria-controls="vehicleControls" aria-expanded="false">Controls</button>
+<button id="hobieTrimButton" type="button" aria-controls="crewTrim" aria-expanded="false" hidden>Trim</button>
+<button type="button" id="hudPlayers" aria-controls="fleetRoster" aria-expanded="false">Players<span id="hudPlayersCount"></span></button>
 <button type="button" id="hudInstruments" aria-expanded="false" aria-controls="hudCustomize">Instruments</button>
 <button id="settings" aria-expanded="false" aria-controls="setup">Settings</button>
 <button type="button" id="hudMore" aria-expanded="false" aria-controls="hudActions">Menu</button>
@@ -651,7 +653,6 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="trim-stepper"><input id="hobieRudder" type="range" min="-100" max="100" step="1" value="0"></div>
 </div>
 <div id="hobieQuickTrim" class="hud-panel" hidden></div>
-<button id="hobieTrimButton" type="button" aria-controls="crewTrim" aria-expanded="false" hidden>Trim</button>
 </section>
 <dialog id="groundStation" aria-labelledby="groundStationTitle">
   <header><h2 id="groundStationTitle">RDD2 ground station</h2><form method="dialog"><button>Close</button></form></header>

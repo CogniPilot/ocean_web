@@ -180,7 +180,17 @@ body[data-hud-compact=true]:has(#raceSidebar:not([hidden]) #racePanel:not([data-
 body[data-hud-compact=true] .hud-heading {gap:2px}
 body[data-hud-compact=true] .hud-heading h1 {font:600 16px/1.15 system-ui,sans-serif;margin:0;min-width:0;overflow-wrap:anywhere}
 body[data-hud-compact=true] #hudMinimize {min-width:44px;min-height:44px;margin-inline-start:-8px}
-body[data-hud-compact=true] #hudCompactReadout:not(:empty) {display:block;margin:-3px 0 3px 2px;line-height:1.3}
+body[data-hud-compact=true] #hudCompactReadout:not(:empty) {display:block;margin:0;font-size:12px;line-height:1.3;pointer-events:auto;cursor:pointer}
+/* Closed, the header is that one line beside the button that opens it. The vehicle's name, the audio
+   buttons and the compass are in the open header. */
+body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) {display:flex;align-items:center;gap:2px;padding:0 9px 0 4px}
+body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) :is(h1,#hudShortcuts) {display:none}
+body[data-hud-compact=true] > header:has(#hudReadouts[hidden]) #hudMinimize {margin-inline-start:0}
+/* With the race clock in that one line, the header may use the width the clock's own strip took. */
+body[data-hud-compact=true]:has(#hobieCockpit:not([hidden])) > header {max-width:calc(100vw - var(--hud-left) - var(--hud-right))}
+/* On a small screen the frame rate belongs to the timing panel, and the dial already names the mark and the start. */
+body[data-hud-compact=true]:not(:has(#performanceTimeline:not([hidden]))) #runStats {display:none}
+body[data-hud-compact=true] header:has(#dial:not([hidden])) #hudRaceStatus {display:none}
 body[data-hud-compact=true] header:has(#hudReadouts:not([hidden])) #hudCompactReadout {display:none}
 body[data-hud-compact=true][data-hud-performance=false] #stallWarning {display:none}
 
@@ -195,16 +205,26 @@ body[data-hud-compact=true] #sticks {inset-inline:var(--hud-left) var(--hud-righ
 body[data-hud-compact=true]:has(#vehiclePanel:not([hidden])) :is(#sticks,#hobieCockpit) {visibility:hidden}
 
 body[data-hud-compact=true] #hobieCockpit {
-  inset:auto var(--hud-right) calc(var(--hud-bottom) + var(--panel-height,52px) + 6px) var(--hud-left);
-  width:auto;gap:6px;grid-template-columns:minmax(0,1fr);
+  inset:auto var(--hud-right) calc(var(--hud-bottom) + var(--panel-height,52px) + 4px) var(--hud-left);
+  width:auto;gap:4px;grid-template-columns:minmax(0,1fr);
 }
+/* The rudder and the mainsheet are one row each, as tall as a touch target. Each row's name and value
+   are drawn inside it, above the track, and take no touches. */
 body[data-hud-compact=true] #hobieCockpit #hobieRudderPanel,
-body[data-hud-compact=true] #hobieQuickTrim {position:static;width:auto;min-width:0;padding:4px 8px 0}
-body[data-hud-compact=true] #hobieRudder,body[data-hud-compact=true] #hobieQuickTrim input {height:40px;touch-action:none}
-body[data-hud-compact=true] #hobieQuickTrim .trim-control {column-gap:3px}
+body[data-hud-compact=true] #hobieQuickTrim {position:relative;width:auto;min-width:0;padding:1px 8px}
+body[data-hud-compact=true] #hobieRudder,body[data-hud-compact=true] #hobieQuickTrim input {height:44px;touch-action:none}
+body[data-hud-compact=true] #hobieQuickTrim .trim-control {display:block}
+body[data-hud-compact=true] #hobieRudderPanel .control-label,
+body[data-hud-compact=true] #hobieQuickTrim .trim-control > :is(label,output) {
+  position:absolute;top:2px;z-index:1;font-size:10.5px;line-height:1;pointer-events:none;
+}
+body[data-hud-compact=true] #hobieRudderPanel .control-label,
+body[data-hud-compact=true] #hobieQuickTrim .trim-control > label {left:66px}
+body[data-hud-compact=true] #hobieQuickTrim .trim-control > output {right:66px}
+/* The Trim button belongs to the Hobie's controls and sits on the bottom bar. */
+body:not(:has(#hobieCockpit:not([hidden]))) #hobieTrimButton {display:none}
 body[data-hud-compact=true] :is(#hobieQuickTrim,#hobieRudderPanel) .trim-stepper {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px}
 body[data-hud-compact=true] :is(#hobieQuickTrim,#hobieRudderPanel) .trim-stepper button {display:block;min-height:44px;touch-action:manipulation}
-body[data-hud-compact=true] #hobieTrimButton {min-height:44px;padding-inline:12px;justify-self:end}
 body[data-hud-compact=true] #crewTrim {grid-column:1/-1;padding:5px 8px;max-height:42dvh;overflow:auto;overscroll-behavior:contain}
 body[data-hud-compact=true] #crewTrim:not([open]) {display:none}
 body[data-hud-compact=true] #crewTrim > summary {min-height:44px;padding-top:12px}
@@ -234,4 +254,9 @@ body[data-hud-compact=true]:has(#vehiclePanel:not([hidden])) :is(#raceSidebar,#s
 @media(orientation:landscape){
   body[data-hud-compact=true] > footer:has(#vehiclePanel) {left:auto;width:min(360px,calc(100vw - var(--hud-left) - var(--hud-right)))}
   body[data-hud-compact=true] #hobieCockpit {left:auto;width:min(430px,calc(100vw - var(--hud-left) - var(--hud-right)))}
+  /* The cockpit fills the right of a phone on its side, so the race clock and the list of players go to the left, under the header. */
+  body[data-hud-compact=true]:has(#hobieCockpit:not([hidden])) #raceSidebar {
+    inset:calc(var(--hud-header-bottom,60px) + 6px) auto auto var(--hud-left);
+    max-width:max(180px,calc(100vw - 430px - var(--hud-left) - var(--hud-right) - 8px));
+  }
 }

@@ -1,0 +1,106 @@
+// On a phone-sized touch screen the Hobie 16's instruments and controls leave the middle of the screen
+// to the boat. The closed header is one row of speed, apparent wind, next mark and time to the start. The
+// rudder and the mainsheet are one row each, directly above a bottom bar that holds Trim and Players.
+// The list of players and the trim panel open from that bar and close again, the frame rate stays with
+// the timing panel, every control is a 44-pixel touch target, and all of it covers a bounded share of
+// the screen. Run as `node scripts/check-mobile-hud.mjs [engine] [directory]`.
+import assert from 'node:assert/strict';
+import {withSite} from './check-timing-panel.mjs';
+
+/** Two phones upright and one on its side, in CSS pixels, with the share of the screen the controls may cover. */
+export const phoneScreens = [[390, 760, .25], [360, 640, .30], [760, 390, .27]];
+
+// Runs in the page. Where each part is, what is drawn at its centre, and the touch targets in view.
+function measure() {
+  const box = node => {
+    const {top, bottom, left, right, width, height} = node.getBoundingClientRect();
+    const found = document.elementFromPoint(left + width / 2, top + height / 2);
+    // Drawn: the topmost element there is this one, part of it, or what it sits in. Anything else covers it.
+    return {top, bottom, left, right, width, height, shown: node.checkVisibility() && height > 0, drawn: Boolean(found) && (node.contains(found) || found.contains(node))};
+  };
+  const at = id => box(document.getElementById(id));
+  const parts = {header: box(document.querySelector('body > header')), bar: box(document.querySelector('.control-toolbar'))};
+  for (const id of ['hobieRudderPanel', 'hobieQuickTrim', 'hobieTrimButton', 'hudPlayers', 'hudCompactReadout', 'runStats', 'fleetRoster', 'racePanel', 'crewTrim', 'dial']) parts[id] = at(id);
+  const targets = [...document.querySelectorAll('body > header button, #hobieCockpit button, #hobieCockpit input[type=range], .control-toolbar button')]
+    .filter(node => node.checkVisibility()).map(node => { const {width, height} = node.getBoundingClientRect(); return [node.id || node.textContent.trim(), Math.round(width * 10) / 10, Math.round(height * 10) / 10]; });
+  const covered = ['header', 'hobieRudderPanel', 'hobieQuickTrim', 'bar'].reduce((sum, name) => sum + parts[name].width * parts[name].height, 0) / (innerWidth * innerHeight);
+  return {...parts, targets, covered, compact: document.body.dataset.hudCompact, line: document.getElementById('hudCompactReadout').textContent.trim(),
+    players: document.getElementById('hudPlayers').textContent.trim(), rosterOpen: document.getElementById('hudPlayers').getAttribute('aria-expanded'),
+    trimOpen: document.getElementById('hobieTrimButton').getAttribute('aria-expanded'), rows: document.querySelectorAll('#fleetEntries tr').length};
+}
+
+async function main() {
+  const [engine = 'chromium', directory = 'viewer'] = process.argv.slice(2), problems = [], shares = [];
+  await withSite(directory, async (browser, site) => {
+    for (const [width, height, share] of phoneScreens) {
+      const context = await browser.newContext({viewport: {width, height}, hasTouch: true, ...(engine === 'chromium' ? {isMobile: true} : {})});
+      // No public relay is contacted: the saved network settings name an address nothing listens on.
+      await context.addInitScript(() => localStorage.setItem('ocean-web-network-v1', JSON.stringify({discoveryRelays: ['ws://127.0.0.1:9/signal'], stunServers: []})));
+      // A sailor who once asked for the frame rate still gets it only with the timing panel on a small screen.
+      await context.addInitScript(() => { for (const kind of ['touch', 'desktop']) localStorage.setItem('ocean-hud-v1-' + kind, JSON.stringify({performance: true})); });
+      const page = await context.newPage(), where = width + '×' + height + ': ', span = part => Math.round(part.top) + ' to ' + Math.round(part.bottom);
+      const report = text => problems.push(where + text);
+      // A control that something covers cannot be tapped. That is reported, not waited out.
+      const tap = id => page.locator('#' + id).tap({timeout: 10000}).catch(() => report(id + ' cannot be tapped'));
+      await page.goto(site + 'index.html?boat=Hobie16');
+      await page.locator('#hobieCockpit:not([hidden]) #hobieRudderPanel').waitFor({timeout: 240000});
+      await page.waitForFunction(() => /\d/.test(document.getElementById('hudPlayers').textContent) && /\d:\d\d/.test(document.getElementById('hudCompactReadout').textContent), null, {timeout: 120000});
+      await page.locator('#startupScreen').waitFor({state: 'hidden', timeout: 120000});
+      const seen = await page.evaluate(measure);
+      if (seen.compact !== 'true') report('the small-screen layout is not in use');
+      if (seen.header.height > 50) report('the closed header is ' + Math.round(seen.header.height) + ' px tall, more than one row');
+      // One line in the header: speed, apparent wind, and the time to the start.
+      if (!seen.hudCompactReadout.shown || !/^\d+\.\d kn · AW \d+ kn · .*\d+:\d\d$/.test(seen.line)) report('the header line reads ' + JSON.stringify(seen.line));
+      // On the narrowest screen the line may fold once. It still fits the one row beside its button.
+      if (seen.hudCompactReadout.height > 34) report('the header text takes ' + Math.round(seen.hudCompactReadout.height) + ' px, more than two lines');
+      // The rudder above the mainsheet above the bar, at the foot of the screen, with Trim and Players on the bar.
+      const stack = [['hobieRudderPanel', 'hobieQuickTrim'], ['hobieQuickTrim', 'bar']];
+      for (const [upper, lower] of stack) {
+        if (!seen[upper].shown || !seen[upper].drawn) report(upper + ' is not in view');
+        if (seen[upper].bottom > seen[lower].top + .5) report(upper + ' (' + span(seen[upper]) + ') is not above ' + lower + ' (from ' + Math.round(seen[lower].top) + ')');
+        if (seen[upper].height > 48) report(upper + ' is ' + Math.round(seen[upper].height) + ' px tall, more than one row');
+      }
+      if (seen.bar.bottom > height || seen.hobieRudderPanel.top < height * .55) report('the controls run from ' + Math.round(seen.hobieRudderPanel.top) + ' to ' + Math.round(seen.bar.bottom) + ', not at the foot of the screen');
+      for (const id of ['hobieTrimButton', 'hudPlayers'])
+        if (!seen[id].shown || !seen[id].drawn || seen[id].top < seen.bar.top - .5 || seen[id].bottom > seen.bar.bottom + .5) report(id + ' is not on the bottom bar');
+      // Nothing else is open until it is asked for, and the frame rate is not shown.
+      for (const id of ['fleetRoster', 'racePanel', 'crewTrim', 'runStats']) if (seen[id].shown) report(id + ' is shown before it is asked for');
+      shares.push(width + '×' + height + ' ' + (100 * seen.covered).toFixed(1) + '%');
+      if (seen.covered > share) report('the header and controls cover ' + (100 * seen.covered).toFixed(1) + '% of the screen, over ' + 100 * share + '%');
+      const small = seen.targets.filter(([, w, h]) => w < 43.5 || h < 43.5);
+      if (small.length) report('touch targets under 44 px: ' + JSON.stringify(small));
+      // The header opens to the compass and closes again. Open, it still shows no frame rate and names the mark once.
+      await tap('hudCompactReadout');
+      const opened = await page.evaluate(measure);
+      if (!opened.dial.shown) report('a tap on the header does not open the compass');
+      if (opened.runStats.shown) report('the open header shows the frame rate with the timing panel closed');
+      await tap('hudMinimize');
+      // Players: one tap shows the list clear of the controls, the next puts it away.
+      await tap('hudPlayers');
+      await page.locator('#fleetRoster[open]').waitFor({timeout: 10000}).catch(() => {});
+      const listed = await page.evaluate(measure);
+      if (!listed.fleetRoster.shown || !listed.fleetRoster.drawn || listed.rows < 1 || listed.rosterOpen !== 'true' || listed.fleetRoster.top < 0 || listed.fleetRoster.right > width + .5)
+        report('a tap on Players does not show the list: ' + JSON.stringify([listed.rows, listed.rosterOpen, span(listed.fleetRoster)]));
+      for (const id of ['hobieRudderPanel', 'hobieQuickTrim']) if (!listed[id].drawn) report('the open list covers ' + id);
+      // The header takes no touches, so what is drawn over it is found by where the two are.
+      const list = listed.fleetRoster, line = listed.hudCompactReadout;
+      if (list.left < line.right && line.left < list.right && list.top < line.bottom && line.top < list.bottom) report('the open list covers the header line');
+      await tap('hudPlayers');
+      await page.locator('#fleetRoster:not([open])').waitFor({state: 'attached', timeout: 10000}).catch(() => {});
+      const unlisted = await page.evaluate(measure);
+      if (unlisted.fleetRoster.shown || unlisted.rosterOpen !== 'false') report('a second tap on Players does not put the list away');
+      // Trim: the same, from the bar.
+      await tap('hobieTrimButton');
+      const trimming = await page.evaluate(measure);
+      if (!trimming.crewTrim.shown || trimming.trimOpen !== 'true') report('a tap on Trim does not open the trim panel');
+      await tap('hobieTrimButton');
+      const trimmed = await page.evaluate(measure);
+      if (trimmed.crewTrim.shown || trimmed.trimOpen !== 'false') report('a second tap on Trim does not close the trim panel');
+      await context.close();
+    }
+  }, engine);
+  assert.deepEqual(problems, [], 'The small-screen instruments and controls are where a sailor needs them');
+  console.log('In ' + engine + ', on a phone the Hobie 16 shows a one-line header, one row each for rudder and mainsheet, and Trim and Players on the bottom bar. They cover ' + shares.join(', ') + ' of the screen.');
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
