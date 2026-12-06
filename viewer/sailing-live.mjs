@@ -1557,8 +1557,9 @@ async function run(saved=readReset(),carried){
       history.replaceState(history.state,'',joinRoomLink(url,roomName));
       await multiplayer(true);return;
     }
-    // Start an invite-only room in the running world without reloading the local boat.
-    if(!globalThis.crypto?.subtle){await multiplayer(true);return;}
+    // Start an invite-only room in the running world without reloading the local boat. A browser
+    // that cannot play multiplayer gets its reason from multiplayer(), before a room name is made.
+    if(multiplayerUnavailable()){await multiplayer(true);return;}
     roomName='sail-'+crypto.randomUUID().slice(0,8);roomField.value=roomName;preferredFleet=1;
     history.replaceState(history.state,'',joinRoomLink(url,roomName));
     await multiplayer(true);
