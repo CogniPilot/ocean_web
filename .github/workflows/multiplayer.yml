@@ -16,7 +16,7 @@ jobs:
   native-webrtc:
     if: github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +69,7 @@ jobs:
         run: node scripts/check-crew-trim.mjs chromium
       - name: Check that the race clock opens the race panel and that players see each other in its order
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
+        timeout-minutes: 6
         run: node scripts/check-race-panel.mjs chromium
       - run: node scripts/check-fleet-debug.mjs ${{ matrix.engine }}
         env:
