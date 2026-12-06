@@ -225,7 +225,11 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   try{bindValues();}catch(error){model.free();throw error;}
   return {frame,
     checkpoint(){return {plant:model.checkpoint(),clockStart,stepIndex,priorMotion,inputs:inputs.slice(),directInputs:directInputs.slice()};},
-    restore(saved){model.restore(saved.plant);clockStart=saved.clockStart;stepIndex=saved.stepIndex;priorMotion=saved.priorMotion;
+    restore(saved){
+      if(!Number.isFinite(saved?.clockStart)||!Number.isSafeInteger(saved.stepIndex)||saved.stepIndex<0||
+        typeof saved.priorMotion!=='string'||!(saved.inputs instanceof Float64Array)||saved.inputs.length!==inputs.length||
+        !(saved.directInputs instanceof Float64Array)||saved.directInputs.length!==directInputs.length)throw Error('Invalid MicroDuck control state');
+      model.restore(saved.plant);clockStart=saved.clockStart;stepIndex=saved.stepIndex;priorMotion=saved.priorMotion;
       inputs.set(saved.inputs);directInputs.set(saved.directInputs);},
     setEnvironment(values){if(environment)model.write_bound(environment,values);},setTof({distance_mm,status,t_ns}){
     tofBinding??=model.bind_inputs(encode([...flatMatrix('lidarRange',8,8),...flatMatrix('lidarValid',8,8),'lidarTimestamp']));
