@@ -5,10 +5,12 @@ import {createPerformancePanel,performanceHud} from './performance-hud.mjs';
 /**
  * Add the panel and its button to the page. `place(button)` puts the Timing button among the
  * page's own controls; without it the button sits in the bottom right corner. `side` is the
- * side of the window the panel opens on. Pass every draw of the page through the returned
- * `draw(work)`, which runs `work` and reports its time as the main thread bar.
+ * side of the window the panel opens on. `continuous` says that the page draws every frame, so
+ * the time between draws is a frame interval; a page that draws only on change shows none.
+ * Pass every draw of the page through the returned `draw(work)`, which runs `work` and reports
+ * its time as the main thread bar.
  */
-export function mountWorkerTimingPanel(pageName,{place,side='right'}={}){
+export function mountWorkerTimingPanel(pageName,{place,side='right',continuous=false}={}){
   const style=new URL('./performance-timeline.css',import.meta.url).href;
   if(![...document.styleSheets].some(sheet=>sheet.href===style)){
     const link=document.createElement('link');
@@ -26,19 +28,24 @@ export function mountWorkerTimingPanel(pageName,{place,side='right'}={}){
   document.body.append(panel);
   if(place){button.classList.add('in-page');place(button);}
   else document.body.append(button);
+  // While the panel is open, worker bars repaint from this clock, since a page may draw only
+  // when something changes.
+  let repaint;
   const timeline=performanceHud(panel,{
     signal:new AbortController().signal,buttons:[button],targetMs:1000/60,mode:pageName,
-    state:()=>({running:true}),network:()=>({}),onToggle(){}
+    state:()=>({running:true}),network:()=>({}),
+    onToggle(open){
+      clearInterval(repaint);
+      repaint=open?setInterval(()=>timeline.tick(performance.now()),200):undefined;
+    }
   });
-  // Worker bars repaint from this clock, since a page may draw only when something changes.
-  setInterval(()=>timeline.tick(performance.now()),200);
   let previousStart,previousWork;
   return {
     timeline,
     draw(work){
       const startedAt=performance.now();
       if(previousStart!==undefined)timeline.frame({type:'render-gap',startMs:previousStart,endMs:startedAt,
-        gapMs:startedAt-previousStart,previousDrawMs:previousWork});
+        gapMs:startedAt-previousStart,previousDrawMs:previousWork,onDemand:!continuous});
       try{return work();}
       finally{
         const endedAt=performance.now();

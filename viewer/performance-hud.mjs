@@ -242,7 +242,8 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     const breakdown=draw?frameShares(draw):undefined;
     const work=draw?.durationMs;
     const label=breakdown?ms(work)+' / '+ms(targetMs)+(work>targetMs?' · '+ms(work-targetMs)+' over':'')+
-      (frame?' · '+ms(frame.gapMs)+' interval':''):'Waiting for a completed draw';
+      // A page that draws only when something changes has no frame interval: the gap is idle time.
+      (frame&&!frame.onDemand?' · '+ms(frame.gapMs)+' interval':''):'Waiting for a completed draw';
     frameTotal.closest('.frame-budget').classList.toggle('at-deadline',work>=targetMs);
     if(frameTotal.textContent!==label)frameTotal.textContent=label;
     drawSegments(frameSegments,breakdown??{},Math.max(work??0,targetMs));

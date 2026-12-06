@@ -16,7 +16,7 @@ import {wakeSamplingGLSL,createDeckHeightMap} from './onrt-wake-display.mjs';
 import {createWakePlayback} from './onrt-playback.mjs';
 import {mountWorkerTimingPanel} from './worker-timing-panel.mjs';
 
-const timing=mountWorkerTimingPanel('Model basin',{place:button=>document.querySelector('.basin-heading [role="group"]').append(button)});
+const timing=mountWorkerTimingPanel('Model basin',{place:button=>document.querySelector('.basin-heading [role="group"]').append(button),continuous:true});
 
 const $=id=>document.getElementById(id);
 const canvas=$('view');
