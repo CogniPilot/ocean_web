@@ -3,7 +3,8 @@ export const rigVertexValues=64*3;
 const rigRateValues=3;
 export const rigContactValues=rigCapsuleValues+rigVertexValues+rigRateValues;
 const fields=['rigContactCapsules','rigContactVertices','rigContactRates'];
-const geometryScale=1600,rateScale=800,radiusScale=131068;
+export const geometryScale=1600;
+const rateScale=800,radiusScale=131068;
 const fieldScale=index=>index<rigCapsuleValues&&index%7===6?radiusScale:
   index<rigCapsuleValues+rigVertexValues?geometryScale:rateScale;
 export const packedSailContactBytes=4+2*rigContactValues;

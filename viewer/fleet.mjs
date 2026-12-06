@@ -20,6 +20,9 @@ import {classicBuoyFrameSize,createWhaler,raceBuoyFrameSize,raceCourseFrame,race
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
 import {packSailContact,unpackSailContact,sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
+import {packSailView,unpackSailView,blendSailView,sailViewPeriod} from './fleet-sail-view.mjs';
+import {readSailPanels} from './board/sail-battens.mjs';
+import {loadInstance} from './fmi3/instance.mjs';
 const channels=4;
 const visiblePeerLimit=9;
 const sailFloats=216;
@@ -27,6 +30,8 @@ const packetFloats=sailFloats+16; // two presence flags and two xyz/xyzw poses
 const dronePoseFloats=13,poseFormat=2,rigFormat=1;
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
+// Metres within which a boat sends its mast and sail shape. Farther away its last shape stays.
+const sailViewRange=400;
 // Deployed copies use this wire identifier to discover the same rooms.
 const fleetAppId='pelagic-sailing-v1';
 
@@ -207,6 +212,11 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     return encounter&&encounter.owner===npc.owner&&now-encounter.at<2000?encounter.rows:undefined;
   }
   const starters=new Map(),engineStates=new Map();
+  let sailViewChannel,nextSailViewAt=-Infinity,hobiePanels;
+  // The Hobie's sail panel layout, read once from the model, so another player's sails are cut like the player's own.
+  const hobieSailPanels=()=>hobiePanels??=loadInstance('Hobie16',{windEast:0,windNorth:8}).then(model=>{
+    try{return readSailPanels(model);}finally{model.close();}
+  });
   let lampChannel,subDriveChannel,sentLamp,rotorChannel,rotorSpeedChannel,imagingChannel,imagingSequence=0,rigContactChannel;
   function rememberRotorSpeeds(peer,time,speeds,received){
     if(time>(peer.rotorSpeedSample?.time??0))peer.rotorSpeedSample={time,received,speeds};
@@ -320,16 +330,45 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       list.append(entry);
     }
   }
+  function discardPeerBoat(peer){
+    if(!peer.mesh)return;
+    peer.mesh.group.removeFromParent();
+    const geometries=new Set(),materials=new Set(),textures=new Set();
+    peer.mesh.group.traverse(o=>{if(o.userData.sharedVehicleAsset)return;if(o.geometry)geometries.add(o.geometry);if(o.material)materials.add(o.material);});
+    for(const m of materials){if(m.map&&!m.map.userData.sharedSubsea)textures.add(m.map);m.dispose();}
+    for(const item of [...textures,...geometries])item.dispose();
+  }
+  function showPeerBoat(id,peer,mesh){
+    const shown=peer.mesh?.group.visible??false;
+    discardPeerBoat(peer);
+    peer.mesh=mesh;peer.rigFrame=undefined;
+    if(peer.cat)mesh.setSailNumber(fleetNumber(id));
+    mesh.group.traverse(o=>{o.layers.disable(0);o.layers.enable(1);});
+    mesh.group.visible=shown;
+    addSpawnedModel(scene,mesh.group);
+  }
+  // A boat that sends its mast and sail shape is redrawn with sails cut in the model's own panels,
+  // which that shape is given in. Until then, and for a client that sends none, it keeps the mesh
+  // that is drawn from the pose alone.
+  async function cutPeerSails(id,peer){
+    if(peer.sailPanels||peer.cuttingSails||!peer.mesh)return;
+    peer.cuttingSails=true;
+    try{
+      const panels=await hobieSailPanels();
+      if(peers.get(id)!==peer||!peer.mesh||!peer.cat||!panels)return;
+      showPeerBoat(id,peer,sailboatMesh(T,true,undefined,panels));
+      peer.sailPanels=true;
+    }catch(error){
+      console.warn('Hobie sail panels',error);
+    }finally{peer.cuttingSails=false;}
+  }
   async function loadPeerBoat(id,peer){
     peer.loadingHull=true;
     try{
       await loadVehicleShell(peer.vehicle.asset);
       if(peers.get(id)!==peer)return;
-      peer.mesh=sailboatMesh(T,peer.cat);
-      if(peer.cat)peer.mesh.setSailNumber(fleetNumber(id));
-      peer.mesh.group.traverse(o=>{o.layers.disable(0);o.layers.enable(1);});
+      showPeerBoat(id,peer,sailboatMesh(T,peer.cat));
       peer.mesh.group.visible=false;
-      addSpawnedModel(scene,peer.mesh.group);
     }catch(error){
       peer.retryHullAt=performance.now()+10000;
       console.warn('Remote sailboat mesh',error);
@@ -371,12 +410,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     penalties.delete(id);starters.delete(id);engineStates.delete(id);
     clearWake(id);
     const peer=peers.get(id);
-    if(peer){peer.mesh?.group.removeFromParent();peer.sub?.removeFromParent();peer.drone?.removeFromParent();peer.motorboat?.removeFromParent();
+    if(peer){discardPeerBoat(peer);peer.sub?.removeFromParent();peer.drone?.removeFromParent();peer.motorboat?.removeFromParent();
       peer.cruiser?.dispose();
-      const geometries=new Set(),materials=new Set(),textures=new Set();
-      peer.mesh?.group.traverse(o=>{if(o.userData.sharedVehicleAsset)return;if(o.geometry)geometries.add(o.geometry);if(o.material)materials.add(o.material);});
-      for(const m of materials){if(m.map&&!m.map.userData.sharedSubsea)textures.add(m.map);m.dispose();}
-      for(const item of [...textures,...geometries])item.dispose();
       peer.whaler?.dispose();
       if(peer.vehicle.capabilities.peerHullClass){boatCount--;trafficChanged=true;}
       peers.delete(id);}
@@ -710,6 +745,18 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       peer.rigContacts=rig;
       trafficChanged=true;
     };
+    // The mast and sails of another player's boat, as that boat's own solver shapes them. A client
+    // without this channel sends none, and its boat is drawn from the pose alone as before.
+    sailViewChannel=room.makeAction('sail-view',{latest:true});
+    sailViewChannel.onMessage=(packet,{peerId})=>{
+      const peer=peers.get(peerId);
+      if(room!==active||!peer?.cat||peer.leftAt!==undefined)return;
+      const view=unpackSailView(packet);
+      if(!view||view.stamp<=(peer.sailView?.stamp??0))return;
+      view.at=performance.now();
+      peer.sailViewBefore=peer.sailView;peer.sailView=view;
+      cutPeerSails(peerId,peer);
+    };
     action=room.makeAction('sail-pose',{latest:true});
     room.onPeerJoin=id=>{
       if(room!==active)return;
@@ -793,6 +840,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         peer.timeline=new PeerTimeline(215,posePeriod);
         peer.droneContactArmed=false;
         peer.rotorSpeedSample=peer.rotorAudio=peer.rigContacts=null;
+        peer.sailView=peer.sailViewBefore=undefined;
         if(kind==='drone')peer.rotorTimeline=new PeerTimeline(0);
       }
       if(kind==='boat'&&!peer.mesh&&!peer.loadingHull&&performance.now()>=peer.retryHullAt)loadPeerBoat(peerId,peer);
@@ -810,7 +858,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     return room&&participants.size&&now>=nextPoseAt&&Number.isFinite(time)&&
       (time!==lastPoseTime||kind!==lastPoseKind);
   }
-  function publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig}){
+  function publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig,sailView}){
     // Packet stamps are still the sender's monotonic wall time. A stalled
     // physics sample may remain visible locally, but it cannot renew a peer's contacts.
     if(!poseDue(now,kind,poseTime))return;
@@ -873,6 +921,19 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     }else if(packet){
       action.send(new Uint8Array(packet.buffer)).catch(()=>{});
     }
+    if(packet&&kind==='boat'&&cat&&now>=nextSailViewAt){
+      const shape=sailView?.(),bytes=shape&&packSailView(packet[215],shape.rig,shape.cloth);
+      if(bytes){
+        nextSailViewAt=now+sailViewPeriod;
+        // A boat too far away to show its sail shape is still drawn from its pose.
+        const targets=[...participants].filter(id=>{
+          const data=peers.get(id)?.timeline.latest?.data;
+          return !data||Math.hypot(s[0]-data[0],s[1]-data[1])<=sailViewRange;
+        });
+        if(targets.length===participants.size)sailViewChannel.send(bytes).catch(()=>{});
+        else for(const target of targets)sailViewChannel.send(bytes,{target}).catch(()=>{});
+      }
+    }
     if(packet&&kind==='boat'&&cat){
       const hostNeedsRig=npc.habitat.vessels.some(row=>row.kind==='hobie');
       const targets=[...participants].filter(id=>{
@@ -906,7 +967,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     (localAnchor??=new T.Vector3()).set(x,y,z+zOffset);
     positionChannel.send(new Uint8Array(Float32Array.of(now/1000,x,y,z+zOffset).buffer)).catch(()=>{});
   }
-  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,cameraPosition,playerPosition,workerPose}={}){
+  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,sailView,cameraPosition,playerPosition,workerPose}={}){
     lamps.length=cruisers.length=whalers.length=drones.length=submarines.length=0;
     tickFinishes(now);
     if(!room)return;
@@ -958,7 +1019,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       lampChannel.send(lampOn).catch(()=>{if(room && sentLamp===lampOn)sentLamp=undefined;});
     }
     if(!workerPose&&poseDue(now,kind,poseTime))
-      publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig});
+      publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig,sailView});
     for(const [id,peer] of peers){
       if(peer.leftAt!==undefined&&now-peer.leftAt>=reconnectGrace){remove(id);continue;}
       if(peer.mesh)peer.mesh.group.visible=true;
@@ -1023,8 +1084,13 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       const distant=cameraPosition&&Math.hypot(rig[0]-cameraPosition.x,rig[1]-cameraPosition.y)>160;
       if(peer.rigFrame!==rig&&(!distant||now-(peer.rigDrawAt??-Infinity)>=400)){
         peer.rigDrawAt=now;
+        // With a shape from the sender the copy has the sender's own mast and cloth. Without one it is drawn from the pose alone.
+        const view=peer.sailPanels?peer.sailView:undefined;
+        const shape=view?(peer.sailShape=blendSailView(peer.sailViewBefore,view,(now-view.at)/sailViewPeriod,peer.sailShape)):
+          peer.sailPanels?peer.sailShape:undefined;
         peer.mesh.update(rig,rig.subarray(208,210),peer.cat?rig.subarray(210,212):null,null,
-          null,null,null,undefined,{mastRotation:rig[216]===0&&rig[218]===1&&Math.abs(rig[217])<2?rig[217]:undefined});
+          null,null,null,undefined,{mastRotation:rig[216]===0&&rig[218]===1&&Math.abs(rig[217])<2?rig[217]:undefined,
+            rig:shape?.rig,cloth:shape?.cloth});
         peer.rigFrame=rig;
       }
       const state=peer.state;
