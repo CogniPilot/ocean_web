@@ -185,15 +185,18 @@ export async function openMicroduck(terrain=false,rollers=false,positionServo=fa
   function frame(){
     const values=model.read_bound(poses);
     if(!values.every(Number.isFinite))throw Error('Nonfinite MicroDuck pose');
-    const sample={rig:values.slice(0,180),fallen:!!values[180],time:model.time()};
-    if(gripOffset!==undefined)sample.grip=values.slice(gripOffset);
+    // Both FMI adapters return an owned snapshot. Keep its views together
+    // when the worker transfers this tick to the renderer or the taxi.
+    const sample={rig:values.subarray(0,180),fallen:!!values[180],time:model.time()};
+    if(gripOffset!==undefined)sample.grip=values.subarray(gripOffset);
     if(terrain){
       sample.fittedGround=!!model.fittedGround;
-      sample.probes=values.slice(181,232);sample.soleForces=values.slice(232,234);
+      sample.probes=values.subarray(181,232);sample.soleForces=values.subarray(232,234);
       let offset=234;
-      for(const [key,names] of collisions){sample[key]=values.slice(offset,offset+names.length);offset+=names.length;}
+      for(const [key,names] of collisions){sample[key]=values.subarray(offset,offset+names.length);offset+=names.length;}
       if(rollers){
-        sample.soleForces=new Float64Array([sample.wheelLoad[0]+sample.wheelLoad[1],sample.wheelLoad[2]+sample.wheelLoad[3]]);
+        sample.soleForces[0]=sample.wheelLoad[0]+sample.wheelLoad[1];
+        sample.soleForces[1]=sample.wheelLoad[2]+sample.wheelLoad[3];
         sample.rollers=true;
       }
     }

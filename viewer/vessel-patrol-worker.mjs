@@ -34,7 +34,7 @@ function takePassenger(port){
       if(data.obstacles)plant.setObstacles(data.obstacles);
       if(data.tof)plant.setTof(data.tof);
       const frame=await plant.advance(data.twist,data.pads,data.motion,job);
-      port.postMessage({frame},Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
+      port.postMessage({frame},[frame.rig.buffer]);
       job?.phase('Pose readback', 'io');
     }finally{job?.finish();}
   }).catch(e=>port.postMessage({error:e.message}));};

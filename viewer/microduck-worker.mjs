@@ -48,7 +48,7 @@ function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsule
 function publish(frame){
   if(terrain)contactPose={time:frame.time,rig:frame.rig.slice(0,12),probes:frame.probes.slice(),wheelProbe:frame.wheelProbe?.slice()};
   frame.positionServo=positionServo;
-  self.postMessage(frame,Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
+  self.postMessage(frame,[frame.rig.buffer]);
 }
 function canContinueWalk({rig}){
   const [x,y,z]=rig;
