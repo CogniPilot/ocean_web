@@ -434,6 +434,7 @@ sitl/ardupilot-worker.mjs
 sitl/betaflight-worker.mjs
 sitl/builds.mjs
 sitl/index.html
+sitl/mavlink.mjs
 sitl/pilot.mjs
 sitl/pinned.mjs
 sitl/plant-worker.mjs

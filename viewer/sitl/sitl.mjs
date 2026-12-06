@@ -1,6 +1,7 @@
 // The software-in-the-loop page: unmodified ArduPilot or Betaflight flies the rumoca RDD2 plant. Both
 // WebAssembly builds run on threads, so they need a cross-origin isolated page; sw.js isolates this folder only, so on a first visit the page
 // installs it and loads once more under it.
+import {commandLong, framer, parser, readHeartbeat, readStatusText, setMode} from './mavlink.mjs';
 import {pilotSlots} from './pilot.mjs';
 import {buildsUrl} from './pinned.mjs';
 const $ = id => document.getElementById(id), state = {isolated: crossOriginIsolated};
@@ -39,16 +40,12 @@ plant.postMessage({type: 'start', physics: link.port2}, [link.port2]);
 ap.postMessage({type: 'start', physics: link.port1, speedup: params.get('speedup') ?? 1, build: params.get('build') ?? undefined}, [link.port1]);
 log('Starting ArduPilot and the RDD2 plant…');
 
-// Minimal MAVLink 2: SET_MODE and COMMAND_LONG out; HEARTBEAT and STATUSTEXT in.
-const crcExtra = {11: 89, 76: 152}; let seq = 0;
-const x25 = (bytes, crc = 0xffff) => { for (const b of bytes) { let t = b ^ (crc & 0xff); t = (t ^ (t << 4)) & 0xff; crc = ((crc >> 8) ^ (t << 8) ^ (t << 3) ^ (t >> 4)) & 0xffff; } return crc; };
-function send(id, payload) {
-  const head = [0xfd, payload.length, 0, 0, seq++ & 255, 255, 190, id, 0, 0], crc = x25([crcExtra[id]], x25([...head.slice(1), ...payload]));
-  ap.postMessage({type: 'mavlink', bytes: Uint8Array.from([...head, ...payload, crc & 255, crc >> 8])});
-}
-const commandLong = (c, p) => { const d = new DataView(new ArrayBuffer(33)); p.forEach((v, i) => d.setFloat32(4 * i, v, true)); d.setUint16(28, c, true); d.setUint8(30, 1); d.setUint8(31, 1); return new Uint8Array(d.buffer); };
-const setMode = m => { const d = new DataView(new ArrayBuffer(6)); d.setUint32(0, m, true); d.setUint8(4, 1); d.setUint8(5, 1); return new Uint8Array(d.buffer); };
-let pending = new Uint8Array(0);
+// MAVLink 2 (mavlink.mjs): SET_MODE and COMMAND_LONG out; HEARTBEAT and STATUSTEXT in.
+const frame = framer(255, 190), send = (id, payload) => ap.postMessage({type: 'mavlink', bytes: frame(id, payload)});
+const receive = parser(({msgid, component, body}) => {
+  if (msgid === 0 && component === 1) { Object.assign(state, readHeartbeat(body)); state.heartbeats = (state.heartbeats ?? 0) + 1; }
+  if (msgid === 253) log('ArduPilot: ' + readStatusText(body));
+});
 ap.onmessage = ({data}) => {
   if (data.type === 'log') { log(data.text); return; }
   if (data.type === 'build') {
@@ -58,18 +55,7 @@ ap.onmessage = ({data}) => {
       (data.pinned ? '' : '. Not the build this page is tested with.'));
     return;
   }
-  const all = new Uint8Array(pending.length + data.bytes.length); all.set(pending); all.set(data.bytes, pending.length); pending = all;
-  let i = 0;
-  while (i + 12 <= pending.length) {
-    if (pending[i] !== 0xfd) { i++; continue; }
-    const len = pending[i + 1], total = 12 + len + (pending[i + 2] & 1 ? 13 : 0);
-    if (i + total > pending.length) break;
-    const id = pending[i + 7] | pending[i + 8] << 8 | pending[i + 9] << 16, body = new Uint8Array(256); body.set(pending.subarray(i + 10, i + 10 + len));
-    if (id === 0 && pending[i + 6] === 1) { state.mode = new DataView(body.buffer).getUint32(0, true); state.armed = !!(body[6] & 128); state.heartbeats = (state.heartbeats ?? 0) + 1; }
-    if (id === 253) log('ArduPilot: ' + new TextDecoder().decode(body.subarray(1, 51)).replace(/\0.*$/s, ''));
-    i += total;
-  }
-  pending = pending.slice(i); show();
+  receive(data.bytes); show();
 };
 plant.onmessage = ({data}) => { Object.assign(state, data); show(); };
 function show() {

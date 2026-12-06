@@ -11,6 +11,17 @@ import {MessageChannel, Worker} from 'node:worker_threads';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
+// The page's MAVLink framing (mavlink.mjs): a ground station's HEARTBEAT is byte for byte the frame seen in a real
+// exchange with PX4, and the parser rebuilds frames that arrive split across messages.
+{
+  const {framer, gcsHeartbeat, parser} = await import(pathToFileURL(resolve(process.argv[2] ?? 'viewer', 'sitl/mavlink.mjs')).href);
+  const heartbeat = framer(255, 190)(0, gcsHeartbeat());
+  assert.equal(Buffer.from(heartbeat).toString('hex'), 'fd09000000ffbe0000000000000006080000035c2b', 'a ground station HEARTBEAT');
+  const frames = [], receive = parser(frame => frames.push(frame)), two = new Uint8Array([...heartbeat, ...framer(255, 190)(0, gcsHeartbeat())]);
+  receive(two.subarray(0, 7)); receive(two.subarray(7, 30)); receive(two.subarray(30));
+  assert.deepEqual(frames.map(frame => [frame.msgid, frame.system, frame.component, frame.body[4]]), [[0, 255, 190, 6], [0, 255, 190, 6]], 'frames split across messages');
+}
+
 const directory = process.argv[2] ?? 'viewer';
 const module = pathToFileURL(resolve(directory, 'sitl/plant-worker.mjs')).href;
 // The browser Worker globals the plant uses, mapped onto worker_threads; its model files are read from disk.
