@@ -167,6 +167,9 @@ import {hobieControllers} from './hobie-race-policies.mjs';
 import {sailTrainingHelm} from './sail-training-helm.mjs';
 import {modelTraining} from './model-training.mjs';
 import {loadVectors} from './load-vectors.mjs';
+import {firmwareMode,usualAddress} from './firmware-mode.mjs';
+// The isolated copy under fw/ has loaded, so the one-shot flag its first-visit page set is spent.
+if(firmwareMode(location.href).isolated)try{sessionStorage.removeItem('ocean-fw-installing');}catch{}
 
 const resetStorage='ocean-world-reset';
 const crtStorage='ocean-crt-filter';
@@ -1382,7 +1385,7 @@ async function run(saved=readReset(),carried){
   }
   if(seat)watchSeat(seat);
   function roomInviteUrl(){
-    const link=joinRoomLink(new URL(location.pathname,location.origin),roomName,preferredFleet);
+    const link=joinRoomLink(new URL(new URL(usualAddress(location.href)).pathname,location.origin),roomName,preferredFleet);
     if(namedRoom)link.searchParams.set('fleetName',namedRoom.name);
     link.searchParams.set('menu','fleet');return link;
   }
