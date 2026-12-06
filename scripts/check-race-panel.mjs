@@ -113,22 +113,24 @@ async function pages() {
     report.push('on a 390×760 phone the header ends in ' + JSON.stringify(closed.clock.text) + ', a tap opens the panel with ' + open.sequence.length + ' steps, ' + open.legs.length + ' legs and this boat in the order, and the next tap puts it away');
     await phone.close();
 
-    // Two players in one room each see the other in the order. A player who does not announce the report is sent none.
-    const announce = "      raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});\n";
+    // Two players in one room each see the other in the order, even when the announcement a player makes on
+    // joining is lost: the second player's is removed here, and it must announce again. A player whose client
+    // announces another format, standing in for an older client, is sent none.
+    const announce = "      raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});\n", format = 'sailViewFormat=1,raceLegFormat=1;';
     for (const current of [true, false]) {
       const context = await browser.newContext({viewport: {width: 1100, height: 700}}), room = 'race-order-' + Number(current);
       await context.addInitScript(offline);
-      const join = async older => {
+      const join = async change => {
         const tab = await context.newPage();
-        if (older) await tab.route(/\/fleet\.mjs/, async route => {
+        if (change) await tab.route(/\/fleet\.mjs/, async route => {
           const response = await route.fetch(), text = await response.text();
-          assert(text.includes(announce), 'The fleet module announces the race report where this check removes it');
-          await route.fulfill({response, body: text.replace(announce, '')});
+          assert(text.includes(announce) && text.includes(format), 'The fleet module announces the race report where this check changes it');
+          await route.fulfill({response, body: change === 'lost' ? text.replace(announce, '') : text.replace(format, 'sailViewFormat=1,raceLegFormat=0;')});
         });
         await tab.goto(site + 'index.html?boat=Hobie16&room=' + room + '&join=1&quality=fast&mpdebug=1');
         return tab;
       };
-      const first = await join(false), second = await join(!current), sent = /race leg sent to (\d+) of (\d+) peers/;
+      const first = await join(), second = await join(current ? 'lost' : 'older'), sent = /race leg sent to (\d+) of (\d+) peers/;
       await Promise.all([first, second].map(tab => tab.waitForFunction(() => /\b2 online/.test(document.querySelector('#online')?.textContent ?? ''), null, {timeout: 360000})));
       await first.waitForFunction(pattern => oceanMultiplayerLog.some(line => new RegExp(pattern).test(line)), sent.source, {timeout: 240000});
       // On a large screen the panel is always there and its lists open on a click.
