@@ -21,13 +21,14 @@ import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
 import {packSailContact,unpackSailContact,sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
 import {packSailView,unpackSailView,blendSailView,sailViewPeriod} from './fleet-sail-view.mjs';
+import {mpDebug,mpLog} from './fleet-debug.mjs';
 import {readSailPanels} from './board/sail-battens.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 const channels=4;
 const visiblePeerLimit=9;
 const sailFloats=216;
 const packetFloats=sailFloats+16; // two presence flags and two xyz/xyzw poses
-const dronePoseFloats=13,poseFormat=2,rigFormat=1;
+const dronePoseFloats=13,poseFormat=2,rigFormat=1,sailViewFormat=1;
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
 // Metres within which a boat sends its mast and sail shape. Farther away its last shape stays.
@@ -200,7 +201,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     });
   }
   const lifts=fleetLifts();
-  const peers=new Map(),currentPosePeers=new Set(),whalerPosePeers=new Set(),packedRigPeers=new Set(),
+  const peers=new Map();
+  if(mpDebug)globalThis.oceanFleetPeers=peers;
+  const currentPosePeers=new Set(),whalerPosePeers=new Set(),packedRigPeers=new Set(),
     lamps=[],cruisers=[],whalers=[],drones=[],submarines=[],lampStates=new Map();
   let starterChannel,engineChannel,encounterChannel,encounter,lastEncounterSend=-Infinity;
   function sendEncounter(now,snapshot){
@@ -212,7 +215,10 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     return encounter&&encounter.owner===npc.owner&&now-encounter.at<2000?encounter.rows:undefined;
   }
   const starters=new Map(),engineStates=new Map();
-  let sailViewChannel,nextSailViewAt=-Infinity,hobiePanels;
+  // Peers that have announced they read the sail shape. The transport keeps every packet of an action
+  // the receiver has not registered, so a shape is sent to no one else.
+  const sailViewPeers=new Set();
+  let sailViewChannel,nextSailViewAt=-Infinity,sailViewTargets,hobiePanels;
   // The Hobie's sail panel layout, read once from the model, so another player's sails are cut like the player's own.
   const hobieSailPanels=()=>hobiePanels??=loadInstance('Hobie16',{windEast:0,windNorth:8}).then(model=>{
     try{return readSailPanels(model);}finally{model.close();}
@@ -358,6 +364,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(peers.get(id)!==peer||!peer.mesh||!peer.cat||!panels)return;
       showPeerBoat(id,peer,sailboatMesh(T,true,undefined,panels));
       peer.sailPanels=true;
+      mpLog('peer',String(id).slice(0,6),'is drawn with its own mast and sails');
     }catch(error){
       console.warn('Hobie sail panels',error);
     }finally{peer.cuttingSails=false;}
@@ -421,7 +428,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       roomClosing=closing;
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
     }
-    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();failedPeers.clear();
+    for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();sailViewPeers.clear();failedPeers.clear();
     nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
     poseCount=missedPoseSlots=poseLateness.length=0;report();}
   function setControlPolicy(kind,label){
@@ -732,6 +739,10 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     whalerProtocol.onMessage=(format,{peerId})=>{
       if(room===active&&participants.has(peerId)&&format===whalerPoseFormat)whalerPosePeers.add(peerId);
     };
+    const sailViewProtocol=room.makeAction('view-format');
+    sailViewProtocol.onMessage=(format,{peerId})=>{
+      if(room===active&&participants.has(peerId)&&format===sailViewFormat)sailViewPeers.add(peerId);
+    };
     const rigProtocol=room.makeAction('rig-format');
     rigProtocol.onMessage=(format,{peerId})=>{
       if(room===active&&participants.has(peerId)&&format===rigFormat)packedRigPeers.add(peerId);
@@ -746,7 +757,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       trafficChanged=true;
     };
     // The mast and sails of another player's boat, as that boat's own solver shapes them. A client
-    // without this channel sends none, and its boat is drawn from the pose alone as before.
+    // that does not announce this channel is sent none, and its own boat is drawn from the pose alone as before.
     sailViewChannel=room.makeAction('sail-view',{latest:true});
     sailViewChannel.onMessage=(packet,{peerId})=>{
       const peer=peers.get(peerId);
@@ -754,7 +765,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       const view=unpackSailView(packet);
       if(!view||view.stamp<=(peer.sailView?.stamp??0))return;
       view.at=performance.now();
-      peer.sailViewBefore=peer.sailView;peer.sailView=view;
+      const shown=peer.sailShape;
+      peer.sailViewBefore=shown?{rig:shown.rig.map(part=>part.slice()),cloth:shown.cloth.map(part=>part.slice())}:peer.sailView;
+      peer.sailView=view;
       cutPeerSails(peerId,peer);
     };
     action=room.makeAction('sail-pose',{latest:true});
@@ -774,6 +787,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       poseProtocol.send(poseFormat,{target:id}).catch(()=>{});
       whalerProtocol.send(whalerPoseFormat,{target:id}).catch(()=>{});
       rigProtocol.send(rigFormat,{target:id}).catch(()=>{});
+      sailViewProtocol.send(sailViewFormat,{target:id}).catch(()=>{});
       if(localName)nameChannel.send(localName,{target:id}).catch(()=>{});
       laps?.send(id);
       if(npc.host)for(const {heat,at,name} of finishes.history())
@@ -785,7 +799,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     room.onPeerLeave=id=>{
       if(room!==active)return;
-      duckRadio.forget(id);lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);packedRigPeers.delete(id);npc.leave(id);lampStates.delete(id);
+      duckRadio.forget(id);lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);packedRigPeers.delete(id);sailViewPeers.delete(id);npc.leave(id);lampStates.delete(id);
       membershipChanged=performance.now();
       wakeOptOut.delete(id);seaClock.remove(id);gustReports.delete(id);
       controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);
@@ -925,13 +939,18 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       const shape=sailView?.(),bytes=shape&&packSailView(packet[215],shape.rig,shape.cloth);
       if(bytes){
         nextSailViewAt=now+sailViewPeriod;
-        // A boat too far away to show its sail shape is still drawn from its pose.
-        const targets=[...participants].filter(id=>{
+        // A boat too far away to show its sail shape keeps the last one it was sent.
+        const targets=[...sailViewPeers].filter(id=>{
+          if(!participants.has(id))return false;
           const data=peers.get(id)?.timeline.latest?.data;
           return !data||Math.hypot(s[0]-data[0],s[1]-data[1])<=sailViewRange;
         });
         if(targets.length===participants.size)sailViewChannel.send(bytes).catch(()=>{});
         else for(const target of targets)sailViewChannel.send(bytes,{target}).catch(()=>{});
+        if(mpDebug&&sailViewTargets!==targets.length+'/'+participants.size){
+          sailViewTargets=targets.length+'/'+participants.size;
+          mpLog('sail shape sent to',targets.length,'of',participants.size,'peers');
+        }
       }
     }
     if(packet&&kind==='boat'&&cat){

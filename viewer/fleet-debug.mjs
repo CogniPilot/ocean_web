@@ -7,6 +7,8 @@
 // Lines go to the console, to a panel on the page for phones, and to
 // globalThis.oceanMultiplayerLog.
 const enabled=new URLSearchParams(globalThis.location?.search??'').get('mpdebug')==='1';
+/** True when the page was opened with ?mpdebug=1. */
+export const mpDebug=enabled;
 const lines=[],started=globalThis.performance?.now()??0;
 let panel,shown;
 

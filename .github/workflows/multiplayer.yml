@@ -51,7 +51,7 @@ jobs:
       - run: node scripts/check-fleet-drone.mjs
       - run: node scripts/check-fleet-contact.mjs
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
-      - run: node scripts/check-fleet-sail-view.mjs
+      - run: node scripts/check-fleet-sail-view.mjs chromium
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
       - name: Install the pinned Rumoca browser runtime for repository model tests
         if: runner.os == 'Linux' && matrix.engine == 'chromium'

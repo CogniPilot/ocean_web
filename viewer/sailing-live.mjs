@@ -74,6 +74,7 @@ import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyF
 import {bindPlayerName} from './fleet-name.mjs';
 import {bindRepositoryMenu} from "./fleet-repository-menu.mjs";
 import {fleet} from "./fleet.mjs";
+import {mpDebug} from "./fleet-debug.mjs";
 const $=id=>document.getElementById(id);
 const renderInterval=1000/30,knotsPerMetrePerSecond=3600/1852;
 const objectDrawRange=5500,longSwell='1.5';
@@ -447,6 +448,8 @@ async function run(saved=readReset(),carried){
     model.has('travelerMounts')?model.get('travelerMounts'):undefined,
     model.has('forestayCordAnchor')?model.get('forestayCordAnchor'):undefined):null;
   if(boat)addSpawnedModel(scene,boat.group);
+  // With ?mpdebug=1 a check can compare this boat with the copy another page draws of it.
+  if(mpDebug&&boat)globalThis.oceanOwnBoat=boat;
   const compassWind=$('compassWind'),compassDetails=$('compassDetails');
   try{compassDetails.checked=saved?.fields.compassDetails??(localStorage.getItem('ocean-compass-details')==='on');}catch{}
   compassDetails.onchange=()=>{
