@@ -235,8 +235,8 @@ fmi3/race/Regatta.fmu
 fmi3/race/Regatta.json
 fmi3/race/Regatta.mjs
 fmi3/race/Regatta.wasm
-fw-sw.js
 fw/index.html
+fw/sw.js
 gull.mjs
 harbor-aux.css
 harbor-current.mjs

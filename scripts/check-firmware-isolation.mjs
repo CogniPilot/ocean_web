@@ -1,4 +1,4 @@
-// The game's isolated mode for a firmware (viewer/fw-sw.js, viewer/firmware-mode.mjs). The game at its usual
+// The game's isolated mode for a firmware (viewer/fw/sw.js, viewer/firmware-mode.mjs). The game at its usual
 // address is not isolated and no worker controls it. Entering a firmware reloads the same game under fw/,
 // cross-origin isolated (so a firmware's threads can run), with every part of it loaded: nothing is blocked by
 // the isolation. A browser that arrives at fw/ without the worker installs it on the way. The address helpers
@@ -49,6 +49,9 @@ async function pages(engine, directory) {
     seen.isolated = await page.evaluate(look);
     if (!seen.isolated.isolated || !seen.isolated.threads) problems.push('the game under fw/ is not cross-origin isolated: ' + JSON.stringify(seen.isolated));
     if (!/boat=Hobie16/.test(page.url())) problems.push('entering the firmware lost the address: ' + page.url());
+    // The worker's scope is fw/ and no wider, so it can never come to control normal play.
+    seen.scope = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map(registration => new URL(registration.scope).pathname));
+    if (seen.scope.length !== 1 || !seen.scope[0].endsWith('/fw/')) problems.push('the isolation worker has the scope ' + JSON.stringify(seen.scope));
     if (blocked.length) problems.push('the isolation blocked parts of the game: ' + blocked.slice(0, 5).join('; '));
 
     // Back at the usual address, nothing is isolated or controlled.

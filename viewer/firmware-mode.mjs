@@ -1,4 +1,4 @@
-// The game's isolated mode, for a firmware that flies in it. fw-sw.js serves the game under fw/ with the
+// The game's isolated mode, for a firmware that flies in it. fw/sw.js serves the game under fw/ with the
 // cross-origin isolation headers; the same game at its usual address is left as it is. These functions say
 // which mode a page is in and move between the two, keeping the rest of the address (room, boat, settings).
 
@@ -32,7 +32,7 @@ export function isolationBlocker(nav = globalThis.navigator, scope = globalThis)
 }
 
 /**
- * Open the game isolated, flying `build`: install fw-sw.js for fw/ (once per browser), then go there.
+ * Open the game isolated, flying `build`: install fw/sw.js for fw/ (once per browser), then go there.
  * `say(text, share)` reports each stage to the loading screen. Throws with a reason the player can read.
  */
 export async function enterFirmware(build, say = () => {}, where = globalThis.location) {
@@ -45,11 +45,11 @@ export async function enterFirmware(build, say = () => {}, where = globalThis.lo
 }
 
 /**
- * Install fw-sw.js for `base`/fw/ and wait until it is active. (navigator.serviceWorker.ready would wait for a
+ * Install fw/sw.js for `base`/fw/ and wait until it is active. (navigator.serviceWorker.ready would wait for a
  * worker of the calling page's own scope, which the usual game is not in.)
  */
 export async function installIsolation(base) {
-  const registration = await navigator.serviceWorker.register(new URL('fw-sw.js', base), {scope: new URL('fw/', base).pathname});
+  const registration = await navigator.serviceWorker.register(new URL('fw/sw.js', base), {scope: new URL('fw/', base).pathname});
   const worker = registration.installing ?? registration.waiting ?? registration.active;
   if (worker.state !== 'activated') await new Promise((done, fail) => {
     worker.addEventListener('statechange', () => { if (worker.state === 'activated') done(); else if (worker.state === 'redundant') fail(new Error('The isolation worker could not start.')); });
