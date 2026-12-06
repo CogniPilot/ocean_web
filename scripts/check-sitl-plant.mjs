@@ -94,3 +94,56 @@ try {
 } finally {
   await worker.terminate();
 }
+
+// PX4's simulator link (plant-px4.mjs): the plant steps once per HIL_ACTUATOR_CONTROLS reply and measures how many
+// steps old each reply is. This plays PX4's part with the same plant Worker: answered at once, a reply is 0 steps
+// old; PX4 silent for 3 s, the plant's 50 ms watchdog steps on rather than freezing; a reply to an older sensor
+// message is that many steps old; and a second reply to one message is counted late and not taken.
+{
+  const {framer, parser} = await import(pathToFileURL(resolve(directory, 'sitl/mavlink.mjs')).href);
+  const px4Worker = new Worker(shim, {eval: true, workerData: {module}});
+  const px4Link = new MessageChannel(), px4Reports = [], sensors = [], frame = framer(1, 1);
+  px4Worker.on('message', message => { if (message.type === 'state') px4Reports.push(message); });
+  const receive = parser(({msgid, body}) => { if (msgid === 107) sensors.push(new DataView(body.buffer).getBigUint64(0, true)); });
+  px4Link.port1.on('message', ({bytes}) => receive(bytes));
+  // HIL_ACTUATOR_CONTROLS (93): time_usec of the sensor message it answers, flags, 16 controls (motors off), mode.
+  const actuators = time => { const view = new DataView(new ArrayBuffer(81)); view.setBigUint64(0, time, true); return frame(93, view.buffer); };
+  const answer = (...times) => px4Link.port1.postMessage({port: 4560, bytes: new Uint8Array(times.flatMap(time => [...actuators(time)]))});
+  const nextSensor = async (count = sensors.length + 1, ms = 60000) => {
+    const until = Date.now() + ms;
+    while (sensors.length < count && Date.now() < until) await settle(5);
+    assert(sensors.length >= count, 'the PX4 plant sent no sensor message ' + count);
+    return sensors[count - 1];
+  };
+  const report = async count => {
+    const until = Date.now() + 20000;
+    while (px4Reports.length < count && Date.now() < until) await settle(20);
+    assert(px4Reports.length >= count, 'the PX4 plant reported no counters');
+    return px4Reports[count - 1];
+  };
+  try {
+    px4Worker.postMessage({type: 'start', protocol: 'px4', physics: px4Link.port2, speedup: 1}, [px4Link.port2]);
+    px4Link.port1.postMessage({type: 'ready'});
+    // Answered at once for 120 steps: no stall, no late reply, every reply 0 steps old.
+    for (let step = 1; step <= 120; step++) answer(await nextSensor(step));
+    const answered = await report(1);
+    assert.deepEqual([answered.stalls, answered.late, answered.maxLag], [0, 0, 0], 'answered at once: ' + JSON.stringify(answered));
+    // PX4 silent for 3 s: the watchdog steps the plant on about every 50 ms instead of freezing it.
+    const before = sensors.length;
+    await settle(3000);
+    const stepped = sensors.length - before;
+    assert(stepped >= 20 && stepped <= 80, 'steps while PX4 was silent for 3 s: ' + stepped);
+    // Then a reply to the sensor message before the latest is 1 step old, and a second reply in the same message is
+    // late and not taken.
+    const latest = await nextSensor();
+    answer(sensors[sensors.length - 2], latest);
+    while (px4Reports.length < 2) answer(await nextSensor());
+    const after = (await report(2));
+    assert(after.stalls >= 20, 'stalls counted while PX4 was silent: ' + after.stalls);
+    assert.equal(after.maxLag, 1, 'a reply to the sensor message one step older is 1 step old');
+    assert.equal(after.late, 1, 'a second reply to one message is late and not taken');
+    console.log('The PX4 plant steps once per reply with lag 0 when answered at once, steps on by its watchdog while PX4 is silent (' + stepped + ' steps in 3 s), measures a reply one step old as lag 1, and counts a second reply as late.');
+  } finally {
+    await px4Worker.terminate();
+  }
+}
