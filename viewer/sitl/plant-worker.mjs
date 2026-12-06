@@ -3,6 +3,7 @@
 // line. Betaflight (its Gazebo protocol): the plant runs on its own clock, as Gazebo does, since Betaflight paces
 // its scheduler to the rate state arrives; see betaflight() below. PX4 (simulator_mavlink): plant-px4.mjs.
 import {loadInstance} from '../fmi3/instance.mjs';
+import {geodetic} from '../geo-origin.mjs';
 import {pilotSlots} from './pilot.mjs';
 import {px4} from './plant-px4.mjs';
 const frd = v => [v[0], -v[1], -v[2]], ned = v => [v[1], v[0], -v[2]];
@@ -71,7 +72,7 @@ function quaternion(R) { // body FLU -> world ENU, from the row-major matrix
   if (e > i) { const s = Math.sqrt(1 + e - a - i) * 2; return [(c - g) / s, (b + d) / s, s / 4, (f + h) / s]; }
   const s = Math.sqrt(1 + i - a - e) * 2; return [(d - b) / s, (c + g) / s, (f + h) / s, s / 4];
 }
-const lat0 = 47, lon0 = 8, mPerDegLat = 111320, mPerDegLon = 111320 * Math.cos(lat0 * Math.PI / 180);
+// Betaflight's virtual GPS is mirrored around the world origin (its Gazebo bridge's convention), on the same Earth as the map.
 function betaflight({motors: motorBuffer, pilot: pilotBuffer}) {
   const motors = new Float32Array(motorBuffer), pilot = new Int32Array(pilotBuffer), tick = new Int32Array(new SharedArrayBuffer(4));
   const dt = 0.001, fdm = new DataView(new ArrayBuffer(144)), rc = new DataView(new ArrayBuffer(40));
@@ -113,7 +114,7 @@ function betaflight({motors: motorBuffer, pilot: pilotBuffer}) {
     // body->world quaternion conjugated by Rx(pi), ENU velocity, a virtual GPS mirrored around its origin.
     const [w, x, y, z] = quaternion(R);
     [plant.time, gyro[0], -gyro[1], -gyro[2], acc[0], -acc[1], -acc[2], w, x, -y, -z, ...vw,
-      lon0 - pos[0] / mPerDegLon, lat0 - pos[1] / mPerDegLat, pos[2], 101325].forEach((v, k) => fdm.setFloat64(8 * k, v, true));
+      ...(({latitude, longitude}) => [longitude, latitude])(geodetic(-pos[0], -pos[1])), pos[2], 101325].forEach((v, k) => fdm.setFloat64(8 * k, v, true));
     physics.postMessage({port: 9003, bytes: new Uint8Array(fdm.buffer.slice(0))});
     // "armed" here means the motors spin: Betaflight idles them when armed, unless motor_stop is set, in which case an
     // armed, idle Betaflight would read as disarmed. The RDD2 configuration leaves motor_stop off.
