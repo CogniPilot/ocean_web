@@ -37,12 +37,21 @@ await withSite(directory, async (browser, site) => {
     return tab;
   };
   const ready = tab => tab.locator('#startupScreen').waitFor({state: 'hidden', timeout: 360000});
-  const host = await join(), guest = await join();
-  await Promise.all([host, guest].map(ready));
-  phase('host and guest started');
-  await Promise.all([host, guest].map(tab => tab.waitForFunction(() => /\b2 online/.test(document.querySelector('#online')?.textContent ?? ''), null, {timeout: 360000})));
-  phase('host and guest see each other');
-  // The host is the first to join; it sets the rules from its host controls.
+  const first = await join(), second = await join();
+  await Promise.all([first, second].map(ready));
+  phase('both players started');
+  await Promise.all([first, second].map(tab => tab.waitForFunction(() => /\b2 online/.test(document.querySelector('#online')?.textContent ?? ''), null, {timeout: 360000})));
+  // The host is whichever connected first, which loading together leaves open: it is the one shown the host controls.
+  const hosting = tab => tab.evaluate(() => document.getElementById('roomHostControls')?.hidden === false);
+  let host, guest;
+  for (let tries = 0; tries < 60 && !host; tries++) {
+    const [a, b] = await Promise.all([hosting(first), hosting(second)]);
+    if (a !== b) [host, guest] = a ? [first, second] : [second, first];
+    else await first.waitForTimeout(500);
+  }
+  assert(host, 'Neither player, or both, is shown the host controls');
+  phase('host and guest see each other (the ' + (host === first ? 'first' : 'second') + ' to load is hosting)');
+  // The host sets the rules from its host controls.
   const setRules = (tab, [sails, helm, crew]) => tab.evaluate(([sails, helm, crew]) => {
     for (const [id, value] of [['roomAutoSails', sails], ['roomAutoHelm', helm], ['roomAutoCrew', crew]]) {
       const box = document.getElementById(id); box.checked = value;
