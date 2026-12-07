@@ -9,6 +9,9 @@ export function sailTrainingHelm(raw,cat,field,select,report,hasControl){
   const manual={manualHelm:1,deckManual:0,manualJibAssist:1,ballastManual:0,
     rudderInput:0,trimInput:0,vangInput:.5,mainCarInput:0,jibCarInput:.53,jibTrimInput:.35,
     downhaulInput:.5,outhaulInput:.65,jibHalyardInput:.55,ballastCmdX:0,ballastCmdY:0};
+  if(hasControl('learnedSailing')){
+    manual.learnedSailing=0;overrides.learnedSailing=1;
+  }
   for(const [name,value] of [['mainsheetCommand',-1],['jibSheetCommand',3]])if(hasControl(name)){manual[name]=value;overrides[name]=value;}
   let policy,actor,loading,failed,shipped,fetching,next=0,captured=0;
   const model=Object.create(raw);

@@ -32,7 +32,9 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
     downhaulInput=if learnedHelm>.5 then actuators[6] else .5,outhaulInput=if learnedHelm>.5 then actuators[7] else .65,
     jibHalyardInput=if learnedHelm>.5 then actuators[8] else .55,manualHelm=if learnedHelm>.5 and not turning then 1 else 0,rudderInput=actuators[1],trimInput=actuators[2],vangInput=.5,
     deckManual=if learnedHelm>.5 then 1 else 0,mainCarInput=actuators[3],jibCarInput=actuators[4],jibTrimInput=actuators[5],
-    raceGoal={1,goal[1],goal[2]},tacticalCourse={1,if predictiveHelm>.5 and not turning then predictedHeading else course,pace},
+    raceGoal={1,goal[1],goal[2]},tacticalCourse={1,steeredCourse,pace},
+    learnedSailing=if turning then 0 else learnedHelm,
+    navigationMarks=buoyTraffic,
     traffic=traffic[1:4,:],trafficTilt=trafficTilt[1:4,:],sceneTraffic=traffic[5:10,:],collisionRank=collisionRank,
     trafficRigCapsules=trafficRigCapsules[1:4,:,:],trafficRigVertices=trafficRigVertices[1:4,:,:],trafficRigRates=trafficRigRates[1:4,:],
     sceneRigCapsules=trafficRigCapsules[5:10,:,:],sceneRigVertices=trafficRigVertices[5:10,:,:],sceneRigRates=trafficRigRates[5:10,:],
@@ -61,12 +63,13 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
     end for;
   end samplePontoons;
   discrete Real contactFlag(start=0,fixed=true);
-  Real markRange,roundingRange,buoyTraffic[3,9],finishAlong,finishAcross;
+  Real markRange,roundingRange,buoyTraffic[8,9],finishAlong,finishAcross;
   Real goal[2],windward[2],startLine[2],turnPoint[2],turnHeading,marks[3,2];
   final parameter Real startBearing=prevailing+Modelica.Constants.pi;
   Real courseUp[2],courseSide[2];
 
   discrete Real course(start=initialHeading,fixed=true),owed(start=initialPenalty,fixed=true),arc(start=0,fixed=true);
+  discrete Real steeredCourse(start=initialHeading,fixed=true);
   discrete Real turnSide(start=1,fixed=true),headingBefore(start=initialHeading,fixed=true);
   Real contact[10];
   discrete Real contactMemory[10](each start=0,each fixed=true);
@@ -143,9 +146,8 @@ equation
   markLoad=sum(abs(race.markWrench[:,1]))+sum(abs(race.markWrench[:,2]));
   markRange=min(sqrt((east-race.pinEast)^2+(north-race.pinNorth)^2),
     min({sqrt((east-race.markEast[i])^2+(north-race.markNorth[i])^2) for i in 1:2}));
-  buoyTraffic=[1,race.pinEast,race.pinNorth,0,0,0,0,seaHeight,4;
-    1,race.markEast[1],race.markNorth[1],0,0,0,0,seaHeight,4;
-    1,race.markEast[2],race.markNorth[2],0,0,0,0,seaHeight,4];
+  buoyTraffic={{if i<=race.activeBuoys then 1 else 0,race.buoyEast[min(i,race.buoyCapacity)],
+    race.buoyNorth[min(i,race.buoyCapacity)],0,0,0,0,seaHeight,4} for i in 1:8};
   turnHeading=heading+pre(turnSide)*.64;
   raceStatus={race.stage,race.elapsed,race.lapTime,race.heatStart,owed,arc*180/Modelica.Constants.pi};
   when sample(0,.2) then
@@ -156,7 +158,9 @@ equation
         abs(east-traffic[i,2])+abs(north-traffic[i,3])<7 and traffic[i,1]>.5) then 100 else 0 for i in 1:10};
     oldMark=if markLoad>1 or (pre(oldMark)>1 and markRange<7) then 100 else 0;
     owed=if initial() then initialPenalty else max(0,pre(owed)+contactFlag-(if pre(arc)>=2*Modelica.Constants.pi-.02 then 1 else 0));
-    turning=pre(owed)>.5 and SailingTactics.roomToTurn({east,north},traffic,marks);
+    turning=pre(owed)>.5 and SailingTactics.roomToTurn({east,north},traffic,marks) and
+      ({east,north}-Shore.islandCenter)*({east,north}-Shore.islandCenter)>
+        (SailingTactics.islandClearance+12)^2;
     sideHeld=pre(owed)>.5 and (pre(sideHeld) or turning and not pre(turning));
     turnSide=if turning and not pre(turning) and not pre(sideHeld) then
       (if SailingTactics.wrap(upwind-heading)>=0 then 1 else -1) else pre(turnSide);
@@ -164,6 +168,9 @@ equation
       max(0,pre(arc)+(if abs(speed)>.30 then turnSide*SailingTactics.wrap(heading-pre(headingBefore)) else 0)) else 0;
     headingBefore=heading;
     course=if turning then turnHeading else
-      SailingTactics.chooseCourse({east,north},heading,speed,goal,upwind,wind,1.035,pre(course),cat(1,traffic,buoyTraffic));
+      SailingTactics.harborCourse({east,north},heading,speed,goal,upwind,wind,1.035,pre(course),cat(1,traffic,buoyTraffic));
+    steeredCourse=if predictiveHelm>.5 and not turning then
+      SailingTactics.guardCourse({east,north},heading,speed,predictedHeading,upwind,1.035,cat(1,traffic,buoyTraffic))
+      else course;
   end when;
 end HobieFleetPilot;

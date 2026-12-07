@@ -147,4 +147,6 @@ jobs:
         with:
           profile: ci-node22
       - run: node scripts/check-npc-hobie-race.mjs
+      - run: node scripts/check-harbor-navigation.mjs
+        if: matrix.wind == 'default'
       - run: node scripts/check-npc-hobie-controllers.mjs all "$RACE_WIND"

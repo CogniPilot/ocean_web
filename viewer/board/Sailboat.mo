@@ -621,6 +621,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   final parameter Real pontoonContactVertices[96,3]=Shore.pontoonVertices();
   final parameter Integer pontoonContactFaces[188,3]=Shore.pontoonFaces();
   input Real sceneTraffic[6,9]=zeros(6,9) "Five shared NPCs and the anchored launch";
+  input Real navigationMarks[8,9]=zeros(8,9) "Course marks supplied to the navigator as stationary obstacles";
   discrete output Real sceneForce[3](each start=0,each fixed=true),sceneContact[6](each start=0,each fixed=true),committeeReaction[3](each start=0,each fixed=true);
   discrete output Real peerForce[3](each start=0,each fixed=true) "World east/north force and yaw moment";
   discrete output Real peerContact[4](each start=0,each fixed=true) "Maximum normal contact force against each peer [N]";
@@ -637,6 +638,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   input Real tacticalCourse[3]=zeros(3) "Override the autopilot with an enabled heading and sail power setting";
   input Real raceGoal[3](each start=0) "Enable, east, north; the standalone pilot defaults to its local course";
   input Real manualHelm,rudderInput,trimInput;
+  input Real learnedSailing=0 "Guard the autonomous policy's rudder command";
   input Real mainsheetCommand=-1 "Normalized payout target; negative uses the helm's winch control";
   input Real jibSheetCommand=3 "Signed manual haul, -1 port to 1 starboard; 2 auto, 3 legacy";
   input Real vangInput "Tackle adjustment, 0 eased to 1 tight";
@@ -892,6 +894,7 @@ model Sailboat "Autonomous fin-keel sloop on a three-leg closed course"
   discrete Real jibAssistUntil(start=0,fixed=true);
   discrete Boolean reverseHelm(start=false,fixed=true);
   discrete Real fleetCourse(start=launchHeading,fixed=true);
+  discrete Real guardedRudder(start=0,fixed=true);
   Real tackBand,raceCourse,raceError,windOffBow,jibWorkingSide,helmTarget;
   Boolean signedJib,automaticJib,releasedJibSheet[3];
   parameter Real forestaySlope=(1.16-.12)/(2.78-.09) "Aft rake per metre of rise";
@@ -1425,10 +1428,13 @@ equation
     tack=1;
   end when;
   when sample(0,.2) then
-    fleetCourse=if catamaran and manualHelm<.5 and raceGoal[1]>.5 and tacticalCourse[1]<.5 then
-      SailingTactics.chooseCourse({navE,navN},courseEstimate,signedLogSpeed,{goalE,goalN},upwind,
-        sqrt(measuredWindE^2+measuredWindN^2),noGo,pre(fleetCourse),cat(1,traffic,sceneTraffic))
+    fleetCourse=if manualHelm<.5 and catamaran and raceGoal[1]>.5 and tacticalCourse[1]<.5 then
+      SailingTactics.harborCourse({navE,navN},courseEstimate,signedLogSpeed,{goalE,goalN},upwind,
+        sqrt(measuredWindE^2+measuredWindN^2),noGo,pre(fleetCourse),cat(1,traffic,sceneTraffic,navigationMarks))
       else pre(fleetCourse);
+    guardedRudder=if learnedSailing>.5 then
+      SailingTactics.guardRudder({navE,navN},courseEstimate,signedLogSpeed,gyro,rudderInput,
+        upwind,noGo,cat(1,traffic,sceneTraffic,navigationMarks)) else 0;
   end when;
   raceCourse=if reachTrial>.5 then -2.1 elseif tacticalCourse[1]>.5 then tacticalCourse[2]
     elseif catamaran and raceGoal[1]>.5 and manualHelm<.5 then fleetCourse
@@ -1771,7 +1777,8 @@ equation
   cloth[2].clewOffset=0;
   // Centre the blades while flow dies. A measured sternway threshold
   // reverses the helm; the separate ahead threshold avoids switching at zero.
-  helmTarget=if manualHelm>.5 then .54*rudderInput elseif tackRecovery==1 then 0
+  helmTarget=if manualHelm>.5 then (if learnedSailing>.5 then guardedRudder else .54*rudderInput)
+    elseif tackRecovery==1 then 0
     elseif tackRecovery==2 then -.55*recoveryTurn
     else (if reverseHelm then -1 else 1)*max(-.56,min(.56,1.35*error-.45*gyro));
   der(rudder)=(helmTarget-rudder)/.2;

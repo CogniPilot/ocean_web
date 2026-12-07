@@ -13,6 +13,8 @@ export function gullIndex(id){
 
 export const vesselNpcNames=Object.freeze(Object.fromEntries(oceanVehicles
   .filter(vehicle=>vehicle.capabilities.npc==='vessel').map(({id,label})=>[id,label])));
+export const surfacePatrol=row=>row.kind==='sloop'||row.kind==='motorboat';
+export const npcVesselId=(row,index)=>row.raceId??'v-'+(row.patrolSlot??index)+'-'+Math.round(row.started*1000);
 // Diver packets append the 20 Modelica restart states and four gauge outputs to the swimmer pose.
 export const sharkForebodyOffset=321;
 export const divePacket={start:23,gauge:43,posture:47,computer:48,log:51,joints:56,rates:66,footLoads:76,lateral:78,lateralRates:82,vest:86,axial:88,axialRates:92,torch:96,length:97};
@@ -53,6 +55,7 @@ export function npcRoom(){
     for(const [peer,m] of members)if(m.inspectId===id)send({type:'bodyLoads',id,values},peer);
   }
   const flights=new Map(),flightSent=new Map(),peerDucks=new Map(),peerNotes=new Map();let lastDuckSend=-Infinity,lastNoteSend=-Infinity,sentNotes=false;
+  const surfacePatrols=new Map(),surfacePatrolSent=new Map();
   const validPoint=p=>Array.isArray(p)&&p.length===3&&p.every(x=>Number.isFinite(x)&&Math.abs(x)<10000);
   const vesselFrames=new Map(),vesselForestays=new Map(),vesselMastRotations=new Map(),vesselRigContacts=new Map();
   let appointed,hostRevision=0;
@@ -287,7 +290,7 @@ export function npcRoom(){
   function hello(target){send([joined],target);send({type:'hello',version:2,hostTransfer:true,host:appointed,hostRevision,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,schoolBinary:true,joined},target);}
   return {
     vesselFrames,vesselForestays,vesselMastRotations,vesselRigContacts,
-    flights,peerDucks,peerNotes,
+    flights,surfacePatrols,peerDucks,peerNotes,
     announceTaxiCall(position){if(channel&&members.size)send({type:'duck-taxi-call',position});},
     singNotes(rows){
       if(!channel||!members.size||(!rows.length&&!sentNotes)||rows.length&&performance.now()-lastNoteSend<100)return;
@@ -299,6 +302,14 @@ export function npcRoom(){
       const now=performance.now();
       if(members.size&&now-(flightSent.get(id)??-Infinity)>=80){
         send({type:'rdd2-patrol',id,frame});flightSent.set(id,now);
+      }
+    },
+    publishSurfacePatrol(id,frame){
+      if(owner!==self)return;
+      surfacePatrols.set(id,frame);
+      const now=performance.now();
+      if(members.size&&now-(surfacePatrolSent.get(id)??-Infinity)>=80){
+        send({type:'surface-patrol',id,frame});surfacePatrolSent.set(id,now);
       }
     },
     reportDucks(rows){
@@ -317,7 +328,7 @@ export function npcRoom(){
       if(members.size)send({type:'vessel-frames',frames});
     },
     connect(action,id,moderation){
-      flights.clear();flightSent.clear();peerDucks.clear();peerNotes.clear();sentNotes=false;lastNoteSend=lastDuckSend=-Infinity;
+      flights.clear();flightSent.clear();surfacePatrols.clear();surfacePatrolSent.clear();peerDucks.clear();peerNotes.clear();sentNotes=false;lastNoteSend=lastDuckSend=-Infinity;
       onModeration=moderation;excluded.clear();pendingKicks.clear();gullKeys.length=0;
       channel=action;self=id;appointed=undefined;hostRevision=0;sailingRules=[0,true,true];sailingRulesOwner=undefined;autoCrew=true;habitatOwner=id;receivedHabitat=false;session++;vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();animals=new Map();habitat=emptyHabitat();callRequested=null;lastCall=-Infinity;controls.clear();last=undefined;revision++;joined=Date.now();members.clear();localRtt=undefined;lastPing=-Infinity;elect();
       if(!action)return;
@@ -392,6 +403,12 @@ export function npcRoom(){
             if(peerId===owner&&data.id===inspectId&&validLoads(data.values,kind))latestLoads=data.values;
             return;
           }
+          if(data.type==='surface-patrol'){
+            if(peerId===owner&&finiteRow(data.frame,9)&&
+              habitat.vessels.some((row,i)=>surfacePatrol(row)&&npcVesselId(row,i)===data.id))
+              surfacePatrols.set(data.id,data.frame);
+            return;
+          }
           if(data.type==='vessel-frames'){
             if(peerId===owner&&Array.isArray(data.frames)&&data.frames.length<=npcVesselLimit){
               for(const frame of data.frames){
@@ -425,6 +442,8 @@ export function npcRoom(){
             if(data.type==='harbor'&&acceptHabitat(data.habitat)){
               const {gulls,gullSeats=gulls.map(()=>null),vessels=[],restock}=data.habitat;
               for(const id of flights.keys())if(!vessels.some(v=>v.raceId===id))flights.delete(id);
+              for(const id of surfacePatrols.keys())
+                if(!vessels.some((row,i)=>surfacePatrol(row)&&npcVesselId(row,i)===id))surfacePatrols.delete(id);
               let raceCourse;
               try{if(data.habitat.raceCourse)raceCourse=parseRaceCourse(data.habitat.raceCourse);}catch{}
               if(JSON.stringify(raceCourse)===JSON.stringify(habitat.raceCourse))raceCourse=habitat.raceCourse;
@@ -578,8 +597,9 @@ export function npcRoom(){
       if(index<0)return false;
       const replacement=outgoing&&parkedVessel(outgoing);
       if(outgoing&&!replacement)return false;
-      const id=vessel.raceId??'v-'+index+'-'+Math.round(vessel.started*1000);
+      const id=npcVesselId(vessel,index);
       flights.delete(id);flightSent.delete(id);
+      surfacePatrols.delete(id);surfacePatrolSent.delete(id);
       vesselFrames.delete(id);vesselForestays.delete(id);vesselMastRotations.delete(id);vesselRigContacts.delete(id);
       if(replacement){
         habitat.vessels[index]=replacement;
@@ -621,7 +641,7 @@ export function npcRoom(){
       }
       if(!next.get('whale')?.seat&&!next.get('shark')?.seat)last=undefined;
       animals=next;
-      flights.clear();flightSent.clear();
+      flights.clear();flightSent.clear();surfacePatrols.clear();surfacePatrolSent.clear();
       vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();
       controls.clear();
       session++;revision++;

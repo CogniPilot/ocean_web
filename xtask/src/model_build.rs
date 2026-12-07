@@ -148,6 +148,7 @@ fn compile(compiler: &Path, name: &str) -> io::Result<()> {
     }
     let deps: &[&str] = match base {
         "Hobie16" => &["Shore", "Sailboat", "SailingTactics"],
+        "PatrolNavigation" => &["Shore", "SailingTactics"],
         "HobieFleetPilot" => &[
             "Shore",
             "Sailboat",

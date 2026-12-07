@@ -7,6 +7,7 @@ pub(crate) const STANDALONE: &[&str] = &[
     "Rdd2Telemetry",
     "Rdd2TaxiRope",
     "Rdd2ArduPilot",
+    "PatrolNavigation",
     "MicroduckCocktail",
     "MicroduckPerception",
     "MicroduckSingalong",
