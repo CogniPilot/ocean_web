@@ -359,12 +359,13 @@ package Shore "Beach and convex shoreline boulders in east, north, up coordinate
     end if;
   end committeeGap;
 
-  function droneParts "Low-poly convex airframe, arms, and landing struts in RDD2 body FLU"
-    output Real vertices[9,8,3];
+  function droneParts "Convex RDD2 fuselage, arms, landing struts and swept propeller envelopes in body FLU"
+    input Real hubs[4,3],rotorRadius;
+    output Real vertices[13,8,3];
   protected
     Real sx,sy,along,across;
   algorithm
-    vertices:=zeros(9,8,3);
+    vertices:=zeros(13,8,3);
     vertices[1,:,:]:=boxVertices({.026,0,-.037},{.149,.085,.048});
     for i in 1:8 loop
       if i<=4 then
@@ -382,6 +383,8 @@ package Shore "Beach and convex shoreline boulders in east, north, up coordinate
         vertices[1+k,i,:]:={sx*(.054+.111*along)-sy*across,sy*(.066+.128*along)+sx*across,-.066+.018*along+.026*div(i-1,4)};
       end for;
       vertices[5+k,:,:]:=boxVertices({.156*sx,.195*sy,-.052},{.023,.024,.052});
+      // A thin envelope covers the propeller through a complete revolution.
+      vertices[9+k,:,:]:=boxVertices(hubs[k,:],{rotorRadius,rotorRadius,.009});
     end for;
   end droneParts;
   function closestEdge = Geometry.closestSegmentPoint;

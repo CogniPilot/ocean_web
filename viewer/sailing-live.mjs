@@ -15,6 +15,8 @@ import {WaterReflectionBudget,waterReflectionTiers} from './water-reflection-bud
 import {createPerformancePanel,performanceHud} from './performance-hud.mjs';
 import {createMusicRadio} from './music-radio.mjs';
 import {fixedSpawnPoints,entryPose,islandPad,committeePad,islandWalk} from './spawn-sites.mjs';
+import {boardwalkObstacleBoxes,boardwalkSolids,islandSolidWire} from './island-obstacles.mjs';
+import {boardwalkSurfaceFromLayout} from './microduck-ground.mjs';
 import {droneSensors,placeDownCamera} from './drone-sensors.mjs';
 import {liftPose,portLiftWireframes,liftMechanism,liftX,hingeY} from './stern-lift.mjs';
 import {measuredPoseInCarrier,applyRiderPose} from './piccard-hoist.mjs';
@@ -334,11 +336,33 @@ async function run(saved=readReset(),carried){
   }
   const droneStart=initial.droneStart??saved?.droneStart;
   const helipadStart=droneStart==='committee-pad'||droneStart==='island-pad';
+  const boardwalkAsset=Promise.resolve(loadVehicleShell('island/boardwalk')).then(()=>{
+    const shell=vehicleShell('island/boardwalk');
+    let layout;
+    shell.traverse(object=>{if(object.userData.centerline)layout=object.userData;});
+    return {shell,layout};
+  });
+  const renderer=new T.WebGLRenderer({canvas:$('view'),antialias:true});
+  renderer.setPixelRatio(Math.min(mobile ? .8 : 1,devicePixelRatio));renderer.toneMapping=T.ACESFilmicToneMapping;
+  cleanup(()=>{renderer.dispose();renderer.forceContextLoss();});
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(52,1,.045,objectDrawRange);camera.up.set(0,0,1);
+  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,signal,'z',cue=>audio.playCue(cue));
+  const clouds=harborClouds(T,scene);
+  const islandReady=Promise.resolve(loadVehicleShell('island/harbor-island')).then(()=>
+    coast(T,scene,vehicleShell('island/harbor-island'),renderer.capabilities.isWebGL2 || renderer.extensions.has('ANGLE_instanced_arrays')));
+  let islandSolids,flightShoreGeometry;
+  function flightIslandSolids(){
+    return islandSolids??=Promise.all([boardwalkAsset,islandReady]).then(([{shell,layout},island])=>flightShoreGeometry={
+      islandStructures:boardwalkSolids(layout,boardwalkSurfaceFromLayout(layout).sections,boardwalkObstacleBoxes(shell)),
+      islandTrunks:island.userData.palmTrunkCapsules,
+    });
+  }
   const simulationReady=Promise.all([
     flightTakeover?.world??(mode==='motorboat'&&cruiserRuntime.world?cruiserRuntime.world:
       mode?import('./world-view.mjs').then(module=>module.openWorld(mode,Number($('seaState').value),omitWake,mode==='sailing'?2:1,{
         start,weatherBearing,wind:initialWind,motorStart:launchPosition,subStart,droneStart,
         raceCourse:raceCourseRuntime,airborneState:saved?.courseFlightStart,
+        islandSolids:mode==='flight'||mode==='world'?flightIslandSolids():undefined,
         warmSolver:true,onProgress:reportModelProgress,background:backgroundFlight,
         signal:mode==='motorboat'?cruiserRuntime.lifetime.signal:signal
       })):loadInstance(vessel,inputs)),
@@ -347,14 +371,7 @@ async function run(saved=readReset(),carried){
     loadInstance('CompassTelemetry',{}),loadVehicleShell('boston-whaler-190'),
     preloadCruiserWindshield().catch(error=>console.warn('Cruiser windshield asset',error))
   ]);
-  const renderer=new T.WebGLRenderer({canvas:$('view'),antialias:true});
-  renderer.setPixelRatio(Math.min(mobile ? .8 : 1,devicePixelRatio));renderer.toneMapping=T.ACESFilmicToneMapping;
-  cleanup(()=>{renderer.dispose();renderer.forceContextLoss();});
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(52,1,.045,objectDrawRange);camera.up.set(0,0,1);
-  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,signal,'z',cue=>audio.playCue(cue));
-  const clouds=harborClouds(T,scene);
-  await loadVehicleShell('island/harbor-island');
-  const island=coast(T,scene,vehicleShell('island/harbor-island'),renderer.capabilities.isWebGL2 || renderer.extensions.has('ANGLE_instanced_arrays'));
+  const island=await islandReady;
   cleanup(()=>{island.userData.terrainTextures.dispose();island.userData.bed.texture.dispose();island.userData.sand.geometry.dispose();});
   island.traverse(showInLowWaterCapture);
   const [simulation,,subAssets,compass]=await simulationReady;
@@ -626,15 +643,12 @@ async function run(saved=readReset(),carried){
   shorePad.traverse(showInLowWaterCapture);
   let boardwalkMesh,islandDress,microduckWalk,microduckWalkLoading,towelDeckHeight;
   cleanup(()=>islandDress?.dispose());
-  const boardwalk=Promise.resolve(loadVehicleShell('island/boardwalk')).then(()=>{
-    const shell=vehicleShell('island/boardwalk');
+  const boardwalk=boardwalkAsset.then(({shell,layout})=>{
     if(!signal.aborted){
       boardwalkMesh=shell;
       shell.traverse(showInLowWaterCapture);scene.add(shell);
       islandScrub(T,island,shell);
-      let deckHeight;
-      shell.traverse(object=>{if(Number.isFinite(object.userData.deckHeight))deckHeight=object.userData.deckHeight;});
-      towelDeckHeight=deckHeight;
+      towelDeckHeight=layout.deckHeight;
     }
     return shell;
   });
@@ -707,7 +721,7 @@ async function run(saved=readReset(),carried){
       Math.hypot(marks[24],marks[25],marks[26]))]);
     if(Number.isFinite(aircraft?.immersed))contacts.push(['Drone immersion',100*aircraft.immersed,'%']);
     for(const [name,label] of [['waterLoad','Drone water force'],['droneContactWrench','Drone peer contact'],
-      ['landingWrench','Drone deck and terrain contacts'],['terrainWrench','Drone island terrain contact'],
+      ['landingWrench','Drone deck and terrain contacts'],['terrainWrench','Drone static island contact'],
       ['islandPadWrench','Drone island pad contact']]){
       const force=aircraft?.[name];
       if(force?.length>=3)contacts.push([label,Math.hypot(force[0],force[1],force[2])]);
@@ -727,8 +741,8 @@ async function run(saved=readReset(),carried){
     return false;
   }
   function openMicroduckWalk(){
-    microduckWalkLoading??=Promise.all([import('./microduck-play.mjs'),import('./island-obstacles.mjs'),boardwalk])
-      .then(([{boardwalkSurface},{boardwalkObstacleBoxes},shell])=>{
+    microduckWalkLoading??=Promise.all([import('./microduck-play.mjs'),boardwalk])
+      .then(([{boardwalkSurface},shell])=>{
         const roof=shorePad.getObjectByName('Island helipad roof').geometry.parameters;
         const walk=boardwalkSurface(shell,{x:islandPad.x,y:islandPad.y,width:roof.width,length:roof.height,height:islandTop},islandWalk);
         walk.obstacles={boxes:boardwalkObstacleBoxes(shell),caps:island.userData.palmTrunkCapsules??[]};
@@ -1810,10 +1824,16 @@ async function run(saved=readReset(),carried){
       structureContacts=subCollisionShapes();
     }
     collisionPainter.begin();
-    if(microduckWalk&&!boardwalkCollisionDrawn){
-      collisionPainter.staticLines(null,microduckWalk.wire,'#a4e5ff');
-      collisionPainter.staticIslandObstacles(microduckWalk.obstacles);
-      boardwalkCollisionDrawn=true;
+    if(!boardwalkCollisionDrawn){
+      if(flightShoreGeometry){
+        collisionPainter.staticLines(null,islandSolidWire(flightShoreGeometry.islandStructures),'#a4e5ff');
+        collisionPainter.staticIslandObstacles({boxes:[],caps:flightShoreGeometry.islandTrunks});
+        boardwalkCollisionDrawn=true;
+      }else if(microduckWalk){
+        collisionPainter.staticLines(null,microduckWalk.wire,'#a4e5ff');
+        collisionPainter.staticIslandObstacles(microduckWalk.obstacles);
+        boardwalkCollisionDrawn=true;
+      }
     }
     islandDress?.colliders(collisionPainter,camera.position);
     if(!contactHull&&model&&contactHullFields.every(name=>model.has(name))){
@@ -3940,7 +3960,7 @@ async function run(saved=readReset(),carried){
     const standby={lifetime,detach:()=>signal.removeEventListener('abort',cancel)};
     standby.ready=import('./world-view.mjs').then(({openWorld})=>openWorld('flight',Number($('seaState').value),omitWake,1,{
       weatherBearing:ocean.U.bearing.value,wind:$('wind').valueAsNumber,warmSolver:true,
-      raceCourse:raceCourseRuntime,signal:lifetime.signal
+      raceCourse:raceCourseRuntime,signal:lifetime.signal,islandSolids:flightIslandSolids()
     }));
     void standby.ready.catch(()=>{standby.failed=true;standby.detach();lifetime.abort();});
     return flightStandby=standby;

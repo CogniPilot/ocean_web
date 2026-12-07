@@ -144,12 +144,16 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   Real landingDwell(start=0,fixed=true),landingError,descendingSpeed;
   output Real vesselDeckWrenches[4,12] "Contact on aircraft then each vessel, in ENU";
   discrete output Real terrainWrench[6](each start=0,each fixed=true)
-    "Sampled contact on aircraft from island sand and boulders, in ENU";
+    "Sampled static island contact on aircraft, including terrain, boardwalk and trees, in ENU";
+  input Real islandStructures[256,13]=zeros(256,13)
+    "Four upper corners in box order, then the downward thickness of each world solid";
+  input Real islandTrunks[40,7]=zeros(40,7)
+    "World-space capsule endpoints and radius for each palm trunk section";
   Real landingWrench[6],minimumVesselHeight[4],nearbySand;
   output Real sailWrench[12] "Contact on aircraft then sailboat in ENU";
   output Real deckWrench[12] "World force and torque on drone then launch";
-  final parameter Real droneContactParts[9,8,3]=Shore.droneParts();
-  final parameter Real droneContactRadius=sqrt(max({sum(droneContactParts[part,i,:].^2) for part in 1:9, i in 1:8}));
+  final parameter Real droneContactParts[13,8,3]=Shore.droneParts(aircraft.rotorGeometry.positionBodyFlu_m,propellerRadius);
+  final parameter Real droneContactRadius=sqrt(max({sum(droneContactParts[part,i,:].^2) for part in 1:13, i in 1:8}));
   final parameter Real droneContactLower[3]={min(droneContactParts[:,:,axis]) for axis in 1:3};
   final parameter Real droneContactUpper[3]={max(droneContactParts[:,:,axis]) for axis in 1:3};
   final parameter Integer droneContactFaces[12,3]=Shore.boxFaces();
@@ -160,11 +164,11 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   import Geometry = .Robotics.Collision;
 
   function droneMeshContacts "Compliant contact forces and moments from nearby RDD2 mesh components"
-    input Real traffic[4,14],position[3],quaternion[4],velocity[3],bodyRate[3],parts[9,8,3];
+    input Real traffic[4,14],position[3],quaternion[4],velocity[3],bodyRate[3],parts[13,8,3],radius;
     input Integer faces[12,3];
     output Real wrench[6];
   protected
-    Real ownRotation[3,3],peerRotation[3,3],relative[3],partA[9,8,3],partB[9,8,3],boundsA[9,2,3],boundsB[9,2,3];
+    Real ownRotation[3,3],peerRotation[3,3],relative[3],partA[13,8,3],partB[13,8,3],boundsA[13,2,3],boundsB[13,2,3];
     Real candidate[4],gap,normal[3],contact[3],force[3],moment[3],reaction[3],reactionMoment[3];
     Integer partI,partJ;
     Boolean ready;
@@ -175,13 +179,13 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     ready:=false;
     for peer in 1:4 loop
       relative:=traffic[peer,2:4]-position;
-      ready:=ready or (traffic[peer,1]>.5 and relative*relative<.69^2);
+      ready:=ready or (traffic[peer,1]>.5 and relative*relative<(2*radius)^2);
     end for;
     if not ready then return; end if;
     ownRotation:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(quaternion));
-    partA:=zeros(9,8,3);
-    boundsA:=zeros(9,2,3);
-    for i in 1:9 loop
+    partA:=zeros(13,8,3);
+    boundsA:=zeros(13,2,3);
+    for i in 1:13 loop
       for j in 1:8 loop
         partA[i,j,:]:=ownRotation*parts[i,j,:];
       end for;
@@ -192,11 +196,11 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     end for;
     for peer in 1:4 loop
       relative:=traffic[peer,2:4]-position;
-      if traffic[peer,1]>.5 and relative*relative<.69^2 then
+      if traffic[peer,1]>.5 and relative*relative<(2*radius)^2 then
         peerRotation:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(traffic[peer,5:8]));
-        partB:=zeros(9,8,3);
-        boundsB:=zeros(9,2,3);
-        for i in 1:9 loop
+        partB:=zeros(13,8,3);
+        boundsB:=zeros(13,2,3);
+        for i in 1:13 loop
           for j in 1:8 loop
             partB[i,j,:]:=relative+peerRotation*parts[i,j,:];
           end for;
@@ -209,8 +213,8 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
         normal:=zeros(3);
         partI:=1;
         partJ:=1;
-        for i in 1:9 loop
-          for j in 1:9 loop
+        for i in 1:13 loop
+          for j in 1:13 loop
           if Geometry.aabbOverlap(boundsA[i,1,:],boundsA[i,2,:],boundsB[j,1,:],boundsB[j,2,:]) then
               candidate:=Geometry.hexahedronGap(partA[i,:,:],partB[j,:,:],faces);
               if candidate[1]<gap then
@@ -246,36 +250,196 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     gap:=cat(1,{hit.gap},hit.n);
   end pointBoxGap;
 
-  function islandContact "Aircraft vertex contacts against the island's sand and boulder mesh"
-    input Real p[3],quat[4],v[3],bodyRate[3],parts[9,8,3],radius,lower[3],upper[3];
+  function worldHull "Transforms each airframe hull and computes broad-phase bounds"
+    input Real rotation[3,3],parts[13,8,3];
+    output Real vertices[13,8,3],lo[13,3],hi[13,3],sceneLo[3],sceneHi[3];
+  algorithm
+    vertices:=zeros(13,8,3);lo:=zeros(13,3);hi:=zeros(13,3);
+    for part in 1:13 loop
+      for i in 1:8 loop
+        vertices[part,i,:]:=rotation*parts[part,i,:];
+      end for;
+      for k in 1:3 loop
+        lo[part,k]:=min(vertices[part,:,k]);hi[part,k]:=max(vertices[part,:,k]);
+      end for;
+    end for;
+    sceneLo:={min(lo[:,k]) for k in 1:3};sceneHi:={max(hi[:,k]) for k in 1:3};
+  end worldHull;
+
+  function terrainContact "Support of the aircraft's convex hulls over the island sand and rocks"
+    input Real p[3],quat[4],v[3],bodyRate[3],parts[13,8,3];
+    input Real radius,lower[3],upper[3];
     output Real wrench[6];
   protected
-    Real A[3,3],w[3],r[3],site[3],contact[5],lowest,upperSurface,loadedVertices;
+    Real A[3,3],w[3],r[3],site[3],contact[5],lowest,upperSurface,loadedVertices,partWrench[6],vertices[13,8,3];
     Boolean candidates[46];
   algorithm
     wrench:=zeros(6);
     A:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(quat));
     lowest:=p[3]+Geometry.boundsProjectionMin(lower,upper,A[3,:]);
-    if not Shore.clearOfShore(p[1],p[2],lowest,radius) then
-      (candidates,upperSurface):=Shore.rockCandidates(p,radius);
-      upperSurface:=max(upperSurface,Shore.sandHeightUpperBound(p[1],p[2],radius));
-      w:=A*bodyRate;
-      loadedVertices:=0;
-      for part in 1:9 loop
-        for i in 1:8 loop
-          r:=A*parts[part,i,:];
-          site:=p+r;
-          if site[3]<=upperSurface then
-            contact:=Shore.skinContact(site,1,0,v+cross(w,r),23,candidates=candidates);
+    if Shore.clearOfShore(p[1],p[2],lowest,radius) then return;end if;
+    w:=A*bodyRate;
+    vertices:=worldHull(A,parts);
+    (candidates,upperSurface):=Shore.rockCandidates(p,radius);
+    upperSurface:=max(upperSurface,Shore.sandHeightUpperBound(p[1],p[2],radius));
+    for part in 1:13 loop
+      loadedVertices:=0;partWrench:=zeros(6);
+      // A ridge can support the top or bottom face of the fuselage
+      // without reaching its corners.
+      if part==1 then
+        for face in 0:1 loop
+          r:=.25*(vertices[part,4*face+1,:]+vertices[part,4*face+2,:]+vertices[part,4*face+3,:]+vertices[part,4*face+4,:]);
+          if p[3]+r[3]<=upperSurface then
+            contact:=Shore.skinContact(p+r,1,0,v+cross(w,r),23,candidates=candidates);
             loadedVertices:=loadedVertices+Shore.smoothStep(-contact[5]/.003);
-            wrench:=wrench+cat(1,contact[1:3],cross(r,contact[1:3]));
+            partWrench:=partWrench+cat(1,contact[1:3],cross(r,contact[1:3]));
           end if;
         end for;
+      end if;
+      for i in 1:8 loop
+        r:=vertices[part,i,:];
+        site:=p+r;
+        if site[3]<=upperSurface then
+          contact:=Shore.skinContact(site,1,0,v+cross(w,r),23,candidates=candidates);
+          loadedVertices:=loadedVertices+Shore.smoothStep(-contact[5]/.003);
+          partWrench:=partWrench+cat(1,contact[1:3],cross(r,contact[1:3]));
+        end if;
       end for;
-      // Coincident mesh vertices share the contact material rather than representing independent springs.
-      wrench:=wrench/max(1,loadedVertices);
-    end if;
-  end islandContact;
+      // Vertices on one convex hull distribute a load. Separate hulls
+      // each support the airframe when they contact the terrain.
+      wrench:=wrench+partWrench/max(1,loadedVertices);
+    end for;
+  end terrainContact;
+
+  function islandShapeLoads "Apply the deepest load for each convex airframe hull"
+    input Real v[3],w[3],best[13,7];
+    output Real wrench[6];
+  protected
+    Real arm[3];
+    Geometry.ContactPoint hit;
+  algorithm
+    wrench:=zeros(6);
+    for part in 1:13 loop
+      if best[part,1]<.012 and best[part,2:4]*best[part,2:4]>.5 then
+        arm:=best[part,5:7];
+        hit:=Geometry.ContactPoint(best[part,1],best[part,2:4],arm,arm);
+        // Use the linear, capped penetration law for loads held over a 10 ms
+        // step. Its damping is in N.s/m and does not multiply the spring load.
+        wrench:=wrench+Geometry.predictedLinearContact(hit,zeros(3),v,zeros(3),w,zeros(3),
+          .01,900,4,.55,.08,.06,.012,.015);
+      end if;
+    end for;
+  end islandShapeLoads;
+
+  function structureContact "Convex solid contact against boardwalk decks and posts"
+    input Real p[3],quat[4],v[3],bodyRate[3],parts[13,8,3];
+    input Real structures[256,13];
+    input Integer faces[12,3];
+    output Real wrench[6];
+  protected
+    Real A[3,3],w[3],vertices[13,8,3],lo[13,3],hi[13,3],sceneLo[3],sceneHi[3];
+    Real top[4,3],obstacle[8,3],obstacleLo[3],obstacleHi[3],gap[4],best[13,7],arm[3];
+    Real actual[8,3],plane[3],topPlane,bottomPlane,depth,padding,n[3];
+    Boolean plank;
+  algorithm
+    A:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(quat));
+    w:=A*bodyRate;
+    (vertices,lo,hi,sceneLo,sceneHi):=worldHull(A,parts);
+    best:=zeros(13,7);top:=zeros(4,3);
+    for part in 1:13 loop
+      best[part,1]:=.012;
+    end for;
+    for j in 1:size(structures,1) loop
+      if structures[j,13]>0 and abs(structures[j,1]-p[1])<2.5 and abs(structures[j,2]-p[2])<2.5 then
+        depth:=structures[j,13];
+        plank:=depth<=.06;
+        padding:=if plank then .018 else 0;
+        for i in 1:4 loop
+          top[i,:]:={structures[j,3*i-2],structures[j,3*i-1],structures[j,3*i]}-p;
+        end for;
+        actual:=cat(1,top,top);
+        for i in 1:4 loop
+          actual[i,3]:=top[i,3]-depth;
+        end for;
+        obstacle:=actual;
+        for i in 1:4 loop
+          obstacle[i,3]:=actual[i,3]-padding;
+          obstacle[i+4,3]:=actual[i+4,3]+padding;
+        end for;
+        plane:=cross(top[2,:]-top[1,:],top[3,:]-top[1,:]);
+        plane:=plane*(if plane[3]>=0 then 1 else -1)/sqrt(max(1e-16,plane*plane));
+        topPlane:=top[1,:]*plane;
+        bottomPlane:=topPlane-depth*plane[3];
+        obstacleLo:={min(obstacle[:,k]) for k in 1:3};
+        obstacleHi:={max(obstacle[:,k]) for k in 1:3};
+        if Geometry.aabbOverlap(sceneLo,sceneHi,obstacleLo,obstacleHi) then
+          for part in 1:13 loop
+            if Geometry.aabbOverlap(lo[part,:],hi[part,:],obstacleLo,obstacleHi) then
+              gap:=Geometry.hexahedronGap(vertices[part,:,:],obstacle,faces);
+              if plank and gap[1]<0 then
+                if abs(gap[4])>.7 then
+                  // The expanded slab finds approaching contacts. Choose
+                  // the real face on the aircraft's side of the deck.
+                  n:=if topPlane<=0 or (bottomPlane<0 and v*plane<=0) then plane else -plane;
+                  gap:=cat(1,{min(vertices[part,:,:]*n)-max(actual*n)},n);
+                else
+                  gap:=Geometry.hexahedronGap(vertices[part,:,:],actual,faces);
+                end if;
+              end if;
+              if gap[1]<best[part,1] and (gap[1]<0 or (plank and abs(gap[4])>.7)) then
+                arm:=Geometry.meanSupportPoint(vertices[part,:,:],-gap[2:4]);
+                best[part,:]:=cat(1,gap,arm);
+              end if;
+            end if;
+          end for;
+        end if;
+      end if;
+    end for;
+    wrench:=islandShapeLoads(v,w,best);
+  end structureContact;
+
+  function trunkContact "Contact between palm trunk capsules and the airframe's oriented bounds"
+    input Real p[3],quat[4],v[3],bodyRate[3],parts[13,8,3];
+    input Real trunks[40,7];
+    output Real wrench[6];
+  protected
+    Real A[3,3],w[3],r[3],vertices[13,8,3],lo[13,3],hi[13,3],sceneLo[3],sceneHi[3],best[13,7];
+    Real a[3],b[3],axis[3],length,treeRadius,axes[3,3],obstacleLo[3],obstacleHi[3],boxLo[3],boxHi[3],projected[8,3];
+    Geometry.ContactPoint hit;
+  algorithm
+    A:=transpose(Robotics.MultiBodyLie.Math.quaternionToT(quat));
+    w:=A*bodyRate;
+    (vertices,lo,hi,sceneLo,sceneHi):=worldHull(A,parts);
+    best:=zeros(13,7);axes:=identity(3);
+    for j in 1:size(trunks,1) loop
+      treeRadius:=trunks[j,7];
+      if treeRadius>0 then
+        a:=trunks[j,1:3]-p;b:=trunks[j,4:6]-p;
+        obstacleLo:={min(a[k],b[k])-treeRadius for k in 1:3};
+        obstacleHi:={max(a[k],b[k])+treeRadius for k in 1:3};
+        if Geometry.aabbOverlap(sceneLo,sceneHi,obstacleLo,obstacleHi) then
+          axis:=b-a;length:=sqrt(axis*axis);
+          axis:=axis/max(1e-12,length);
+          for part in 1:13 loop
+            if Geometry.aabbOverlap(lo[part,:],hi[part,:],obstacleLo,obstacleHi) then
+              axes[3,:]:=A[:,3];
+              r:=vertices[part,2,:]-vertices[part,1,:];
+              r:=r-(r*axes[3,:])*axes[3,:];
+              axes[1,:]:=r/sqrt(r*r);
+              axes[2,:]:=cross(axes[3,:],axes[1,:]);
+              projected:=vertices[part,:,:]*transpose(axes);
+              boxLo:={min(projected[:,k]) for k in 1:3};
+              boxHi:={max(projected[:,k]) for k in 1:3};
+              hit:=Geometry.flipped(Geometry.capsuleBox(zeros(3),(a+b)/2,axis,length/2,treeRadius,
+                zeros(3),transpose(axes)*((boxLo+boxHi)/2),axes,(boxHi-boxLo)/2));
+              if hit.gap<best[part,1] then best[part,:]:=cat(1,{hit.gap},hit.n,hit.armA);end if;
+            end if;
+          end for;
+        end if;
+      end if;
+    end for;
+    wrench:=islandShapeLoads(v,w,best);
+  end trunkContact;
 
   function cruiserDeckGap "Contact with walkable surfaces of the modeled cabin cruiser"
     input Real site[3],center[3];
@@ -305,7 +469,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   end cruiserDeckGap;
 
   function committeeObstacleContact "Convex contact against the launch fittings and wind flag"
-    input Real frame[3,3],airframe[3,3],center[3],v[3],w[3],deck[12],parts[9,8,3],flagYaw;
+    input Real frame[3,3],airframe[3,3],center[3],v[3],w[3],deck[12],parts[13,8,3],flagYaw;
     output Real result[12];
   protected
     final parameter Integer n=Shore.committeeFittingCount;
@@ -343,7 +507,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
           lower[axis]:=min(obstacle[:,axis]);upper[axis]:=max(obstacle[:,axis]);
         end for;
         best:=zeros(4);origin:=zeros(3);
-        for part in 1:9 loop
+        for part in 1:13 loop
           for i in 1:8 loop
             vertices[i,:]:=center+body*parts[part,i,:];
           end for;
@@ -372,7 +536,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   end committeeObstacleContact;
 
   function landingContact "Vertex-to-face contact from the drone's convex mesh components"
-    input Real enabled,deck[12],p[3],quat[4],v[3],bodyRate[3],parts[9,8,3];
+    input Real enabled,deck[12],p[3],quat[4],v[3],bodyRate[3],parts[13,8,3];
     input Real surfaceKind "0 committee launch, 1 trampoline, 2 sloop hatch, 3 cabin cruiser, 4 island pad";
     input Real wind[2]=zeros(2);
     input Real footShear[4,2]=zeros(4,2) "Elastic deflection on the fixed island pad [m]";
@@ -390,12 +554,12 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     constant Real shearStiffness(unit="N/m")=160,shearDamping(unit="N.s/m")=9;
     constant Real releaseRate(unit="1/s")=40;
     Boolean padFoot;
-    Real partLoad[9],partMomentArm[9,3],arm[3],siteVelocity[3],shearForce[2],limit;
+    Real partLoad[13],partMomentArm[13,3],arm[3],siteVelocity[3],shearForce[2],limit;
     Real elasticRadius,offsetLength;
   algorithm
     result:=zeros(12);delta:=p-deck[1:3];
     footShearRate:=-releaseRate*footShear;
-    partLoad:=zeros(9);partMomentArm:=zeros(9,3);w:=zeros(3);
+    partLoad:=zeros(13);partMomentArm:=zeros(13,3);w:=zeros(3);
     if enabled>.5 and delta*delta<(if surfaceKind>2.5 then 24 elseif surfaceKind<.5 then 21 else 17) then
       y:=deck[4];a:=deck[5];b:=-deck[6];
       B[1,:]:={cos(y)*cos(b),sin(y)*cos(b),-sin(b)};
@@ -420,7 +584,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
             elseif surfaceKind<1.5 then Shore.boxVertices({-.425,0,.40},{.975,.97,.014})
             else Shore.boxVertices({-.27,0,.154},{.37,.20,.0045});
           aboveDeck:=center[3]>deckBox[8,3];
-          for part in 1:9 loop
+          for part in 1:13 loop
             for i in 1:8 loop
               r:=A*parts[part,i,:];
               local:=B*(delta+r);
@@ -449,7 +613,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
                 pt.armA:=r;
                 pt.n:=transpose(B)*gap[2:4];
                 pt.armB:=delta+r-pt.gap*pt.n;
-                padFoot:=surfaceKind>3.5 and part>=6 and gap[4]>.99;
+                padFoot:=surfaceKind>3.5 and part>=6 and part<=9 and gap[4]>.99;
                 (f,m,fb,mb):=Geometry.pairWrenches(pt,v,w,deck[7:9],deck[10:12],
                   if padFoot then footNormal else rubber);
                 result:=result+cat(1,f,m,fb,mb);
@@ -485,7 +649,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   end landingContact;
 
   function vesselContacts "Evaluate contact only for the active nearby vessel decks"
-    input Real decks[4,14],p[3],quat[4],v[3],bodyRate[3],parts[9,8,3];
+    input Real decks[4,14],p[3],quat[4],v[3],bodyRate[3],parts[13,8,3];
     output Real wrenches[4,12];
   algorithm
     wrenches:=zeros(4,12);
@@ -714,12 +878,18 @@ equation
   sailWrench=landingContact(sailDeckEnabled,sailDeckState,position,quaternion,aircraft.truth.velocityWorldEnu_m_s,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,if isCatamaran>.5 then 1 else 2);
   // Hold discrete mesh contact loads between the 100 Hz contact ticks.
   when sample(0,.01) then
-    terrainWrench=if noEvent(onCarrier<.5 and abs(position[1]-36)<29+droneContactRadius and abs(position[2]-40)<23+droneContactRadius)
-      then islandContact(position,quaternion,aircraft.truth.velocityWorldEnu_m_s,aircraft.truth.angularVelocityBodyFlu_rad_s,
+    terrainWrench=(if noEvent(onCarrier<.5 and abs(position[1]-36)<29+droneContactRadius and abs(position[2]-40)<23+droneContactRadius)
+      then terrainContact(position,quaternion,velocityENU,aircraft.truth.angularVelocityBodyFlu_rad_s,
         droneContactParts,droneContactRadius,droneContactLower,droneContactUpper)
-      else zeros(6);
+      else zeros(6))+
+      (if noEvent(onCarrier<.5 and abs(position[1]-36)<9+droneContactRadius and abs(position[2]-40)<6+droneContactRadius and position[3]<4.8+droneContactRadius)
+      then structureContact(position,quaternion,velocityENU,aircraft.truth.angularVelocityBodyFlu_rad_s,
+        droneContactParts,islandStructures,droneContactFaces) else zeros(6))+
+      (if noEvent(onCarrier<.5 and abs(position[1]-36)<13+droneContactRadius and abs(position[2]-40)<8+droneContactRadius and position[3]<13+droneContactRadius)
+      then trunkContact(position,quaternion,velocityENU,aircraft.truth.angularVelocityBodyFlu_rad_s,
+        droneContactParts,islandTrunks) else zeros(6));
     droneContactWrench=droneMeshContacts(droneTraffic,position,quaternion,aircraft.truth.velocityWorldEnu_m_s,
-      aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,droneContactFaces);
+      aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,droneContactRadius,droneContactFaces);
   end when;
   position=if onCarrier>.5 then carrierPosition else aircraft.truth.positionWorldEnu_m+{activeOrigin[1],activeOrigin[2],0};
   quaternion=if onCarrier>.5 then carrierQuaternion else aircraft.truth.quaternionWorldBody;

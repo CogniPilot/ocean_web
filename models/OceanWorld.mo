@@ -9,6 +9,7 @@ model OceanWorld "Single-clock marine world, with onboard perception and guidanc
   input Real stationUp=5 "Autonomous waypoint altitude in ENU metres";
   input Real droneStationHold=0 "Use the selected station instead of escorting the survey submarine";
   input Real autoLand=0,landingCue[6]=zeros(6),landingRange[2]=zeros(2);
+  input Real islandStructures[256,13]=zeros(256,13),islandTrunks[40,7]=zeros(40,7);
   input Real peerCruisers[9,14](each start=0),peerLiftStates[9,2](each start=0);
   input Real mappedCurrent[4](each start=0) "Coverage and local mean ENU current at Piccard";
   input Real stationCurrent[6,4](each start=0) "Coverage and ENU mean velocity at six hull stations";
@@ -24,6 +25,7 @@ model OceanWorld "Single-clock marine world, with onboard perception and guidanc
   input Real rotorWakeTraffic[4,12]=zeros(4,12),droneTraffic[4,14]=zeros(4,14);
   input Real vesselDecks[4,14]=zeros(4,14) "Nearby surface vessel deck pose and twist";
   Rdd2Survey drone(autoLand=autoLand,landingCue=landingCue,landingRange=landingRange,vesselDecks=vesselDecks,rotorWakeTraffic=rotorWakeTraffic,droneTraffic=droneTraffic,flightMode=flightMode,gpsDropout=0,sailDeckEnabled=1,sailDeckState=boat.landingDeck,isCatamaran=if hobie then 1 else 0,deckEnabled=1,deckState=race.deckState,windENU=wind.droneWind,currentENU=droneWater.velocity,waterLevel=droneWater.surface+receiverWater[8],
+    islandStructures=islandStructures,islandTrunks=islandTrunks,
     pilot=flightManual,forward=flightPilot[1],left=flightPilot[2],climb=flightPilot[3],turn=flightPilot[4],
     stationEast=if racePilot>.5 or droneStationHold>.5 then station[1] else estimate[1],
     stationNorth=if racePilot>.5 or droneStationHold>.5 then station[2] else estimate[2],stationUp=stationUp,motorCut=motorCut,

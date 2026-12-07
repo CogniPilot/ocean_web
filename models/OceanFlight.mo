@@ -8,7 +8,9 @@ model OceanFlight "RDD2 with marine weather, immersion and landing contact"
   input Real peerDeck[14] "Active, catamaran flag, then ENU deck state";
   input Real rotorWakeTraffic[4,12]=zeros(4,12),droneTraffic[4,14]=zeros(4,14);
   input Real vesselDecks[4,14]=zeros(4,14) "Nearby surface vessel deck pose and twist";
+  input Real islandStructures[256,13]=zeros(256,13),islandTrunks[40,7]=zeros(40,7);
   Rdd2Survey drone(autoLand=autoLand,landingCue=landingCue,landingRange=landingRange,vesselDecks=vesselDecks,rotorWakeTraffic=rotorWakeTraffic,droneTraffic=droneTraffic,flightMode=flightMode,gpsDropout=0,sailDeckEnabled=peerDeck[1],isCatamaran=peerDeck[2],sailDeckState=peerDeck[3:14],
+    islandStructures=islandStructures,islandTrunks=islandTrunks,
     deckEnabled=1,deckState=race.deckState,windENU=wind.droneWind,currentENU=boatWater.velocity,
     waterLevel=boatWater.surface+waterOffset,pilot=flightManual,forward=flightPilot[1],
     left=flightPilot[2],climb=flightPilot[3],turn=flightPilot[4],raceNavigation=racePilot,
