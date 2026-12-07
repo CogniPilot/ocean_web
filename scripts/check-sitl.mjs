@@ -7,6 +7,10 @@
 // panel offers the page as its flight controller.
 // Run as `node scripts/check-sitl.mjs [engine] [directory]`. It fetches the firmware from autopilot_wasm's
 // published builds, so it needs the network.
+// On the published site the builds list is on the page's own origin, so sitl/'s service worker fetches the firmware,
+// and Playwright routes a service worker's requests only with this switch: without it the tampered .wasm below
+// never reaches the page, and its refusal row fails however the page checks the pin.
+process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS ??= '1';
 import assert from 'node:assert/strict';
 import {worldOrigin} from '../viewer/geo-origin.mjs';
 import {withSite, vehiclePage} from './check-timing-panel.mjs';
