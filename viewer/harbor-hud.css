@@ -34,7 +34,7 @@ body > header>small:first-child {display:none}
   margin-top:6px;color:#b6e1db;font:12px/1.3 system-ui,sans-serif;
 }
 #flightModeStatus:empty {display:none}
-#flightMode,#cutMotors {pointer-events:auto}
+#flightModeLabel :is(select,button) {pointer-events:auto}
 .drone-sensor-feeds {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
 .drone-sensor-feeds figure {margin:0;min-width:0}
 .drone-sensor-feeds canvas {position:static;display:block;width:100%;height:auto;image-rendering:pixelated}
@@ -61,15 +61,15 @@ body[data-hud-telemetry=true] header #readout {display:block}
 header #dial {width:205px}
 header #dial.race-navigation {width:270px}
 body > footer {left:max(var(--hud-gutter),env(safe-area-inset-left));right:auto;bottom:max(12px,env(safe-area-inset-bottom));width:fit-content;max-width:calc(100vw - 2 * var(--hud-gutter))}
-body > footer:has(#vehiclePanel:not([hidden])) {width:min(450px,calc(100vw - 2 * var(--hud-gutter)))}
+body:not([data-hud-compact=true]) > footer:has(#vehiclePanel:not([hidden])) {min-width:min(450px,calc(100vw - 2 * var(--hud-gutter)))}
 .control-toolbar {padding:3px}
-.control-toolbar .control-row {display:flex;gap:2px;flex-wrap:nowrap}
+.control-toolbar .control-row {display:flex;gap:2px;flex-wrap:wrap}
 .control-toolbar #collapsePanel {margin:0}
-.control-toolbar .control-row button {background:transparent;border:1px solid transparent;min-height:38px;padding:6px 12px;color:#eaf7f2}
+.control-toolbar .control-row button {background:transparent;border:1px solid transparent;min-height:38px;padding:6px 12px;color:#eaf7f2;white-space:nowrap}
 .control-toolbar .control-row button:hover,.control-toolbar .control-row button[aria-expanded=true] {background:#19434d;border-color:#3b656b}
 body > footer .control-toolbar {position:relative;z-index:2;order:1;flex-shrink:0;border-bottom:0}
 body > footer:has(#vehiclePanel:not([hidden])) .control-toolbar {border-top:1px solid var(--hud-edge)}
-#vehiclePanel {scroll-padding-top:56px;isolation:isolate}
+#vehiclePanel {scroll-padding-top:56px;isolation:isolate;contain:inline-size}
 #vehiclePanel .hud-drawer-head {position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 10px;background:#0d2834;border-bottom:1px solid var(--hud-edge)}
 #hudMenuTitle {margin:0;color:#a4e4d9;font:12px/1.2 ui-monospace,monospace;text-transform:uppercase}
 #hudDone {min-width:48px;min-height:38px}
@@ -104,8 +104,6 @@ body #subPanel:has(details[open],:is(#racePanel,#fleetRoster):not([hidden],[data
 #hudShortcutSettings {margin:4px 0 14px}
 #hudShortcutSettings summary {cursor:pointer;padding:.35em 0;color:#9fd3c9;font-size:13px;font-weight:650}
 #hudShortcutOptions {display:grid;grid-template-columns:1fr 1fr;padding-top:4px}
-.control-toolbar {min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin}
-.control-toolbar .control-row {width:max-content}
 body > footer:has(#vehiclePanel[hidden]) .control-toolbar {border-bottom:0}
 @media(pointer:coarse){
   .control-toolbar .control-row button,#hudCustomize label,#hudActions button,#hudDone,#hudReset {min-height:44px}
