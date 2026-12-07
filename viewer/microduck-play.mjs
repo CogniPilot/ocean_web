@@ -397,10 +397,10 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       requestedServo=undefined;modeError=undefined;
       if(enabled!==Boolean(state.positionServo)){send({positionServo:enabled});return;}
     }
-    const walking=!ride&&!ropeOffer&&behavior==='walk'&&!controller&&!state?.rollers&&tippedAt===undefined&&!requestedAction;
-    // Queue one continuation while the worker finishes the current walk batch.
+    const manualDrive=!ride&&!ropeOffer&&behavior==='walk'&&!controller&&tippedAt===undefined&&!requestedAction;
+    // Queue one continuation while the worker finishes the current drive batch.
     // Wait until at most two steps remain, then reserve under the same clock limit.
-    if(inFlight&&(!walking||inFlight.endsAt===undefined||inFlight.endsAt-state.time>2*microduckDt+1e-9))return;
+    if(inFlight&&(!manualDrive||inFlight.endsAt===undefined||inFlight.endsAt-state.time>2*microduckDt+1e-9))return;
     const now=performance.now();
     if(!ride&&now<next){
       if(deadlineTimer===undefined)deadlineTimer=setTimeout(()=>{
@@ -444,7 +444,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     let probeBatch=false;
     if(clockRate>1){
       let limit=1;
-      if(walking)limit=microduckWalkingBatch;
+      if(manualDrive)limit=microduckWalkingBatch;
       else if(!inFlight&&!ride&&!ropeOffer&&!controller&&!action&&!state.rollers&&pickAt===undefined){
         const clearance=top+state.rig[2]-water(subject.position.x,subject.position.y);
         probeBatch=state.hasWaterProbe&&waterSnapshot!==undefined&&
@@ -459,9 +459,9 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       while(steps<limit&&(!mayStep||mayStep(from+(steps+1)*microduckDt)))steps++;
     }
     const endsAt=from+steps*microduckDt;
-    const recovery=steps>1&&!walking?behavior:undefined;
+    const recovery=steps>1&&!manualDrive?behavior:undefined;
     const snapshot=probeBatch&&steps>1?waterSnapshot(subject.position.x,subject.position.y):undefined;
-    send({twist,motion,steps,recovery,waterSnapshot:snapshot,continueAt:inFlight?from:undefined},walking||recovery?endsAt:undefined);
+    send({twist,motion,steps,recovery,waterSnapshot:snapshot,continueAt:inFlight?from:undefined},manualDrive||recovery?endsAt:undefined);
     const period=1000*microduckDt/clockRate;
     // Keep a short backlog across late browser callbacks during accelerated playback.
     const catchUp=clockRate>1&&next>0?1000*offlineCatchUpSeconds:period;
