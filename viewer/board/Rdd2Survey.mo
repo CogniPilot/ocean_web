@@ -132,6 +132,9 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   Real deckTouchTime(start=0,fixed=true),dockedOffset[3](start=padRest,each fixed=true),dockedYaw(start=0,fixed=true);
   Real velocityENU[3];
   Real islandPadWrench[12];
+  Real islandFootShear[4,2](each start=0,each fixed=true)
+    "Elastic tangential deflection of each foot on the island pad [m]";
+  Real islandFootShearRate[4,2];
   input Real sailDeckEnabled,sailDeckState[12],isCatamaran;
   input Real vesselDecks[4,14]=zeros(4,14) "Active, surface kind, ENU deck pose and twist";
   input Real autoLand=0,landingCue[6]=zeros(6) "Visual lock, east/north offset, height above pad, east/north pad velocity";
@@ -372,7 +375,9 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     input Real enabled,deck[12],p[3],quat[4],v[3],bodyRate[3],parts[9,8,3];
     input Real surfaceKind "0 committee launch, 1 trampoline, 2 sloop hatch, 3 cabin cruiser, 4 island pad";
     input Real wind[2]=zeros(2);
+    input Real footShear[4,2]=zeros(4,2) "Elastic deflection on the fixed island pad [m]";
     output Real result[12];
+    output Real footShearRate[4,2];
   protected
     final parameter Real launch[42,3]=Shore.committeeVertices();
     final parameter Integer launchFaces[80,3]=Shore.committeeFaces();
@@ -380,9 +385,17 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     Real local[3],center[3],gap[4],deckBox[8,3],roofTop[3],roofOffset[3];
     Boolean aboveDeck,nearRoof;
     Geometry.Material rubber(k=650,d=5,mu=.9,eps=.0003,v_eps=.08);
+    Geometry.Material footNormal(k=rubber.k,d=rubber.d,mu=0,eps=rubber.eps,v_eps=rubber.v_eps);
     Geometry.ContactPoint pt;
+    constant Real shearStiffness(unit="N/m")=160,shearDamping(unit="N.s/m")=9;
+    constant Real releaseRate(unit="1/s")=40;
+    Boolean padFoot;
+    Real partLoad[9],partMomentArm[9,3],arm[3],siteVelocity[3],shearForce[2],limit;
+    Real elasticRadius,offsetLength;
   algorithm
     result:=zeros(12);delta:=p-deck[1:3];
+    footShearRate:=-releaseRate*footShear;
+    partLoad:=zeros(9);partMomentArm:=zeros(9,3);w:=zeros(3);
     if enabled>.5 and delta*delta<(if surfaceKind>2.5 then 24 elseif surfaceKind<.5 then 21 else 17) then
       y:=deck[4];a:=deck[5];b:=-deck[6];
       B[1,:]:={cos(y)*cos(b),sin(y)*cos(b),-sin(b)};
@@ -436,13 +449,38 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
                 pt.armA:=r;
                 pt.n:=transpose(B)*gap[2:4];
                 pt.armB:=delta+r-pt.gap*pt.n;
-                (f,m,fb,mb):=Geometry.pairWrenches(pt,v,w,deck[7:9],deck[10:12],rubber);
+                padFoot:=surfaceKind>3.5 and part>=6 and gap[4]>.99;
+                (f,m,fb,mb):=Geometry.pairWrenches(pt,v,w,deck[7:9],deck[10:12],
+                  if padFoot then footNormal else rubber);
                 result:=result+cat(1,f,m,fb,mb);
+                if padFoot then
+                  partLoad[part]:=partLoad[part]+f[3];
+                  partMomentArm[part,:]:=partMomentArm[part,:]+f[3]*(r-.5*pt.gap*pt.n);
+                end if;
               end if;
             end for;
           end for;
         end if;
       end if;
+    end if;
+    if surfaceKind>3.5 then
+      for k in 1:4 loop
+        if partLoad[k+5]>.01 then
+          arm:=partMomentArm[k+5,:]/partLoad[k+5];
+          siteVelocity:=v+cross(w,arm);
+          limit:=rubber.mu*partLoad[k+5];
+          elasticRadius:=limit/shearStiffness;
+          offsetLength:=sqrt(footShear[k,:]*footShear[k,:]+1e-20);
+          // Elastic shear persists at zero slip. Above the Coulomb limit,
+          // shed the excess deflection as the contact slides.
+          footShearRate[k,:]:=siteVelocity[1:2]-releaseRate*
+            (1-elasticRadius/max(elasticRadius,offsetLength))*footShear[k,:];
+          shearForce:=-shearStiffness*footShear[k,:]-shearDamping*siteVelocity[1:2];
+          shearForce:=shearForce*(limit/max(limit,sqrt(shearForce*shearForce+1e-20)));
+          f:=cat(1,shearForce,{0});
+          result:=result+cat(1,f,cross(arm,f),-f,cross(delta+arm,-f));
+        end if;
+      end for;
     end if;
   end landingContact;
 
@@ -659,8 +697,10 @@ equation
     reinit(dockedOffset,{deckLocal[1],deckLocal[2],padRest[3]});
     reinit(dockedYaw,aircraft.truth.eulerRpy_rad[3]-deckState[4]);
   end when;
-  islandPadWrench=landingContact(if onCarrier>.5 then 0 else 1,cat(1,islandPad,zeros(9)),position,quaternion,
-    velocityENU,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,4);
+  (islandPadWrench,islandFootShearRate)=landingContact(if onCarrier>.5 then 0 else 1,
+    cat(1,islandPad,zeros(9)),position,quaternion,velocityENU,aircraft.truth.angularVelocityBodyFlu_rad_s,
+    droneContactParts,4,footShear=islandFootShear);
+  der(islandFootShear)=islandFootShearRate;
   vesselDeckWrenches=vesselContacts(vesselDecks,position,quaternion,aircraft.truth.velocityWorldEnu_m_s,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts);
   for i in 1:4 loop
     minimumVesselHeight[i]=if vesselDecks[i,1]>.5 and (position[1]-vesselDecks[i,3])^2+(position[2]-vesselDecks[i,4])^2<
