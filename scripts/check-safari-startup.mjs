@@ -78,6 +78,13 @@ try {
   assert(sessionId, 'Safari did not return a session ID');
   session = '/session/' + sessionId;
   console.log('Safari ' + capabilities.browserVersion + ' on ' + capabilities.platformName);
+  // Set audio preferences on the site origin before a trusted Start click.
+  await request('POST', session + '/url', {url: new URL('favicon.svg', site).href});
+  await request('POST', session + '/execute/sync', {args: [], script: `
+    localStorage.setItem('ocean_web.audioMuted', 'on');
+    localStorage.setItem('ocean_web.effectsVolume', '0');
+    localStorage.setItem('ocean_web.musicVolume', '0');
+  `});
   const vehicles = [
     ['Hobie 16', '?menu=1&quality=fast', 'sailing'],
     ['RDD2', '?control=drone&quality=fast', 'flight'],
