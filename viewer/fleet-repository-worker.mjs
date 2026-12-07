@@ -19,7 +19,7 @@ async function runtime(){
 }
 let session,keys,names;
 self.onmessage=async({data})=>{
-  const job=beginWorkerJob(data.model?'Compile repository model':'Step repository model',data.budgetMs);
+  const job=beginWorkerJob(data.model?'Compile repository model':'Step repository model',data.budgetMs,{wallClock:true});
   try{
     if(data.model){
       const rumoca=await runtime();

@@ -1,4 +1,4 @@
-import {clearWorkerSamples,watchWorkers,workerSnapshot,timingCategories} from './worker-profile.mjs';
+import {clearWorkerSamples,watchWorkers,workerSnapshot,timingCategories,simulationDeadlineMs} from './worker-profile.mjs';
 const refreshMs=500;
 const networkSampleMs=250;
 const ms=value=>Number.isFinite(value)?value.toFixed(1)+' ms':'—';
@@ -42,8 +42,8 @@ function deadlineStats(samples,measure,budget){
   return {samples:measured,late,worstMsOver};
 }
 
-function deadlines(cadence,physics,targetMs){
-  const batchBudget=sample=>sample.steps*10;
+function deadlines(cadence,physics,targetMs,simulationRate){
+  const batchBudget=sample=>simulationDeadlineMs(sample.simulatedMs,simulationRate);
   // Leave 4 ms for refresh phase and timer jitter in the late-callback count.
   // Full missed render slots are counted separately by the scheduler.
   const render=deadlineStats(cadence,sample=>sample.deadlineLateMs,()=>4);
@@ -75,7 +75,7 @@ export function createPerformancePanel(){
   return panel;
 }
 
-export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,state,network,onToggle}){
+export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,state,network,onToggle,simulationRate=()=>1}){
   const status=panel.querySelector('output');
   const barWindow=panel.querySelector('[data-bar-window]');
   const peakWindow=panel.querySelector('[data-peak-window]');
@@ -252,10 +252,11 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
   function barSnapshots(time){
     const at=performance.timeOrigin+time;
     const snapshots={};
+    const rate=simulationRate();
     for(const {value} of barWindow.options){
-      if(Number(value))snapshots[value]=workerSnapshot(at,Number(value));
+      if(Number(value))snapshots[value]=workerSnapshot(at,Number(value),0,rate);
     }
-    for(const {value} of peakWindow.options)snapshots['live-'+value]=workerSnapshot(at,0,Number(value));
+    for(const {value} of peakWindow.options)snapshots['live-'+value]=workerSnapshot(at,0,Number(value),rate);
     return snapshots;
   }
   function drawBars(now){
@@ -284,7 +285,7 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
     }
     drawPeak(frameBar,peakWork/targetMs);
     const snapshotKey=window?barWindow.value:'live-'+hold;
-    drawWorkers(frozen?.workers[snapshotKey]??workerSnapshot(performance.timeOrigin+now,window,hold));
+    drawWorkers(frozen?.workers[snapshotKey]??workerSnapshot(performance.timeOrigin+now,window,hold,simulationRate()));
   }
   for(const control of [barWindow,peakWindow]){
     control.addEventListener('change',()=>drawBars(frozen?.time??performance.now()),{signal});
@@ -462,7 +463,10 @@ export function performanceHud(panel,{signal,buttons,targetMs,mode,primaryFmu,st
       nextPaint=now+refreshMs;
       queueUpdate();
     },
-    snapshot(){return {series:history,peaks,panelPaint,gpuSupported,targetMs,mode,primaryFmu,expiredSteps:Object.fromEntries(expiredSteps),
-      deadlines:deadlines(history.cadence,history.physics,targetMs)};},
+    snapshot(){
+      const requestedRate=simulationRate();
+      return {series:history,peaks,panelPaint,gpuSupported,targetMs,mode,primaryFmu,requestedRate,
+        expiredSteps:Object.fromEntries(expiredSteps),deadlines:deadlines(history.cadence,history.physics,targetMs,requestedRate)};
+    },
   };
 }

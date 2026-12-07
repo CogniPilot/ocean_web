@@ -2,7 +2,7 @@ import {beginWorkerJob} from './worker-profile.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 const sonar=loadInstance('CruiserImagingSonar',{});
 self.onmessage=async ({data})=>{
-  const job=beginWorkerJob('Sonar scan',400);
+  const job=beginWorkerJob('Sonar scan',400,{wallClock:true});
   try{
     const model=await sonar;
     model.set('pose',data.pose);
