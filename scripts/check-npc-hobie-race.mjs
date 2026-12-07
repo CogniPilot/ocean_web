@@ -64,3 +64,34 @@ const delayed=drawRacerFrame(visual,prior,sample,1,0,undefined,undefined,.18);
 assert.deepEqual(Array.from(delayed.slice(0,2)),[10.72,1.91]);
 assert.equal(delayed[3],.22);
 assert.equal(sample[14],10,'Presentation never changes the committed physics snapshot');
+
+// A port-tack NPC touched by a starboard-tack Hobie owes the Two-Turns Penalty (RRS 10, 44.1) on either course build,
+// and turns one way until it is done (44.2).
+async function portStarboard(name,turns){
+  const kn=1852/3600,port=Math.PI/2-.8,starboard=Math.PI/2+.8,speed=2;
+  const npc=await loadInstance(name,{initialEast:0,initialNorth:0,initialHeading:port,initialSpeed:speed,
+    windEast:0,windNorth:-12*kn,traffic:new Float64Array(90),utc:0,raceStart:600},read);
+  let owed,last=npc.get('heading');
+  const turned=[0,0];
+  for(let i=0;i<turns;i++){
+    if(i===20){
+      const peer=new Float64Array(90),east=npc.get('east'),north=npc.get('north');
+      peer.set([1,east+2.5*Math.cos(port)+.3,north+2.5*Math.sin(port),starboard,speed*Math.cos(starboard),speed*Math.sin(starboard),0,.2,1]);
+      npc.set('traffic',peer);
+    }
+    if(i===30)npc.set('traffic',new Float64Array(90));
+    npc.advance(.05);
+    const status=npc.get('raceStatus'),heading=npc.get('heading'),step=Math.atan2(Math.sin(heading-last),Math.cos(heading-last));
+    last=heading;
+    if(i===40)owed=status[4];
+    if(status[4]>0&&status[5]>0)turned[step>0?0:1]+=Math.abs(step);
+  }
+  npc.close();
+  assert.equal(owed,2,name+' owes two turns after fouling a starboard boat on port tack');
+  return turned.map(angle=>Math.round(angle*180/Math.PI));
+}
+await portStarboard('HobieFleetPilotRace',41);
+const [left,right]=await portStarboard('HobieFleetPilot',1600);
+assert(Math.max(left,right)>360&&Math.min(left,right)<20,
+  'While it owes turns the NPC turns one way only, not '+left+'° left and '+right+'° right');
+console.log({penaltyTurnsOwed:2,turnedWhileOwing:{left,right}});

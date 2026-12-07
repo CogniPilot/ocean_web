@@ -1,5 +1,6 @@
 partial model RegattaBase "Five-minute fleet starts and an equilateral triangular course"
-  final parameter Integer buoyCapacity=8,legCapacity=32;
+  parameter Integer buoyCapacity=8;
+  final parameter Integer legCapacity=32;
   input Real courseBuoyCount=0;
   input Real courseLayout[buoyCapacity+1,2]=zeros(buoyCapacity+1,2)
     "East and north in metres, with the start pin first and the committee boat in the last slot";
@@ -443,12 +444,12 @@ partial model RegattaBase "Five-minute fleet starts and an equilateral triangula
   Real mooringPoint[buoyCapacity+1,3],localDeck[12],localBuoyEast[buoyCapacity],localBuoyNorth[buoyCapacity];
   Real activeMark[buoyCapacity];
 equation
-  activeBuoys=if (courseBuoyCount>0.5) then courseBuoyCount else 3;
+  activeBuoys=if (buoyCapacity>3 and courseBuoyCount>.5) then courseBuoyCount else 3;
   for b in 1:buoyCapacity loop
     activeMark[b]=if noEvent(b<=activeBuoys) then 1 else 0;
-    laid[b,:]=if (courseBuoyCount>0.5) then courseLayout[b,:] else {laidE[min(b,3)],laidN[min(b,3)]};
+    laid[b,:]=if (buoyCapacity>3 and courseBuoyCount>.5) then courseLayout[b,:] else {laidE[min(b,3)],laidN[min(b,3)]};
   end for;
-  laid[buoyCapacity+1,:]=if (courseBuoyCount>0.5) then courseLayout[buoyCapacity+1,:] else {laidE[4],laidN[4]};
+  laid[buoyCapacity+1,:]=if (buoyCapacity>3 and courseBuoyCount>.5) then courseLayout[buoyCapacity+1,:] else {laidE[4],laidN[4]};
   committeeEast=deckState[1];
   committeeNorth=deckState[2];
   launchPose={deckState[3],deckState[5],deckState[6]};
@@ -480,9 +481,9 @@ equation
   for i in 1:buoyCapacity+1 loop
     anchorDistance[i]=anchorReach[if i==buoyCapacity+1 then 4 else min(i,3)];
     anchorPosition[i,1:2]=laid[i,:]+anchorDistance[i]*{upE,upN};
-    anchorPosition[i,3]=if (courseBuoyCount>0.5) then Shore.seabed(anchorPosition[i,1],anchorPosition[i,2])
+    anchorPosition[i,3]=if (buoyCapacity>3 and courseBuoyCount>.5) then Shore.seabed(anchorPosition[i,1],anchorPosition[i,2])
       else anchorBed[if i==buoyCapacity+1 then 4 else min(i,3)];
-    rode[i]=if (courseBuoyCount>0.5) then sqrt((anchorDistance[i]-(if i==buoyCapacity+1 then bowLead else 0))^2+
+    rode[i]=if (buoyCapacity>3 and courseBuoyCount>.5) then sqrt((anchorDistance[i]-(if i==buoyCapacity+1 then bowLead else 0))^2+
       ((if i==buoyCapacity+1 then bowHeight else -pyramidDraft)-anchorPosition[i,3])^2)+
       (if i==buoyCapacity+1 then .45 else .25) else defaultRode[if i==buoyCapacity+1 then 4 else min(i,3)];
     (lineForce[i,:],mooringTension[i])=rodeLoad(mooringPoint[i,:]-anchorPosition[i,:],
@@ -577,18 +578,23 @@ equation
   points[1:buoyCapacity,1]=buoyEast;
   points[1:buoyCapacity,2]=buoyNorth;
   points[buoyCapacity+1,:]=deckState[1:2];
-  finishGateEnds[1,:]=if (courseBuoyCount>0.5) then coursePoint(points,courseFinish[1]) else startGateEnds[2,:];
-  finishGateEnds[2,:]=if (courseBuoyCount>0.5) then coursePoint(points,courseFinish[2]) else startGateEnds[1,:];
-  finishCenter=if courseBuoyCount>.5 then .5*(finishGateEnds[1,:]+finishGateEnds[2,:]) else gateCenter;
+  finishGateEnds[1,:]=if (buoyCapacity>3 and courseBuoyCount>.5) then coursePoint(points,courseFinish[1]) else startGateEnds[2,:];
+  finishGateEnds[2,:]=if (buoyCapacity>3 and courseBuoyCount>.5) then coursePoint(points,courseFinish[2]) else startGateEnds[1,:];
+  finishCenter=if (buoyCapacity>3 and courseBuoyCount>.5) then .5*(finishGateEnds[1,:]+finishGateEnds[2,:]) else gateCenter;
   finishVector=finishGateEnds[2,:]-finishGateEnds[1,:];
-  finishSpan=if courseBuoyCount>.5 then max(.01,sqrt(finishVector*finishVector)) else span;
-  finishUp=if courseBuoyCount>.5 then {finishVector[2],-finishVector[1]}/finishSpan else lineUp;
-  finishAcross=if courseBuoyCount>.5 then ({east,north}-finishCenter)*finishVector/(finishSpan*finishSpan) else -across;
-  finishAlong=if courseBuoyCount>.5 then ({east,north}-finishCenter)*finishUp+(if racerState[1]>.5 then
+  finishSpan=if (buoyCapacity>3 and courseBuoyCount>.5) then max(.01,sqrt(finishVector*finishVector)) else span;
+  finishUp=if (buoyCapacity>3 and courseBuoyCount>.5) then {finishVector[2],-finishVector[1]}/finishSpan else lineUp;
+  finishAcross=if (buoyCapacity>3 and courseBuoyCount>.5) then ({east,north}-finishCenter)*finishVector/(finishSpan*finishSpan) else -across;
+  finishAlong=if (buoyCapacity>3 and courseBuoyCount>.5) then ({east,north}-finishCenter)*finishUp+(if racerState[1]>.5 then
     min({hullStations[i]*(axes[1,1:2]*finishUp)-(hullOffset+hullWidths[i])*abs(axes[2,1:2]*finishUp) for i in 1:7}) else 0)
     else sternAlong;
-  (legTarget,routeApproach,routeExit,routePosition)=routeGeometry({east,north},points,courseRoute,courseLength,courseLeg,gateCenter,finishCenter);
-  courseActiveTarget=if (courseBuoyCount>0.5) then legTarget else
+  // A build with only the triangle's three marks has no course to route; the compiler drops this branch.
+  if buoyCapacity>3 then
+    (legTarget,routeApproach,routeExit,routePosition)=routeGeometry({east,north},points,courseRoute,courseLength,courseLeg,gateCenter,finishCenter);
+  else
+    legTarget=zeros(2);routeApproach=zeros(2);routeExit=zeros(2);routePosition=zeros(2);
+  end if;
+  courseActiveTarget=if (buoyCapacity>3 and courseBuoyCount>.5) then legTarget else
     if stage==2 then {markEast[1],markNorth[1]} else {markEast[2],markNorth[2]};
   lineRight=gateVector/span;
   lineUp={-lineRight[2],lineRight[1]};
@@ -605,9 +611,9 @@ equation
     if stage==2 then {markEast[1],markNorth[1]} else {markEast[2],markNorth[2]},
     if stage==2 then gateCenter else {markEast[1],markNorth[1]},
     if stage==2 then {markEast[2],markNorth[2]} else gateCenter);
-  pilotTarget=if courseBuoyCount>.5 and stage==2 then
+  pilotTarget=if (buoyCapacity>3 and courseBuoyCount>.5) and stage==2 then
       (if roundingReady then routeExit else routeApproach)
-    elseif (courseBuoyCount>0.5) and stage==4 then finishCenter+(if finishAlong<0 and abs(finishAcross)>.4 then 15 else -14)*finishUp
+    elseif (buoyCapacity>3 and courseBuoyCount>.5) and stage==4 then finishCenter+(if finishAlong<0 and abs(finishAcross)>.4 then 15 else -14)*finishUp
     elseif stage==2 or stage==3 then (if roundingReady then markDeparture else markApproach)
     else gateCenter+lineUp*(if stage==1 and earlyStart<.5 then 14
       elseif stage==4 and along<0 and abs(across)>.4 then 15 else -14);
@@ -619,20 +625,20 @@ equation
     lastSchedule=raceStart;
     scheduleChanged=abs(raceStart-pre(lastSchedule))>.5;
     startFraction=-pre(lastFront)/max(1e-8,frontAlong-pre(lastFront));
-    finishFraction=if (courseBuoyCount>0.5) then pre(lastFinishAlong)/max(1e-8,pre(lastFinishAlong)-finishAlong)
+    finishFraction=if (buoyCapacity>3 and courseBuoyCount>.5) then pre(lastFinishAlong)/max(1e-8,pre(lastFinishAlong)-finishAlong)
       else pre(lastStern)/max(1e-8,pre(lastStern)-sternAlong);
     startedUtc=pre(lastUtc)+min(1,max(0,startFraction))*(utc-pre(lastUtc));
     finishedUtc=pre(lastUtc)+min(1,max(0,finishFraction))*(utc-pre(lastUtc));
     startCross=not initial() and pre(startReady) and pre(lastFront)<=0 and frontAlong>0
       and abs(pre(lastAcross)+startFraction*(across-pre(lastAcross)))<.5
       and startedUtc>=max(fleetHeat,raceStart);
-    finishCross=not initial() and (if (courseBuoyCount>0.5) then pre(lastFinishAlong)>=0 and finishAlong<0
+    finishCross=not initial() and (if (buoyCapacity>3 and courseBuoyCount>.5) then pre(lastFinishAlong)>=0 and finishAlong<0
       and abs(pre(lastFinishAcross)+finishFraction*(finishAcross-pre(lastFinishAcross)))<.5 else pre(lastStern)>=0 and sternAlong<0
       and abs(pre(lastAcross)+finishFraction*(across-pre(lastAcross)))<.5);
-    legCross=routeCrossing(pre(lastPosition),{east,north},points,
+    legCross=if buoyCapacity<=3 then false else routeCrossing(pre(lastPosition),{east,north},points,
       courseRoute[min(legCapacity,max(1,pre(courseLeg))),:],
       if pre(courseLeg)<=1 then gateCenter else legGeometry(points,courseRoute[max(1,pre(courseLeg)-1),:]),
-      if pre(courseLeg)>=courseLength then finishCenter else legGeometry(points,courseRoute[min(legCapacity,pre(courseLeg)+1),:]),zone,courseBuoyCount>.5 and pre(stage)==2);
+      if pre(courseLeg)>=courseLength then finishCenter else legGeometry(points,courseRoute[min(legCapacity,pre(courseLeg)+1),:]),zone,(buoyCapacity>3 and courseBuoyCount>.5) and pre(stage)==2);
     courseLeg=if scheduleChanged or pre(stage)<=1 or (pre(stage)==5 and fleetHeat>pre(heat)) then 1
       elseif legCross and pre(courseLeg)<courseLength then pre(courseLeg)+1 else pre(courseLeg);
     heat=fleetHeat;
@@ -640,10 +646,10 @@ equation
           elseif utc<raceStart then 0
           elseif fleetHeat>pre(heat) and pre(heat)>=0 and (pre(stage)<=1 or pre(stage)==5) then (if startCross then 2 else 1)
           elseif pre(stage)==1 and startCross then 2
-          elseif (courseBuoyCount>0.5) and legCross and pre(courseLeg)>=courseLength then 4
-          elseif not (courseBuoyCount>0.5) and pre(stage)==2 and passedToPort(pre(lastPosition),{east,north},{markEast[1],markNorth[1]},
+          elseif (buoyCapacity>3 and courseBuoyCount>.5) and legCross and pre(courseLeg)>=courseLength then 4
+          elseif not (buoyCapacity>3 and courseBuoyCount>.5) and pre(stage)==2 and passedToPort(pre(lastPosition),{east,north},{markEast[1],markNorth[1]},
             gateCenter,{markEast[2],markNorth[2]},zone) then 3
-          elseif not (courseBuoyCount>0.5) and pre(stage)==3 and passedToPort(pre(lastPosition),{east,north},{markEast[2],markNorth[2]},
+          elseif not (buoyCapacity>3 and courseBuoyCount>.5) and pre(stage)==3 and passedToPort(pre(lastPosition),{east,north},{markEast[2],markNorth[2]},
             {markEast[1],markNorth[1]},gateCenter,zone) then 4
           elseif pre(stage)==5 and finishAllowed<.5 then 4
           elseif pre(stage)==4 and finishCross and finishAllowed>.5 then 5 else pre(stage);
@@ -652,7 +658,7 @@ equation
     // Keep the departure target through the crossing. A miss outside the
     // scored segment sends the pilot back to the approach side for another try.
     roundingReady=if stage<>pre(stage) or courseLeg<>pre(courseLeg) or (stage<>2 and stage<>3) then false
-      elseif (courseBuoyCount>0.5) then (if routePosition[2]<-5 and routePosition[1]>8 and routePosition[1]<zone-2 then true
+      elseif (buoyCapacity>3 and courseBuoyCount>.5) then (if routePosition[2]<-5 and routePosition[1]>8 and routePosition[1]<zone-2 then true
         elseif routePosition[2]>1 and (routePosition[1]<.70 or routePosition[1]>zone) then false else pre(roundingReady))
       elseif markPosition[2]<-5 and markPosition[1]>8 and markPosition[1]<zone-2 then true
       elseif markPosition[2]>1 and (markPosition[1]<.70 or markPosition[1]>zone) then false

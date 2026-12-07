@@ -107,7 +107,7 @@ for(const angle of [Math.atan2(4,10),Math.PI/2,-2.5]){
 }
 console.log('Three wind bearings passed start, port roundings at 4 m and 7 m, finish and lap time.');
 const [courseHost,courseGuest]=await Promise.all([0,8].map(mooringWind=>
-  loadInstance('race/Regatta',{...startGate,windBearing:Math.PI/2,utc:123,mooringWind:[mooringWind,0]},read)));
+  loadInstance('RegattaRace',{...startGate,windBearing:Math.PI/2,utc:123,mooringWind:[mooringWind,0]},read)));
 for(let i=0;i<60;i++){
   courseHost.advance(.1);
   courseGuest.advance(.1);
@@ -159,7 +159,7 @@ assert.throws(()=>parseRaceCourse({...compact,sequence:[[8,'port'],[6,7]]}),/coo
 assert.throws(()=>parseRaceCourse({...compact,sequence:[[2,'port'],[7,'cw']]}),/finish-line/);
 assert.throws(()=>parseRaceCourse({...compact,sequence:[[4,4],[6,7]]}),/gate needs two different/);
 assert.throws(()=>parseRaceCourse({...compact,sequence:[[2,'north'],[6,7]]}),/rounding needs/);
-const custom=await loadInstance('race/Regatta',{...courseInputs(definition),raceStart:300,utc:299},read);
+const custom=await loadInstance('RegattaRace',{...courseInputs(definition),raceStart:300,utc:299},read);
 const installed=raceCourseFrame(custom);
 assert.deepEqual(raceCourseNotice(custom,definition).labels,['2p','3s','4/5']);
 custom.set('useFleetCourse',1);
@@ -258,7 +258,7 @@ async function checkBowRig(name){
   }finally{race.close();}
 }
 await checkBowRig('Regatta');
-await checkBowRig('race/Regatta');
+await checkBowRig('RegattaRace');
 
 const finishes=fleetFinishes(),awards=[];
 const award=(...winner)=>awards.push(winner);

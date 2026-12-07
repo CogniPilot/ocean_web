@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {npcRoom} from '../viewer/npc-room.mjs';
+import {npcRoom,readSailingRules} from '../viewer/npc-room.mjs';
 import {courseExamples,parseRaceCourse} from '../viewer/race-course.mjs';
 
 const solo=npcRoom();
@@ -271,17 +271,18 @@ assert.equal(guest.restartRace(917),false);
 assert.equal(host.restartRace(917),true);flush();
 assert.equal(guest.habitat.raceStart,917);
 assert.equal(guest.habitat.vessels[0].raceAt,917);
-assert.deepEqual(guest.sailingRules,{autoSails:true,autoHelm:true});
+assert.deepEqual(guest.sailingRules,{autoSails:true,autoHelm:true,autoCrew:true});
 assert.equal(guest.setSailingRules(false,false),false);
-assert.equal(host.setSailingRules(false,true),true);flush();
-assert.deepEqual(guest.sailingRules,{autoSails:false,autoHelm:true});
+assert.equal(host.setSailingRules(false,true,false),true);flush();
+assert.deepEqual(guest.sailingRules,{autoSails:false,autoHelm:true,autoCrew:false});
 assert.equal(guest.transferHost('a'),false);
 assert.equal(host.transferHost('b'),true);flush();
 assert.equal(host.owner,'b');
 assert.equal(guest.host,true);
-assert.deepEqual(guest.sailingRules,{autoSails:false,autoHelm:true});
+assert.deepEqual(guest.sailingRules,{autoSails:false,autoHelm:true,autoCrew:false});
+// A new host that sets two rules keeps the crew rule as it was.
 assert.equal(guest.setSailingRules(false,false),true);flush();
-assert.deepEqual(host.sailingRules,{autoSails:false,autoHelm:false});
+assert.deepEqual(host.sailingRules,{autoSails:false,autoHelm:false,autoCrew:false});
 assert.equal(host.spawn('gull'),undefined);
 assert.equal(guest.spawn('gull'),'gull-1');flush();
 assert.equal(host.habitat.gulls.length,1);
@@ -290,7 +291,11 @@ late.connect(c,'c');peers.set('c',c);
 for(const [id,peer] of [['a',host],['b',guest]]){late.join(id);peer.join('c');}
 flush();
 assert.equal(late.owner,'b');
-assert.deepEqual(late.sailingRules,{autoSails:false,autoHelm:false});
+assert.deepEqual(late.sailingRules,{autoSails:false,autoHelm:false,autoCrew:false});
+// A host whose client knows only the three-part rules (no crew field) allows automatic crew weight.
+assert.deepEqual(readSailingRules({sailingRules:[4,false,true]}),{rules:[4,false,true],autoCrew:true});
+assert.deepEqual(readSailingRules({sailingRules:[5,true,true],sailingAutoCrew:false}),{rules:[5,true,true],autoCrew:false});
+assert.equal(readSailingRules({sailingRules:[5,true,true,false]}),null);
 assert.equal(late.habitat.raceStart,917);
 assert.equal(late.habitat.vessels[0].raceAt,917);
 assert.equal(guest.transferHost('c'),true);flush();
