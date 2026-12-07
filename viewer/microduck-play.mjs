@@ -10,6 +10,7 @@ import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,taxiDeckHeight} from './microduck-ground.mjs';
 
 const actionKeys={KeyC:'sit',KeyT:'sit',KeyK:'kick',KeyQ:'kickLeft',KeyE:'kickRight',KeyZ:'rollers'};
+const acceleratedCatchUpMs=100;
 const fastKeys=['ShiftLeft','ShiftRight'];
 const keys=new Set(['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',...fastKeys,...Object.keys(actionKeys)]);
 const behaviorLabels={falling:'MicroDuck fell',settle:'Waiting to stand',stand:'Getting up',down:'Resting before another stand-up attempt',
@@ -436,6 +437,8 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const endsAt=from+steps*microduckDt;
     send({twist,motion,steps,continueAt:inFlight?from:undefined},walking?endsAt:undefined);
     const period=1000*microduckDt/clockRate;
-    next=Math.max(now-period,next)+steps*period;
+    // Keep a short backlog across late browser callbacks during accelerated playback.
+    const catchUp=clockRate>1&&next>0?acceleratedCatchUpMs:period;
+    next=Math.max(now-catchUp,next)+steps*period;
   }
 }
