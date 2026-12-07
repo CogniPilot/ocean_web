@@ -176,7 +176,16 @@ try {
       record('ui-step-failed', {text: String(error).split('\n')[0].slice(0, 300)});
     }
   } else {
-    await page.evaluate(joinInPage, spec);
+    // On a lossy link one of the modules joinInPage imports can fail to load. Chromium keeps that failure for
+    // the page's lifetime (a second import of the same URL fails without a request), so reload the page, which
+    // starts a fresh module map, and join again. Any other error is still a driver failure.
+    for (let attempt = 1; ; attempt++) {
+      try { await page.evaluate(joinInPage, spec); break; } catch (error) {
+        if (attempt === 3 || !/Failed to fetch dynamically imported module|error loading dynamically imported module/.test(String(error))) throw error;
+        record('retry-join', {attempt, text: String(error).split('\n')[0].slice(0, 200)});
+        await page.reload();
+      }
+    }
     record('joined', {host: Boolean(spec.host)});
   }
   const deadline = started + spec.seconds * 1000;
