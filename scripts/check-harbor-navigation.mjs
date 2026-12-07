@@ -38,6 +38,23 @@ for(const [name,position,goal,heading,obstacle,clearance] of [
   console.log(name+' · '+closest.toFixed(2)+' m minimum separation');
 }
 
+// The player RL policy supplies rudder rather than a race bearing. Inject a
+// heading controller that keeps asking to sail straight through the island.
+const learned=await loadInstance('Hobie16',{launchEast:0,launchNorth:40,launchHeading:0,launchSpeed:4.5,
+  windEast:0,windNorth:-10,currentEast:0,currentNorth:0,manualHelm:1,learnedSailing:1,trimInput:0},read);
+let learnedEast=0;
+try{
+  for(let i=0;i<360&&learnedEast<74;i++){
+    const [heading,rate]=learned.getMany(['heading','yawRate']);
+    const error=Math.atan2(-Math.sin(heading),Math.cos(heading));
+    learned.set('rudderInput',Math.max(-1,Math.min(1,(1.35*error-.45*rate)/.54)));
+    learned.advance(.05);
+    learnedEast=learned.get('east');
+    assert(Math.hypot(...learned.get('shoreWrench'))<1e-6,'The learned helm hit the shoreline');
+  }
+  assert(learnedEast>=74,'The learned helm did not sail past the island');
+}finally{learned.close();}
+
 // Every NPC controller supplies either a VMG bearing or a heading override.
 // An override aimed directly at the island must not bypass the shared guard.
 for(const model of ['HobieFleetPilot','HobieFleetPilotRace'])for(const predictiveHelm of [0,1]){
