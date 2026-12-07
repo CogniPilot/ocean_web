@@ -13,6 +13,20 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id)) || github.ref }}
   cancel-in-progress: true
 jobs:
+  # Three games load one after another on a two-core runner, so this check has a job, a runner and a limit of its own
+  # rather than waiting behind the other checks inside their job's limit.
+  assist-policy:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
+        with:
+          browsers: chromium
+      - name: Check that the race host's assist policy holds for every player
+        timeout-minutes: 10
+        run: node scripts/check-assist-policy.mjs chromium
   native-webrtc:
     if: github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
@@ -71,10 +85,6 @@ jobs:
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
         timeout-minutes: 6
         run: node scripts/check-race-panel.mjs chromium
-      - name: Check that the race host's assist policy holds for every player
-        if: runner.os == 'Linux' && matrix.engine == 'chromium'
-        timeout-minutes: 8
-        run: node scripts/check-assist-policy.mjs chromium
       - run: node scripts/check-fleet-debug.mjs ${{ matrix.engine }}
         env:
           OCEAN_TEST_RUMOCA_NPM_DIR: ${{ runner.os == 'Linux' && matrix.engine == 'chromium' && format('{0}/fleet-model-test/node_modules/@cognipilot/rumoca', runner.temp) || '' }}
