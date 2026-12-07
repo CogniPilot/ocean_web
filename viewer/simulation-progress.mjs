@@ -1,3 +1,6 @@
+// Limit how much wall time an offline simulation can catch up after a stall.
+export const offlineCatchUpSeconds=.25;
+
 // A worker may start its next batch ahead of another worker's committed state.
 // Measure progress from joining the session so spawns and resets keep local time.
 export function simulationProgress(leadSeconds){

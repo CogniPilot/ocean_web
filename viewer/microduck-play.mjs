@@ -6,11 +6,11 @@ import {loadMicroduckModel} from './microduck-model.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
 import {walkCommand,walkFeatures} from './microduck-training.mjs';
+import {offlineCatchUpSeconds} from './simulation-progress.mjs';
 import {microduckDt,microduckWalkingBatch,microduckRecoveryWaterClearance} from './microduck-physics.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckHasFallSupport,taxiDeckHeight} from './microduck-ground.mjs';
 
 const actionKeys={KeyC:'sit',KeyT:'sit',KeyK:'kick',KeyQ:'kickLeft',KeyE:'kickRight',KeyZ:'rollers'};
-const acceleratedCatchUpMs=100;
 const fastKeys=['ShiftLeft','ShiftRight'];
 const keys=new Set(['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',...fastKeys,...Object.keys(actionKeys)]);
 const behaviorLabels={falling:'MicroDuck fell',settle:'Waiting to stand',stand:'Getting up',down:'Resting before another stand-up attempt',
@@ -456,7 +456,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     send({twist,motion,steps,recovery,continueAt:inFlight?from:undefined},walking||recovery?endsAt:undefined);
     const period=1000*microduckDt/clockRate;
     // Keep a short backlog across late browser callbacks during accelerated playback.
-    const catchUp=clockRate>1&&next>0?acceleratedCatchUpMs:period;
+    const catchUp=clockRate>1&&next>0?1000*offlineCatchUpSeconds:period;
     next=Math.max(now-catchUp,next)+steps*period;
   }
 }
