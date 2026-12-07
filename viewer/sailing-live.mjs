@@ -9,7 +9,7 @@ import {getAppliedPolicy,getAppliedDronePolicy,setAppliedPolicy,savedTrainingPol
 import {motorboatTask,whalerTask} from './vehicle-training-tasks.mjs';
 import {harborHud} from './harbor-hud.mjs';
 import {fleetNameplates} from './fleet-nameplates.mjs';
-import {simulationProgress} from './simulation-progress.mjs';
+import {offlineCatchUpSeconds,simulationProgress} from './simulation-progress.mjs';
 import {renderProbe,responsivenessLog} from './responsiveness.mjs';
 import {WaterReflectionBudget,waterReflectionTiers} from './water-reflection-budget.mjs';
 import {createPerformancePanel,performanceHud} from './performance-hud.mjs';
@@ -750,7 +750,8 @@ async function run(saved=readReset(),carried){
     registeredDucks.add(duck);
     offlineProgress.add(duck,duck.clock(),worldClock.time);
     duck.setClockRate(frameTest?.headroom?Infinity:playbackRate);
-    duck.attachView({scene,current:()=>[model?.get('currentEast')??.2,model?.get('currentNorth')??.04,0],water:(x,y)=>ocean.sampleSurface(x,y),splash:splashDuck,ground:microduckGround,footstep:microduckFootstep,canAdvance:canStepMicroduck,signal,
+    duck.attachView({scene,current:()=>[model?.get('currentEast')??.2,model?.get('currentNorth')??.04,0],water:(x,y)=>ocean.sampleSurface(x,y),
+      waterSnapshot:(x,y)=>ocean.waterSnapshot(x,y),splash:splashDuck,ground:microduckGround,footstep:microduckFootstep,canAdvance:canStepMicroduck,signal,
       mayStep:(time,resume)=>speedSelect.disabled||offlineProgress.canStep(duck,time,resume),
       onActuatorChange:enabled=>{
         if(duck!==microduck)return;
@@ -5046,7 +5047,7 @@ async function run(saved=readReset(),carried){
     }
     const online=speedSelect.disabled,step=mode==='sailing'?.02:.01;
     acc=online?onlineBudget(acc+elapsed,.05,step,'World worker'):
-      Math.min(.25*playbackRate,acc+elapsed*playbackRate);
+      Math.min(offlineCatchUpSeconds*playbackRate,acc+elapsed*playbackRate);
     const readySteps=Math.min(available,Math.floor(acc/.01));
     if(readySteps>=step*100){
       updatePeerContactInputs(now);

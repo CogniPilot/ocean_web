@@ -1,7 +1,7 @@
 import {beginWorkerJob} from './worker-profile.mjs';
-import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
+import {microduckDt,microduckWalkingBatch,microduckRecoveryWaterClearance} from './microduck-physics.mjs';
 import {openMicroduck,preloadMicroduck} from './microduck-runtime.mjs';
-import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
+import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckHasFallSupport,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
 
@@ -49,11 +49,20 @@ function terrainInputs({surface,nearby,top},{rig,probes,wheelProbe},modelCapsule
 function publish(frame){
   if(terrain)contactPose={time:frame.time,rig:frame.rig.slice(0,12),probes:frame.probes.slice(),wheelProbe:frame.wheelProbe?.slice()};
   frame.positionServo=positionServo;
+  frame.hasWaterProbe=session.hasWaterProbe&&!equipment;
   self.postMessage(frame,[frame.rig.buffer]);
 }
 function canContinueWalk({rig}){
   const [x,y,z]=rig;
   return terrain.top+z>0&&!microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
+}
+function canContinueRecovery({rig,soleForces},behavior,water,clearance=microduckRecoveryWaterClearance){
+  const [x,y,z]=rig;
+  if(z<=water+clearance)return false;
+  // These transitions depend on the new pose. Return it before changing motion.
+  if(behavior==='walk')return microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
+  if(behavior==='falling')return !microduckHasFallSupport(z-terrain.surface(x,y,z).height,soleForces);
+  return true;
 }
 let taxiPort,pendingTof;
 function callParent(port,message,transfer=[]){
@@ -111,11 +120,18 @@ async function handle(data){
     }
     if(data.twist){
       terrain?.place(data.transport);
+      const recoveryWater=data.recovery?data.environment[7]:undefined;
+      const probe=Boolean(data.waterSnapshot&&data.environment&&terrain&&!equipment&&!taxiPort&&session.hasWaterProbe);
+      let sampledWater;
       if(data.environment){
         const v=data.environment;
         equipment?.pointToLocal(v.subarray(1,4));equipment?.vectorToLocal(v.subarray(4,7));
         v[7]-=equipment?.groundHeight??0;equipment?.vectorToLocal(v.subarray(8,11));
-        if(!taxiPort)session.setEnvironment(v);
+        if(probe){
+          // Hold the world snapshot across the batch and sample at each committed pose.
+          session.setWaterSnapshot(data.waterSnapshot,data.transport.base);
+          sampledWater=session.sampleWater();
+        }else if(!taxiPort)session.setEnvironment(v);
       }
       const steps=data.steps??1;
       if(!Number.isSafeInteger(steps)||steps<1||steps>microduckWalkingBatch||steps>1&&!terrain)throw Error('Invalid MicroDuck batch length');
@@ -130,6 +146,10 @@ async function handle(data){
             !!taxiPort||session.needsGroundInputs):null;
           const nearby=inputs?.nearby??data.obstacles;
           if(nearby){obstacles=nearby;session.setObstacles(equipment?equipment.obstacles(obstacles):obstacles);}
+          if(probe){
+            if(sampledWater!==undefined)data.environment[7]=sampledWater;
+            session.setEnvironment(data.environment);
+          }
           job?.phase('Terrain and obstacle inputs', 'input');
           const pads=inputs?.pads??data.heights;
           const frame=taxiPort?(await callParent(taxiPort,{environment:data.environment,obstacles:equipment?equipment.obstacles(obstacles):obstacles,
@@ -137,7 +157,14 @@ async function handle(data){
           pendingTof=undefined;
           equipment?.place(frame);
           job?.phase('Pose readback', 'io');
-          const more=i+1<steps&&canContinueWalk(frame);
+          if(probe){
+            sampledWater=session.sampleWater();
+            if(sampledWater!==undefined)frame.waterSurface=sampledWater+terrain.top;
+          }
+          const level=probe?sampledWater:recoveryWater;
+          const more=i+1<steps&&(!data.recovery?canContinueWalk(frame):level!==undefined&&
+            (data.recovery==='wet'?probe&&frame.rig[2]<=level:
+              canContinueRecovery(frame,data.recovery,level,probe?0:microduckRecoveryWaterClearance)));
           frame.serviceMs=performance.now()-start;frame.motion=data.motion;
           frame.batchMore=more;frame.batchIndex=i;
           publish(frame);
