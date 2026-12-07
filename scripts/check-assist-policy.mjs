@@ -4,6 +4,9 @@
 // Allowing an assist again gives it back, and a player who arrives later gets the policy. The cockpit's own Auto
 // crew weight toggle (beside Auto jib and Auto travelers) follows the same rule. Trimming the crew by hand while
 // automatic is forbidden keeps the choice, so automatic comes back when the host allows it.
+// The rules reach the players here only through the host's pings: every player's room module is changed so that it
+// ignores the rules in the host's harbor messages. One lost harbor message must not leave a player on old rules, and
+// the pings, sent every few seconds, carry them again.
 // Run as `node scripts/check-assist-policy.mjs [engine] [directory]`.
 import assert from 'node:assert/strict';
 import {withSite} from './check-timing-panel.mjs';
@@ -30,6 +33,12 @@ const started = Date.now(), phase = name => console.log('[' + Math.round((Date.n
 await withSite(directory, async (browser, site) => {
   const context = await browser.newContext({viewport: {width: 1100, height: 700}});
   await context.addInitScript(offline);
+  const harborRules = '              takeSailingRules(data,peerId);\n';
+  await context.route(/\/npc-room\.mjs(\?.*)?$/, async route => {
+    const response = await route.fetch(), text = await response.text();
+    assert(text.includes(harborRules), 'The room module takes the rules from harbor messages where this check removes it');
+    await route.fulfill({response, body: text.replace(harborRules, '')});
+  });
   // Players load at the same time (as check-race-panel's do); each is ready once its startup screen has gone.
   const join = async () => {
     const tab = await context.newPage();

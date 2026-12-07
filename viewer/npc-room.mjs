@@ -286,6 +286,12 @@ export function npcRoom(){
     appointed=host;hostRevision=sequence;elect();
     if(owner===self)sync();
   }
+  function takeSailingRules(data,peerId){
+    const read=readSailingRules(data);
+    if(read&&(sailingRulesOwner!==peerId||read.rules[0]>sailingRules[0])){
+      sailingRules=read.rules;autoCrew=read.autoCrew;sailingRulesOwner=peerId;
+    }
+  }
   function send(data,target){return channel?.send(data,target?{target}:undefined).catch(()=>{});}
   function hello(target){send([joined],target);send({type:'hello',version:2,hostTransfer:true,host:appointed,hostRevision,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,schoolBinary:true,joined},target);}
   return {
@@ -451,10 +457,7 @@ export function npcRoom(){
               habitat={...data.habitat,raceCourse,schoolSnapshot:data.habitat.schoolSnapshot??(habitatOwner===peerId?habitat.schoolSnapshot:undefined),gullSeats,vessels,restock:Array.from({length:fishCount},(_,i)=>restock[i]??0)};habitatOwner=peerId;receivedHabitat=true;
             }
             if(data.type==='harbor'){
-              const read=readSailingRules(data);
-              if(read&&(sailingRulesOwner!==peerId||read.rules[0]>sailingRules[0])){
-                sailingRules=read.rules;autoCrew=read.autoCrew;sailingRulesOwner=peerId;
-              }
+              takeSailingRules(data,peerId);
               last=data.frame?{frame:data.frame,owner}:undefined;
             }
             return;
@@ -466,6 +469,8 @@ export function npcRoom(){
           if(!Number.isSafeInteger(data.round))return;
           if(data.type==='ping'){
             receiveHost(data,peerId,m);
+            // The host's pings carry the room's assist rules too, so a lost harbor message cannot leave a player on old rules.
+            if(peerId===owner)takeSailingRules(data,peerId);
             m.rtt=Number.isFinite(data.rtt)&&data.rtt>=0?data.rtt:undefined;
             send({type:'pong',round:data.round},peerId);elect();
           }else if(data.type==='pong'&&data.round===pingRound&&m.round!==pingRound){
@@ -489,7 +494,8 @@ export function npcRoom(){
       // Use the lower median. One bad connection should not disqualify both endpoints.
       localRtt=samples.length>=2?samples[Math.floor((samples.length-1)/2)]:undefined;
       issued=performance.now();lastPing=now;pingRound++;
-      send({type:'ping',round:pingRound,rtt:localRtt??null,host:appointed,hostRevision});elect();
+      send({type:'ping',round:pingRound,rtt:localRtt??null,host:appointed,hostRevision,
+        ...(owner===self?{sailingRules:[...sailingRules],sailingAutoCrew:autoCrew}:{})});elect();
     },
     peerPingMs(id,now=performance.now()){
       const member=members.get(id);
