@@ -1,6 +1,7 @@
 export const microduckModel='MicroduckWholeSystem';
 export const microduckDt=.02;
 export const microduckWalkingBatch=4;
+export const microduckRecoveryWaterClearance=.15;
 const indexed=(name,length)=>Array.from({length},(_,i)=>name+'['+(i+1)+']');
 const bodyNames=Array.from({length:15},(_,i)=>[
   ...Array.from({length:3},(_,j)=>'bodyPosition['+(i+1)+','+(j+1)+']'),

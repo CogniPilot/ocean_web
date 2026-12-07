@@ -1,5 +1,5 @@
 import {beginWorkerJob} from './worker-profile.mjs';
-import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
+import {microduckDt,microduckWalkingBatch,microduckRecoveryWaterClearance} from './microduck-physics.mjs';
 import {openMicroduck,preloadMicroduck} from './microduck-runtime.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
@@ -111,6 +111,7 @@ async function handle(data){
     }
     if(data.twist){
       terrain?.place(data.transport);
+      const recoveryWater=data.recovery?data.environment[7]:undefined;
       if(data.environment){
         const v=data.environment;
         equipment?.pointToLocal(v.subarray(1,4));equipment?.vectorToLocal(v.subarray(4,7));
@@ -137,7 +138,8 @@ async function handle(data){
           pendingTof=undefined;
           equipment?.place(frame);
           job?.phase('Pose readback', 'io');
-          const more=i+1<steps&&canContinueWalk(frame);
+          const more=i+1<steps&&(recoveryWater===undefined?canContinueWalk(frame):
+            frame.rig[2]>recoveryWater+microduckRecoveryWaterClearance);
           frame.serviceMs=performance.now()-start;frame.motion=data.motion;
           frame.batchMore=more;frame.batchIndex=i;
           publish(frame);

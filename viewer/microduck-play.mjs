@@ -6,7 +6,7 @@ import {loadMicroduckModel} from './microduck-model.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
 import {walkCommand,walkFeatures} from './microduck-training.mjs';
-import {microduckDt,microduckWalkingBatch} from './microduck-physics.mjs';
+import {microduckDt,microduckWalkingBatch,microduckRecoveryWaterClearance} from './microduck-physics.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,taxiDeckHeight} from './microduck-ground.mjs';
 
 const actionKeys={KeyC:'sit',KeyT:'sit',KeyK:'kick',KeyQ:'kickLeft',KeyE:'kickRight',KeyZ:'rollers'};
@@ -18,6 +18,7 @@ const behaviorLabels={falling:'MicroDuck fell',settle:'Waiting to stand',stand:'
   sit:'Sitting · C stand',rise:'Standing up',skateSeat:'Crouched on skates',kick:'Kicking',crouch:'Crouch-glide'};
 const behaviorMotions={falling:'hold',settle:'hold',stand:'stand',down:'hold',wet:'hold',
   balance:'sit',sit:'sit',rise:'sit',crouch:'crouch',skateSeat:'crouch'};
+const settleSeconds=.30,standSeconds=6,uprightSeconds=1,recoveryRestSeconds=2;
 
 export function boardwalkSurface(group,roof,site){
   let layout;
@@ -325,17 +326,17 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const tipped=microduckTipped(up,aboveGround,['walk','kick','kickPause'].includes(behavior));
     if(top+z<=water(subject.position.x,subject.position.y)){if(behavior!=='wet')enter('wet');return;}
     if(behavior==='wet')enter('falling');
-    if(behavior==='down'){if(elapsed>=2)enter('settle');return;}
+    if(behavior==='down'){if(elapsed>=recoveryRestSeconds)enter('settle');return;}
     if(behavior==='falling'){
       if(aboveGround<.16||state.soleForces.some(load=>load>.5))enter('settle');
     }else if(behavior==='settle'){
-      if(elapsed>=.30){uprightSince=undefined;enter('stand');}
+      if(elapsed>=settleSeconds){uprightSince=undefined;enter('stand');}
     }else if(behavior==='stand'){
       const weightOnFeet=state.soleForces[0]+state.soleForces[1]>1;
       if(up>.85&&aboveGround>.065&&weightOnFeet)uprightSince??=time;
       else uprightSince=undefined;
-      if(uprightSince!==undefined&&time-uprightSince>=1){tippedAt=undefined;enter('walk');}
-      else if(elapsed>=6)enter('down');
+      if(uprightSince!==undefined&&time-uprightSince>=uprightSeconds){tippedAt=undefined;enter('walk');}
+      else if(elapsed>=standSeconds)enter('down');
     }else{
       if(tipped)tippedAt??=time;
       else tippedAt=undefined;
@@ -375,6 +376,15 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       twist=walkCommand(twist,policyActor.decide(checkpoint.weights,walkFeatures(twist),undefined,0,true));
     if(fastKeys.some(key=>pressed.has(key)))return twist.map(value=>2*value);
     return twist;
+  }
+  function recoveryBatchLimit(from){
+    let transition;
+    if(behavior==='stand')transition=Math.min(behaviorStart+standSeconds,(uprightSince??state.time)+uprightSeconds);
+    else if(behavior==='settle')transition=behaviorStart+settleSeconds;
+    else if(behavior==='down')transition=behaviorStart+recoveryRestSeconds;
+    else return 1;
+    // Keep the first tick that can switch motion in the ordinary one-tick path.
+    return Math.floor((transition-from-1e-9)/microduckDt);
   }
   function tick(){
     if(preparing||failure||!stepping()||requests.length>1)return;
@@ -429,13 +439,19 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const twist=pickAt!==undefined?[Math.cos(2*Math.PI*pickPhase()),Math.sin(2*Math.PI*pickPhase()),0]:ride?[0,0,0]:behavior==='walk'&&tippedAt===undefined?walkTwist():behavior==='crouch'?[Math.cos(phase),Math.sin(phase),0]:
       [Number(behavior==='sit'),0,0];
     let steps=1;
-    // Accelerated manual walking can reuse the same helm input for a short run.
-    // Terrain and obstacle inputs are still sampled from every committed pose.
-    if(walking&&clockRate>1){
-      while(steps<microduckWalkingBatch&&(!mayStep||mayStep(from+(steps+1)*microduckDt)))steps++;
+    if(clockRate>1){
+      let limit=1;
+      if(walking)limit=microduckWalkingBatch;
+      else if(!inFlight&&!ride&&!ropeOffer&&!controller&&!action&&!state.rollers&&pickAt===undefined&&
+          top+state.rig[2]>water(subject.position.x,subject.position.y)+microduckRecoveryWaterClearance){
+        limit=Math.min(microduckWalkingBatch,recoveryBatchLimit(from));
+      }
+      // Terrain and obstacles still use every committed pose in the worker.
+      while(steps<limit&&(!mayStep||mayStep(from+(steps+1)*microduckDt)))steps++;
     }
     const endsAt=from+steps*microduckDt;
-    send({twist,motion,steps,continueAt:inFlight?from:undefined},walking?endsAt:undefined);
+    const recovery=steps>1&&!walking;
+    send({twist,motion,steps,recovery,continueAt:inFlight?from:undefined},walking||recovery?endsAt:undefined);
     const period=1000*microduckDt/clockRate;
     // Keep a short backlog across late browser callbacks during accelerated playback.
     const catchUp=clockRate>1&&next>0?acceleratedCatchUpMs:period;
