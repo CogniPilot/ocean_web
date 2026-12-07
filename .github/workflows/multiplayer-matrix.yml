@@ -2,12 +2,12 @@ name: Multiplayer network matrix
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['viewer/fleet*.mjs', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
+    paths: ['viewer/fleet*.mjs', 'viewer/sailing-live.mjs', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
       'scripts/fleet-matrix-*.mjs', 'scripts/fleet-signal-relay.mjs', '.github/workflows/multiplayer-matrix.yml',
       '.github/actions/ci-tools/**', 'flake.nix', 'flake.lock']
   push:
     branches: [main]
-    paths: ['viewer/fleet*.mjs', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
+    paths: ['viewer/fleet*.mjs', 'viewer/sailing-live.mjs', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
       'scripts/fleet-matrix-*.mjs', 'scripts/fleet-signal-relay.mjs', '.github/workflows/multiplayer-matrix.yml',
       '.github/actions/ci-tools/**', 'flake.nix', 'flake.lock']
 permissions:
