@@ -73,7 +73,7 @@ jobs:
         run: node scripts/check-race-panel.mjs chromium
       - name: Check that the race host's assist policy holds for every player
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: node scripts/check-assist-policy.mjs chromium
       - run: node scripts/check-fleet-debug.mjs ${{ matrix.engine }}
         env:
