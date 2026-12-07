@@ -301,6 +301,8 @@ async function run(saved=readReset(),carried){
   const raceCourseRuntime=Boolean(carried?.remote.npc.habitat.raceCourse);
   const mode=flightTakeover?'flight':selectedRole==='microduck'?'habitat':vesselCapabilities.engine?vesselConfig.runtime:fullWorld?'world':packaged?vesselConfig.runtime:
     requestedRuntime==='sailing'?sailingMode:null;
+  let groundTab,groundTabSeenAt=-Infinity;
+  const backgroundFlight=()=>mode==='flight'&&groundTab&&performance.now()-groundTabSeenAt<5000;
   if(flightTakeover)cleanup(()=>flightTakeover.lifetime.abort());
   const cruiserRuntime=carried?.cruiserRuntime??(mode==='motorboat'?{lifetime:new AbortController()}:null);
   let preserveCruiser=false;
@@ -337,7 +339,7 @@ async function run(saved=readReset(),carried){
       mode?import('./world-view.mjs').then(module=>module.openWorld(mode,Number($('seaState').value),omitWake,mode==='sailing'?2:1,{
         start,weatherBearing,wind:initialWind,motorStart:launchPosition,subStart,droneStart,
         raceCourse:raceCourseRuntime,airborneState:saved?.courseFlightStart,
-        warmSolver:true,onProgress:reportModelProgress,
+        warmSolver:true,onProgress:reportModelProgress,background:backgroundFlight,
         signal:mode==='motorboat'?cruiserRuntime.lifetime.signal:signal
       })):loadInstance(vessel,inputs)),
     hasBoat?loadVehicleShell(cat?'hobie-hulls':'sloop-hull'):null,
@@ -2550,7 +2552,7 @@ async function run(saved=readReset(),carried){
     eye.up.set(0,0,1).applyQuaternion(quaternion);
     eye.lookAt(fpvForward.set(1,0,0).applyQuaternion(quaternion).add(eye.position));
   }
-  let downwardSensors,landingCueTime=-Infinity;
+  let downwardSensors,downwardAircraft,landingCueTime=-Infinity,nextLandingTick;
   const groundStation=$('groundStation'),electrodeFrame=$('electrodeFrame');
   const missionReady=Boolean(mode==='flight'&&world?.hasControl('stationUp'));
   let stationAircraft,loadingStationAircraft,stationTime,groundLanding=false;
@@ -2563,14 +2565,16 @@ async function run(saved=readReset(),carried){
     const aircraft=missionAircraft();
     if(groundLanding)aircraft.autoland(false);
     groundLanding=false;
-    aircraft.manual=true;
+    const auto=aircraft===drone&&$('flightMode').value==='auto';
+    if(auto)aircraft.station(...aircraft.estimatedPosition);
+    aircraft.manual=!auto;
   }
   function applyGroundWaypoint(){
     missionAircraft().station(...missionWaypoints[missionSequence]);
   }
-  function groundCommand(data){
+  function groundCommand(data,reply){
     if(data?.type!=='command'||!Number.isSafeInteger(data.id))return;
-    const answer=(ok,message)=>groundPort?.postMessage({type:'commandResult',id:data.id,ok,message});
+    const answer=(ok,message)=>reply.postMessage({type:'commandResult',id:data.id,ok,message});
     const aircraft=missionAircraft();
     if(!stationAircraft&&(!drone?.active||!missionReady)){
       answer(false,'Mission control is unavailable for this runtime.');
@@ -2600,7 +2604,10 @@ async function run(saved=readReset(),carried){
       if(aircraft.disarmed){answer(false,stationAircraft?'The NPC drone has landed.':'Arm the RDD2 in Ocean Web before starting.');return;}
       if(aircraft.landing||aircraft.takingOff){answer(false,'Wait for the current flight mode to finish.');return;}
       if(missionPhase==='complete')missionSequence=0;
-      if(!stationAircraft){flightControl.value='0';flightControl.onchange();}
+      if(!stationAircraft&&flightControl.value!=='auto'){
+        answer(false,'Select Auto in the RDD2 flight mode control before starting the mission.');
+        return;
+      }
       missionPhase='active';
       aircraft.manual=false;
       applyGroundWaypoint();
@@ -2610,27 +2617,31 @@ async function run(saved=readReset(),carried){
       answer(true,'Holding position.');
     }
   }
-  function advanceGroundMission(time){
+  function stepGroundMission(aircraft){
+    if(missionPhase!=='active')return;
+    const {position,velocity}=aircraft.instruments();
+    const [east,north,up]=missionWaypoints[missionSequence];
+    if(groundLanding&&aircraft.landing){
+      if(aircraft.landingState===4){
+        aircraft.cut(true);aircraft.autoland(false);
+        missionPhase='complete';groundLanding=false;
+      }
+    }else if(Math.hypot(position[0]-east,position[1]-north)<.60&&Math.abs(position[2]-up)<.28&&Math.hypot(...velocity)<.65){
+      if(groundLanding){
+        landingCueTime=-Infinity;aircraft.landingCue([0,0,0,0,0,0]);aircraft.autoland(true);
+      }else if(missionSequence+1===missionWaypoints.length)missionPhase='complete';
+      else{missionSequence++;applyGroundWaypoint();}
+    }
+  }
+  function publishGroundTelemetry(time){
     const aircraft=missionAircraft();
-    if(!aircraft||time<groundTime+.09||(!groundPort&&missionPhase!=='active'))return;
+    if(!aircraft||time<groundTime+.09||(!groundPort&&!groundTab))return;
     groundTime=time;
     const {position,velocity,roll,pitch,yaw}=aircraft.instruments();
-    if(missionPhase==='active'){
-      const [east,north,up]=missionWaypoints[missionSequence];
-      if(groundLanding&&aircraft.landing){
-        if(aircraft.landingState===4){
-          aircraft.cut(true);aircraft.autoland(false);
-          missionPhase='complete';groundLanding=false;
-        }
-      }else if(Math.hypot(position[0]-east,position[1]-north)<.60&&Math.abs(position[2]-up)<.28&&Math.hypot(...velocity)<.65){
-        if(groundLanding){
-          landingCueTime=-Infinity;aircraft.landingCue([0,0,0,0,0,0]);aircraft.autoland(true);
-        }else if(missionSequence+1===missionWaypoints.length)missionPhase='complete';
-        else{missionSequence++;applyGroundWaypoint();}
-      }
-    }
-    groundPort?.postMessage({type:'telemetry',time,position:Array.from(position),velocity:Array.from(velocity),attitude:[roll,pitch,yaw],
-      armed:!aircraft.disarmed,mission:{state:missionPhase,sequence:missionSequence,waypoints:missionWaypoints}});
+    const snapshot={type:'telemetry',time,position:Array.from(position),velocity:Array.from(velocity),attitude:[roll,pitch,yaw],
+      armed:!aircraft.disarmed,mission:{state:missionPhase,sequence:missionSequence,waypoints:missionWaypoints}};
+    groundPort?.postMessage(snapshot);
+    groundTab?.postMessage(snapshot);
   }
   const stationWind=new T.Vector2();
   function stepStationAircraft(time){
@@ -2652,7 +2663,7 @@ async function run(saved=readReset(),carried){
       event.source!==iframe.contentWindow||event.data?.type!=='ocean-rdd2-ready')return;
     const channel=new MessageChannel();
     groundPort=channel.port1;groundTime=-Infinity;
-    groundPort.onmessage=event=>groundCommand(event.data);
+    channel.port1.onmessage=event=>groundCommand(event.data,channel.port1);
     iframe.contentWindow.postMessage({type:'ocean-rdd2-connect'},location.origin,[channel.port2]);
   });
   const groundCameras=[['groundFlow','droneFlowRaw'],['groundLanding','dronePadRaw']].map(([dest,source])=>[$(dest).getContext('2d'),$(source)]);
@@ -2666,6 +2677,29 @@ async function run(saved=readReset(),carried){
     }
     return deployed;
   }
+  function stationAddress(){
+    const address=new URL(electrodeAddress(),url);
+    address.searchParams.set('airframe','drone');
+    address.searchParams.set('connect','0');
+    address.searchParams.set('harborChart','1');
+    if(stationAircraft)address.searchParams.set('islandLanding','1');
+    return address;
+  }
+  on($('groundStationTab'),'click',()=>{
+    const address=stationAddress();
+    const name='ocean-gcs-'+crypto.randomUUID().replaceAll('-','');
+    address.searchParams.set('oceanChannel',name);
+    groundTab?.close();
+    const channel=new BroadcastChannel(name);
+    groundTab=channel;
+    groundTabSeenAt=performance.now();
+    channel.onmessage=({data})=>{
+      if(data?.type==='ocean-rdd2-ready')groundTabSeenAt=performance.now();
+      else groundCommand(data,channel);
+    };
+    window.open(address.href,'_blank','noopener');
+    groundStation.close();
+  });
   on($('openGroundStation'),'click',async()=>{
     if(!electrodeAddress()||!groundControlAvailable()||groundStation.open)return;
     const button=$('openGroundStation');
@@ -2685,18 +2719,16 @@ async function run(saved=readReset(),carried){
     }
     const iframe=document.createElement('iframe');
     iframe.title='CogniPilot Electrode Web';
-    const address=new URL(electrodeAddress(),url);
-    if(!address.searchParams.has('airframe'))address.searchParams.set('airframe','drone');
-    if(!address.searchParams.has('connect'))address.searchParams.set('connect','0');
-    if(stationAircraft)address.searchParams.set('islandLanding','1');
-    iframe.src=address.href;
+    iframe.src=stationAddress().href;
     electrodeFrame.replaceChildren(iframe);
+    $('groundStationTab').hidden=Boolean(stationAircraft);
     groundStation.classList.toggle('ground-station-side',Boolean(stationAircraft));
     if(stationAircraft)groundStation.show();
     else groundStation.showModal();
   });
   on(groundStation,'close',closeGroundLink);
   cleanup(closeGroundLink);
+  cleanup(()=>groundTab?.close());
   cleanup(()=>stationAircraft?.remove());
   const downRangeRay=new T.Raycaster(),rangeProbe=new T.Vector3(),rangeNormal=new T.Vector3(),normalTransform=new T.Matrix3();
   function droneRangeAt(origin,direction,solidOnly=false){
@@ -2716,12 +2748,16 @@ async function run(saved=readReset(),carried){
     }
     if(distance>=.015&&distance<=30)return rangeProbe.copy(origin).addScaledVector(direction,distance);
   }
-  function drawDroneSensors(now,time){
-    const aircraft=stationAircraft??(drone?.active?drone:null);
-    if(!aircraft)return;
-    const open=groundStation.open||hud.activePanel==='instruments'&&$('droneSensors').open;
-    if(!downwardSensors&&!open&&!aircraft.landing)return;
-    downwardSensors??=droneSensors(T,renderer,{
+  const groundCamerasOpen=()=>groundStation.open&&$('groundCameraFeeds').open;
+  const droneSensorsOpen=()=>groundCamerasOpen()||hud.activePanel==='instruments'&&$('droneSensors').open;
+  const clockedLanding=()=>world?.flight&&drone?.active&&drone.landing&&!stationAircraft;
+  const landingSensorPose={position:new T.Vector3(),quaternion:new T.Quaternion()};
+  const landingSensorTicks=10;
+  function attachDownwardSensors(aircraft){
+    if(downwardAircraft===aircraft)return downwardSensors;
+    downwardSensors?.dispose();
+    downwardAircraft=aircraft;
+    return downwardSensors=droneSensors(T,renderer,{
       flowCanvas:$('droneFlowRaw'),padCanvas:$('dronePadRaw'),rangeAt:droneRangeAt,
       tags:stationAircraft?shorePad.userData.landingTags:course.landingTags,
       render(eye,target){
@@ -2738,10 +2774,10 @@ async function run(saved=readReset(),carried){
           (Number.isFinite(range)?'No reliable image motion':'Surface outside range');
         $('droneFlowRaw').dispatchEvent(new CustomEvent('drone-optical-flow',{detail:{...sample,simulationTime}}));
       },
-      reportRange(sample,simulationTime){
+      reportRange(sample,simulationTime,landing){
         const display=$('droneLaserReading');
         display.textContent=sample?sample.range.toFixed(2)+' m slant range · '+sample.height.toFixed(2)+' m below':'No solid return';
-        if(aircraft.landing)aircraft.landingRange(sample);
+        if(landing&&aircraft.landing)aircraft.landingRange(sample);
         display.dispatchEvent(new CustomEvent('drone-laser-range',{detail:{...sample,simulationTime}}));
       },
       reportPad(cue,stamp,confidence){
@@ -2750,9 +2786,45 @@ async function run(saved=readReset(),carried){
         if(aircraft.landing)aircraft.landingCue(cue??[0,0,0,0,0,0]);
       }
     });
-    if(aircraft.landing&&time-landingCueTime>.25)aircraft.landingCue([0,0,0,0,0,0]);
-    downwardSensors.step(now,time,aircraft.group,$('flowSensor').value,open,open,aircraft.landing);
-    if(groundStation.open)for(const [context,source] of groundCameras)context.drawImage(source,0,0);
+  }
+  function flightInputAvailableTicks(){
+    const mission=missionReady&&drone?.active&&!stationAircraft&&missionPhase==='active';
+    if(!clockedLanding()&&!mission){
+      nextLandingTick=undefined;
+      return Infinity;
+    }
+    const committed=Math.round(world.time*100),scheduled=world.scheduledSteps;
+    nextLandingTick??=Math.ceil((committed+scheduled)/landingSensorTicks)*landingSensorTicks;
+    if(committed>=nextLandingTick&&!scheduled){
+      if(clockedLanding()){
+        const sensors=attachDownwardSensors(drone);
+        if(!sensors.landingReady&&!sensors.landingFailed)return 0;
+        if(sensors.landingFailed)drone.landingCue([0,0,0,0,0,0]);
+        else{
+          const [w,x,y,z]=world.flight.get('quaternion');
+          landingSensorPose.position.fromArray(world.flight.get('position'));
+          landingSensorPose.quaternion.set(x,y,z,w);
+          course.setDeckPose();
+          course.committee.updateMatrixWorld(true);
+          shorePad.updateWorldMatrix(true,true);
+          sensors.step(world.time*1000,world.time,landingSensorPose,$('flowSensor').value,
+            false,droneSensorsOpen(),true,'simulation');
+        }
+      }
+      if(mission)stepGroundMission(drone);
+      nextLandingTick+=landingSensorTicks;
+    }
+    return Math.max(0,nextLandingTick-committed-scheduled);
+  }
+  function drawDroneSensors(now,time){
+    const aircraft=stationAircraft??(drone?.active?drone:null);
+    if(!aircraft)return;
+    const open=droneSensorsOpen(),clocked=clockedLanding();
+    if(!downwardSensors&&!open&&!aircraft.landing)return;
+    if(!clocked&&aircraft.landing&&time-landingCueTime>.25)aircraft.landingCue([0,0,0,0,0,0]);
+    attachDownwardSensors(aircraft).step(now,time,aircraft.group,$('flowSensor').value,open,open,
+      aircraft.landing,clocked?'presentation':'visual');
+    if(groundCamerasOpen())for(const [context,source] of groundCameras)context.drawImage(source,0,0);
   }
   cleanup(()=>downwardSensors?.dispose());
   function placeCruiserCamera(eye,id){
@@ -3643,6 +3715,7 @@ async function run(saved=readReset(),carried){
     $('openGroundStation').hidden=!(electrodeAddress()&&groundControlAvailable()&&vehicleCatalog.drone.capabilities.groundStation);
     if(!groundControlAvailable()&&groundStation.open)groundStation.close();
     $('autoLandMode').hidden=$('autoLandMode').disabled=!drone?.hasAutoland;
+    $('missionFlightMode').hidden=$('missionFlightMode').disabled=!missionReady;
     if(drone?.active){
       const position=flightControl.value==='0'||flightControl.value==='acro-policy';
       $('flightKeys').textContent=foreAftKeys+(position?' forward/back · '+sideKeys+' strafe':' pitch · '+sideKeys+' roll')+
@@ -4138,13 +4211,14 @@ async function run(saved=readReset(),carried){
     if(!drone)return;
     holdGroundMission();
     if(world?.hasControl('stationUp'))world.set('stationUp',5);
-    const choice=flightControl.value,race=choice==='race',landing=choice==='3',takeoff=choice==='takeoff';
+    const choice=flightControl.value,race=choice==='race',landing=choice==='3',takeoff=choice==='takeoff',auto=choice==='auto';
     if(landing&&drone.disarmed){flightControl.value='0';return;}
     if(landing&&!drone.hasAutoland){flightControl.value='0';return;}
-    drone.manual=!race;
+    if(auto)drone.station(...drone.estimatedPosition);
+    drone.manual=!race&&!auto;
     drone.raceNavigation(race);
     world?.set('racePilot',Number(race));
-    drone.flightMode=choice==='acro-policy'?choice:race||landing||takeoff?0:Number(choice);
+    drone.flightMode=choice==='acro-policy'?choice:race||landing||takeoff||auto?0:Number(choice);
     drone.autoland(landing);
     if(landing){landingCueTime=-Infinity;drone.landingCue([0,0,0,0,0,0]);}
     takeoffPad=takeoff&&!drone.disarmed?currentLaunchPad():undefined;
@@ -5030,8 +5104,9 @@ async function run(saved=readReset(),carried){
   function advanceWorld(now){
     const elapsed=Math.max(0,(now-physicsWall)/1000);
     physicsWall=now;
-    if(starting||!running||document.hidden)return;
-    const available=Math.max(0,Math.floor((stepLimit()-world.time)*100+1e-7)-world.scheduledSteps);
+    if(starting||!running||(document.hidden&&!backgroundFlight()))return;
+    const available=Math.min(flightInputAvailableTicks(),
+      Math.max(0,Math.floor((stepLimit()-world.time)*100+1e-7)-world.scheduledSteps));
     learnedHelm?.step(roomAllowsHelm&&roomAllowsSails&&!animalId&&!sub?.active&&!drone?.active&&(!cat||$('hobieController').value==='rl'));
     drone?.updatePolicy();
     if(frameTest?.headroom){
@@ -6747,7 +6822,7 @@ async function run(saved=readReset(),carried){
       probe?.mark('overlays and mast preview');
       drawCruiserFeeds(now);
       drawDroneSensors(now,t);
-      if(stationAircraft||drone?.active)advanceGroundMission(t);
+      if(stationAircraft){stepGroundMission(stationAircraft);publishGroundTelemetry(t);}
       if(sub?.active&&!sub.breached&&$('subOptical').open)drawOpticalCamera(now,t);
       else discardOpticalRead();
       probe?.mark('sensor renders');
@@ -6859,10 +6934,11 @@ async function run(saved=readReset(),carried){
   }
   if(world){
     world.setAfterAdvance((t,wallMs,serviceMs,steps,profile,startMs,endMs)=>{
-      if(starting||!running||document.hidden)return;
+      if(starting||!running||(document.hidden&&!backgroundFlight()))return;
       recordPhysics({kind:'World worker batch',time:t,steps,startMs,endMs,wallMs,serviceMs,
         profile,contacts:profile?contactLoads(profile.droneContacts):undefined});
       const now=performance.now();
+      if(drone?.active&&!stationAircraft)publishGroundTelemetry(t);
       // Use committed physics whenever Chrome is drawing the tab irregularly.
       // The send rate is bounded and unchanged samples never renew contacts.
       publishMeasuredPose(now,t);
@@ -6884,7 +6960,7 @@ async function run(saved=readReset(),carried){
     // A slow GPU can leave the solver idle for several batches between frames.
     physicsTimer=setInterval(()=>{
       const now=performance.now();
-      if(!starting&&running&&!document.hidden&&now-physicsWall>=25){
+      if(!starting&&running&&(!document.hidden||backgroundFlight())&&now-physicsWall>=25){
         try{advanceWorld(now);}catch{clearInterval(physicsTimer);} // draw reports worker faults
       }
     },25);
