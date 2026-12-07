@@ -141,14 +141,14 @@ jobs:
       - name: Start the simulator in Firefox
         run: |
           runtime="${PLAYWRIGHT_BROWSERS_PATH%/browsers}"
-          export LD_LIBRARY_PATH="$runtime/glvnd/lib:$runtime/mesa/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          export LIBGL_DRIVERS_PATH="$runtime/mesa/lib/dri"
-          export __EGL_VENDOR_LIBRARY_FILENAMES="$runtime/mesa/share/glvnd/egl_vendor.d/50_mesa.json"
-          xvfb-run -a node scripts/check-firefox-startup.mjs build/firefox-site "$SITE_PATH/"
+          xvfb-run -a -e /dev/stderr env \
+            LD_LIBRARY_PATH="$runtime/glvnd/lib:$runtime/mesa/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            LIBGL_DRIVERS_PATH="$runtime/mesa/lib/dri" \
+            __EGL_VENDOR_LIBRARY_FILENAMES="$runtime/mesa/share/glvnd/egl_vendor.d/50_mesa.json" \
+            LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            node scripts/check-firefox-startup.mjs build/firefox-site "$SITE_PATH/"
         env:
           SITE_PATH: ${{ github.event.repository.name }}
-          LIBGL_ALWAYS_SOFTWARE: 1
-          GALLIUM_DRIVER: llvmpipe
   deploy:
     needs: build
     # A run started by hand on another branch builds and checks the site, and publishes nothing.
