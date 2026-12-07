@@ -9,6 +9,36 @@ export function boardwalkObstacleBoxes(shell){
   return boxes;
 }
 
+// Serialize the same deck sections and posts used by the harbor scene.
+// The FMU owns broad-phase tests, contact witnesses and forces.
+export function boardwalkSolids(layout,sections,posts){
+  const solids=sections.map(([a,b],i)=>[...a,...b,...sections[(i+1)%sections.length].flat(),.05]);
+  const spur=layout.helipadSpurBounds;
+  if(spur){
+    const [west,east,south,north]=spur,z=layout.deckHeight;
+    solids.push([west,south,z,east,south,z,west,north,z,east,north,z,.05]);
+  }
+  for(const [x,y,z,hx,hy,hz,yaw] of posts){
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    const top=[[-hx,-hy],[hx,-hy],[-hx,hy],[hx,hy]].flatMap(([u,v])=>[x+c*u-s*v,y+s*u+c*v,z+hz]);
+    solids.push([...top,2*hz]);
+  }
+  return solids;
+}
+
+export function islandSolidWire(solids){
+  const edges=[[0,1],[1,3],[3,2],[2,0]];
+  return solids.flatMap(solid=>{
+    const thickness=solid[12];
+    const top=Array.from({length:4},(_,i)=>solid.slice(3*i,3*i+3));
+    const bottom=top.map(([x,y,z])=>[x,y,z-thickness]);
+    return [
+      ...edges.flatMap(([a,b])=>[...top[a],...top[b],...bottom[a],...bottom[b]]),
+      ...top.flatMap((point,i)=>[...point,...bottom[i]]),
+    ];
+  });
+}
+
 function obstacleBounds(row,capsule){
   if(capsule){
     const [ax,ay,az,bx,by,bz,r]=row;

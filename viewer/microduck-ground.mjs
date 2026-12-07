@@ -51,7 +51,7 @@ export function boardwalkSurfaceFromLayout(layout,roof){
     const deck=deckAt(x,y,slope);
     return deck===null||!layout.towel?deck:deck+towelRise(layout.towel,x,y,slope);
   }
-  return {deckHeight,heightAt,centerline:points,wire,contains:(x,y)=>heightAt(x,y)!==null};
+  return {deckHeight,heightAt,centerline:points,sections,wire,contains:(x,y)=>heightAt(x,y)!==null};
 }
 
 export function microduckSurface(walk,ground,site,start,top,localX,localY,localZ,slope){

@@ -60,6 +60,15 @@ async function handle(request,job){
     if(variables.has('omitWake')&&request.omitWake!==undefined)initial.omitWake=request.omitWake;
     const initialInputs=Object.entries({...initial,...request.initial}).flatMap(([name,value])=>
       Array.isArray(value)?scalarNames(name,variables.get(name).dimensions).map((key,i)=>[key,value[i]]):[[name,value]]);
+    for(const [name,shapes] of Object.entries(request.islandSolids??{})){
+      const variable=variables.get(name);
+      if(variable?.causality!=='input')continue;
+      const [capacity,width]=variable.dimensions;
+      if(shapes.length>capacity||shapes.some(shape=>shape.length!==width))
+        throw Error('Island collision geometry exceeds the capacity of '+name);
+      const keys=scalarNames(name,[capacity,width]);
+      shapes.flat().forEach((value,i)=>initialInputs.push([keys[i],value]));
+    }
     const startupInputs=JSON.stringify(initialInputs);
     session.set_inputs(startupInputs);
     if(request.warmSolver){
