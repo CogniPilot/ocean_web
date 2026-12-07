@@ -37,6 +37,29 @@ function sampleStartup() {
   };
 }
 
+// Record page errors from the moment the check starts watching a vehicle.
+function captureErrors() {
+  window.__startupErrors = [];
+  const record = message => window.__startupErrors.push(String(message).slice(0, 300));
+  addEventListener('error', event => record(event.message || event.error));
+  addEventListener('unhandledrejection', event => record(event.reason?.message || event.reason));
+}
+
+// What a failed start leaves behind: the opening dialog, its Start button and any page errors.
+function startupDiagnostics() {
+  const button = document.querySelector('#launchFleet');
+  const rect = button?.getBoundingClientRect();
+  return {
+    dialogOpen: Boolean(document.querySelector('#vehiclePicker')?.open),
+    button: button && {disabled: button.disabled, text: button.textContent,
+      rect: [rect.left, rect.top, rect.width, rect.height].map(Math.round)},
+    viewport: [innerWidth, innerHeight, visualViewport?.height ?? null].map(value => value && Math.round(value)),
+    active: document.activeElement?.id || document.activeElement?.tagName,
+    launchStatus: document.querySelector('#fleetLaunchStatus')?.textContent,
+    errors: window.__startupErrors ?? null,
+  };
+}
+
 async function waitForPage(evaluate, label, predicate) {
   const deadline = Date.now() + 120000;
   let page;
@@ -63,6 +86,7 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click}) {
   for (const [label, query, runtime] of vehicles) {
     try {
       await navigate(new URL(query, site).href);
+      await evaluate(captureErrors);
       if (runtime === 'sailing') {
         await waitForPage(evaluate, 'Opening dialog did not appear', page => page.picker);
         await click('#launchFleet');
@@ -72,6 +96,11 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click}) {
       console.log(label + ' started and advanced to ' + page.time.toFixed(2) + ' s');
     } catch (error) {
       console.error(label + ' · ' + error.message);
+      try {
+        console.error(label + ' diagnostics · ' + JSON.stringify(await evaluate(startupDiagnostics)));
+      } catch (diagnosticError) {
+        console.error(label + ' diagnostics unavailable · ' + diagnosticError.message);
+      }
       failures.push(error);
     }
   }

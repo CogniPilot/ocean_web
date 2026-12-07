@@ -3,6 +3,7 @@ import {cp,copyFile,mkdir,readFile,stat,writeFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {requireComponentCoSimulation} from '../viewer/fmi3/co-simulation.mjs';
+import {capOrtMemory} from './ort-memory.mjs';
 
 const [output,modelRoot='viewer/fmi3']=process.argv.slice(2);
 if(!output)throw Error('Usage: node scripts/prepare-microduck.mjs OUTPUT [MODEL_ROOT]');
@@ -77,6 +78,9 @@ await Promise.all(copies.map(async ([from,to])=>{
   await mkdir(dirname(target),{recursive:true});
   await copyFile(new URL(from,source),target);
 }));
+// iOS cannot reserve the 4 GiB shared memory ORT's glue asks for (see ort-memory.mjs).
+const ortGlue=resolve(output,'vendor/onnxruntime-1.31.1/ort-wasm-simd-threaded.js');
+await writeFile(ortGlue,capOrtMemory(await readFile(ortGlue,'utf8')));
 
 const {buildFmu,writeBuildFiles}=await import(new URL('../scripts/build-fmu.mjs',source));
 const jco=process.env.JCO_TRANSPILE||new URL('../.deps/ocean-component/node_modules/@bytecodealliance/jco-transpile/dist/index.js',import.meta.url).pathname;
