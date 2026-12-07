@@ -274,6 +274,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 /* The fields scroll. The button that starts the simulation sits below them, so it is in view at any window height. */
 #vehiclePicker{max-height:92dvh;overflow:hidden}
 #vehiclePicker[open]{display:flex;flex-direction:column}
+#entryForm{display:flex;flex-direction:column;min-height:0}
 #vehiclePicker .entry-fields{flex:1 1 auto;min-height:0;overflow:auto;margin:-3px;padding:3px}
 #vehiclePicker .entry-actions{flex:none}
 /* The fleet or the world is named in one line and the vehicle is chosen here; the world, the server list and the rest are behind More options. */
@@ -757,7 +758,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </div>
 <output id="fleetNetworkStatus" role="status"></output>
 </dialog>
-<dialog id="vehiclePicker" aria-labelledby="vehiclePickerTitle"><div class="entry-fields"><h2 id="vehiclePickerTitle">Choose a world and vehicle</h2>
+<dialog id="vehiclePicker" aria-labelledby="vehiclePickerTitle"><form method="dialog" id="entryForm"><div class="entry-fields"><h2 id="vehiclePickerTitle">Choose a world and vehicle</h2>
 <div class="mode-switch" role="group" aria-label="Play mode"><button id="pickSolo" type="button" aria-pressed="true" autofocus>Solo</button><button id="pickFleet" type="button" aria-pressed="false">Multiplayer</button></div>
 <p id="entryChoice"></p>
 <label id="entryPlayerNameLabel" for="entryPlayerName" hidden>Player name <input id="entryPlayerName" form="entryForm" type="text" maxlength="24" autocomplete="nickname" placeholder="Automatic"></label>
@@ -780,14 +781,13 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </div>
 <output id="fleetDirectoryStatus" aria-live="polite"></output></fieldset>
 <button type="button" data-fleet-network aria-haspopup="dialog" aria-controls="fleetNetworkDialog">Network settings</button>
-<form method="dialog" id="entryForm">
 <div id="entrySpawnFields" hidden><label for="entrySpawn">Spawn point</label>
 <div class="entry-spawn-row"><select id="entrySpawn"></select><button type="button" id="entryMapOpen" aria-haspopup="dialog" aria-controls="entryMap">Choose on map</button></div></div>
 <button id="entryModelTraining" type="button" aria-haspopup="dialog" aria-controls="modelTraining">Model training</button>
 <button type="button" data-about-ocean aria-haspopup="dialog" aria-controls="aboutOcean">About</button>
-</form></details></div>
-<div class="entry-actions"><button id="launchFleet" type="submit" form="entryForm">Start simulation</button><output id="fleetLaunchStatus" aria-live="polite"></output></div>
-</dialog>
+</details></div>
+<div class="entry-actions"><button id="launchFleet" type="submit">Start simulation</button><output id="fleetLaunchStatus" aria-live="polite"></output></div>
+</form></dialog>
 <dialog id="aboutOcean" class="hud-panel" aria-labelledby="aboutOceanTitle">
   <header><h2 id="aboutOceanTitle">About Ocean Web</h2><form method="dialog"><button type="submit" autofocus>Close</button></form></header>
   <p>Developed by CogniPilot (Purdue University <a href="https://engineering.purdue.edu/PURT" target="_blank" rel="noopener">PURT</a> &amp; NXP)</p>

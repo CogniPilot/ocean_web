@@ -59,14 +59,21 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click}) {
     ['Piccard', '?control=sub&quality=fast', 'submarine'],
     ['MicroDuck', '?control=microduck&quality=fast', 'habitat'],
   ];
+  const failures = [];
   for (const [label, query, runtime] of vehicles) {
-    await navigate(new URL(query, site).href);
-    if (runtime === 'sailing') {
-      await waitForPage(evaluate, 'Opening dialog did not appear', page => page.picker);
-      await click('#launchFleet');
+    try {
+      await navigate(new URL(query, site).href);
+      if (runtime === 'sailing') {
+        await waitForPage(evaluate, 'Opening dialog did not appear', page => page.picker);
+        await click('#launchFleet');
+      }
+      const page = await waitForPage(evaluate, label + ' did not start', page =>
+        !page.picker && !page.loading && page.runtime === runtime && page.time >= .5);
+      console.log(label + ' started and advanced to ' + page.time.toFixed(2) + ' s');
+    } catch (error) {
+      console.error(label + ' · ' + error.message);
+      failures.push(error);
     }
-    const page = await waitForPage(evaluate, label + ' did not start', page =>
-      !page.picker && !page.loading && page.runtime === runtime && page.time >= .5);
-    console.log(label + ' started and advanced to ' + page.time.toFixed(2) + ' s');
   }
+  if (failures.length) throw new AggregateError(failures, failures.length + ' simulator startup checks failed');
 }
