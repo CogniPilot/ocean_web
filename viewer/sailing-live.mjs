@@ -72,6 +72,7 @@ import {chooseVehicle} from './fleet-menu.mjs';
 import {oceanVehicles,vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {validRoomName} from './vendor/names.js';
 import {namedRoomId,observeDirectory,restoreFleetHost,privateRoom,publicChannel,publicRoom,validFleetRoom} from './fleet-directory.mjs';
+import {peerExpectation} from './fleet-peer-expectation.mjs';
 import {optionalFleetSeat} from './fleet-seat.mjs';
 import {bindFleetNetwork,fleetNetwork,fleetNetworkChanges,fleetSignaling,legacyFleetService,loadHostFleetNetwork,multiplayerUnavailable} from './fleet-network.mjs';
 import {bindPlayerName} from './fleet-name.mjs';
@@ -1368,7 +1369,22 @@ async function run(saved=readReset(),carried){
   if(!Number.isSafeInteger(preferredFleet)||preferredFleet<1||preferredFleet>1000000)preferredFleet=1;
   let seat=carried?.seat,advertising;
   const listingStatus=$('fleetListingStatus');
+  // A guest of a listed server expects its host: if the server stays listed and nobody connects, say the connection
+  // failed (fleet-peer-expectation.mjs), as a join error would.
+  let hostWatch;
+  function watchForHost(){
+    hostWatch?.abort();hostWatch=null;
+    if(!remote.connected||!namedRoom||namedRoom.host)return;
+    hostWatch=new AbortController();
+    const expectation=peerExpectation(),room=namedRoom.id;
+    let listed=false;
+    observeDirectory({signal:hostWatch.signal,onList:rows=>{listed=rows.some(row=>row.id===room);}});
+    const timer=setInterval(()=>remote.setUnanswered(expectation.update({listed,connected:remote.hasPeers,now:performance.now()})),1000);
+    hostWatch.signal.addEventListener('abort',()=>{clearInterval(timer);remote.setUnanswered(false);},{once:true});
+  }
+  cleanup(()=>hostWatch?.abort());
   function advertiseFleet(){
+    watchForHost();
     advertising?.abort();advertising=null;
     listingStatus.textContent='';
     if(!remote.connected)return;
@@ -1390,7 +1406,7 @@ async function run(saved=readReset(),carried){
   cleanup(()=>advertising?.abort());
   function leaveFleet(){
     landingSeat?.leave();landingSeat=null;
-    advertising?.abort();advertising=null;
+    advertising?.abort();advertising=null;hostWatch?.abort();hostWatch=null;
     listingStatus.textContent='';
     remote.leave();
     seat?.leave();seat=null;

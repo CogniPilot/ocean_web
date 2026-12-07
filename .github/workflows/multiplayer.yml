@@ -58,6 +58,7 @@ jobs:
       - run: node scripts/check-fleet-room.mjs
       - run: node scripts/check-fleet-network.mjs
       - run: node scripts/check-npc-room.mjs
+      - run: node scripts/check-fleet-peer-expectation.mjs
       - run: node scripts/check-regatta.mjs
         if: runner.os == 'Linux' && matrix.engine == 'chromium'
       - run: node scripts/check-fleet-sea-clock.mjs

@@ -127,7 +127,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   let lastPoseTime,lastPoseKind;
   let lastEngineStatus,lastStarterActive,nextEngineStatusAt=-Infinity;
-  let connectionIssue='';
+  let connectionIssue='',unanswered=false,turnLoads=false;
   let waitingForPrivateHost=false;
   const failedPeers=new Map();
   let resetChannel,resetHandler,pendingReset,lastReset;
@@ -473,7 +473,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     if(name!==roomName)retainedOffset=0;
     roomName=name;
     selfId=transport.selfId;
-    connectionIssue='';
+    connectionIssue='';unanswered=false;turnLoads=Boolean(turn.load);
     waitingForPrivateHost=Boolean(locked);
     let active;
     active=room=joinFleetRoom(transport,config,channel,{
@@ -1595,5 +1595,14 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   return {duckRadio,repositoryModels,diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
     if(ourPenalty!==turns){ourPenalty=turns;lastPenaltySend=-Infinity;}
-  },setRaceLeg(leg){ourRaceLeg=leg;},setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
+  },setRaceLeg(leg){ourRaceLeg=leg;},
+  // The room is listed but no peer has connected (fleet-peer-expectation.mjs): tell the player as for a failed join.
+  setUnanswered(value){
+    if(!room||value===unanswered)return;
+    unanswered=value;
+    if(value&&!participants.size)connectionIssue=turnLoads?'Peer found · Connection failed. Retrying…':
+      'Peer found · Direct connection failed. Add a TURN provider in Network settings.';
+    else if(!value&&!failedPeers.size)connectionIssue='';
+    report();
+  },setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
 }
