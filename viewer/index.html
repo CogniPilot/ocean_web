@@ -331,7 +331,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </details>
 <div id="flightModeLabel" hidden>
   <label for="flightMode">Flight mode</label>
-  <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="acro-policy" hidden disabled>Acro position (RL)</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option value="race">Race autopilot</option></select>
+  <select id="flightMode" aria-keyshortcuts="Z"><option value="0">Position hold</option><option value="1">Auto level</option><option value="2">Acro</option><option value="acro-policy" hidden disabled>Acro position (RL)</option><option value="takeoff">Auto takeoff</option><option id="autoLandMode" value="3" hidden disabled>Autoland</option><option id="missionFlightMode" value="auto" hidden disabled>Auto</option><option value="race">Race autopilot</option></select>
   <label for="flightController">Flight controller</label>
   <select id="flightController"><option value="modelica">Modelica (Cerebri)</option></select>
   <button id="cutMotors" type="button" aria-pressed="false" aria-keyshortcuts="Shift+C">Disarm</button>
@@ -663,12 +663,12 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div id="hobieQuickTrim" class="hud-panel" hidden></div>
 </section>
 <dialog id="groundStation" aria-labelledby="groundStationTitle">
-  <header><h2 id="groundStationTitle">RDD2 ground station</h2><form method="dialog"><button>Close</button></form></header>
+  <header><h2 id="groundStationTitle">RDD2 ground station</h2><button type="button" id="groundStationTab">Open in new tab</button><form method="dialog"><button>Close</button></form></header>
   <div id="electrodeFrame"></div>
-  <div class="drone-sensor-feeds">
+  <details id="groundCameraFeeds"><summary>Cameras</summary><div class="drone-sensor-feeds">
     <figure><figcaption>Optical flow</figcaption><canvas id="groundFlow" width="35" height="35" aria-label="Raw optical flow camera image"></canvas></figure>
     <figure><figcaption>Landing camera</figcaption><canvas id="groundLanding" width="120" height="120" aria-label="RDD2 landing camera image"></canvas></figure>
-  </div>
+  </div></details>
 </dialog>
 <dialog id="modelTraining" aria-labelledby="modelTrainingTitle">
   <div class="trainingHead"><h2 id="modelTrainingTitle">Model training</h2><div class="model-actions"><button id="modelTrainingRun" type="submit" form="modelTrainingForm">Start training</button><button type="button" id="modelTrainingClose" autofocus>Close</button></div></div>

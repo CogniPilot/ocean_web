@@ -175,7 +175,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const hoistOffset=offsets.get('subHoist');
  function advance(steps,headroom=false,rate=1){
    if(error)throw error;
-   if(document.hidden)return 0;
+   if(document.hidden&&!options.background?.())return 0;
    // Limit the time before fresh helm inputs reach an accelerated worker.
    const batchTicks=Math.min(5*rate,Math.max(5,Math.floor(35/wallMsPerTick)));
    batchSize=headroom?10:Math.ceil(batchTicks/stepTicks)*stepTicks;
@@ -186,7 +186,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
    return accepted;
  }
  function dispatch(){
-   while(!error&&pending.size<2&&queued&&!document.hidden){
+   while(!error&&pending.size<2&&queued&&(!document.hidden||options.background?.())){
      const steps=Math.min(batchSize,queued);
      queued-=steps;
      set('epoch',Date.now()/1000-time-.01*outstanding);

@@ -62,16 +62,18 @@ export function droneSensors(T,renderer,{flowCanvas,padCanvas,render,rangeAt,tag
   });
   const frames=[target(size),target(size)],vision=target(visionSize);
   const kernel=droneFlowKernel(T,renderer),layouts=new Map(tags.map(tag=>[tag.id,tag]));
-  let tagDetector,disposed=false;
+  let tagDetector,disposed=false,tagFailed=false;
   createLandingTagDetector(visionSize,visionSize).then(detector=>{
     if(disposed)detector.dispose();else tagDetector=detector;
-  }).catch(error=>console.warn('Landing tag detector unavailable',error));
+  }).catch(error=>{tagFailed=true;console.warn('Landing tag detector unavailable',error);});
   const flowRead=reader(renderer,kernel.grid,kernel.grid),rawRead=reader(renderer,size,size);
   const padRead=reader(renderer,visionSize,visionSize);
+  const landingPixels=new Uint8Array(visionSize*visionSize*4);
   const showFlow=imageOutput(flowCanvas),showPad=imageOutput(padCanvas);
   const flowEye=new T.PerspectiveCamera(42,1,.015,300),padEye=new T.PerspectiveCamera(95,1,.015,300);
   const point=new T.Vector3(),direction=new T.Vector3(),laserOrigin=new T.Vector3(),vertical=new T.Vector3(0,0,-1);
   let next=0,lastFlow,lastVision=-Infinity,lastProfile,previousPad=null,padLock=null,lastRange=-Infinity,altimeter;
+  let clockedPad=false,padGeneration=0;
   function laserSample(drone){
     // The receiver matrix sees a wider field, but the 850 nm emitter
     // illuminates roughly two degrees. Sample the center and beam edges.
@@ -90,13 +92,20 @@ export function droneSensors(T,renderer,{flowCanvas,padCanvas,render,rangeAt,tag
     if(readings.at(-1).range-readings[0].range>.12+.035*readings[0].range)return;
     return readings[Math.floor(readings.length/2)];
   }
-  function step(now,time,drone,profileName,flowVisible,padVisible,landing){
+  function step(now,time,drone,profileName,flowVisible,padVisible,landing,observation='visual'){
+    const observePad=observation!=='presentation',clocked=observation==='simulation';
+    if(observePad&&clocked!==clockedPad){
+      clockedPad=clocked;
+      padGeneration++;
+      previousPad=padLock=null;
+      lastVision=lastRange=-Infinity;
+    }
     flowRead.poll();rawRead.poll();padRead.poll();
     const destination=renderer.getRenderTarget(),profile=flowProfiles[profileName];
     try{
-      if((flowVisible||landing)&&now-lastRange>=67){
+      if(observePad&&(clocked||(flowVisible||landing)&&now-lastRange>=67)){
         lastRange=now;altimeter=laserSample(drone);
-        reportRange(altimeter,time);
+        reportRange(altimeter,time,landing);
       }
       if(!flowVisible){lastFlow=undefined;}
       else if(!flowRead.busy&&!rawRead.busy&&(lastFlow===undefined||time-lastFlow>=.019)){
@@ -113,8 +122,9 @@ export function droneSensors(T,renderer,{flowCanvas,padCanvas,render,rangeAt,tag
         }
         lastFlow=time;next=1-next;
       }
+      if(!observePad)return;
       if(!padVisible&&!landing){previousPad=padLock=null;}
-      else if(!padRead.busy&&now-lastVision>=110){
+      else if(clocked||!padRead.busy&&now-lastVision>=110){
         lastVision=now;
         padEye.fov=altimeter&&altimeter.height<.72?122:82;
         padEye.updateProjectionMatrix();
@@ -125,7 +135,9 @@ export function droneSensors(T,renderer,{flowCanvas,padCanvas,render,rangeAt,tag
         padEye.lookAt(point.copy(padEye.position).add(vertical));
         render(padEye,vision);
         const pose=padEye.clone(),origin=drone.position.clone();
-        padRead.read(vision,pixels=>{
+        const generation=padGeneration;
+        const observe=pixels=>{
+          if(generation!==padGeneration)return;
           function fromPixel({x,y}){
             point.set(2*(x+.5)/visionSize-1,1-2*(y+.5)/visionSize,.5).unproject(pose);
             direction.copy(point).sub(pose.position).normalize();
@@ -196,11 +208,16 @@ export function droneSensors(T,renderer,{flowCanvas,padCanvas,render,rangeAt,tag
           }
           if(landing&&cue&&cue[3]<.65&&(!altimeter||Math.abs(altimeter.height-cue[3])>.24))cue=undefined;
           reportPad(cue,time,Boolean(match));
-        });
+        };
+        if(clocked){
+          // A flight input belongs to this committed pose. Complete the read before advancing the plant.
+          renderer.readRenderTargetPixels(vision,0,0,visionSize,visionSize,landingPixels);
+          observe(landingPixels);
+        }else padRead.read(vision,observe);
       }
     }finally{renderer.setRenderTarget(destination);}
   }
-  return {step,dispose(){
+  return {step,get landingReady(){return Boolean(tagDetector);},get landingFailed(){return tagFailed;},dispose(){
     disposed=true;tagDetector?.dispose();
     flowRead.dispose();rawRead.dispose();padRead.dispose();kernel.dispose();
     for(const frame of frames)frame.dispose();
