@@ -65,6 +65,9 @@ export function microduckSurface(walk,ground,site,start,top,localX,localY,localZ
 export function microduckTipped(up,aboveGround,walking){
   return up<.5||aboveGround<.035&&walking;
 }
+export function microduckHasFallSupport(aboveGround,soleForces){
+  return aboveGround<.16||soleForces.some(load=>load>.5);
+}
 
 // The upstream sphere calibration only applies to plants with spherical ground contacts.
 export function groundParameters(parameters,fittedGround){

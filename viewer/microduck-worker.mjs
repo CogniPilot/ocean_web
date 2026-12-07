@@ -1,7 +1,7 @@
 import {beginWorkerJob} from './worker-profile.mjs';
 import {microduckDt,microduckWalkingBatch,microduckRecoveryWaterClearance} from './microduck-physics.mjs';
 import {openMicroduck,preloadMicroduck} from './microduck-runtime.mjs';
-import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
+import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckHasFallSupport,microduckEquipmentFrame,taxiDeckHeight} from './microduck-ground.mjs';
 import {islandObstacleInput} from './island-obstacles.mjs';
 import './bathymetry.js';
 
@@ -54,6 +54,14 @@ function publish(frame){
 function canContinueWalk({rig}){
   const [x,y,z]=rig;
   return terrain.top+z>0&&!microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
+}
+function canContinueRecovery({rig,soleForces},behavior,water){
+  const [x,y,z]=rig;
+  if(z<=water+microduckRecoveryWaterClearance)return false;
+  // These transitions depend on the new pose. Return it before changing motion.
+  if(behavior==='walk')return microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
+  if(behavior==='falling')return !microduckHasFallSupport(z-terrain.surface(x,y,z).height,soleForces);
+  return true;
 }
 let taxiPort,pendingTof;
 function callParent(port,message,transfer=[]){
@@ -139,7 +147,7 @@ async function handle(data){
           equipment?.place(frame);
           job?.phase('Pose readback', 'io');
           const more=i+1<steps&&(recoveryWater===undefined?canContinueWalk(frame):
-            frame.rig[2]>recoveryWater+microduckRecoveryWaterClearance);
+            canContinueRecovery(frame,data.recovery,recoveryWater));
           frame.serviceMs=performance.now()-start;frame.motion=data.motion;
           frame.batchMore=more;frame.batchIndex=i;
           publish(frame);
