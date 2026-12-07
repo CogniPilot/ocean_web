@@ -128,6 +128,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   let lastPoseTime,lastPoseKind;
   let lastEngineStatus,lastStarterActive,nextEngineStatusAt=-Infinity;
   let connectionIssue='',unanswered=false,beforeUnanswered='',turnLoads=false;
+  // The unanswered message, with a TURN provider set and without one.
+  const unansweredText=['Peer found · Connection failed. Retrying…','Peer found · Direct connection failed. Add a TURN provider in Network settings.'];
   let waitingForPrivateHost=false;
   const failedPeers=new Map();
   let resetChannel,resetHandler,pendingReset,lastReset;
@@ -1601,9 +1603,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     if(!room||value===unanswered)return;
     unanswered=value;
     // Clearing it puts back what was shown before (e.g. 'Rediscovering peers') while no peer is connected.
-    if(value){beforeUnanswered=connectionIssue;if(!participants.size)connectionIssue=turnLoads?'Peer found · Connection failed. Retrying…':
-      'Peer found · Direct connection failed. Add a TURN provider in Network settings.';}
-    else if(!failedPeers.size)connectionIssue=participants.size?'':beforeUnanswered;
+    if(value){beforeUnanswered=connectionIssue;if(!participants.size)connectionIssue=unansweredText[turnLoads?0:1];}
+    // Only while the unanswered message is still showing: a newer status (e.g. a recovery's) stays.
+    else if(!failedPeers.size&&unansweredText.includes(connectionIssue))connectionIssue=participants.size?'':beforeUnanswered;
     report();
   },setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
 }
