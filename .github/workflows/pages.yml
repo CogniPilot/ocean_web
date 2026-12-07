@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: CogniPilot/microduck_web
-          ref: f567b8c452d5c759436a568ffad5632dc1046916
+          ref: 0f79b0819c3bf16d9cb2ed682cf1e8896234053d
           path: .deps/microduck_web
       - uses: actions/checkout@v7
         with:
