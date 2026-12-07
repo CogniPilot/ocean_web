@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {npcRoom,readSailingRules} from '../viewer/npc-room.mjs';
+import {npcRoom,npcVesselId,readSailingRules} from '../viewer/npc-room.mjs';
 import {courseExamples,parseRaceCourse} from '../viewer/race-course.mjs';
 
 const solo=npcRoom();
@@ -89,6 +89,12 @@ flush();
 const firstRacer=host.habitat.vessels[0];
 assert.match(firstRacer.raceId,/^[a-f0-9]{16}$/);
 assert.deepEqual(guest.habitat.vessels,[{kind:'hobie',started:2,controller:'vmg',raceId:firstRacer.raceId},{kind:'motorboat',started:3}]);
+const motorPatrol=npcVesselId(host.habitat.vessels[1],1);
+const patrolFrame=[0,6,8,.3,4,13,3.8,1.2,.06];
+host.publishSurfacePatrol(motorPatrol,patrolFrame);flush();
+assert.deepEqual(guest.surfacePatrols.get(motorPatrol),patrolFrame);
+a.onMessage({type:'surface-patrol',id:motorPatrol,frame:Array(9).fill(0)},{peerId:'b'});
+assert.deepEqual(host.surfacePatrols.get(motorPatrol),patrolFrame);
 assert.equal(host.spawn('hobie',4,600,13),'npc-3');
 flush();
 const raceId=host.habitat.vessels[2].raceId;
@@ -99,6 +105,8 @@ assert.equal(host.removeVessel(firstRacer),true);
 assert.equal(host.removeVessel(firstRacer),false);
 flush();
 assert.deepEqual(guest.habitat.vessels.map(v=>v.kind),['motorboat','hobie']);
+assert.equal(npcVesselId(guest.habitat.vessels[0],0),motorPatrol);
+assert.deepEqual(guest.surfacePatrols.get(motorPatrol),patrolFrame);
 assert.equal(guest.habitat.vessels[1].raceId,raceId);
 assert.equal(guest.setLeaderboardEpoch(2),false);
 assert.equal(host.setLeaderboardEpoch(3),true);

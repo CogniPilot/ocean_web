@@ -34,7 +34,7 @@ const droneContactOutputs=group('drone','droneContactParts droneContactFaces');
 const launchContactOutputs=group('race','committeeContactVertices committeeContactFaces committeeFittingVertices fittingContactFaces committeePadGeometry committeeBoardGeometry');
 const submarineOutputs=[...group('sub','surveyTelemetry position orientation propellerRPM cavitation current'),
  'estimate','sensor','ping'];
-const boatInputs={manualHelm:'sailingManual',rudderInput:'rudder',trimInput:'trim',vangInput:'vang',downhaulInput:'downhaul',outhaulInput:'outhaul',deckManual:'deckManual',
+const boatInputs={manualHelm:'sailingManual',learnedSailing:'learnedSailing',rudderInput:'rudder',trimInput:'trim',vangInput:'vang',downhaulInput:'downhaul',outhaulInput:'outhaul',deckManual:'deckManual',
  mainCarInput:'mainCar',jibCarInput:'jibCar',jibTrimInput:'jibSheet',manualJibAssist:'manualJibAssist',mainsheetCommand:'mainsheetCommand',jibSheetCommand:'jibSheetCommand',
  jibHalyardInput:'jibHalyardInput',ballastManual:'ballastManual',ballastCmdX:'ballastX',ballastCmdY:'ballastY',traffic:'traffic',trafficTilt:'trafficTilt'};
 const rigInputs=['trafficRigCapsules','trafficRigVertices','trafficRigRates','sceneRigCapsules','sceneRigVertices','sceneRigRates'];
@@ -81,7 +81,8 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const inputs=['seaState','raceStart'];
  if(hasBoat){
    Object.assign(initial,{sailingManual:1,vang:.5,downhaul:.5,outhaul:.65,manualJibAssist:1});
-   inputs.push(...Object.values(boatInputs).filter(name=>name!=='jibHalyardInput'&&name!=='mainsheetCommand'&&name!=='jibSheetCommand'),'finishAllowed','npcVessels','npcTilt');
+   inputs.push(...Object.values(boatInputs).filter(name=>!['jibHalyardInput','mainsheetCommand','jibSheetCommand','learnedSailing'].includes(name)),
+     'finishAllowed','npcVessels','npcTilt');
    initial.finishAllowed=1;
  }
  if(powered)inputs.push('throttleLever','helmLever');
@@ -124,7 +125,7 @@ export async function openWorld(mode='world',seaState=.45,omitWake=0,stepTicks=1
  const frame=await send({type:'open',outputs,inputs:controlsToBind,initial,parameters,omitWake,stepTicks,surveyMap:hasSub,sampledFields:true,surveyView,
    breakingBows:mode==='world'||mode==='sailing'||Boolean(wake),singleBow:wake==='single'||wake==='planing',bowLength:hasCabin?cruiserBowLength:8,warmSolver:options.warmSolver,
    reportProgress:Boolean(options.onProgress),
-   optionalInputs:['courseBuoyCount','courseLayout','courseLength','courseRoute','courseFinish','useFleetCourse','fleetBuoys','fleetCommittee',...(hasSub?['peerCruisers','peerLiftStates','subFlood','subBallastTrim']:[]),...(hasCabin?['peerSubs']:[]),...(hasBoat&&mode!=='sloop'?['jibHalyardInput','vmgPenaltySide','collisionRank',...rigInputs]:[]),...(hasBoat?['sailVortexLattice','mainsheetCommand','jibSheetCommand']:[]),...(capabilities?.anchor?['lowerAnchor']:[]),...(capabilities?.bilge?['bilgePump']:[]),...(hasCabin?['startEncounter','encounterTargets','wiperSwitch','droneLandingLoad','sternLiftGoal','sternLiftOccupied']:[]),...(hasFlight?['rotorWakeTraffic','droneTraffic','vesselDecks','autoLand','landingCue','landingRange','stationUp','droneStationHold']:[]),'animalJoints','animalTraffic','swimmerWater','animals','seaClockOffset','windAnchor','peerWake','idleCamera','imagingSonar','omitWake','subMode','subAttitudePilot','subHoist','subHoistUp','subHoistQuaternion','subHoistAngularVelocity'],
+   optionalInputs:['courseBuoyCount','courseLayout','courseLength','courseRoute','courseFinish','useFleetCourse','fleetBuoys','fleetCommittee',...(hasSub?['peerCruisers','peerLiftStates','subFlood','subBallastTrim']:[]),...(hasCabin?['peerSubs']:[]),...(hasBoat&&mode!=='sloop'?['jibHalyardInput','vmgPenaltySide','collisionRank',...rigInputs]:[]),...(hasBoat?['sailVortexLattice','mainsheetCommand','jibSheetCommand','learnedSailing']:[]),...(capabilities?.anchor?['lowerAnchor']:[]),...(capabilities?.bilge?['bilgePump']:[]),...(hasCabin?['startEncounter','encounterTargets','wiperSwitch','droneLandingLoad','sternLiftGoal','sternLiftOccupied']:[]),...(hasFlight?['rotorWakeTraffic','droneTraffic','vesselDecks','autoLand','landingCue','landingRange','stationUp','droneStationHold']:[]),'animalJoints','animalTraffic','swimmerWater','animals','seaClockOffset','windAnchor','peerWake','idleCamera','imagingSonar','omitWake','subMode','subAttitudePilot','subHoist','subHoistUp','subHoistQuaternion','subHoistAngularVelocity'],
    optionalOutputs:[...(hasBoat?[...group('boat','origin rigMoment activeVortexWakeRows activeSailAerodynamics foilLift jibWorkingSide sceneContact rigPeerContact rigSceneContact'),...rigOutputs]:[]),...(hasSub?group('sub','contactMoment wetTorque velocity yawRate'):[]),...(hasCabin?group('propulsion','propellerCenter rudderCenter propellerForce rudderForce shaftReaction'):[]),...(hasCabin?['sternLiftState','sternLiftPose','sternLiftBottomPose','sternLiftWrench','sternHoistCable','sternHoistSeated']:[]),'swellOmega','wind.gustEast','wind.gustNorth','waves.sourceStrips','bowSources','bowSpeed','bowFrame','sternFoamTrail',...inertiaOutputs,
      ...launchContactOutputs,...(mode==='whaler'?['boat.yawRate','boat.slip']:[]),...(powered?['contactHull','contactFaces','engineIdleTime','engineOffAfter','engineRunning',
        'propellerWetFraction','shaftRpmAhead','propulsorLoads','buoyancyLoads','inertiaState']:[]),

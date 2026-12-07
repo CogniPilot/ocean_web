@@ -1,6 +1,6 @@
 import {rdd2Patrol} from './rdd2-patrol.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
-let mission;
+let mission,patrol;
 import {beginWorkerJob} from './worker-profile.mjs';
 const routes={
   sloop:{center:[-3,-28],radius:[22,10],speed:2.1,orbit:10},
@@ -41,7 +41,7 @@ function takePassenger(port){
 }
 self.onmessage=async ({data})=>{
   if(data.passengerPort){takePassenger(data.passengerPort);return;}
-  const {row,index:i,time,budgetMs,flight}=data;
+  const {row,index:i,time,budgetMs,flight,traffic,upwind,resume}=data;
   const job=beginWorkerJob('Advance patrol',budgetMs);
   try{
     if(row.kind==='drone'){
@@ -50,7 +50,9 @@ self.onmessage=async ({data})=>{
       self.postMessage(state);job?.phase('Publish pose','io');return;
     }
     const {center,radius:[a,b],speed,orbit,height:cruiseHeight}=routes[row.kind];
+    const surfacePatrol=cruiseHeight===undefined;
     const rate=speed/(.5*(a+b)),clock=Math.max(0,time-row.started);
+    const lookAhead=surfacePatrol?2*rate:0;
     let angle=(row.patrolSlot??i)*2.399963+(row.phase??0)+clock*rate;
     const cx=row.patrol===undefined?center[0]:105+68*row.patrol;
     const cy=row.patrol===undefined?center[1]:45;
@@ -64,6 +66,26 @@ self.onmessage=async ({data})=>{
       if(cruiseHeight!==undefined)height=launchUp;
     }
     const heading=Math.atan2(b*Math.cos(angle),-a*Math.sin(angle));
+    if(surfacePatrol){
+      const [,previousEast,previousNorth,previousHeading,previousSpeed]=resume??[angle,east,north,heading,speed];
+      const target=[east+a*(Math.cos(angle+lookAhead)-Math.cos(angle)),
+        north+b*(Math.sin(angle+lookAhead)-Math.sin(angle))];
+      if(!patrol){
+        const model=await loadInstance('PatrolNavigation',{
+          initialEast:previousEast,initialNorth:previousNorth,initialHeading:previousHeading,
+          initialSpeed:previousSpeed,powered:Number(row.kind==='motorboat'),target,traffic,upwind,cruiseSpeed:speed});
+        patrol={model,started:time};
+      }
+      const {model,started}=patrol;
+      model.set('target',target);model.set('traffic',traffic);
+      model.set('upwind',upwind);model.set('cruiseSpeed',speed);
+      while(model.time+.099999<time-started)model.advance(.10);
+      const state=model.getMany(['east','north','heading','speed','ve','vn','yawRate']);
+      job?.phase('Patrol guidance','control');
+      self.postMessage({surface:[angle,...state.slice(0,4),orbit,...state.slice(4)]});
+      job?.phase('Publish pose','io');
+      return;
+    }
     job?.phase('Patrol guidance','control');
     self.postMessage({angle,east,north,height,heading,speed,orbit,a,b,rate});
     job?.phase('Publish pose','io');

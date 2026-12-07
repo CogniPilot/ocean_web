@@ -12,8 +12,9 @@ import {remoteDroneMesh} from './drone.mjs';
 import {hobieControllers} from './hobie-race-policies.mjs';
 import {vehicleCatalog} from './vehicle-catalog.mjs';
 import {nextFleetStart} from './npc-hobie-race.mjs';
+import {npcVesselId,surfacePatrol} from './npc-room.mjs';
 import {drawRacerFrame,racerFrameSize} from './npc-sailing-frame.mjs';
-import {raceCourseFrame,raceCoursePoints,raceGateEnds} from './regatta.mjs';
+import {raceBuoyPositions,raceCourseFrame,raceCoursePoints,raceGateEnds} from './regatta.mjs';
 import {courseInputs} from './race-course.mjs';
 import {startGate} from './sailing-start.mjs';
 import {sailContactSlots,drawSailContact,sailCollisionRank,rigCapsuleValues} from './sail-contact-data.mjs';
@@ -21,6 +22,13 @@ import {sailContactSlots,drawSailContact,sailCollisionRank,rigCapsuleValues} fro
 // Non-racing patrols remain on the common sea clock.
 const darkLamps=[0,0,0,0],contactClass=[undefined,1,0,2];
 const distantRigPeriod=100,detailedRigDistance=18;
+const contactType=hull=>hull===3?2:hull===1?1:0;
+
+function updateSurfacePatrol(entry,frame){
+  if(!frame){entry.patrol=undefined;return;}
+  const [angle,east,north,heading,speed,orbit,ve,vn,yawRate]=frame;
+  entry.patrol={angle,east,north,heading,speed,orbit,ve,vn,yawRate};
+}
 
 function dispose(group){
   group.removeFromParent();
@@ -134,7 +142,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
     const deck=race.get('deckState'),coursePoints=raceCoursePoints(race);
     const raceInputs=courseInputs(raceDefinition),courseFrame=raceCourseFrame(race);
     contact('committee',[1,deck[0],deck[1],deck[3],deck[6],deck[7],deck[11],z,3],[roll,-pitch]);
-    for(const row of nearby)contact(row.id,[1+(row.rank??0),row.x,row.y,row.yaw,row.ve,row.vn,row.yawRate??0,row.z,row.hull===3?2:row.hull===1?1:0],[row.heel??0,row.pitch??0],row.rig);
+    for(const row of nearby)contact(row.id,[1+(row.rank??0),row.x,row.y,row.yaw,row.ve,row.vn,row.yawRate??0,row.z,contactType(row.hull)],[row.heel??0,row.pitch??0],row.rig);
     rows.forEach((row,index)=>{
       const key='npc-'+(index+1),entry=craft.get(key);
       if(row.kind==='hobie'){
@@ -287,7 +295,7 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
   function begin(row,id,index,utc){
     const entry={kind:row.kind,started:row.started,raceId:row.raceId,
       raceAt:row.raceAt??nextFleetStart(utc,race.get('countdown')),
-      pilotId:row.raceId??'v-'+index+'-'+Math.round(row.started*1000)};
+      pilotId:npcVesselId(row,index)};
     craft.set(id,entry);
     load(row.kind,()=>craft.get(id)===entry).then(visual=>{
       if(!visual)return;
@@ -340,6 +348,27 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       contactRigs.set(i,state?room.vesselRigContacts.get(id):undefined);
     }
     return changed;
+  }
+  function patrolContacts(id,east,north,nearby){
+    const found=[...nearby];
+    for(const [key,entry] of craft){
+      if(key===id)continue;
+      const racer=room.vesselFrames.get(entry.pilotId);
+      const patrol=room.surfacePatrols.get(entry.pilotId);
+      if(racer&&entry.kind==='hobie')
+        found.push({x:racer[0],y:racer[1],yaw:racer[3],ve:racer[5],vn:racer[6],hull:1});
+      if(patrol&&surfacePatrol(entry))
+        found.push({x:patrol[1],y:patrol[2],yaw:patrol[3],ve:patrol[6],vn:patrol[7],hull:entry.kind==='motorboat'?3:2});
+    }
+    const deck=race.get('deckState');
+    found.push({x:deck[0],y:deck[1],yaw:deck[3],ve:deck[6],vn:deck[7],markClass:3});
+    for(const [x,y] of raceBuoyPositions(race))found.push({x,y,yaw:0,ve:0,vn:0,markClass:4});
+    const traffic=new Float64Array(14*9);
+    found.map(actor=>({actor,range:(actor.x-east)**2+(actor.y-north)**2}))
+      .sort((a,b)=>a.range-b.range).slice(0,14).forEach(({actor},i)=>{
+        traffic.set([1,actor.x,actor.y,actor.yaw,actor.ve,actor.vn,0,0,actor.markClass??contactType(actor.hull)],i*9);
+      });
+    return traffic;
   }
   return {contacts,tilts,contactRigs,refreshHobieContacts,cruisers,observations,droneAudio,droneWakes,droneContactRows,deckRows,attachView,
     drawRigContacts(painter){
@@ -428,26 +457,36 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
         continue;
       }else{
         const name=vehicleCatalog[row.kind].label+' #'+fleetNumber(id)+' · Autonomous patrol';
-        const aircraft=row.kind==='drone';
+        const aircraft=row.kind==='drone',surfaceBoat=surfacePatrol(row);
         const flightId=aircraft?row.raceId??entry.pilotId:undefined;
-        if(aircraft&&!room.host){
+        const patrolId=surfaceBoat?entry.pilotId:undefined;
+        if((aircraft||surfaceBoat)&&!room.host){
           if(entry.worker){entry.worker.terminate();entry.worker=undefined;entry.pending=false;entry.failed=false;}
-          entry.patrol=room.flights.get(flightId);
+          if(aircraft)entry.patrol=room.flights.get(flightId);
+          if(surfaceBoat)updateSurfacePatrol(entry,room.surfacePatrols.get(patrolId));
         }else{
           if(!entry.worker){
             entry.worker=createProfiledWorker(new URL('./vessel-patrol-worker.mjs',import.meta.url),vehicleCatalog[row.kind].label,name);
             entry.worker.onmessage=({data})=>{
               if(data.passengerDetached){entry.riders--;if(!entry.riders&&entry.retired)entry.worker.terminate();return;}
-              entry.patrol=data;entry.pending=false;
+              entry.pending=false;
+              if(surfaceBoat){
+                updateSurfacePatrol(entry,data.surface);
+                room.publishSurfacePatrol(patrolId,data.surface);
+              }else entry.patrol=data;
               if(aircraft&&room.host)room.publishFlight(flightId,data);};
             entry.worker.onerror=e=>{entry.failed=true;onError(Error(name+' · '+e.message));};
           }
           entry.worker.setProfileName(name);
-          if(!entry.pending&&!entry.failed&&time!==entry.patrolTime){
+          if(!entry.pending&&!entry.failed&&(entry.patrolTime===undefined||time-entry.patrolTime>=(surfaceBoat ? .10 : 1e-8))){
             const budgetMs=entry.patrolTime===undefined?undefined:(time-entry.patrolTime)*1000;
             entry.pending=true;entry.patrolTime=time;
+            const navigation=surfaceBoat?{
+              traffic:patrolContacts(id,entry.patrol?.east??row.patrolPose?.[0]??0,entry.patrol?.north??row.patrolPose?.[1]??0,nearby),
+              upwind:race.get('windBearing')+Math.PI,resume:room.surfacePatrols.get(patrolId)}:{};
             entry.worker.postMessage({row:{kind:row.kind,started:row.started,phase:row.phase,patrol:row.patrol,
-              patrolSlot:row.patrolSlot,patrolPose:row.patrolPose},index:i,time,budgetMs,flight:aircraft?{...flightScene(entry.pilotId),resume:room.flights.get(flightId)}:undefined});
+              patrolSlot:row.patrolSlot,patrolPose:row.patrolPose},index:i,time,budgetMs,...navigation,
+              flight:aircraft?{...flightScene(entry.pilotId),resume:room.flights.get(flightId)}:undefined});
           }
         }
         if(!entry.patrol)continue;
@@ -466,7 +505,8 @@ export function vesselTraffic(T,scene,surface,windAt,race,room,onError,onFinish,
       if(!visual)continue;
       const {peerHullClass,landingDeck}=vehicleCatalog[row.kind].capabilities;
       const shape=contactClass[peerHullClass];
-      if(shape!==undefined)contacts.set([1,east,north,heading,speed*Math.cos(heading),speed*Math.sin(heading),0,z,shape],i*9);
+      if(shape!==undefined)contacts.set([1,east,north,heading,entry.patrol.ve??speed*Math.cos(heading),
+        entry.patrol.vn??speed*Math.sin(heading),entry.patrol.yawRate??0,z,shape],i*9);
       tilts.set([roll,pitch],2*i);
       if(trackDecks&&landingDeck){
         const pose=[east,north,z,heading,roll,-pitch];

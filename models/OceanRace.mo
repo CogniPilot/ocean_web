@@ -16,6 +16,7 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
   input Real vmgPenaltySide=1 "Signed direction of the current penalty turn";
   input Real jibHalyardInput=.55;
   input Real sailingManual(start=1),rudder,trim,vang(start=.5),downhaul(start=.5),outhaul(start=.65),deckManual,mainCar,jibCar,jibSheet;
+  input Real learnedSailing=0;
   input Real manualJibAssist(start=1);
   input Real mainsheetCommand=-1,jibSheetCommand=3;
   input Real sailVortexLattice=0 "Use steady vortex-lattice aerodynamics for the local boat";
@@ -50,6 +51,7 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
     raceGoal=cat(1,{1},if clearingPenalty>.5 then penaltyTarget else race.pilotTarget),
     tacticalCourse={penaltyTurning,boat.heading+.64*vmgPenaltySide,1},
     manualHelm=sailingManual,rudderInput=rudder,trimInput=trim,vangInput=vang,downhaulInput=downhaul,outhaulInput=outhaul,
+    learnedSailing=learnedSailing,
     sailVortexLattice=sailVortexLattice,mainsheetCommand=mainsheetCommand,jibSheetCommand=jibSheetCommand,
     deckManual=deckManual,jibHalyardInput=jibHalyardInput,mainCarInput=mainCar,jibCarInput=jibCar,jibTrimInput=jibSheet,manualJibAssist=manualJibAssist,reachTrial=0,
     ballastManual=ballastManual,ballastCmdX=ballastX,ballastCmdY=ballastY,traffic=traffic,
@@ -57,6 +59,8 @@ partial model OceanRace "Shared dynamics for the Hobie, sea, wind and race commi
     trafficRigCapsules=trafficRigCapsules,trafficRigVertices=trafficRigVertices,trafficRigRates=trafficRigRates,
     sceneRigCapsules=sceneRigCapsules,sceneRigVertices=sceneRigVertices,sceneRigRates=sceneRigRates,
     sceneTraffic=cat(1,npcVessels,[1,race.committeeEast,race.committeeNorth,race.deckState[4],race.deckState[7],race.deckState[8],race.deckState[12],race.launchPose[1],3]),
+    navigationMarks={{if i<=race.activeBuoys then 1 else 0,race.buoyEast[min(i,race.buoyCapacity)],
+      race.buoyNorth[min(i,race.buoyCapacity)],0,0,0,0,0,4} for i in 1:8},
     windEast=wind.localEast,windNorth=wind.localNorth,currentEast=boatWater.meanFlow[1],currentNorth=boatWater.meanFlow[2],
     orbitalEast=boatWater.velocity[1]-boatWater.meanFlow[1],orbitalNorth=boatWater.velocity[2]-boatWater.meanFlow[2],orbitalUp=boatWater.velocity[3],
     useSectionWater=1,sectionWater=surfaceSections,previousWater=priorSections,waterStamp=sectionStamp,
@@ -121,7 +125,9 @@ equation
   clearingPenalty=noEvent(if hobie and sailingManual<.5 and finishAllowed<.5 and penaltyTurning<.5 then 1 else 0);
   penaltyTarget=SailingTactics.penaltyEscape({boat.east,boat.north},boat.heading,upwind,fleetTraffic,raceMarks);
   penaltyTurning=noEvent(if hobie and sailingManual<.5 and finishAllowed<.5 and
-    SailingTactics.roomToTurn({boat.east,boat.north},fleetTraffic,raceMarks) then 1 else 0);
+    SailingTactics.roomToTurn({boat.east,boat.north},fleetTraffic,raceMarks) and
+    ({boat.east,boat.north}-Shore.islandCenter)*({boat.east,boat.north}-Shore.islandCenter)>
+      (SailingTactics.islandClearance+12)^2 then 1 else 0);
   when sample(0,.025) then
     animalWrench=WildlifeContact(animals,{boat.east,boat.north,boat.heave,boat.heel,boat.pitch,boat.heading},
       {boat.ve,boat.vn,boat.yawRate},boat.totalMass,if hobie then 5.04 else 2.32,
