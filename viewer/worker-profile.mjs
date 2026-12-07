@@ -118,7 +118,17 @@ export function clearWorkerSamples() {
   for (const row of instances.values()) row.completed.length = 0;
 }
 
-export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0) {
+/** Convert the simulated duration a task advances into its wall-clock deadline. */
+export function simulationDeadlineMs(simulatedMs, simulationRate) {
+  return simulatedMs / simulationRate;
+}
+
+export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0, simulationRate = 1) {
+  // Compare with the selected simulation rate, including samples taken before a speed change.
+  const budget = job => job.wallClock ? job.budgetMs : simulationDeadlineMs(job.budgetMs, simulationRate);
+  const display = job => simulationRate !== 1 && job?.budgetMs > 0 && !job.wallClock
+    ? {...job, budgetMs: budget(job)}
+    : job;
   return Array.from(instances.values()).filter(row => row.created <= at).map(row => {
     const jobs = row.completed.filter(job => job.end <= at);
     const active = [...row.active.values(), ...row.completed.filter(job => job.end > at)].findLast(job => job.start <= at);
@@ -128,7 +138,7 @@ export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0) {
     if (windowMs) {
       const window = jobs.filter(sample => at - sample.end <= windowMs);
       const timed = window.filter(sample => sample.budgetMs > 0);
-      const score = sample => (sample.end - sample.start) / (sample.budgetMs || 1);
+      const score = sample => (sample.end - sample.start) / (budget(sample) || 1);
       job = (timed.length ? timed : window).reduce((worst, sample) =>
         !worst || score(sample) >= score(worst) ? sample : worst, undefined);
     }
@@ -136,13 +146,13 @@ export function workerSnapshot(at = now(), windowMs = 0, peakWindowMs = 0) {
     if (peakWindowMs > 0) {
       for (let i = jobs.length - 1; i >= 0 && jobs[i].end >= at - peakWindowMs; i--) {
         const sample = jobs[i];
-        if (sample.budgetMs) peakRatio = Math.max(peakRatio, (sample.end - sample.start) / sample.budgetMs);
+        if (sample.budgetMs) peakRatio = Math.max(peakRatio, (sample.end - sample.start) / budget(sample));
       }
-      if (active?.budgetMs) peakRatio = Math.max(peakRatio, (at - active.start) / active.budgetMs);
+      if (active?.budgetMs) peakRatio = Math.max(peakRatio, (at - active.start) / budget(active));
     }
-    return {name: row.name, id: row.id, job, last, peakRatio, running: !windowMs && !!active, at,
+    return {name: row.name, id: row.id, job: display(job), last: display(last), peakRatio, running: !windowMs && !!active, at,
       idle: !row.active.size && !row.completed.length,
-      measured: recent.length, late: recent.filter(job => job.end - job.start > job.budgetMs).length};
+      measured: recent.length, late: recent.filter(job => job.end - job.start > budget(job)).length};
   });
 }
 
@@ -185,12 +195,13 @@ export function createProfiledTask(name) {
   };
 }
 
-export function beginWorkerJob(operation, budgetMs) {
+/** A timed worker job advances simulation unless its scheduler uses a fixed wall-clock period. */
+export function beginWorkerJob(operation, budgetMs, {wallClock = false} = {}) {
   // Periodic work will be observed on its next tick. Keep long on-demand jobs
   // discoverable when someone opens the instrument in the middle of a solve.
   if (!registry.remoteEnabled && budgetMs > 0) return;
   const job = {operation, budgetMs: Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : undefined,
-    token: ++registry.serial, start: now(), phases: []};
+    wallClock, token: ++registry.serial, start: now(), phases: []};
   localJobs.set(job.token, job);
   if (registry.remoteEnabled) publishJob('begin', job);
   return {

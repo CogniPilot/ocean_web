@@ -14,7 +14,7 @@ async function main() {
         return;
       }
       if (!('budget' in data)) throw Error('Unexpected application message');
-      const job = beginWorkerJob('Advance', data.budget);
+      const job = beginWorkerJob('Advance', data.budget, {wallClock: data.wallClock});
       await new Promise(resolve => setTimeout(resolve, 20));
       job?.phase('Custom model operation', 'solve');
       job?.phase('Legacy phase');
@@ -40,7 +40,7 @@ async function main() {
         const otherRevision = await import('./worker-profile.mjs?v=second');
         window.workers = Array.from({length: 6}, (_, i) => {
           const worker = (i % 2 ? otherRevision.createProfiledWorker : createProfiledWorker)('./worker.mjs', 'Pool');
-          worker.postMessage({budget: i + 1});
+          worker.postMessage({budget: i + 1, wallClock: i === 5});
           return worker;
         });
         workers[0].postMessage({nest: true});
@@ -56,6 +56,15 @@ async function main() {
         assert.deepEqual(row.last.phases.map(([name, , category]) => [name, category]), [
           ['Custom model operation', 'solve'], ['Legacy phase', 'other'], ['Future phase', 'other']
         ]);
+      }
+      const accelerated = await page.evaluate(at => workerSnapshot(at, 0, 60000, 20),
+        Math.max(...rows.map(row => row.last.end)));
+      for (const row of rows) {
+        const scaled = accelerated.find(candidate => candidate.id === row.id);
+        const rate = row.last.wallClock ? 1 : 20;
+        assert.equal(scaled.last.budgetMs, row.last.budgetMs / rate);
+        assert.equal(scaled.peakRatio, (row.last.end - row.last.start) / scaled.last.budgetMs);
+        assert.equal(scaled.late, 1);
       }
       // A slower absolute job with a generous deadline should win live, but the
       // earlier job with the tighter deadline should remain the window's worst.

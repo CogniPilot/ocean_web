@@ -665,6 +665,7 @@ async function run(saved=readReset(),carried){
   const performanceTimeline=performanceHud(performancePanel,{
     signal,buttons:[$('performanceSettings'),$('performanceInstrument')],targetMs:renderInterval,
     mode:mode?'World worker':'Split runtime',primaryFmu:world?.modelName??(model?vessel:undefined),
+    simulationRate:()=>playbackRate,
     network:now=>remote.networkPerformance(now),
     state:()=>({running,online:speedSelect.disabled,pending:world?.oldestProfiledBatch??waveProfileStartedAt,
       npcCount:npcRosterCount,vesselCount:remote.npc.habitat.vessels.length,
