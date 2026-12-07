@@ -43,6 +43,16 @@ function captureErrors() {
   const record = message => window.__startupErrors.push(String(message).slice(0, 300));
   addEventListener('error', event => record(event.message || event.error));
   addEventListener('unhandledrejection', event => record(event.reason?.message || event.reason));
+  // Which input reached the page, and on what: a scripted Start that never submits shows here.
+  window.__startupEvents = [];
+  for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click', 'submit']) {
+    addEventListener(type, event => {
+      if (window.__startupEvents.length < 40) {
+        const target = event.target;
+        window.__startupEvents.push(type + ':' + (target?.id || target?.tagName || '?'));
+      }
+    }, {capture: true});
+  }
 }
 
 // What a failed start leaves behind: the opening dialog, its Start button and any page errors.
@@ -57,6 +67,10 @@ function startupDiagnostics() {
     active: document.activeElement?.id || document.activeElement?.tagName,
     launchStatus: document.querySelector('#fleetLaunchStatus')?.textContent,
     errors: window.__startupErrors ?? null,
+    events: window.__startupEvents ?? null,
+    // The element a tap at the button's centre would hit (an overlay shows up here).
+    atButton: rect ? (element => element && (element.id || element.tagName))(
+      document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)) : null,
   };
 }
 
