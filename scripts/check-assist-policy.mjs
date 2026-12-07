@@ -97,17 +97,26 @@ await withSite(directory, async (browser, site) => {
   phase('every assist forbidden again; the guest has left; a later player is loading');
   // While it loads, how busy the host's page is (its main-thread task time per wall second), every 15 s: a slow load
   // on a small runner then shows whether the host is what holds it back.
-  const cdp = await context.newCDPSession(host);
-  await cdp.send('Performance.enable');
-  const busy = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration').value;
-  let lastBusy = await busy(), lastAt = Date.now();
-  const sampling = setInterval(async () => {
-    const value = await busy().catch(() => lastBusy), at = Date.now();
-    phase('the host page was busy ' + Math.round(100 * (value - lastBusy) / ((at - lastAt) / 1000)) + '% of the last ' + Math.round((at - lastAt) / 1000) + ' s');
-    lastBusy = value; lastAt = at;
-  }, 15000);
-  const late = await join();
-  await ready(late).finally(() => clearInterval(sampling));
+  // (Chromium only: the busy time comes from its DevTools protocol.)
+  let sampling;
+  if (engine === 'chromium') {
+    const cdp = await context.newCDPSession(host);
+    await cdp.send('Performance.enable');
+    const busy = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration').value;
+    let lastBusy = await busy(), lastAt = Date.now();
+    sampling = setInterval(async () => {
+      const value = await busy().catch(() => lastBusy), at = Date.now();
+      phase('the host page was busy ' + Math.round(100 * (value - lastBusy) / ((at - lastAt) / 1000)) + '% of the last ' + Math.round((at - lastAt) / 1000) + ' s');
+      lastBusy = value; lastAt = at;
+    }, 15000);
+  }
+  let late;
+  try {
+    late = await join();
+    await ready(late);
+  } finally {
+    clearInterval(sampling);
+  }
   phase('a later player started');
   await late.waitForFunction(policy, none, {timeout: 120000}).catch(() => {});
   seen.late = await late.evaluate(look);
