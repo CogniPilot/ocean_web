@@ -63,6 +63,29 @@ function logic() {
   assert.equal(status.remaining, 0);
   assert.deepEqual(foulRows(status.calls).map(row => row.state + ' ' + row.detail), ['done 360° turn done']);
   assert.equal(foulRows([{rule: '31', detail: 'Touched mark 1', done: false}, {rule: '10', detail: 'Port tack must keep clear', done: false}], 127)[0].detail, '360° turn owed · 120° turned');
+  // A port-tack boat that touches a starboard boat owes the Two-Turns Penalty (RRS 10, 44.1); the second turn goes the same way.
+  {
+    const rules = raceRules(), windFrom = Math.PI / 2, port = windFrom - .8, starboard = windFrom + .8;
+    const at = (time, own, peer, force = 0) => rules.update({time, stage: 2, countdown: 100, boat: own, peers: new Map([['starboard', {...peer, force}]]), marks: [], windFrom});
+    const hull = (east, north, heading, sheet) => ({east, north, heading, speed: 4, sheet, cat: true});
+    let time = 0, status;
+    for (let i = -20; i <= 0; i++) status = at(time += .05, hull(4 * Math.cos(port) * i * .05, 4 * Math.sin(port) * i * .05, port, .5), hull(3 + 4 * Math.cos(starboard) * i * .05, 4 * Math.sin(starboard) * i * .05, starboard, -.5), i === 0 ? 50 : 0);
+    assert.deepEqual(status.calls.map(call => [call.rule, call.turns, call.done]), [['10', 2, false]], 'Port tack touching starboard is called on rule 10 with two turns');
+    assert.equal(status.remaining, 2);
+    assert.deepEqual(foulRows(status.calls).map(row => row.detail), ['Two turns (720°) owed']);
+    // Sail clear, then circle: one way once, the other way once (not counted), then the first way again.
+    for (let i = 1; i <= 40; i++) status = at(time += .25, hull(-20 - 2 * i, 0, Math.PI), hull(60, 60, starboard, -.5));
+    const circle = way => { for (let i = 1; i <= 130; i++) { const angle = i * .05; status = at(time += .25, hull(-100 + 10 * Math.sin(way * angle), way * (10 - 10 * Math.cos(angle)), way * angle), hull(60, 60, starboard, -.5)); } };
+    circle(1);
+    assert.equal(status.remaining, 1, 'One full turn does half the Two-Turns Penalty');
+    assert.deepEqual(foulRows(status.calls).map(row => row.detail), ['Two turns (720°) owed · 1 of 2 done']);
+    circle(-1);
+    assert.equal(status.remaining, 1, 'A turn the other way does not count as the second turn');
+    circle(1);
+    assert.deepEqual(status.calls.map(call => [call.rule, call.turned, call.done]), [['10', 2, true]], 'Two turns the same way do the penalty');
+    assert.equal(status.remaining, 0);
+    assert.deepEqual(foulRows(status.calls).map(row => row.detail), ['Two turns (720°) done']);
+  }
   // A new heat starts the list again.
   assert.equal(rules.update({time: time + 1, stage: 0, countdown: 290, boat: boat(0, 300, 0), peers: new Map(), marks: [], windFrom: 0}).calls.length, 0);
   console.log('The race panel\'s start sequence, legs, order, reports and penalty list behave as specified.');
@@ -113,22 +136,27 @@ async function pages() {
     report.push('on a 390×760 phone the header ends in ' + JSON.stringify(closed.clock.text) + ', a tap opens the panel with ' + open.sequence.length + ' steps, ' + open.legs.length + ' legs and this boat in the order, and the next tap puts it away');
     await phone.close();
 
-    // Two players in one room each see the other in the order. A player who does not announce the report is sent none.
-    const announce = "      raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});\n";
+    // Two players in one room each see the other in the order even when announcements that they read the report are
+    // lost: the first player's announcement on joining is removed (the ones it sends again are kept), and every one of
+    // the second player's is removed, so the two reach each other only through the first player's announcement sent
+    // again and then the second player's reports. A player whose client announces another format, standing in for an older
+    // client, is sent none.
+    const call = 'raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});', onJoin = '      ' + call + '\n', format = 'sailViewFormat=1,raceLegFormat=1;';
     for (const current of [true, false]) {
       const context = await browser.newContext({viewport: {width: 1100, height: 700}}), room = 'race-order-' + Number(current);
       await context.addInitScript(offline);
-      const join = async older => {
+      const join = async change => {
         const tab = await context.newPage();
-        if (older) await tab.route(/\/fleet\.mjs/, async route => {
+        if (change) await tab.route(/\/fleet\.mjs/, async route => {
           const response = await route.fetch(), text = await response.text();
-          assert(text.includes(announce), 'The fleet module announces the race report where this check removes it');
-          await route.fulfill({response, body: text.replace(announce, '')});
+          assert(text.includes(onJoin) && text.includes(format), 'The fleet module announces the race report where this check changes it');
+          const body = change === 'lost' ? text.split(call).join('') : change === 'join-lost' ? text.replace(onJoin, '') : text.replace(format, 'sailViewFormat=1,raceLegFormat=0;');
+          await route.fulfill({response, body});
         });
         await tab.goto(site + 'index.html?boat=Hobie16&room=' + room + '&join=1&quality=fast&mpdebug=1');
         return tab;
       };
-      const first = await join(false), second = await join(!current), sent = /race leg sent to (\d+) of (\d+) peers/;
+      const first = await join(current ? 'join-lost' : undefined), second = await join(current ? 'lost' : 'older'), sent = /race leg sent to (\d+) of (\d+) peers/;
       await Promise.all([first, second].map(tab => tab.waitForFunction(() => /\b2 online/.test(document.querySelector('#online')?.textContent ?? ''), null, {timeout: 360000})));
       await first.waitForFunction(pattern => oceanMultiplayerLog.some(line => new RegExp(pattern).test(line)), sent.source, {timeout: 240000});
       // On a large screen the panel is always there and its lists open on a click.

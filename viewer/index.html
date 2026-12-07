@@ -294,7 +294,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 #fleetDirectoryStatus,#fleetLaunchStatus{display:block;margin-top:5px}
 #launchFleet{margin-top:14px;background:#9adbd2;color:#102b35;font-weight:650}
 </style><link rel="stylesheet" href="harbor-hud.css?v=47b0c91b988ee2da"><link rel="stylesheet" href="harbor-aux.css"><link rel="stylesheet" href="performance-timeline.css"><link rel="stylesheet" href="music-radio.css"><script type="importmap">{"imports":{"./harbor-hud.mjs":"./harbor-hud.mjs?v=019f3590171ef166"}}</script></head><body><section id="startupScreen" aria-labelledby="startupTitle">
-  <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
+  <div><h2 id="startupTitle">Ocean Web</h2><div class="startup-brand"><img crossorigin="anonymous" src="https://cognipilot.com/brand/assets/rumoca/rumoca-logo-color-dark.svg?v=ac5137ca86f2" alt="" width="128" height="128" referrerpolicy="no-referrer"><span>Powered by Rumoca</span></div><p id="startupStatus" role="status">Loading model and scene</p>
     <progress id="startupProgress" max="1" value="0" aria-label="Loading simulator"></progress>
     <button id="startupRetry" type="button" hidden>Reload simulator</button>
   </div>
@@ -351,7 +351,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <canvas id="flightHud" role="img" hidden></canvas><section class="hud-panel" id="subPanel" hidden><details id="subSensors"><summary>Imaging sonar</summary><div class="sensor-images"><figure><figcaption>Forward imaging sonar</figcaption><canvas id="sonarFan" width="320" height="185" aria-label="Sonar echoes by bearing and range, 18 metres ahead"></canvas></figure></div><label><input type="checkbox" id="sonarMap"> Sonar map</label><small id="dvlMapLegend">White points show DVL bottom-lock hits. Soft marks show fan echoes with uncertain elevation.</small></details><details id="subOptical"><summary>Optical camera</summary><div class="sensor-images"><canvas id="sensorCam" width="320" height="238" aria-label="Forward RGB camera for computer vision"></canvas></div></details></section><aside class="hud-panel" id="raceSidebar" aria-label="Race and fleet">
 <details id="racePanel" open>
 <summary><span class="race-title">Race committee</span><span class="compact-race-title">Race</span><output id="countdown" aria-label="Next fleet start">—</output></summary>
-<div><small id="raceCourse"></small><output id="raceStatus"></output><output id="raceWinner" aria-live="polite" hidden></output></div>
+<div><small id="raceCourse"></small><small id="raceAssists"></small><output id="raceStatus"></output><output id="raceWinner" aria-live="polite" hidden></output></div>
 <details id="raceDetail"><summary>Race in detail</summary><div><section id="raceSequence" aria-labelledby="raceSequenceTitle"><h3 id="raceSequenceTitle">Start sequence</h3><ol></ol><p></p></section>
 <section id="raceLegs" aria-labelledby="raceLegsTitle"><h3 id="raceLegsTitle">Legs and marks</h3><ol></ol></section>
 <section id="racePositions" aria-labelledby="racePositionsTitle"><h3 id="racePositionsTitle">Positions</h3><ol></ol><p data-empty>No boat is in a heat.</p></section>
@@ -436,7 +436,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 </div>
 <div class="control-grid">
 <div class="control-slider"><div class="control-label"><label for="ballX">Ballast fore–aft</label><output id="ballXValue" for="ballX">Auto</output></div>
-<input id="ballX" type="range" min="-72" max="72" value="0" aria-describedby="ballXScale"><div class="control-scale" id="ballXScale"><span>Forward</span><span>Aft</span></div></div>
+<input id="ballX" type="range" min="-72" max="72" value="0" aria-describedby="ballXScale"><div class="control-scale" id="ballXScale"><span>Aft</span><span>Forward</span></div></div>
 <div class="control-slider"><div class="control-label"><label for="ballY">Ballast port–starboard</label><output id="ballYValue" for="ballY">Auto</output></div>
 <input id="ballY" type="range" min="-210" max="210" value="0" aria-describedby="ballYScale"><div class="control-scale" id="ballYScale"><span>Port trapeze</span><span>Starboard trapeze</span></div></div>
 </div>
@@ -566,6 +566,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <button id="restartRace" type="button">Restart countdown</button>
 <label class="control-check"><input id="roomAutoSails" type="checkbox" checked><span>Allow automatic sail trim</span></label>
 <label class="control-check"><input id="roomAutoHelm" type="checkbox" checked><span>Allow helm autopilot</span></label>
+<label class="control-check"><input id="roomAutoCrew" type="checkbox" checked><span>Allow automatic crew weight</span></label>
 </div>
 <details id="crew" hidden><summary>Players</summary><ul></ul></details>
 </div></details>
@@ -652,6 +653,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="trim-assists">
 <label class="control-check"><input type="checkbox" data-trim-toggle="autoJib"><span>Auto jib</span></label>
 <label class="control-check"><input type="checkbox" data-trim-toggle="autoDeck"><span>Auto travelers</span></label>
+<label class="control-check"><input type="checkbox" data-trim-toggle="autoTrim"><span>Auto crew weight</span></label>
 </div>
 </details>
 <div class="hud-panel" id="hobieRudderPanel">
@@ -803,7 +805,8 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="entry-map-footer"><label for="entryMapChoice">Spawn point<select id="entryMapChoice"></select></label><button type="button" id="entryMapUse">Use spawn point</button></div></dialog>
 <script src="propulsion.js"></script><script src="subsea-materials.js"></script><script src="vehicle.js?viewport=2"></script><script src="atmosphere.js?reflection=2"></script><script src="fauna.js"></script><script src="island-landscape.js"></script><script src="bathymetry.js"></script><script src="visuals.js"></script><dialog class="hud-panel" id="harborMap" aria-labelledby="harborMapTitle"><div><h2 id="harborMapTitle">Harbor chart</h2><form method="dialog"><button type="submit">Close</button></form></div>
 <canvas id="harborMapCanvas" width="680" height="420" tabindex="0" aria-label="Harbor map. Drag or use arrow keys to pan. Pinch or use plus and minus to zoom. Select a spawn pin or use Choose spawn."></canvas>
-<nav class="chart-tools" aria-label="Chart navigation"><button id="mapChooseSpawn" type="button">Choose spawn</button><span class="chart-zoom"><button id="mapZoomOut" type="button" aria-label="Zoom out">−</button><button id="mapZoomIn" type="button" aria-label="Zoom in">+</button><button id="mapFit" type="button">Fit map</button></span></nav>
+<nav class="chart-tools" aria-label="Chart navigation"><button id="mapChooseSpawn" type="button">Choose spawn</button><span class="chart-zoom"><button id="mapZoomOut" type="button" aria-label="Zoom out">−</button><button id="mapZoomIn" type="button" aria-label="Zoom in">+</button><button id="mapFit" type="button">Fit map</button></span><button id="mapOverlayButton" type="button" aria-controls="mapOverlayForm" aria-expanded="false">Overlay</button></nav>
+<form id="mapOverlayForm" hidden><label>Image <input id="mapOverlayFile" type="file" accept="image/*"></label><label>West m <input id="mapOverlayWest" type="number" step="any" required></label><label>East m <input id="mapOverlayEast" type="number" step="any" required></label><label>South m <input id="mapOverlaySouth" type="number" step="any" required></label><label>North m <input id="mapOverlayNorth" type="number" step="any" required></label><label>Opacity <input id="mapOverlayOpacity" type="range" min="0.1" max="1" step="0.05" value="0.85"></label> <button type="submit">Show overlay</button> <button id="mapOverlayRemove" type="button">Remove</button> <output id="mapOverlayStatus" role="status"></output></form>
 <form id="spawnForm" hidden><label>Vehicle <select id="respawnVehicle"></select></label><label>Spawn point <span id="mapSpawnDepth"></span><select id="spawnPoint" aria-describedby="spawnHint"></select></label> <button type="submit">Respawn here</button> <output id="spawnHint" for="spawnPoint" aria-live="polite" aria-atomic="true"></output> <output id="spawnStatus" role="status"></output></form>
 <div id="harborMapLegend"><span style="--point:#ffe7a1">You</span><span style="--point:#6dd3bc">Spawn</span><span style="--point:#ecab8a">Race course</span></div><output id="harborMapRoster" aria-label="Your coordinates"></output></dialog>
 <audio id="theme" preload="none"></audio>

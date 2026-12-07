@@ -169,3 +169,13 @@ body > header:has(#roomChat[open]:not([hidden])) {z-index:4}
 #aboutOcean li + li {margin-top:9px}
 #aboutOcean a {color:#a4e5e4}
 #aboutOcean button {min-height:44px;touch-action:manipulation}
+
+/* The player's own map overlay: an image and the metres it covers. */
+#mapOverlayForm:not([hidden]) {display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px 10px;align-items:end;margin-top:6px}
+#mapOverlayForm label {min-width:0;font:600 12px/1.4 system-ui;color:#c1e4dd}
+#mapOverlayForm input:not([type=range]) {display:block;width:100%;min-width:0;margin-top:3px}
+#mapOverlayForm label:first-child {grid-column:1/-1}
+#mapOverlayForm > output {grid-column:1/-1;margin:0}
+#mapOverlayForm > output:empty {display:none}
+@media(pointer:coarse){#mapOverlayForm button,#mapOverlayButton {min-height:44px}}
+@media(max-width:650px){#harborMap:has(#mapOverlayForm:not([hidden])) #harborMapCanvas {height:clamp(120px,24dvh,240px)}}

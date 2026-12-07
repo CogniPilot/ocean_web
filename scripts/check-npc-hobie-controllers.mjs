@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadInstance} from '../viewer/fmi3/instance.mjs';
-import {raceCoursePoints,raceGateEnds} from '../viewer/regatta.mjs';
+import {raceCourseFrame,raceCoursePoints,raceGateEnds} from '../viewer/regatta.mjs';
+import {courseExamples,courseInputs,parseRaceCourse} from '../viewer/race-course.mjs';
 import {hobieControllers} from '../viewer/hobie-race-policies.mjs';
 import {startGate,windBearing,windSpeed} from '../viewer/sailing-start.mjs';
 import {drawRacerFrame,racerFrameSize} from '../viewer/npc-sailing-frame.mjs';
@@ -33,6 +34,26 @@ const coursePoints=raceCoursePoints(committee),courseGateEnds=raceGateEnds(commi
 const [height,roll,pitch]=committee.get('launchPose'),deck=committee.get('deckState');
 const traffic=[{id:'committee',pose:[1,deck[0],deck[1],deck[3],deck[6],deck[7],deck[11],height,3],tilt:[roll,-pitch]}];
 committee.close();
+
+// The game hands the worker its host race's course frame on every course: on the triangle the plain Regatta's, on a
+// fleet course the configurable one's with the course inputs. Each NPC build takes the inputs it has, without error.
+for(const [label,course] of [['triangle',null],['olympic',courseExamples.olympic]]){
+  const raceInputs=courseInputs(course&&parseRaceCourse(course));
+  const host=await loadInstance(course?'RegattaRace':'Regatta',{...startGate,windBearing,utc:launchTime,raceStart,...(course?raceInputs:{})});
+  host.advance(.1);
+  const courseFrame=raceCourseFrame(host);
+  host.close();
+  const upwind=windBearing+Math.PI,initialHeading=upwind+1.04;
+  const racer={id:'npc-course-'+label,controller:'vmg',raceStart,water:0,roll:0,pitch:0,wind:[windSpeed*Math.cos(windBearing),windSpeed*Math.sin(windBearing)],
+    initial:{...startGate,prevailing:windBearing,lane:0,initialEast:(courseGateEnds[0]+courseGateEnds[2])/2-32*Math.cos(initialHeading),
+      initialNorth:(courseGateEnds[1]+courseGateEnds[3])/2-32*Math.sin(initialHeading),initialHeading,initialSpeed:2.1}};
+  frame=undefined;
+  try{
+    for(let tick=0;tick<8;tick+=batch)await self.onmessage({data:{racers:[racer],traffic,utc:launchTime+tick*dt,step:batch,coursePoints,courseGateEnds,raceInputs,courseFrame}});
+    assert(frame?.every(Number.isFinite),'The NPC worker returns a valid frame on the '+label+' course');
+  }finally{await self.onmessage({data:{racers:[]}});}
+  console.log('NPC worker took the '+label+' course frame ('+(courseFrame?.length??0)+' values).');
+}
 
 for(const controller of selected){
   assert(Object.hasOwn(hobieControllers,controller),`Unknown controller: ${controller}`);

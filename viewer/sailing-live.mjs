@@ -167,6 +167,9 @@ import {hobieControllers} from './hobie-race-policies.mjs';
 import {sailTrainingHelm} from './sail-training-helm.mjs';
 import {modelTraining} from './model-training.mjs';
 import {loadVectors} from './load-vectors.mjs';
+import {firmwareMode,usualAddress} from './firmware-mode.mjs';
+// The isolated copy under fw/ has loaded, so the one-shot flag its first-visit page set is spent.
+if(firmwareMode(location.href).isolated)try{sessionStorage.removeItem('ocean-fw-installing');}catch{}
 
 const resetStorage='ocean-world-reset';
 const crtStorage='ocean-crt-filter';
@@ -366,7 +369,7 @@ async function run(saved=readReset(),carried){
     error=>{console.error(error);$('readout').textContent='Sailing policy stopped · '+error.message;},hasBoatControl):null;
   const model=learnedHelm?.model??rawBoat;
   const sailAero=$('sailAero'),sailAeroStatus=$('sailAeroStatus');
-  let sailingRoom=false,roomAllowsSails=true,roomAllowsHelm=true;
+  let sailingRoom=false,roomAllowsSails=true,roomAllowsHelm=true,roomAllowsCrew=true;
   const hasMainSheetCommand=hasBoatControl('mainsheetCommand'),hasSignedJib=hasBoatControl('jibSheetCommand');
   let mainsheetTarget=-1,roomMainsheetHold=false;
   const mainsheetPosition=()=>clamp01((model.get('payout')-.012)/.578);
@@ -570,7 +573,7 @@ async function run(saved=readReset(),carried){
       }
     }
   }
-  const race=world?.race??await loadInstance(raceCourseRuntime?'race/Regatta':'Regatta',{...startGate,windBearing,east:model.get('east'),north:model.get('north'),utc:Date.now()/1000,
+  const race=world?.race??await loadInstance(raceCourseRuntime?'RegattaRace':'Regatta',{...startGate,windBearing,east:model.get('east'),north:model.get('north'),utc:Date.now()/1000,
     hullStations:model.get('stationX'),hullWidths:model.get('beamHalf'),hullOffset:model.get('halfSpacing')});
   const windField=world?.wind??await loadInstance('MarineWind',{meanEast:inputs.windEast,meanNorth:inputs.windNorth,east:model.get('east'),north:model.get('north')});
   let mast,lastMastPreview=-Infinity;
@@ -873,7 +876,7 @@ async function run(saved=readReset(),carried){
   roomField.value=namedRoom?.name??roomName;
   roomField.disabled=Boolean(namedRoom&&!namedRoom.host);
   const laps=lapLeaderboard(mode==='flight'?'RDD2':hasBoat?vessel:'Hobie16',roomName,$('racePanel'),signal);
-  const roleRace=controlledRace((inputs,optional)=>loadInstance(inputs.courseBuoyCount?'race/Regatta':'Regatta',
+  const roleRace=controlledRace((inputs,optional)=>loadInstance(inputs.courseBuoyCount?'RegattaRace':'Regatta',
     {...startGate,windBearing,externalCourse:1,...inputs},undefined,optional));
   const feedingScore=rollingFeedingScore(),raceReadout=$('hudRaceStatus'),feedingReadout=$('feedingHeat');
   let feedingIdentity;
@@ -1382,7 +1385,7 @@ async function run(saved=readReset(),carried){
   }
   if(seat)watchSeat(seat);
   function roomInviteUrl(){
-    const link=joinRoomLink(new URL(location.pathname,location.origin),roomName,preferredFleet);
+    const link=joinRoomLink(new URL(new URL(usualAddress(location.href)).pathname,location.origin),roomName,preferredFleet);
     if(namedRoom)link.searchParams.set('fleetName',namedRoom.name);
     link.searchParams.set('menu','fleet');return link;
   }
@@ -2171,7 +2174,7 @@ async function run(saved=readReset(),carried){
     viewport.focus({preventScroll:true});
   }
   $('recenterView').onclick=recenterView;
-  let moveBallast,moveDeckTrim,adoptManualSails,applyDeckRules;
+  let moveBallast,moveDeckTrim,adoptManualSails,applyDeckRules,applyCrewRule;
   const deckTrimKeys={
     KeyT:['mainCar',1],KeyG:['mainCar',-1],
     KeyQ:['jibCar',-1],KeyE:['jibCar',1]
@@ -2196,20 +2199,35 @@ async function run(saved=readReset(),carried){
       $('ballY').min=-reach;
       $('ballY').max=reach;
     }
+    // The fore-aft slider reads forward to the right (cm forward of centre); the port-starboard one, starboard to the right.
     const trim=()=>{
-      const auto=$('autoTrim').checked;
+      const auto=$('autoTrim').checked&&roomAllowsCrew;
       const x=$('ballX').valueAsNumber,y=$('ballY').valueAsNumber;
-      $('ballXValue').value=auto?'Auto':positionText(x,'aft','forward');
+      $('ballXValue').value=auto?'Auto':positionText(x,'forward','aft');
       $('ballYValue').value=auto?'Auto':positionText(y,'starboard','port');
       model.set('ballastManual',Number(!auto));
-      model.set('ballastCmdX',-x/100);
+      model.set('ballastCmdX',x/100);
       model.set('ballastCmdY',-y/100);
     };
     $('autoTrim').oninput=trim;
+    // When the race host forbids automatic crew weight, the crew stay where they are and the player trims them.
+    // The choice is kept (as the travelers' and jib's are) and comes back if the host allows it again.
+    applyCrewRule=()=>{
+      const autoTrim=$('autoTrim');
+      autoTrim.disabled=!roomAllowsCrew;
+      if(!roomAllowsCrew&&autoTrim.checked){
+        $('ballX').value=Math.round(100*model.get('ballastX'));
+        $('ballY').value=Math.round(-100*model.get('ballastY'));
+      }
+      trim();
+    };
+    applyCrewRule();
+    // Trimming by hand takes over from automatic crew weight, except while the host forbids it: then the sliders
+    // already hold the crew's place, and the choice of automatic is kept for when it is allowed again.
     for(const id of ['ballX','ballY'])$(id).oninput=()=>{
-      if($('autoTrim').checked){
+      if($('autoTrim').checked&&roomAllowsCrew){
         const other=id==='ballX'?'ballY':'ballX';
-        $(other).value=Math.round(-100*model.get(other==='ballX'?'ballastX':'ballastY'));
+        $(other).value=Math.round(other==='ballX'?100*model.get('ballastX'):-100*model.get('ballastY'));
         $('autoTrim').checked=false;
       }
       trim();
@@ -2217,14 +2235,14 @@ async function run(saved=readReset(),carried){
     trim();
     moveBallast=(code,gain)=>{
       const foreAft=$('ballX'),athwartships=$('ballY');
-      if($('autoTrim').checked){
+      if($('autoTrim').checked&&roomAllowsCrew){
         const [x,y]=model.getMany(['ballastX','ballastY']);
-        foreAft.value=Math.round(-100*x);
+        foreAft.value=Math.round(100*x);
         athwartships.value=Math.round(-100*y);
         $('autoTrim').checked=false;
       }
       const slider=code==='ArrowUp'||code==='ArrowDown'?foreAft:athwartships;
-      const direction=code==='ArrowUp'||code==='ArrowLeft'?-1:1;
+      const direction=code==='ArrowDown'||code==='ArrowLeft'?-1:1;
       slider.value=slider.valueAsNumber+direction*5*gain;
       trim();
     };
@@ -3001,16 +3019,25 @@ async function run(saved=readReset(),carried){
   $('restartRace').onclick=()=>{
     if(chatScope)remote.npc.restartRace(Math.floor(Date.now()/1000)+300);
   };
-  const roomAutoSails=$('roomAutoSails'),roomAutoHelm=$('roomAutoHelm');
-  roomAutoSails.onchange=roomAutoHelm.onchange=()=>{
-    remote.npc.setSailingRules(roomAutoSails.checked,roomAutoHelm.checked);
+  const roomAutoSails=$('roomAutoSails'),roomAutoHelm=$('roomAutoHelm'),roomAutoCrew=$('roomAutoCrew');
+  roomAutoSails.onchange=roomAutoHelm.onchange=roomAutoCrew.onchange=()=>{
+    remote.npc.setSailingRules(roomAutoSails.checked,roomAutoHelm.checked,roomAutoCrew.checked);
     syncSailingRules();
+  };
+  // What the race host allows, as every player sees it in the race panel.
+  const assistsText=(sails,helms,crew)=>{
+    const allowed=[sails&&'sail trim',helms&&'helm autopilot',crew&&'crew weight'].filter(Boolean);
+    return allowed.length===3?'Assists: all allowed':allowed.length?'Assists allowed: '+allowed.join(', '):'Assists: none (full manual)';
   };
   function syncSailingRules(){
     const connected=remote.connected,rules=remote.npc.sailingRules;
-    const sails=!connected||rules.autoSails,helms=!connected||rules.autoHelm;
+    const sails=!connected||rules.autoSails,helms=!connected||rules.autoHelm,crew=!connected||rules.autoCrew;
     if(roomAutoSails.checked!==sails)roomAutoSails.checked=sails;
     if(roomAutoHelm.checked!==helms)roomAutoHelm.checked=helms;
+    if(roomAutoCrew.checked!==crew)roomAutoCrew.checked=crew;
+    const assists=connected?assistsText(sails,helms,crew):'';
+    if($('raceAssists').textContent!==assists)$('raceAssists').textContent=assists;
+    if(roomAllowsCrew!==crew){roomAllowsCrew=crew;applyCrewRule?.();}
     if(sailingRoom===connected&&roomAllowsSails===sails&&roomAllowsHelm===helms)return;
     if(!sails&&roomAllowsSails&&model){
       adoptManualSails?.();
@@ -3489,11 +3516,15 @@ async function run(saved=readReset(),carried){
     for(const slider of cockpit.querySelectorAll('[data-trim]')){
       const id=slider.dataset.trim,control=$(id),readout=slider.closest('.trim-control').querySelector('output');
       slider.min=control.min;slider.max=control.max;slider.step=control.step||1;
-      trimSync.push(()=>{
+      const sync=()=>{
         slider.value=control.value;slider.disabled=control.disabled;
         const value=$(id+'Value').value;
         if(readout.value!==value){readout.value=value;slider.setAttribute('aria-valuetext',value);}
-      });
+      };
+      trimSync.push(sync);
+      // The cockpit follows a change in the controls at once, not on the next drawn frame. The
+      // microtask runs after the control's own handler has written its readout.
+      control.addEventListener('input',()=>queueMicrotask(()=>{sync();for(const step of trimStepSync)step();}));
       slider.oninput=()=>{
         control.value=slider.value;control.dispatchEvent(new Event('input'));drawCockpit();
       };
@@ -4510,6 +4541,7 @@ async function run(saved=readReset(),carried){
     if(!localChart){
       localChart=harborMap(mapCanvas,island.userData.chartTerrain,race,$('harborMapRoster'),undefined,signal,()=>raceDefinition);
       chartNavigation(mapCanvas,localChart,chooseMapPoint,signal);
+      import('./map-overlay.mjs').then(({mapOverlay})=>mapOverlay($,localChart)).catch(error=>console.warn('Map overlay unavailable',error));
     }
     lastChart=-Infinity;
     mapDialog.show();

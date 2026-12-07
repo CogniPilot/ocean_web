@@ -101,67 +101,87 @@ pub fn fmi() -> io::Result<()> {
         .chain(browser::MODELS)
         .chain([&"Wreck.PiccardPositionHold"])
     {
-        let source = match name {
-            "Rdd2Telemetry"
-            | "MicroduckCocktail"
-            | "Rdd2TaxiRope"
-            | "Rdd2ArduPilot"
-            | "MicroduckPerception"
-            | "MicroduckSingalong" => Path::new("models").join(format!("{name}.mo")),
-            _ if name.starts_with("Wreck.") => "Wreck/package.mo".into(),
-            _ => board(name),
-        };
-        let mut cmd = Command::new(&compiler);
-        cmd.arg("compile").arg(source).args(["-m", name]);
-        shared(&mut cmd);
-        if matches!(
-            name,
-            "AirflowProbe" | "HobieFleetPilot" | "Hobie16" | "Sailboat"
-        ) {
-            sailing(&mut cmd);
-        }
-        let base = name.trim_end_matches("OpenWater");
-        if base != name {
-            roots(&mut cmd, [board(base)]);
-        }
-        let deps: &[&str] = match base {
-            "Hobie16" => &["Shore", "Sailboat", "SailingTactics"],
-            "HobieFleetPilot" => &[
-                "Shore",
-                "Sailboat",
-                "Hobie16",
-                "RegattaBase",
-                "Regatta",
-                "SailingTactics",
-                "BowWavePatch",
-            ],
-            "ScubaDiver" => &["DiverTree", "DiverHydrodynamics"],
-            "MantaRay" => &["MantaContact", "MantaTree"],
-            "HullWildlife" => &["MantaContact", "SwimmerCollision", "WildlifeContact"],
-            "HarborTraffic" => &[
-                "MantaContact",
-                "SwimmerCollision",
-                "WildlifeContact",
-                "WildlifeGuidance",
-                "SwimmerSections",
-                "GreatWhite",
-                "Humpback",
-                "Shore",
-            ],
-            "Regatta" => &["RegattaBase", "BowWavePatch", "Shore"],
-            "OnrtWake" => &["WakeSpectrum"],
-            "CruiserImagingSonar" | "Rdd2Survey" => &["Shore"],
-            "Wreck.Plant" => &["MantaContact", "Shore"],
-            "Sailboat" => &["Shore", "SailingTactics"],
-            "AirflowProbe" => &["Sailboat", "Rdd2Survey", "Shore"],
-            _ => &[],
-        };
-        roots(&mut cmd, deps.iter().map(|name| board(name)));
-        run(cmd
-            .args(["--target", "fmi3", "-o"])
-            .arg(Path::new("build/fmi3").join(name)))?;
+        compile(&compiler, name)?;
     }
     Ok(())
+}
+
+/// Compile only the named browser models with the pinned compiler and patched libraries, and publish them
+/// into viewer/fmi3 as rebuild-browser does (without rebuilding the site).
+pub fn models(names: &[&str]) -> io::Result<()> {
+    let compiler = prepare()?;
+    sources::sail()?;
+    for name in names {
+        compile(&compiler, name)?;
+    }
+    browser::publish(names)
+}
+
+fn compile(compiler: &Path, name: &str) -> io::Result<()> {
+    let source = match name {
+        "Rdd2Telemetry"
+        | "MicroduckCocktail"
+        | "Rdd2TaxiRope"
+        | "Rdd2ArduPilot"
+        | "MicroduckPerception"
+        | "MicroduckSingalong" => Path::new("models").join(format!("{name}.mo")),
+        _ if name.starts_with("Wreck.") => "Wreck/package.mo".into(),
+        _ => board(name),
+    };
+    let mut cmd = Command::new(compiler);
+    cmd.arg("compile").arg(source).args(["-m", name]);
+    shared(&mut cmd);
+    // A variant is a short class of its base, compiled with the base's sources and dependencies.
+    let base = match name {
+        "HobieFleetPilotRace" => "HobieFleetPilot",
+        "RegattaRace" => "Regatta",
+        _ => name.trim_end_matches("OpenWater"),
+    };
+    if matches!(
+        base,
+        "AirflowProbe" | "HobieFleetPilot" | "Hobie16" | "Sailboat"
+    ) {
+        sailing(&mut cmd);
+    }
+    if base != name {
+        roots(&mut cmd, [board(base)]);
+    }
+    let deps: &[&str] = match base {
+        "Hobie16" => &["Shore", "Sailboat", "SailingTactics"],
+        "HobieFleetPilot" => &[
+            "Shore",
+            "Sailboat",
+            "Hobie16",
+            "RegattaBase",
+            "Regatta",
+            "SailingTactics",
+            "BowWavePatch",
+        ],
+        "ScubaDiver" => &["DiverTree", "DiverHydrodynamics"],
+        "MantaRay" => &["MantaContact", "MantaTree"],
+        "HullWildlife" => &["MantaContact", "SwimmerCollision", "WildlifeContact"],
+        "HarborTraffic" => &[
+            "MantaContact",
+            "SwimmerCollision",
+            "WildlifeContact",
+            "WildlifeGuidance",
+            "SwimmerSections",
+            "GreatWhite",
+            "Humpback",
+            "Shore",
+        ],
+        "Regatta" => &["RegattaBase", "BowWavePatch", "Shore"],
+        "OnrtWake" => &["WakeSpectrum"],
+        "CruiserImagingSonar" | "Rdd2Survey" => &["Shore"],
+        "Wreck.Plant" => &["MantaContact", "Shore"],
+        "Sailboat" => &["Shore", "SailingTactics"],
+        "AirflowProbe" => &["Sailboat", "Rdd2Survey", "Shore"],
+        _ => &[],
+    };
+    roots(&mut cmd, deps.iter().map(|name| board(name)));
+    run(cmd
+        .args(["--target", "fmi3", "-o"])
+        .arg(Path::new("build/fmi3").join(name)))
 }
 
 pub fn world(name: &str) -> io::Result<()> {
