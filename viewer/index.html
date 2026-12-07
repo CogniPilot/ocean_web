@@ -351,7 +351,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <canvas id="flightHud" role="img" hidden></canvas><section class="hud-panel" id="subPanel" hidden><details id="subSensors"><summary>Imaging sonar</summary><div class="sensor-images"><figure><figcaption>Forward imaging sonar</figcaption><canvas id="sonarFan" width="320" height="185" aria-label="Sonar echoes by bearing and range, 18 metres ahead"></canvas></figure></div><label><input type="checkbox" id="sonarMap"> Sonar map</label><small id="dvlMapLegend">White points show DVL bottom-lock hits. Soft marks show fan echoes with uncertain elevation.</small></details><details id="subOptical"><summary>Optical camera</summary><div class="sensor-images"><canvas id="sensorCam" width="320" height="238" aria-label="Forward RGB camera for computer vision"></canvas></div></details></section><aside class="hud-panel" id="raceSidebar" aria-label="Race and fleet">
 <details id="racePanel" open>
 <summary><span class="race-title">Race committee</span><span class="compact-race-title">Race</span><output id="countdown" aria-label="Next fleet start">—</output></summary>
-<div><small id="raceCourse"></small><output id="raceStatus"></output><output id="raceWinner" aria-live="polite" hidden></output></div>
+<div><small id="raceCourse"></small><small id="raceAssists"></small><output id="raceStatus"></output><output id="raceWinner" aria-live="polite" hidden></output></div>
 <details id="raceDetail"><summary>Race in detail</summary><div><section id="raceSequence" aria-labelledby="raceSequenceTitle"><h3 id="raceSequenceTitle">Start sequence</h3><ol></ol><p></p></section>
 <section id="raceLegs" aria-labelledby="raceLegsTitle"><h3 id="raceLegsTitle">Legs and marks</h3><ol></ol></section>
 <section id="racePositions" aria-labelledby="racePositionsTitle"><h3 id="racePositionsTitle">Positions</h3><ol></ol><p data-empty>No boat is in a heat.</p></section>
@@ -566,6 +566,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <button id="restartRace" type="button">Restart countdown</button>
 <label class="control-check"><input id="roomAutoSails" type="checkbox" checked><span>Allow automatic sail trim</span></label>
 <label class="control-check"><input id="roomAutoHelm" type="checkbox" checked><span>Allow helm autopilot</span></label>
+<label class="control-check"><input id="roomAutoCrew" type="checkbox" checked><span>Allow automatic crew weight</span></label>
 </div>
 <details id="crew" hidden><summary>Players</summary><ul></ul></details>
 </div></details>
@@ -652,6 +653,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <div class="trim-assists">
 <label class="control-check"><input type="checkbox" data-trim-toggle="autoJib"><span>Auto jib</span></label>
 <label class="control-check"><input type="checkbox" data-trim-toggle="autoDeck"><span>Auto travelers</span></label>
+<label class="control-check"><input type="checkbox" data-trim-toggle="autoTrim"><span>Auto crew weight</span></label>
 </div>
 </details>
 <div class="hud-panel" id="hobieRudderPanel">

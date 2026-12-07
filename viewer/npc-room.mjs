@@ -17,6 +17,12 @@ export const vesselNpcNames=Object.freeze(Object.fromEntries(oceanVehicles
 export const sharkForebodyOffset=321;
 export const divePacket={start:23,gauge:43,posture:47,computer:48,log:51,joints:56,rates:66,footLoads:76,lateral:78,lateralRates:82,vest:86,axial:88,axialRates:92,torch:96,length:97};
 export const npcVesselLimit=5;
+const validSailingRules=rules=>Array.isArray(rules)&&rules.length===3&&
+  Number.isSafeInteger(rules[0])&&rules[0]>=0&&typeof rules[1]==='boolean'&&typeof rules[2]==='boolean';
+/** The host's assist rules in a harbor message: the three-part rules, and automatic crew weight, which a host
+ *  that does not send it (an older client) allows. Nothing when the rules are malformed. */
+export const readSailingRules=data=>validSailingRules(data.sailingRules)?
+  {rules:[...data.sailingRules],autoCrew:typeof data.sailingAutoCrew==='boolean'?data.sailingAutoCrew:true}:null;
 export const npcGullLimit=6;
 export const npcAnimalLimit=10;
 const legacyFishCount=36,fishCount=72;
@@ -50,9 +56,9 @@ export function npcRoom(){
   const validPoint=p=>Array.isArray(p)&&p.length===3&&p.every(x=>Number.isFinite(x)&&Math.abs(x)<10000);
   const vesselFrames=new Map(),vesselForestays=new Map(),vesselMastRotations=new Map(),vesselRigContacts=new Map();
   let appointed,hostRevision=0;
-  let sailingRules=[0,true,true],sailingRulesOwner;
-  const validSailingRules=rules=>Array.isArray(rules)&&rules.length===3&&
-    Number.isSafeInteger(rules[0])&&rules[0]>=0&&typeof rules[1]==='boolean'&&typeof rules[2]==='boolean';
+  // The host's assist rules: [revision, automatic sail trim, helm autopilot]. Automatic crew weight travels beside
+  // them as its own field (sailingAutoCrew), so clients that know only the three still read those.
+  let sailingRules=[0,true,true],sailingRulesOwner,autoCrew=true;
   const maxGulls=npcGullLimit;
   const gullSeed=i=>[4+i*2,-12+i*2,8+i*.6,.6*i,13.4,0,2*i,0,.1,0,0,0];
   const emptyHabitat=()=>({restock:Array(fishCount).fill(0),gulls:[],gullSeats:[],vessels:[],sounds:[],sequence:0,time:0,raceStart:0});
@@ -219,7 +225,7 @@ export function npcRoom(){
           }
           return a.frame?.length>limit?{...a,frame:a.frame.slice(0,limit)}:a;
         });
-        const message={type:'harbor',version:2,hostTransfer:true,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,joined,frame,items:roster,habitat:fishHabitat,sailingRules};
+        const message={type:'harbor',version:2,hostTransfer:true,extendedGulls:true,gullWater:true,gullSwimMode:true,gullFlightDynamics:true,gullPaddleDynamics:true,gullTailDynamics:true,sharkBank:true,swimReserve:true,shapeFrames:true,pairedFins:true,sharkForebody:true,expandedFish:true,diverAxial:true,diverVest:true,diverLateral:true,diverJoints:true,diveMeter:true,diveComputer:true,diver:true,manta:true,mantaJoints:true,schooling:true,joined,frame,items:roster,habitat:fishHabitat,sailingRules,sailingAutoCrew:autoCrew};
         delivery.push(send(m.schoolBinary&&fishHabitat.schoolSnapshot?packHarborSchool(message):message,id));
       }else{
         if(last?.frame)send([joined,...last.frame.slice(0,70)],id);
@@ -313,7 +319,7 @@ export function npcRoom(){
     connect(action,id,moderation){
       flights.clear();flightSent.clear();peerDucks.clear();peerNotes.clear();sentNotes=false;lastNoteSend=lastDuckSend=-Infinity;
       onModeration=moderation;excluded.clear();pendingKicks.clear();gullKeys.length=0;
-      channel=action;self=id;appointed=undefined;hostRevision=0;sailingRules=[0,true,true];sailingRulesOwner=undefined;habitatOwner=id;receivedHabitat=false;session++;vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();animals=new Map();habitat=emptyHabitat();callRequested=null;lastCall=-Infinity;controls.clear();last=undefined;revision++;joined=Date.now();members.clear();localRtt=undefined;lastPing=-Infinity;elect();
+      channel=action;self=id;appointed=undefined;hostRevision=0;sailingRules=[0,true,true];sailingRulesOwner=undefined;autoCrew=true;habitatOwner=id;receivedHabitat=false;session++;vesselFrames.clear();vesselForestays.clear();vesselMastRotations.clear();vesselRigContacts.clear();animals=new Map();habitat=emptyHabitat();callRequested=null;lastCall=-Infinity;controls.clear();last=undefined;revision++;joined=Date.now();members.clear();localRtt=undefined;lastPing=-Infinity;elect();
       if(!action)return;
       action.onMessage=(data,{peerId})=>{
         if(action!==channel||!data||excluded.has(peerId))return;
@@ -426,9 +432,9 @@ export function npcRoom(){
               habitat={...data.habitat,raceCourse,schoolSnapshot:data.habitat.schoolSnapshot??(habitatOwner===peerId?habitat.schoolSnapshot:undefined),gullSeats,vessels,restock:Array.from({length:fishCount},(_,i)=>restock[i]??0)};habitatOwner=peerId;receivedHabitat=true;
             }
             if(data.type==='harbor'){
-              const rules=data.sailingRules;
-              if(validSailingRules(rules)&&(sailingRulesOwner!==peerId||rules[0]>sailingRules[0])){
-                sailingRules=[...rules];sailingRulesOwner=peerId;
+              const read=readSailingRules(data);
+              if(read&&(sailingRulesOwner!==peerId||read.rules[0]>sailingRules[0])){
+                sailingRules=read.rules;autoCrew=read.autoCrew;sailingRulesOwner=peerId;
               }
               last=data.frame?{frame:data.frame,owner}:undefined;
             }
@@ -477,10 +483,10 @@ export function npcRoom(){
       elect();releaseSeats(id);if(owner===self)sync();
     },
     canTransferTo,canKick,kick,
-    get sailingRules(){return {autoSails:sailingRules[1],autoHelm:sailingRules[2]};},
-    setSailingRules(autoSails,autoHelm){
-      if(!channel||owner!==self||typeof autoSails!=='boolean'||typeof autoHelm!=='boolean')return false;
-      sailingRules=[sailingRules[0]+1,autoSails,autoHelm];sailingRulesOwner=self;
+    get sailingRules(){return {autoSails:sailingRules[1],autoHelm:sailingRules[2],autoCrew};},
+    setSailingRules(autoSails,autoHelm,crew=autoCrew){
+      if(!channel||owner!==self||typeof autoSails!=='boolean'||typeof autoHelm!=='boolean'||typeof crew!=='boolean')return false;
+      sailingRules=[sailingRules[0]+1,autoSails,autoHelm];autoCrew=crew;sailingRulesOwner=self;
       sync();return true;
     },
     async handoffOnLeave(){

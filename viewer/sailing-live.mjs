@@ -369,7 +369,7 @@ async function run(saved=readReset(),carried){
     error=>{console.error(error);$('readout').textContent='Sailing policy stopped · '+error.message;},hasBoatControl):null;
   const model=learnedHelm?.model??rawBoat;
   const sailAero=$('sailAero'),sailAeroStatus=$('sailAeroStatus');
-  let sailingRoom=false,roomAllowsSails=true,roomAllowsHelm=true;
+  let sailingRoom=false,roomAllowsSails=true,roomAllowsHelm=true,roomAllowsCrew=true;
   const hasMainSheetCommand=hasBoatControl('mainsheetCommand'),hasSignedJib=hasBoatControl('jibSheetCommand');
   let mainsheetTarget=-1,roomMainsheetHold=false;
   const mainsheetPosition=()=>clamp01((model.get('payout')-.012)/.578);
@@ -2174,7 +2174,7 @@ async function run(saved=readReset(),carried){
     viewport.focus({preventScroll:true});
   }
   $('recenterView').onclick=recenterView;
-  let moveBallast,moveDeckTrim,adoptManualSails,applyDeckRules;
+  let moveBallast,moveDeckTrim,adoptManualSails,applyDeckRules,applyCrewRule;
   const deckTrimKeys={
     KeyT:['mainCar',1],KeyG:['mainCar',-1],
     KeyQ:['jibCar',-1],KeyE:['jibCar',1]
@@ -2201,7 +2201,7 @@ async function run(saved=readReset(),carried){
     }
     // The fore-aft slider reads forward to the right (cm forward of centre); the port-starboard one, starboard to the right.
     const trim=()=>{
-      const auto=$('autoTrim').checked;
+      const auto=$('autoTrim').checked&&roomAllowsCrew;
       const x=$('ballX').valueAsNumber,y=$('ballY').valueAsNumber;
       $('ballXValue').value=auto?'Auto':positionText(x,'forward','aft');
       $('ballYValue').value=auto?'Auto':positionText(y,'starboard','port');
@@ -2210,8 +2210,22 @@ async function run(saved=readReset(),carried){
       model.set('ballastCmdY',-y/100);
     };
     $('autoTrim').oninput=trim;
+    // When the race host forbids automatic crew weight, the crew stay where they are and the player trims them.
+    // The choice is kept (as the travelers' and jib's are) and comes back if the host allows it again.
+    applyCrewRule=()=>{
+      const autoTrim=$('autoTrim');
+      autoTrim.disabled=!roomAllowsCrew;
+      if(!roomAllowsCrew&&autoTrim.checked){
+        $('ballX').value=Math.round(100*model.get('ballastX'));
+        $('ballY').value=Math.round(-100*model.get('ballastY'));
+      }
+      trim();
+    };
+    applyCrewRule();
+    // Trimming by hand takes over from automatic crew weight, except while the host forbids it: then the sliders
+    // already hold the crew's place, and the choice of automatic is kept for when it is allowed again.
     for(const id of ['ballX','ballY'])$(id).oninput=()=>{
-      if($('autoTrim').checked){
+      if($('autoTrim').checked&&roomAllowsCrew){
         const other=id==='ballX'?'ballY':'ballX';
         $(other).value=Math.round(other==='ballX'?100*model.get('ballastX'):-100*model.get('ballastY'));
         $('autoTrim').checked=false;
@@ -2221,7 +2235,7 @@ async function run(saved=readReset(),carried){
     trim();
     moveBallast=(code,gain)=>{
       const foreAft=$('ballX'),athwartships=$('ballY');
-      if($('autoTrim').checked){
+      if($('autoTrim').checked&&roomAllowsCrew){
         const [x,y]=model.getMany(['ballastX','ballastY']);
         foreAft.value=Math.round(100*x);
         athwartships.value=Math.round(-100*y);
@@ -3005,16 +3019,25 @@ async function run(saved=readReset(),carried){
   $('restartRace').onclick=()=>{
     if(chatScope)remote.npc.restartRace(Math.floor(Date.now()/1000)+300);
   };
-  const roomAutoSails=$('roomAutoSails'),roomAutoHelm=$('roomAutoHelm');
-  roomAutoSails.onchange=roomAutoHelm.onchange=()=>{
-    remote.npc.setSailingRules(roomAutoSails.checked,roomAutoHelm.checked);
+  const roomAutoSails=$('roomAutoSails'),roomAutoHelm=$('roomAutoHelm'),roomAutoCrew=$('roomAutoCrew');
+  roomAutoSails.onchange=roomAutoHelm.onchange=roomAutoCrew.onchange=()=>{
+    remote.npc.setSailingRules(roomAutoSails.checked,roomAutoHelm.checked,roomAutoCrew.checked);
     syncSailingRules();
+  };
+  // What the race host allows, as every player sees it in the race panel.
+  const assistsText=(sails,helms,crew)=>{
+    const allowed=[sails&&'sail trim',helms&&'helm autopilot',crew&&'crew weight'].filter(Boolean);
+    return allowed.length===3?'Assists: all allowed':allowed.length?'Assists allowed: '+allowed.join(', '):'Assists: none (full manual)';
   };
   function syncSailingRules(){
     const connected=remote.connected,rules=remote.npc.sailingRules;
-    const sails=!connected||rules.autoSails,helms=!connected||rules.autoHelm;
+    const sails=!connected||rules.autoSails,helms=!connected||rules.autoHelm,crew=!connected||rules.autoCrew;
     if(roomAutoSails.checked!==sails)roomAutoSails.checked=sails;
     if(roomAutoHelm.checked!==helms)roomAutoHelm.checked=helms;
+    if(roomAutoCrew.checked!==crew)roomAutoCrew.checked=crew;
+    const assists=connected?assistsText(sails,helms,crew):'';
+    if($('raceAssists').textContent!==assists)$('raceAssists').textContent=assists;
+    if(roomAllowsCrew!==crew){roomAllowsCrew=crew;applyCrewRule?.();}
     if(sailingRoom===connected&&roomAllowsSails===sails&&roomAllowsHelm===helms)return;
     if(!sails&&roomAllowsSails&&model){
       adoptManualSails?.();
