@@ -1,0 +1,53 @@
+--- MicroduckWholeSystem.mo
++++ MicroduckWholeSystem.mo
+@@ -2377,10 +2377,30 @@
+ end MultiBodyLie;
+
+
++function sampleOceanTile
++  input Real grid[4,4];
++  input Real origin[2];
++  input Real spacing;
++  input Real east,north;
++  output Real height;
++algorithm
++  height := Rumoca.Marine.Environment.elevationAt(grid,east-origin[1],north-origin[2],4*spacing);
++end sampleOceanTile;
++
+ model MicroduckWholeSystem "Complete page plant and Modelica policy interface; neural inference remains external"
+   input Real gripActive=0, gripTarget[3]=zeros(3), gripVelocity[3]=zeros(3);
+   input Real waterHeight=-1000 "Free surface in plant coordinates";
+   input Real waterVelocity[3]=zeros(3) "Local current in the plant frame";
++  input Real waterProbeEnabled=0;
++  input Real waterProbeTide=0;
++  input Real waterProbeSwell[4]=zeros(4);
++  input Real waterProbeOffset[3]=zeros(3);
++  input Real waterProbeOrigin[2,2]=zeros(2,2);
++  input Real waterProbeSpacing[2]=zeros(2);
++  input Real waterProbeTiles[2,4,4]=zeros(2,4,4);
++  output Real sampledWaterHeight "Snapshot sea elevation in the plant frame";
++  output Real sampledWaterCovered "One when the position is within the supplied tiles";
++  Real waterProbeWorld[2],waterProbeLocal[2,2];
+   output Real gripForce[3] "Rope force on the beak in world axes";
+   Real gripTorque[3], waterForce[3], waterTorque[3];
+   Real beakOffset[3],beakPosition[3],beakVelocity[3],springForce[3];
+@@ -2639,6 +2659,19 @@
+   waterForce=immersedFraction*({0,0,1025*9.80665*0.00048}-7.2*sqrt(waterRelative*waterRelative)*waterRelative);
+   waterTorque=-immersedFraction*0.006*sqrt(wetOmega*wetOmega)*wetOmega;
+   bodyPosition=plant.bodyPosition;
++  waterProbeWorld=plant.trunk.r_0[1:2]+waterProbeOffset[1:2];
++  for tile in 1:2 loop
++    waterProbeLocal[tile,:]=waterProbeWorld-waterProbeOrigin[tile,:];
++  end for;
++  sampledWaterCovered=noEvent(if waterProbeEnabled>0.5 and
++    (waterProbeSpacing[1]<=0 or (min(waterProbeLocal[1,:])>=0 and max(waterProbeLocal[1,:])<3*waterProbeSpacing[1])) and
++    (waterProbeSpacing[2]<=0 or (min(waterProbeLocal[2,:])>=0 and max(waterProbeLocal[2,:])<3*waterProbeSpacing[2]))
++    then 1.0 else 0.0);
++  sampledWaterHeight=noEvent(if sampledWaterCovered>0.5 then waterProbeTide-waterProbeOffset[3]
++    +waterProbeSwell[1]*sin(waterProbeSwell[2]+waterProbeWorld[1]*waterProbeSwell[3]+waterProbeWorld[2]*waterProbeSwell[4])
++    +(if waterProbeSpacing[1]>0 then sampleOceanTile(waterProbeTiles[1,:,:],waterProbeOrigin[1,:],waterProbeSpacing[1],waterProbeWorld[1],waterProbeWorld[2]) else 0)
++    +(if waterProbeSpacing[2]>0 then sampleOceanTile(waterProbeTiles[2,:,:],waterProbeOrigin[2,:],waterProbeSpacing[2],waterProbeWorld[1],waterProbeWorld[2]) else 0)
++    else waterHeight);
+   bodyRotation=plant.bodyRotation;
+   cameraOrigin=plant.cameraOrigin;
+   cameraToWorld=plant.cameraToWorld;

@@ -34,7 +34,7 @@ export function bindMicroduck(model,{terrain,rollers,motionPolicy,tensor,variabl
   const obstacleInputs=terrain&&obstacleNames.every(name=>dimensions(name))?
     obstacleNames.flatMap(name=>scalarNames(name,dimensions(name))):[];
   let bind,actionBinding,observe,commands,poses,ground,direct,holdPosition,homes,clockStart,stepIndex,priorMotion='walk';
-  let obstacleBinding,obstacleValues,tofBinding,environment,gripOffset,neckRead;
+  let obstacleBinding,obstacleValues,tofBinding,environment,gripOffset,neckRead,waterProbeInputs,waterProbeOutputs;
   const tofValues=new Float64Array(129);
   const inputs=new Float64Array(controlNames.length);
   const directInputs=new Float64Array(17);
@@ -44,6 +44,7 @@ export function bindMicroduck(model,{terrain,rollers,motionPolicy,tensor,variabl
   const encode=names=>JSON.stringify(names);
   function bindValues(){
     tofBinding=undefined;environment=gripOffset=neckRead=undefined;
+    waterProbeInputs=waterProbeOutputs=undefined;
     const soles=dimensions('soleForce')?indexed('soleForce',2):contactForces;
     const frameNames=[...bodyNames,hasNumericFall?'poseFallen':'fallen',...(terrain?[...probeNames,...soles]:[]),
       ...collisions.flatMap(([,names])=>names)];
@@ -51,6 +52,12 @@ export function bindMicroduck(model,{terrain,rollers,motionPolicy,tensor,variabl
       environment=model.bind_inputs(encode(['gripActive',...indexed('gripTarget',3),...indexed('gripVelocity',3),'waterHeight',...indexed('waterVelocity',3)]));
       gripOffset=frameNames.length;
       frameNames.push(...indexed('gripForce',3),'gripUtilization',...indexed('beakVelocity',3),'gripCapacity');
+    }
+    if(dimensions('waterProbeTiles')){
+      waterProbeInputs=model.bind_inputs(encode(['waterProbeEnabled','waterProbeTide',...indexed('waterProbeSwell',4),
+        ...indexed('waterProbeOffset',3),...flatMatrix('waterProbeOrigin',2,2),...indexed('waterProbeSpacing',2),
+        ...scalarNames('waterProbeTiles',[2,4,4])]));
+      waterProbeOutputs=model.bind_outputs(encode(['sampledWaterHeight','sampledWaterCovered']));
     }
     bind=model.bind_inputs(encode(controlNames));
     observe=model.bind_outputs(encode(indexed('policyObservation',61)));
@@ -143,6 +150,16 @@ export function bindMicroduck(model,{terrain,rollers,motionPolicy,tensor,variabl
   }
   try{bindValues();}catch(error){model.free();throw error;}
   return {frame,get needsGroundInputs(){return ground!==undefined;},
+    get hasWaterProbe(){return waterProbeInputs!==undefined;},
+    setWaterSnapshot(snapshot,offset){
+      const values=new Float64Array([1,snapshot.tide,...snapshot.swell,...offset,
+        ...snapshot.origins,...snapshot.spacing,...snapshot.tiles]);
+      model.write_bound(waterProbeInputs,values);
+    },
+    sampleWater(){
+      const [height,covered]=model.read_bound(waterProbeOutputs);
+      return covered===1&&Number.isFinite(height)?height:undefined;
+    },
     checkpoint(){
       if(!model.checkpoint)throw Error('This MicroDuck FMI component does not support state transfer');
       return {plant:model.checkpoint(),clockStart,stepIndex,priorMotion,inputs:inputs.slice(),directInputs:directInputs.slice()};},

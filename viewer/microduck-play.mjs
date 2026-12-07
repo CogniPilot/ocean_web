@@ -37,7 +37,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   if(signal.aborted){robot.dispose();throw signal.reason;}
   site={...site};
   let ride,taxiId=0,deckFrame,ropeOffer,touchGrab=false,alertUntil=0;
-  let water=()=>0,splash,current=()=>[0,0,0],onDeck,submerged=false,pickAt,requestAt=-Infinity,release=false,overload=0,ropeReady=false;
+  let water=()=>0,waterSnapshot,splash,current=()=>[0,0,0],onDeck,submerged=false,pickAt,requestAt=-Infinity,release=false,overload=0,ropeReady=false;
   const base=new T.Vector3(),env=new Float64Array(11);
   const beakPoint=new T.Vector3();
   let top=walk.heightAt(site.x,site.y)??walk.deckHeight;
@@ -124,7 +124,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       if(dt<=0){
         enter('walk');tippedAt=uprightSince=undefined;kick='kickLeft';
         planted.fill(false);lastStrike.fill(-Infinity);
-      }else if(!ride&&pickAt===undefined)updateBehavior(surface(x,y,z),z,data.rig[11]);
+      }else if(!ride&&pickAt===undefined)updateBehavior(surface(x,y,z),z,data.rig[11],data.waterSurface);
       if(dt>0&&!data.rollers&&stepping()){
         for(let i=0;i<2;i++){
           const load=data.soleForces[i];
@@ -267,7 +267,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     if(timer!==undefined)tick();
   },attachView(view){
     ({scene,ground,footstep,canAdvance,signal:viewSignal}=view);
-    ({mayStep,reportStep,onActuatorChange,water,splash,current}=view);
+    ({mayStep,reportStep,onActuatorChange,water,waterSnapshot,splash,current}=view);
     addSpawnedModel(scene,robot.group);scene.add(subject);joinContacts();
     clear();
   },startClock(){
@@ -321,10 +321,10 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     behaviorStart=state.time;
   }
   // Pollen's fall debounce, settle and upright confirmation use simulation time.
-  function updateBehavior(support,z,up){
+  function updateBehavior(support,z,up,level=water(subject.position.x,subject.position.y)){
     const time=state.time,elapsed=time-behaviorStart,aboveGround=z-support.height;
     const tipped=microduckTipped(up,aboveGround,['walk','kick','kickPause'].includes(behavior));
-    if(top+z<=water(subject.position.x,subject.position.y)){if(behavior!=='wet')enter('wet');return;}
+    if(top+z<=level){if(behavior!=='wet')enter('wet');return;}
     if(behavior==='wet')enter('falling');
     if(behavior==='down'){if(elapsed>=recoveryRestSeconds)enter('settle');return;}
     if(behavior==='falling'){
@@ -441,19 +441,24 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const twist=pickAt!==undefined?[Math.cos(2*Math.PI*pickPhase()),Math.sin(2*Math.PI*pickPhase()),0]:ride?[0,0,0]:behavior==='walk'&&tippedAt===undefined?walkTwist():behavior==='crouch'?[Math.cos(phase),Math.sin(phase),0]:
       [Number(behavior==='sit'),0,0];
     let steps=1;
+    let wetBatch=false;
     if(clockRate>1){
       let limit=1;
       if(walking)limit=microduckWalkingBatch;
-      else if(!inFlight&&!ride&&!ropeOffer&&!controller&&!action&&!state.rollers&&pickAt===undefined&&
-          top+state.rig[2]>water(subject.position.x,subject.position.y)+microduckRecoveryWaterClearance){
-        limit=Math.min(microduckWalkingBatch,recoveryBatchLimit(from));
+      else if(!inFlight&&!ride&&!ropeOffer&&!controller&&!action&&!state.rollers&&pickAt===undefined){
+        wetBatch=behavior==='wet'&&state.hasWaterProbe&&waterSnapshot!==undefined;
+        if(wetBatch)limit=microduckWalkingBatch;
+        else if(top+state.rig[2]>water(subject.position.x,subject.position.y)+microduckRecoveryWaterClearance){
+          limit=Math.min(microduckWalkingBatch,recoveryBatchLimit(from));
+        }
       }
       // Terrain and obstacles still use every committed pose in the worker.
       while(steps<limit&&(!mayStep||mayStep(from+(steps+1)*microduckDt)))steps++;
     }
     const endsAt=from+steps*microduckDt;
     const recovery=steps>1&&!walking?behavior:undefined;
-    send({twist,motion,steps,recovery,continueAt:inFlight?from:undefined},walking||recovery?endsAt:undefined);
+    const snapshot=wetBatch&&steps>1?waterSnapshot(subject.position.x,subject.position.y):undefined;
+    send({twist,motion,steps,recovery,waterSnapshot:snapshot,continueAt:inFlight?from:undefined},walking||recovery?endsAt:undefined);
     const period=1000*microduckDt/clockRate;
     // Keep a short backlog across late browser callbacks during accelerated playback.
     const catchUp=clockRate>1&&next>0?1000*offlineCatchUpSeconds:period;

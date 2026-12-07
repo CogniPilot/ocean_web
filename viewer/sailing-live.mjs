@@ -749,7 +749,8 @@ async function run(saved=readReset(),carried){
     registeredDucks.add(duck);
     offlineProgress.add(duck,duck.clock(),worldClock.time);
     duck.setClockRate(frameTest?.headroom?Infinity:playbackRate);
-    duck.attachView({scene,current:()=>[model?.get('currentEast')??.2,model?.get('currentNorth')??.04,0],water:(x,y)=>ocean.sampleSurface(x,y),splash:splashDuck,ground:microduckGround,footstep:microduckFootstep,canAdvance:canStepMicroduck,signal,
+    duck.attachView({scene,current:()=>[model?.get('currentEast')??.2,model?.get('currentNorth')??.04,0],water:(x,y)=>ocean.sampleSurface(x,y),
+      waterSnapshot:(x,y)=>ocean.waterSnapshot(x,y),splash:splashDuck,ground:microduckGround,footstep:microduckFootstep,canAdvance:canStepMicroduck,signal,
       mayStep:(time,resume)=>speedSelect.disabled||offlineProgress.canStep(duck,time,resume),
       onActuatorChange:enabled=>{
         if(duck!==microduck)return;

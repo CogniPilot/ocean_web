@@ -1275,6 +1275,26 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    if(optical)h+=swimmerWater.elevation(east,north);
    return h;
  }
+ // Copy the presented physical wave cells for a Modelica observation in another worker.
+ function waterSnapshot(east,north){
+   const {x:amplitude,y:phase,z:kEast,w:kNorth}=U.swell.value;
+   const center=U.swellCenter.value,drift=U.spectrumDrift.value,period=U.spectrumPeriod.value;
+   const origins=new Float64Array(4),spacing=new Float64Array(2),tiles=new Float64Array(32);
+   function copyTile(index,data,size,cellWidth,driftX,driftY,blend,scale,offset){
+     const ix=Math.floor((east-driftX)/cellWidth)-1,iy=Math.floor((north-driftY)/cellWidth)-1;
+     origins[index*2]=driftX+ix*cellWidth;
+     origins[index*2+1]=driftY+iy*cellWidth;
+     spacing[index]=cellWidth;
+     for(let y=0;y<4;y++)for(let x=0;x<4;x++){
+       const k=4*(((iy+y)&(size-1))*size+((ix+x)&(size-1)));
+       tiles[index*16+y*4+x]=displayedHeight(data,k,blend)*scale+offset;
+     }
+   }
+   if(!firstTile)copyTile(0,pixels,32,2,0,0,U.blend.value,16/65535,-8);
+   if(period>0&&!U.hullSpectrumOnly.value)copyTile(1,U.wakeAvailable.value?incidentBytes:spectrumBytes,
+     64,period/64,drift.x,drift.y,U.spectrumBlend.value,1/8192,-4);
+   return {tide:U.tide.value,swell:[amplitude,phase-center.x*kEast-center.y*kNorth,kEast,kNorth],origins,spacing,tiles};
+ }
  const mirrorCamera=new THREE.PerspectiveCamera(),reflectRT=new THREE.WebGLRenderTarget(512,320),throughRT=new THREE.WebGLRenderTarget(512,320);
  // Mip-filter thin silhouettes as ripple distortion minifies the reflected image.
  reflectRT.depthTexture=new THREE.DepthTexture(512,320,THREE.UnsignedIntType);
@@ -1467,7 +1487,7 @@ function atmosphere(scene,{waterCaptureLayer,objectDrawRange,cruiserSurface,hobi
    baseThroughWidth=Math.max(320*detail,width);baseThroughHeight=Math.max(200*detail,height);
    throughRT.setSize(baseThroughWidth,baseThroughHeight);U.transmissionSize.value.set(baseThroughWidth,baseThroughHeight);
  }
- return {U,dome,water,renderThroughAir,updateWhitecaps:whitecaps.update,dispose(){airTargets.forEach(rt=>rt.dispose());whitecaps.dispose();U.foamTexture.value.dispose();swimmerFoam.dispose();sternField.dispose();},drawSpray:t=>spray?.draw(t),swimmerWater,sampleSurface,sampleWind,readBowGrid,update,updateSpectrum,updateHullSpectrum,updateHullFoam,clearWake,updateWind,capture,setQuality,resizeCaptures,updateSky};
+ return {U,dome,water,renderThroughAir,updateWhitecaps:whitecaps.update,dispose(){airTargets.forEach(rt=>rt.dispose());whitecaps.dispose();U.foamTexture.value.dispose();swimmerFoam.dispose();sternField.dispose();},drawSpray:t=>spray?.draw(t),swimmerWater,sampleSurface,waterSnapshot,sampleWind,readBowGrid,update,updateSpectrum,updateHullSpectrum,updateHullFoam,clearWake,updateWind,capture,setQuality,resizeCaptures,updateSky};
 }
 
 // Low maritime cloud banks in world coordinates. Soft particles scatter light
