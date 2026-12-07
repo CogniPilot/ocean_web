@@ -13,6 +13,7 @@ const RUMOCA_URL: &str = "https://github.com/CogniPilot/rumoca.git";
 const LIB_PATCHES: &[&str] = &[
     "compiler/modelica-column-cholesky.patch",
     "compiler/modelica-sailing-line.patch",
+    "compiler/modelica-sailing-penalty.patch",
     "compiler/modelica-swimmer-breaking.patch",
     "patches/marine-wreck-sensor-mounts.patch",
     "patches/marine-sonar-patch-width.patch",

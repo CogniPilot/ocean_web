@@ -39,6 +39,7 @@ fn run_task() -> io::Result<()> {
     match words.as_slice() {
         ["check-no-scripts"] => repository::check_no_scripts(),
         ["build-fmi"] => model_build::fmi(),
+        ["build-models", names @ ..] if !names.is_empty() => model_build::models(names),
         ["build-world", world] => model_build::world(world),
         ["build-microduck", variant] => model_build::microduck(variant),
         ["prepare-sail"] => {
@@ -141,6 +142,7 @@ fn run_task() -> io::Result<()> {
             println!(
                 "cargo xtask check-no-scripts\n\
                  cargo xtask build-fmi\n\
+                 cargo xtask build-models CLASS...\n\
                  cargo xtask build-world MODEL\n\
                  cargo xtask build-microduck all|island|rollers|island-position|rollers-position\n\
                  cargo xtask assemble-microduck SITE OUT island|rollers|island-position|rollers-position\n\

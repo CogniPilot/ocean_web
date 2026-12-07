@@ -5,9 +5,9 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
   input Real incidentSea=0,seaTide=0,seaTile[32,32]=zeros(32,32);
   input Real swellSample[5]=zeros(5) "Amplitude, origin phase, east/north wave number and angular frequency";
   input Real swellSampleTime=0;
-  input Real courseBuoyCount=0,courseLayout[9,2]=zeros(9,2);
-  input Real courseLength=0,courseRoute[32,3]=zeros(32,3),courseFinish[2]={1,9};
-  input Real useFleetCourse=0,fleetBuoys[8,10]=zeros(8,10),fleetCommittee[12]=zeros(12);
+  input Real courseBuoyCount=0,courseLayout[race.buoyCapacity+1,2]=zeros(race.buoyCapacity+1,2);
+  input Real courseLength=0,courseRoute[32,3]=zeros(32,3),courseFinish[2]={1,race.buoyCapacity+1};
+  input Real useFleetCourse=0,fleetBuoys[race.buoyCapacity,10]=zeros(race.buoyCapacity,10),fleetCommittee[12]=zeros(12);
   input Real externalCourse=0,coursePoints[4,2]=zeros(4,2);
   input Real courseGateEnds[2,2]=zeros(2,2);
   input Real traffic[10,9]=zeros(10,9),trafficTilt[10,2]=zeros(10,2);
@@ -72,7 +72,9 @@ model HobieFleetPilot "Modelica race navigation, steering, contact and penalty t
   discrete Real contactMemory[10](each start=0,each fixed=true);
   discrete Real oldMark(start=0,fixed=true);
   discrete Boolean turning(start=false,fixed=true),finishReady(start=false,fixed=true);
-  Regatta race(externalCourse=externalCourse,coursePoints=coursePoints,courseGateEnds=courseGateEnds,
+  discrete Boolean sideHeld(start=false,fixed=true) "A penalty turn has started; later turns go the same way (RRS 44.2)";
+  // The fixed triangle course simulates its three marks; HobieFleetPilotRace simulates all eight of a fleet course.
+  Regatta race(buoyCapacity=3,externalCourse=externalCourse,coursePoints=coursePoints,courseGateEnds=courseGateEnds,
     courseBuoyCount=courseBuoyCount,courseLayout=courseLayout,courseLength=courseLength,
     courseRoute=courseRoute,courseFinish=courseFinish,
     useFleetCourse=useFleetCourse,fleetBuoys=fleetBuoys,fleetCommittee=fleetCommittee,
@@ -155,7 +157,8 @@ equation
     oldMark=if markLoad>1 or (pre(oldMark)>1 and markRange<7) then 100 else 0;
     owed=if initial() then initialPenalty else max(0,pre(owed)+contactFlag-(if pre(arc)>=2*Modelica.Constants.pi-.02 then 1 else 0));
     turning=pre(owed)>.5 and SailingTactics.roomToTurn({east,north},traffic,marks);
-    turnSide=if turning and not pre(turning) then
+    sideHeld=pre(owed)>.5 and (pre(sideHeld) or turning and not pre(turning));
+    turnSide=if turning and not pre(turning) and not pre(sideHeld) then
       (if SailingTactics.wrap(upwind-heading)>=0 then 1 else -1) else pre(turnSide);
     arc=if turning and pre(turning) and pre(arc)<2*Modelica.Constants.pi-.02 and pre(contactFlag)<.5 then
       max(0,pre(arc)+(if abs(speed)>.30 then turnSide*SailingTactics.wrap(heading-pre(headingBefore)) else 0)) else 0;

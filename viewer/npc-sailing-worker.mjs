@@ -28,7 +28,7 @@ self.onmessage=async({data})=>{
         const loadStart=profile?performance.now():0;
         const kind=racer.controller??'vmg';
         const pilot=await raceController(kind,racer.weights);
-        const model=await loadInstance(expanded?'race/HobieFleetPilot':'HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
+        const model=await loadInstance(expanded?'HobieFleetPilotRace':'HobieFleetPilot',{...racer.initial,...incident,...(coursePoints?{externalCourse:1,coursePoints}:{}),seaHeight:racer.water},
           undefined,courseGateEnds?{courseGateEnds}:{});
         if(model.has('collisionRank'))model.set('collisionRank',sailCollisionRank(racer.id));
         entry={model,pilot,expanded,rigSlots:model.has('trafficRigCapsules')?sailContactSlots(10):null};models.set(racer.id,entry);
@@ -48,7 +48,8 @@ self.onmessage=async({data})=>{
       }
       if(coursePoints){model.set('coursePoints',coursePoints);model.set('externalCourse',1);}
       if(courseGateEnds&&model.has('courseGateEnds'))model.set('courseGateEnds',courseGateEnds);
-      if(model.has('courseBuoyCount')){
+      // Only the fleet-course build follows a fleet course; the triangle build keeps its own three marks.
+      if(expanded&&model.has('courseBuoyCount')){
         for(const [key,value] of Object.entries(raceInputs??{}))model.set(key,value);
         if(courseFrame){
           model.set('fleetBuoys',courseFrame.subarray(0,raceBuoyFrameSize));
