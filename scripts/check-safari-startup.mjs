@@ -1,0 +1,73 @@
+// Drive Apple's Safari against an extracted Pages artifact.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
+import {checkSimulatorStartup, withStartupSite} from './simulator-startup.mjs';
+
+const [directory, prefix, platform] = process.argv.slice(2);
+assert(directory && prefix?.endsWith('/') && ['macos', 'ios'].includes(platform),
+  'Usage: node scripts/check-safari-startup.mjs SITE PROJECT_PATH/ macos|ios');
+const device = process.env.OCEAN_SAFARI_DEVICE;
+assert(platform !== 'ios' || device, 'Set OCEAN_SAFARI_DEVICE to the iPhone simulator UDID');
+const driverURL = 'http://127.0.0.1:4444';
+const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
+
+async function request(method, path, body) {
+  const response = await fetch(driverURL + path, {
+    method,
+    ...(body === undefined ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
+    signal: AbortSignal.timeout(90000),
+  });
+  const {value} = await response.json();
+  if (!response.ok) throw Error(method + ' ' + path + ' · ' + (value?.message || response.status));
+  return value;
+}
+
+async function waitForDriver(driver) {
+  for (let i = 0; i < 60; i++) {
+    if (driver.exitCode !== null || driver.signalCode) throw Error('safaridriver exited before accepting a session');
+    try {
+      if ((await request('GET', '/status')).ready) return;
+    } catch (error) {
+      if (error.cause?.code !== 'ECONNREFUSED') throw error;
+    }
+    await delay(500);
+  }
+  throw Error('safaridriver did not become ready');
+}
+
+await withStartupSite(directory, prefix, async site => {
+  const driver = spawn('/usr/bin/safaridriver', ['-p', '4444'], {stdio: 'inherit'});
+  let session;
+  try {
+    await once(driver, 'spawn');
+    await waitForDriver(driver);
+    const {sessionId, capabilities} = await request('POST', '/session', {
+      capabilities: {alwaysMatch: {
+        browserName: 'safari',
+        ...(platform === 'ios' ? {platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': device} : {}),
+      }},
+    });
+    assert(sessionId, 'Safari did not return a session ID');
+    session = '/session/' + sessionId;
+    console.log('Safari ' + capabilities.browserVersion + ' on ' + capabilities.platformName);
+    await checkSimulatorStartup(site, {
+      navigate: url => request('POST', session + '/url', {url}),
+      evaluate: fn => request('POST', session + '/execute/sync', {args: [], script: 'return (' + fn + ')();'}),
+      async click(selector) {
+        const button = await request('POST', session + '/element', {using: 'css selector', value: selector});
+        await request('POST', session + '/element/' + button[elementKey] + '/click', {});
+      },
+    });
+    const agent = await request('POST', session + '/execute/sync', {args: [], script: 'return navigator.userAgent;'});
+    assert.match(agent, /Safari\//);
+    if (platform === 'ios') assert.match(agent, /iPhone/);
+  } finally {
+    try {
+      if (session) await request('DELETE', session);
+    } finally {
+      driver.kill();
+    }
+  }
+});

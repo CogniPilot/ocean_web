@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: CogniPilot/microduck_web
-          ref: f567b8c452d5c759436a568ffad5632dc1046916
+          ref: 0f79b0819c3bf16d9cb2ed682cf1e8896234053d
           path: .deps/microduck_web
       - uses: actions/checkout@v7
         with:
@@ -71,6 +71,84 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: build/pages
+  safari:
+    name: Safari startup (${{ matrix.platform }})
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos, ios]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: build/pages-artifact
+      - name: Extract the Pages build under its deployment path
+        run: |
+          mkdir -p "build/safari-site/$SITE_PATH"
+          tar -xf build/pages-artifact/artifact.tar -C "build/safari-site/$SITE_PATH"
+        env:
+          SITE_PATH: ${{ github.event.repository.name }}
+      - name: Enable Safari WebDriver
+        run: sudo /usr/bin/safaridriver --enable
+      - name: Boot an iPhone simulator
+        if: matrix.platform == 'ios'
+        run: |
+          device=$(xcrun simctl list devices available --json | node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const {devices} = JSON.parse(readFileSync(0, "utf8"));
+            const runtimes = Object.keys(devices).filter(key => key.startsWith("com.apple.CoreSimulator.SimRuntime.iOS-"))
+              .sort((a, b) => b.localeCompare(a, undefined, {numeric: true}));
+            const iphone = runtimes.flatMap(key => devices[key]).find(device => device.isAvailable && device.name.startsWith("iPhone"));
+            if (!iphone) throw Error("No available iPhone simulator");
+            console.log(iphone.udid);
+          ')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl launch "$device" com.apple.mobilesafari
+          echo "OCEAN_SAFARI_DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Start the simulator in Safari
+        run: node scripts/check-safari-startup.mjs build/safari-site "$SITE_PATH/" "$SAFARI_PLATFORM"
+        env:
+          SITE_PATH: ${{ github.event.repository.name }}
+          SAFARI_PLATFORM: ${{ matrix.platform }}
+  firefox:
+    name: Firefox startup
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
+        with:
+          browsers: firefox
+      - uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: build/pages-artifact
+      - name: Extract the Pages build under its deployment path
+        run: |
+          mkdir -p "build/firefox-site/$SITE_PATH"
+          tar -xf build/pages-artifact/artifact.tar -C "build/firefox-site/$SITE_PATH"
+        env:
+          SITE_PATH: ${{ github.event.repository.name }}
+      - name: Start the simulator in Firefox
+        run: |
+          runtime="${PLAYWRIGHT_BROWSERS_PATH%/browsers}"
+          xvfb-run -a -e /dev/stderr env \
+            LD_LIBRARY_PATH="$runtime/glvnd/lib:$runtime/mesa/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            LIBGL_DRIVERS_PATH="$runtime/mesa/lib/dri" \
+            __EGL_VENDOR_LIBRARY_FILENAMES="$runtime/mesa/share/glvnd/egl_vendor.d/50_mesa.json" \
+            LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            node scripts/check-firefox-startup.mjs build/firefox-site "$SITE_PATH/"
+        env:
+          SITE_PATH: ${{ github.event.repository.name }}
   deploy:
     needs: build
     # A run started by hand on another branch builds and checks the site, and publishes nothing.
