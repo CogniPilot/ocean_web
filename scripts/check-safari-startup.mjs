@@ -2,9 +2,8 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
-import {fileURLToPath} from 'node:url';
+import {checkSimulatorStartup, withStartupSite} from './simulator-startup.mjs';
 
 const [directory, prefix, platform] = process.argv.slice(2);
 assert(directory && prefix?.endsWith('/') && ['macos', 'ios'].includes(platform),
@@ -38,78 +37,37 @@ async function waitForDriver(driver) {
   throw Error('safaridriver did not become ready');
 }
 
-async function waitForPage(session, label, predicate) {
-  const deadline = Date.now() + 120000;
-  let page;
-  do {
-    page = await request('POST', session + '/execute/sync', {args: [], script: `return {
-      url: location.href,
-      picker: Boolean(document.querySelector('#vehiclePicker[open]')),
-      loading: document.querySelector('#startupScreen')?.hidden === false,
-      title: document.querySelector('#startupTitle')?.textContent,
-      status: document.querySelector('#startupStatus')?.textContent,
-      runtime: document.body?.dataset.runtime,
-      time: Number(document.body?.dataset.simTime) || 0,
-      agent: navigator.userAgent
-    };`});
-    if (page.title?.includes('Unable to start')) break;
-    if (predicate(page)) return page;
-    await delay(500);
-  } while (Date.now() < deadline);
-  throw Error(label + ' · ' + JSON.stringify(page));
-}
-
-const server = spawn(process.execPath, [
-  fileURLToPath(new URL('./serve-viewer.mjs', import.meta.url)), directory, '0',
-], {stdio: ['ignore', 'pipe', 'inherit']});
-const lines = createInterface({input: server.stdout});
-const driver = spawn('/usr/bin/safaridriver', ['-p', '4444'], {stdio: 'inherit'});
-let session;
-try {
-  const [[line]] = await Promise.all([once(lines, 'line'), once(driver, 'spawn')]);
-  const site = new URL(prefix, line.match(/http:\/\/127\.0\.0\.1:\d+/)[0] + '/');
-  await waitForDriver(driver);
-  const {sessionId, capabilities} = await request('POST', '/session', {
-    capabilities: {alwaysMatch: {
-      browserName: 'safari',
-      ...(platform === 'ios' ? {platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': device} : {}),
-    }},
-  });
-  assert(sessionId, 'Safari did not return a session ID');
-  session = '/session/' + sessionId;
-  console.log('Safari ' + capabilities.browserVersion + ' on ' + capabilities.platformName);
-  // Set audio preferences on the site origin before a trusted Start click.
-  await request('POST', session + '/url', {url: new URL('favicon.svg', site).href});
-  await request('POST', session + '/execute/sync', {args: [], script: `
-    localStorage.setItem('ocean_web.audioMuted', 'on');
-    localStorage.setItem('ocean_web.effectsVolume', '0');
-    localStorage.setItem('ocean_web.musicVolume', '0');
-  `});
-  const vehicles = [
-    ['Hobie 16', '?menu=1&quality=fast', 'sailing'],
-    ['RDD2', '?control=drone&quality=fast', 'flight'],
-    ['Piccard', '?control=sub&quality=fast', 'submarine'],
-    ['MicroDuck', '?control=microduck&quality=fast', 'habitat'],
-  ];
-  for (const [label, query, runtime] of vehicles) {
-    await request('POST', session + '/url', {url: new URL(query, site).href});
-    if (runtime === 'sailing') {
-      await waitForPage(session, 'Opening dialog did not appear', page => page.picker);
-      const button = await request('POST', session + '/element', {using: 'css selector', value: '#launchFleet'});
-      await request('POST', session + '/element/' + button[elementKey] + '/click', {});
-    }
-    const page = await waitForPage(session, label + ' did not start', page =>
-      !page.picker && !page.loading && page.runtime === runtime && page.time >= .5);
-    assert.match(page.agent, /Safari\//);
-    if (platform === 'ios') assert.match(page.agent, /iPhone/);
-    console.log(label + ' started and advanced to ' + page.time.toFixed(2) + ' s');
-  }
-} finally {
+await withStartupSite(directory, prefix, async site => {
+  const driver = spawn('/usr/bin/safaridriver', ['-p', '4444'], {stdio: 'inherit'});
+  let session;
   try {
-    if (session) await request('DELETE', session);
+    await once(driver, 'spawn');
+    await waitForDriver(driver);
+    const {sessionId, capabilities} = await request('POST', '/session', {
+      capabilities: {alwaysMatch: {
+        browserName: 'safari',
+        ...(platform === 'ios' ? {platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': device} : {}),
+      }},
+    });
+    assert(sessionId, 'Safari did not return a session ID');
+    session = '/session/' + sessionId;
+    console.log('Safari ' + capabilities.browserVersion + ' on ' + capabilities.platformName);
+    await checkSimulatorStartup(site, {
+      navigate: url => request('POST', session + '/url', {url}),
+      evaluate: fn => request('POST', session + '/execute/sync', {args: [], script: 'return (' + fn + ')();'}),
+      async click(selector) {
+        const button = await request('POST', session + '/element', {using: 'css selector', value: selector});
+        await request('POST', session + '/element/' + button[elementKey] + '/click', {});
+      },
+    });
+    const agent = await request('POST', session + '/execute/sync', {args: [], script: 'return navigator.userAgent;'});
+    assert.match(agent, /Safari\//);
+    if (platform === 'ios') assert.match(agent, /iPhone/);
   } finally {
-    driver.kill();
-    lines.close();
-    server.kill();
+    try {
+      if (session) await request('DELETE', session);
+    } finally {
+      driver.kill();
+    }
   }
-}
+});

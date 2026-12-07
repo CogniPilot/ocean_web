@@ -111,12 +111,38 @@ jobs:
             console.log(iphone.udid);
           ')
           xcrun simctl bootstatus "$device" -b
+          xcrun simctl launch "$device" com.apple.mobilesafari
           echo "OCEAN_SAFARI_DEVICE=$device" >> "$GITHUB_ENV"
       - name: Start the simulator in Safari
         run: node scripts/check-safari-startup.mjs build/safari-site "$SITE_PATH/" "$SAFARI_PLATFORM"
         env:
           SITE_PATH: ${{ github.event.repository.name }}
           SAFARI_PLATFORM: ${{ matrix.platform }}
+  firefox:
+    name: Firefox startup
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
+        with:
+          browsers: firefox
+      - uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: build/pages-artifact
+      - name: Extract the Pages build under its deployment path
+        run: |
+          mkdir -p "build/firefox-site/$SITE_PATH"
+          tar -xf build/pages-artifact/artifact.tar -C "build/firefox-site/$SITE_PATH"
+        env:
+          SITE_PATH: ${{ github.event.repository.name }}
+      - name: Start the simulator in Firefox
+        run: xvfb-run -a node scripts/check-firefox-startup.mjs build/firefox-site "$SITE_PATH/"
+        env:
+          SITE_PATH: ${{ github.event.repository.name }}
+          LIBGL_ALWAYS_SOFTWARE: 1
   deploy:
     needs: build
     # A run started by hand on another branch builds and checks the site, and publishes nothing.
