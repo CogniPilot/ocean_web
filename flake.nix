@@ -61,7 +61,7 @@
               '';
           ciBrowsers =
             engines:
-            pkgs.linkFarm "ocean-web-ci-browsers" {
+            pkgs.linkFarm "ocean-web-ci-browsers" ({
               playwright = pkgs.playwright-driver;
               inherit ws;
               browsers = pkgs.playwright-driver.selectBrowsers {
@@ -71,7 +71,10 @@
                 withWebkit = builtins.elem "webkit" engines;
                 withFfmpeg = false;
               };
-            };
+            } // pkgs.lib.optionalAttrs (pkgs.stdenv.isLinux && engines == [ "firefox" ]) {
+              mesa = pkgs.mesa;
+              glvnd = pkgs.libglvnd;
+            });
         in
         {
           inherit (pkgs) gmsh;
