@@ -555,7 +555,7 @@ package Shore "Beach and convex shoreline boulders in east, north, up coordinate
     Real surface[4],normal[3],n[3],slip[3],force[3],east,north,h,t,u,v,height,clearance,load,support,normalSpeed;
     Geometry.ContactPoint point;
   algorithm
-    east:=pos[1]-36;north:=pos[2]-40;(height,normal):=Wreck.Bathymetry.plane(pos[1],pos[2]);
+    east:=pos[1]-36;north:=pos[2]-40;
     if abs(east)<=29 and abs(north)<=23 then
       h:=-29+dx*floor((east+29)/dx);t:=-23+dy*floor((north+23)/dy);
       u:=(east-h)/dx;v:=(north-t)/dy;
@@ -569,6 +569,8 @@ package Shore "Beach and convex shoreline boulders in east, north, up coordinate
         height:=height-normal[1]*(east-h-dx)-normal[2]*(north-t-dy);
       end if;
       if height< -13.7 then height:=-13.7;normal:={0,0,1};end if;
+    else
+      (height,normal):=Wreck.Bathymetry.plane(pos[1],pos[2]);
     end if;
     normal:=normal/sqrt(normal*normal);
     point:=Geometry.planeSphere({pos[1],pos[2],height},normal,pos,zeros(3),0);

@@ -47,7 +47,7 @@ async function handle(request,job){
     const onProgress=request.reportProgress?progress=>self.postMessage({progress}):undefined;
     session=await openFmuSession({index,base,parameters,instanceName:'ocean_web',onProgress});
     const variables=new Map(index.variables.map(v=>[v.name,v]));
-    droneProfileFields=expand(['immersed','waterLoad','droneContactWrench','landingWrench']
+    droneProfileFields=expand(['immersed','waterLoad','droneContactWrench','landingWrench','terrainWrench','islandPadWrench']
       .map(name=>'drone.'+name).filter(name=>variables.has(name)),variables);
     singleBow=Boolean(request.singleBow&&variables.has('bowSources'));
     bowLength=request.bowLength??8;

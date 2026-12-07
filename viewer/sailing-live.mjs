@@ -704,7 +704,8 @@ async function run(saved=readReset(),carried){
       Math.hypot(marks[24],marks[25],marks[26]))]);
     if(Number.isFinite(aircraft?.immersed))contacts.push(['Drone immersion',100*aircraft.immersed,'%']);
     for(const [name,label] of [['waterLoad','Drone water force'],['droneContactWrench','Drone peer contact'],
-      ['landingWrench','Drone deck and terrain contacts']]){
+      ['landingWrench','Drone deck and terrain contacts'],['terrainWrench','Drone island terrain contact'],
+      ['islandPadWrench','Drone island pad contact']]){
       const force=aircraft?.[name];
       if(force?.length>=3)contacts.push([label,Math.hypot(force[0],force[1],force[2])]);
     }
