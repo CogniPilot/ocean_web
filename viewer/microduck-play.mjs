@@ -441,14 +441,17 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const twist=pickAt!==undefined?[Math.cos(2*Math.PI*pickPhase()),Math.sin(2*Math.PI*pickPhase()),0]:ride?[0,0,0]:behavior==='walk'&&tippedAt===undefined?walkTwist():behavior==='crouch'?[Math.cos(phase),Math.sin(phase),0]:
       [Number(behavior==='sit'),0,0];
     let steps=1;
-    let wetBatch=false;
+    let probeBatch=false;
     if(clockRate>1){
       let limit=1;
       if(walking)limit=microduckWalkingBatch;
       else if(!inFlight&&!ride&&!ropeOffer&&!controller&&!action&&!state.rollers&&pickAt===undefined){
-        wetBatch=behavior==='wet'&&state.hasWaterProbe&&waterSnapshot!==undefined;
-        if(wetBatch)limit=microduckWalkingBatch;
-        else if(top+state.rig[2]>water(subject.position.x,subject.position.y)+microduckRecoveryWaterClearance){
+        const clearance=top+state.rig[2]-water(subject.position.x,subject.position.y);
+        probeBatch=state.hasWaterProbe&&waterSnapshot!==undefined&&
+          (behavior==='wet'||clearance<=microduckRecoveryWaterClearance);
+        if(behavior==='wet'){
+          if(probeBatch)limit=microduckWalkingBatch;
+        }else if(probeBatch||clearance>microduckRecoveryWaterClearance){
           limit=Math.min(microduckWalkingBatch,recoveryBatchLimit(from));
         }
       }
@@ -457,7 +460,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     }
     const endsAt=from+steps*microduckDt;
     const recovery=steps>1&&!walking?behavior:undefined;
-    const snapshot=wetBatch&&steps>1?waterSnapshot(subject.position.x,subject.position.y):undefined;
+    const snapshot=probeBatch&&steps>1?waterSnapshot(subject.position.x,subject.position.y):undefined;
     send({twist,motion,steps,recovery,waterSnapshot:snapshot,continueAt:inFlight?from:undefined},walking||recovery?endsAt:undefined);
     const period=1000*microduckDt/clockRate;
     // Keep a short backlog across late browser callbacks during accelerated playback.

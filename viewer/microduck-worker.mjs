@@ -56,9 +56,9 @@ function canContinueWalk({rig}){
   const [x,y,z]=rig;
   return terrain.top+z>0&&!microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
 }
-function canContinueRecovery({rig,soleForces},behavior,water){
+function canContinueRecovery({rig,soleForces},behavior,water,clearance=microduckRecoveryWaterClearance){
   const [x,y,z]=rig;
-  if(z<=water+microduckRecoveryWaterClearance)return false;
+  if(z<=water+clearance)return false;
   // These transitions depend on the new pose. Return it before changing motion.
   if(behavior==='walk')return microduckTipped(rig[11],z-terrain.surface(x,y,z).height,true);
   if(behavior==='falling')return !microduckHasFallSupport(z-terrain.surface(x,y,z).height,soleForces);
@@ -161,8 +161,10 @@ async function handle(data){
             sampledWater=session.sampleWater();
             if(sampledWater!==undefined)frame.waterSurface=sampledWater+terrain.top;
           }
-          const more=i+1<steps&&(data.recovery==='wet'?sampledWater!==undefined&&frame.rig[2]<=sampledWater:
-            recoveryWater===undefined?canContinueWalk(frame):canContinueRecovery(frame,data.recovery,recoveryWater));
+          const level=probe?sampledWater:recoveryWater;
+          const more=i+1<steps&&(!data.recovery?canContinueWalk(frame):level!==undefined&&
+            (data.recovery==='wet'?probe&&frame.rig[2]<=level:
+              canContinueRecovery(frame,data.recovery,level,probe?0:microduckRecoveryWaterClearance)));
           frame.serviceMs=performance.now()-start;frame.motion=data.motion;
           frame.batchMore=more;frame.batchIndex=i;
           publish(frame);
