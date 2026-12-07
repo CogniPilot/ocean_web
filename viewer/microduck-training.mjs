@@ -1,4 +1,5 @@
-import {microduckDt,microduckModel,openMicroduck} from './microduck-physics.mjs';
+import {microduckDt,microduckModel} from './microduck-physics.mjs';
+import {openMicroduck} from './microduck-runtime.mjs';
 import {cpuTrainingPhysics} from './training-physics.mjs';
 
 export const walkFeatures=([forward,lateral,turn])=>[forward/.3,lateral/.15,turn/1.4];

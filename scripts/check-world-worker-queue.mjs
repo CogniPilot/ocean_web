@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {setImmediate as nextTurn} from 'node:timers/promises';
 import {openWorld} from '../viewer/world-view.mjs';
+import {simulationProgress} from '../viewer/simulation-progress.mjs';
 
 let worker;
 globalThis.document={hidden:false};
@@ -109,4 +110,29 @@ assert.equal(standby.advance(1),1);
 assert.equal(worker.requests[0].values[seaStateIndex],.2);
 await worker.reply();
 assert.equal(standby.time,.01);
+// A fast worker waits for the slowest committed peer, possibly at a different
+// local origin. It may queue its next batch in the same turn as that reply.
+const pacing=simulationProgress(.12);
+pacing.add('world',80,80);
+pacing.add('duck',0,80);
+pacing.add('wildlife',12,80);
+let wakes=0;
+const resume=()=>wakes++;
+assert(pacing.canStep('duck',.12));
+assert.equal(pacing.canStep('duck',.14,resume),false);
+assert.equal(pacing.canStep('duck',.16),false);
+pacing.update('world',80.02,80.02);
+await Promise.resolve();
+assert.equal(wakes,0);
+pacing.update('wildlife',12.02,80.02);
+pacing.update('world',80.04,80.04);
+await Promise.resolve();
+assert.equal(wakes,1);
+assert(pacing.canStep('duck',.14));
+assert.equal(pacing.canStep('duck',.16,resume),false);
+pacing.remove('wildlife');
+pacing.remove('duck');
+pacing.add('duck',0,80.04);
+await Promise.resolve();
+assert.equal(wakes,1,'A retired worker cannot wake its replacement');
 console.log('Worker scheduling, control snapshots, pause, visibility, faults and flight handoff passed.');

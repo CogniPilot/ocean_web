@@ -34,7 +34,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   }
   if(signal.aborted){robot.dispose();throw signal.reason;}
   site={...site};
-  let ride,deckFrame,ropeOffer,touchGrab=false,alertUntil=0;
+  let ride,taxiId=0,deckFrame,ropeOffer,touchGrab=false,alertUntil=0;
   let water=()=>0,splash,current=()=>[0,0,0],onDeck,submerged=false,pickAt,requestAt=-Infinity,release=false,overload=0,ropeReady=false;
   const base=new T.Vector3(),env=new Float64Array(11);
   const beakPoint=new T.Vector3();
@@ -74,6 +74,11 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   const ready=new Promise((resolve,reject)=>{
     worker.onmessage=({data})=>{
       if(failure)return;
+      if(data.taxiHandoff){
+        if(data.error)modeError=data.error;
+        if(ride?.taxiId===data.taxiId){ride.transferPending=false;ride.migrated=data.taxiHandoff==='attached';}
+        return;
+      }
       const replyAt=performance.now();
       const request=data.batchMore?requests[0]:requests.shift();
       const wallMs=replyAt-(data.batchIndex>0?lastReplyAt:request?.sentAt??replyAt);
@@ -211,14 +216,14 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
             start:frame.coupled?.rider??state.time,flightStart:frame.coupled?.flight??frame.time};
           requestAt=-Infinity;touchGrab=false;
           const port=getPort?.();
-          if(port){worker.postMessage({parentPort:port},[port]);ride.migrated=true;}
+          if(port){ride.taxiId=++taxiId;ride.transferPending=true;worker.postMessage({parentPort:port,taxiId:ride.taxiId},[port]);}
           robot.group.userData.taxiPassenger=true;if(parent)parent.attach(robot.group);
         }
         Object.assign(ride,{tip:frame.tip,tipVelocity:frame.tipVelocity,time:frame.time});
       }else if(ride){
         const underfoot=taxiDeckHeight(deck,subject.position.x,subject.position.y);
         if(underfoot!==undefined&&Math.abs(subject.position.z-underfoot)<.35&&state.soleForces.some(x=>x>.4))onDeck=deck;
-        if(ride.migrated)worker.postMessage({detachParent:true});
+        if(ride.migrated||ride.transferPending)worker.postMessage({detachParent:true,taxiId:ride.taxiId});
         robot.group.userData.taxiPassenger=false;scene.attach(robot.group);robot.group.quaternion.identity();
         robot.group.position.set(site.x-start[0],site.y-start[1],top);
         ride=undefined;release=false;overload=0;pickAt=undefined;touchGrab=false;enter('walk');
@@ -406,7 +411,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     if(ride&&from+microduckDt>ride.start+ride.time-ride.flightStart+1e-8)return;
     if(pickAt!==undefined&&pickPhase()>=.7){pickAt=undefined;touchGrab=false;}
     if(!ride&&ropeReady&&!state.rollers&&(controller||touchGrab)&&pickAt===undefined&&behavior==='walk'&&speed<.06)pickAt=state.time;
-    if(!ride&&mayStep&&!mayStep(from+microduckDt)){
+    if(!ride&&mayStep&&!mayStep(from+microduckDt,clockRate>1?tick:undefined)){
       requestedAction=action;
       return;
     }

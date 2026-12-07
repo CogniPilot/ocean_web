@@ -108,6 +108,14 @@ exclude rendering and policy inference. Across separate walking and roller
 replays, all 15 joint angles agreed within 5e-15 rad, the three body position
 coordinates agreed within 7e-16 m, and every fall flag agreed.
 
+Rebuilding the continuous models with Rumoca `08bd69b42` preserved the full
+pose and contact traces in 279-tick browser replays for both actuator modes
+on the boardwalk and both actuator modes with rollers on flat ground. The
+position-controlled walking worker averaged 33.2 ms before the rebuild and
+22.7 ms after it, across two runs of each build. On the same Ryzen 9 5950X
+with an RTX 3090, Chromium at 1920 × 1080 on High measured 0.59–0.66×
+simulation headroom before the rebuild and 0.81–0.82× after it.
+
 ## Desktop simulation headroom
 
 In an offline vehicle, open **Settings** and choose **Test simulation headroom (15 s)**. The test advances the vehicle as quickly as possible and includes wildlife throughput when the session has wildlife. With wildlife active, the result uses the slower clock. The regular frame-rate test keeps normal pacing. Changing quality, pausing or hiding the tab interrupts the measurement.
@@ -1902,6 +1910,8 @@ The barefoot island plant uses the eight links with active geometry in Pollen’
 Counting pair/pose overlaps deeper than 1 mm that appeared in only one model, the previous capsules added 109 contacts and missed 263. The revised capsules added 2 and missed 185. Their worst penetration-depth error was 23.27 mm. The fitted convex hulls in the same reference test missed and added zero such contacts. In the boardwalk replay, each of the 280 articulated poses matched the previous build bit for bit for both the position and electrical models. The recorded sit and kick trajectories also matched.
 
 To repeat the walking benchmark, run `node scripts/profile-microduck-boardwalk.cjs http://127.0.0.1:8075/` against a built Ocean site with Playwright and Chromium installed. Pass `--actuator electrical` to measure the electrical plant, or multiple site URLs to compare builds. The fixture records the boardwalk surface and obstacles at the Ocean island spawn. The worker stands for nine control updates, then receives a 0.3 m/s forward command for 270 updates. Timing excludes the first 50 updates, rendering and the test harness. The reported digest covers every numeric frame array at spawn and after each of the 279 updates, including the warm-up. A second digest covers only the 15 body positions and orientations, so it can compare the motion of builds that export different debug geometry.
+
+The in-game MicroDuck uses continuous mechanical equations integrated by its FMI 3 Co-Simulation solver. The sampled articulated plant is available through the worker benchmark. Place its FMI 3 Co-Simulation export and Pollen hull parameters in the model root as `MicroDuckBoardwalkSystem.fmu` and `MicroDuckBoardwalkHulls.json`. Apply `compiler/microduck-fmi-state.patch` to the pinned `microduck_web` checkout with `git -C .deps/microduck_web apply "$PWD/compiler/microduck-fmi-state.patch"` to support checkpoint and restore. Package the files with `node scripts/prepare-microduck.mjs SITE/microduck MODEL_ROOT` and pass `--boardwalk` to the worker benchmark. The experiment uses the position servo and static deck contacts. [Rumoca boardwalk benchmark and hull preparation](https://github.com/CogniPilot/rumoca/blob/perf/microduck-current-main/infra/modelica_models/tools/collision_bench/mujoco/README.md)
 
 Pass `--phases` to collect the same worker timings as the in-game performance panel. On the position-servo boardwalk replay at `40db938`, 30.15 ms of a 33.67 ms update went to the FMI solve. Policy inference took 0.52 ms and pose readback took 1.54 ms. These are wall times on a shared desktop. Each update advances 20 ms of simulation, so the full worker budget at 20× speed is 1 ms.
 

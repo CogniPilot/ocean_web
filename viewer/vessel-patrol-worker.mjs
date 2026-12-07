@@ -13,20 +13,28 @@ function takePassenger(port){
   let plant,queue=Promise.resolve();
   port.onmessage=({data})=>{queue=queue.then(async()=>{
     if(data.saved){
-      const {openMicroduck}=await import('./microduck-physics.mjs');
-      plant=await openMicroduck(true,data.rollers,data.positionServo);plant.restore(data.saved);
+      if(plant)throw Error('Taxi already owns a MicroDuck physics instance');
+      const {openMicroduck}=await import('./microduck-runtime.mjs');
+      const next=await openMicroduck(true,data.rollers,data.positionServo,{spawn:data.spawn,boardwalk:data.boardwalk});
+      try{next.restore(data.saved);}catch(error){next.close();throw error;}
+      plant=next;
       port.postMessage({ready:true});return;
     }
+    if(!plant)throw Error('Taxi is waiting for the MicroDuck physics state');
     if(data.detach){
-      const saved=plant.checkpoint();plant.close();port.postMessage({saved},[saved.plant.bytes.buffer]);port.close();
+      const saved=plant.checkpoint();port.postMessage({saved},[saved.plant.bytes.buffer]);return;
+    }
+    if(data.release){
+      plant.close();plant=undefined;port.postMessage({released:true});port.close();
       self.postMessage({passengerDetached:true});return;
     }
     const job=beginWorkerJob('Advance attached MicroDuck',20);
     try{
-      plant.setEnvironment(data.environment);plant.setObstacles(data.obstacles);
+      if(data.environment)plant.setEnvironment(data.environment);
+      if(data.obstacles)plant.setObstacles(data.obstacles);
       if(data.tof)plant.setTof(data.tof);
       const frame=await plant.advance(data.twist,data.pads,data.motion,job);
-      port.postMessage({frame},Object.values(frame).filter(ArrayBuffer.isView).map(values=>values.buffer));
+      port.postMessage({frame},[frame.rig.buffer]);
       job?.phase('Pose readback', 'io');
     }finally{job?.finish();}
   }).catch(e=>port.postMessage({error:e.message}));};
