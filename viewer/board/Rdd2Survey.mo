@@ -140,7 +140,8 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   Boolean landing,locked,aligned,landingHeightReached;
   Real landingDwell(start=0,fixed=true),landingError,descendingSpeed;
   output Real vesselDeckWrenches[4,12] "Contact on aircraft then each vessel, in ENU";
-  output Real terrainWrench[6] "Contact on aircraft from island sand and boulders, in ENU";
+  discrete output Real terrainWrench[6](each start=0,each fixed=true)
+    "Sampled contact on aircraft from island sand and boulders, in ENU";
   Real landingWrench[6],minimumVesselHeight[4],nearbySand;
   output Real sailWrench[12] "Contact on aircraft then sailboat in ENU";
   output Real deckWrench[12] "World force and torque on drone then launch";
@@ -246,7 +247,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     input Real p[3],quat[4],v[3],bodyRate[3],parts[9,8,3],radius,lower[3],upper[3];
     output Real wrench[6];
   protected
-    Real A[3,3],w[3],r[3],site[3],contact[5],lowest,upperSurface;
+    Real A[3,3],w[3],r[3],site[3],contact[5],lowest,upperSurface,loadedVertices;
     Boolean candidates[46];
   algorithm
     wrench:=zeros(6);
@@ -256,16 +257,20 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
       (candidates,upperSurface):=Shore.rockCandidates(p,radius);
       upperSurface:=max(upperSurface,Shore.sandHeightUpperBound(p[1],p[2],radius));
       w:=A*bodyRate;
+      loadedVertices:=0;
       for part in 1:9 loop
         for i in 1:8 loop
           r:=A*parts[part,i,:];
           site:=p+r;
           if site[3]<=upperSurface then
             contact:=Shore.skinContact(site,1,0,v+cross(w,r),23,candidates=candidates);
+            loadedVertices:=loadedVertices+Shore.smoothStep(-contact[5]/.003);
             wrench:=wrench+cat(1,contact[1:3],cross(r,contact[1:3]));
           end if;
         end for;
       end for;
+      // Coincident mesh vertices share the contact material rather than representing independent springs.
+      wrench:=wrench/max(1,loadedVertices);
     end if;
   end islandContact;
 
@@ -656,10 +661,6 @@ equation
   end when;
   islandPadWrench=landingContact(if onCarrier>.5 then 0 else 1,cat(1,islandPad,zeros(9)),position,quaternion,
     velocityENU,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,4);
-  terrainWrench=if noEvent(onCarrier<.5 and abs(position[1]-36)<29.35 and abs(position[2]-40)<23.35 and position[3]<nearbySand+3.8)
-    then islandContact(position,quaternion,aircraft.truth.velocityWorldEnu_m_s,aircraft.truth.angularVelocityBodyFlu_rad_s,
-      droneContactParts,droneContactRadius,droneContactLower,droneContactUpper)
-    else zeros(6);
   vesselDeckWrenches=vesselContacts(vesselDecks,position,quaternion,aircraft.truth.velocityWorldEnu_m_s,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts);
   for i in 1:4 loop
     minimumVesselHeight[i]=if vesselDecks[i,1]>.5 and (position[1]-vesselDecks[i,3])^2+(position[2]-vesselDecks[i,4])^2<
@@ -671,7 +672,12 @@ equation
   deckWrench=if onCarrier>.5 then cat(1,zeros(6),(if launchRise<=0 then cat(1,carrierWeight,cross(carrierArm,carrierWeight)) else zeros(6)))
     else landingContact(deckEnabled,deckState,position,quaternion,velocityENU,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,0,windENU[1:2]);
   sailWrench=landingContact(sailDeckEnabled,sailDeckState,position,quaternion,aircraft.truth.velocityWorldEnu_m_s,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,if isCatamaran>.5 then 1 else 2);
+  // Hold discrete mesh contact loads between the 100 Hz contact ticks.
   when sample(0,.01) then
+    terrainWrench=if noEvent(onCarrier<.5 and abs(position[1]-36)<29+droneContactRadius and abs(position[2]-40)<23+droneContactRadius)
+      then islandContact(position,quaternion,aircraft.truth.velocityWorldEnu_m_s,aircraft.truth.angularVelocityBodyFlu_rad_s,
+        droneContactParts,droneContactRadius,droneContactLower,droneContactUpper)
+      else zeros(6);
     droneContactWrench=droneMeshContacts(droneTraffic,position,quaternion,aircraft.truth.velocityWorldEnu_m_s,
       aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,droneContactFaces);
   end when;
