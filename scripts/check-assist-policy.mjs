@@ -205,9 +205,13 @@ await withSite(directory, async (browser, site) => {
     late = await join();
     await ready(late);
   } finally {
-    if (held) held.ran = await held.ticks() - held.start;
-    await held?.cdp.send('Debugger.resume');
-    await held?.cdp.send('Debugger.disable');
+    // The resume must happen whatever the last read does: a host left paused would stall the rest of the run.
+    try {
+      if (held) held.ran = await held.ticks() - held.start;
+    } finally {
+      await held?.cdp.send('Debugger.resume');
+      await held?.cdp.send('Debugger.disable');
+    }
   }
   if (held) {
     const seconds = Math.round((Date.now() - held.at) / 1000);
