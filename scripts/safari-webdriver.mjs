@@ -69,9 +69,13 @@ export async function withSafari({platform, device}, run) {
         // Open a new window, close the previous one, and continue in the new one.
         const previous = await request('GET', session + '/window');
         const {handle} = await request('POST', session + '/window/new', {type: 'tab'});
+        if (handle === previous) throw Error('Safari reused the window it was asked to replace');
+        // Close Window acts on the selected context. Select the old tab explicitly
+        // because Safari can change the current window when creating a tab.
+        await request('POST', session + '/window', {handle: previous});
         await request('DELETE', session + '/window');
         await request('POST', session + '/window', {handle});
-        if (handle === previous) throw Error('Safari reused the window it was asked to replace');
+        assert.equal(await request('GET', session + '/window'), handle, 'Safari did not select the new window');
       },
       async click(selector) {
         const button = await request('POST', session + '/element', {using: 'css selector', value: selector});
