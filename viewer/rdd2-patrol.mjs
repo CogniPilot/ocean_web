@@ -56,14 +56,13 @@ export function dispatchTaxis(drones,ducks){
 export function rdd2Patrol(home,initial,time,resume,plant){
   const position=resume?[resume.east,resume.north,resume.height]:initial?.slice(0,3)??above(home,.12),velocity=resume?[resume.ve,resume.vn,resume.vu]:[0,0,0];
   let phase=resume?.phase??(initial?2:0),entered=resume?.entered??time,launched=resume?.launched??time,previous=time,heading=resume?.heading??initial?.[3]??0;
-  let passenger=resume?.passenger??'',rope=resume?.rope??0,targetIndex=0,nextLook=time+12,retryAt=0;
+  let passenger=resume?.passenger??'',rope=resume?.rope??0,targetIndex=0,nextLook=time+12;
   let roll=resume?.roll??0,pitch=resume?.pitch??0,yawRate=0;
   let nodes=resume?.nodes??Array(36).fill(0), pickup=resume?.pickup,gripOffset=resume?.gripOffset??0;
   let handleAxis=resume?.handleAxis??[1,0,0],handleReady=false;
   let motor=resume?.motor??0,coupled=resume?.coupled;
   const handleCenter=()=>position.map((value,i)=>value+nodes[30+i]);
   const tip=()=>handleCenter().map((value,i)=>value+gripOffset*handleAxis[i]);
-  const declined=new Map();
   const go=(state,now)=>{phase=state;entered=now;};
   return function advance(time,{deck,actors,ducks,wind=[0,0,0],dispatch}){
     // Keep the cable and rider within one communication interval, including
@@ -94,21 +93,13 @@ export function rdd2Patrol(home,initial,time,resume,plant){
           if(now>=nextLook){targetIndex++;nextLook=now+15;}
           const target=actors.length?actors[targetIndex%actors.length]:home;
           const angle=(now-launched)*.23;lookAt=target;
+          // Only observe: a rope is offered only to a MicroDuck whose player called the air taxi (dispatch).
           goal=[target[0]+3*Math.cos(angle),target[1]+3*Math.sin(angle),Math.max(cruise,target[2]+3.5)];
-          if(age>=2&&now>=retryAt){
-            // A downward looking camera. Reject candidates outside its usable
-            // range and 82-degree field of view before approaching their beaks.
-            const visible=ducks.filter(d=>{
-              const height=position[2]-d.beak[2];
-              return !d.call&&(declined.get(d.id)??0)<=now&&!d.unavailable&&height>.45&&height<12&&Math.hypot(position[0]-d.beak[0],position[1]-d.beak[1])<height*Math.tan(41*Math.PI/180);
-            }).sort((a,b)=>norm(a.beak,position)-norm(b.beak,position))[0];
-            if(visible){passenger=visible.id;pickup=undefined;gripOffset=0;go(3,now);}
-          }
         }
       }else if(phase===3){
         handleReady=false;
         if(!duck||duck.unavailable||(pickup&&Math.hypot(duck.beak[0]-pickup[0],duck.beak[1]-pickup[1])>1.8)){
-          declined.set(passenger,now+45);passenger='';retryAt=now+2;go(2,now);
+          passenger='';go(2,now);
         }else{
           if(!pickup||duck.pickupReady===true){
             const {center,axis}=pickupPose(duck);
