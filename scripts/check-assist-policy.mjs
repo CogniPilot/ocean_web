@@ -30,6 +30,12 @@ function look() {
 }
 // Each phase is printed as it ends, with the seconds since the start, so a run that times out names where it stopped.
 const started = Date.now(), phase = name => console.log('[' + Math.round((Date.now() - started) / 1000) + ' s] ' + name);
+// Each player's multiplayer log (the page writes it with mpdebug=1): who it saw, who it took as host, which assist
+// rules it took and from whom. Printed when the check fails, so a failed run shows what each room held.
+const roomLogs = [];
+const printRoomLogs = () => {
+  for (const {name, lines} of roomLogs) console.log('--- ' + name + "'s multiplayer log\n" + lines.join('\n'));
+};
 await withSite(directory, async (browser, site) => {
   const context = await browser.newContext({viewport: {width: 1100, height: 700}});
   await context.addInitScript(offline);
@@ -41,7 +47,9 @@ await withSite(directory, async (browser, site) => {
   });
   // Players load at the same time (as check-race-panel's do); each is ready once its startup screen has gone.
   const join = async () => {
-    const tab = await context.newPage();
+    const tab = await context.newPage(), log = {name: ['first player', 'second player', 'later player'][roomLogs.length], lines: []};
+    roomLogs.push(log);
+    tab.on('console', message => { if (message.text().startsWith('[mp ')) log.lines.push(message.text()); });
     await tab.goto(site + 'index.html?boat=Hobie16&room=assist-policy&join=1&quality=fast&mpdebug=1');
     return tab;
   };
@@ -134,6 +142,10 @@ await withSite(directory, async (browser, site) => {
   await late.close();
 
   await context.close();
-}, engine);
+}, engine).catch(error => {
+  printRoomLogs();
+  throw error;
+});
+if (problems.length) printRoomLogs();
 assert.deepEqual(problems, [], problems.join('\n'));
 console.log('In ' + engine + ', the race host\'s assist policy holds for every player: ' + JSON.stringify(seen) + '.');
