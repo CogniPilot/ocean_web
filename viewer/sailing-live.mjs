@@ -6136,7 +6136,7 @@ async function run(saved=readReset(),carried){
       const networkStarted=probe?performance.now():0;
       remote.frame(now,s,cat,extra,subPose,drone?.group,poseKind,lamp?.visible,drone,motor?.group,motorState,roomTime,mastRotation,sub?.frame?.rpm,
         sub?.active&&!sub.seatedOnLift?sub.frame?.time??NaN:t,tender?.group,whalerState,
-        {localRig:readLocalSailRig,sailView,cameraPosition:camera.position,playerPosition,workerPose:workerPublishesPose(poseKind)});
+        {localRig:readLocalSailRig,sailView,cameraPosition:camera.position,playerPosition,microduck,workerPose:workerPublishesPose(poseKind)});
       if(probe)networkFrameMs=performance.now()-networkStarted;
       if(!starting)updateEncounter(now,t,roomTime,running);
       reportFleet(now);

@@ -71,6 +71,9 @@ jobs:
         run: node scripts/check-microduck-drive.mjs build/pages
       - name: Check that a MicroDuck walking straight at the boardwalk's edge stays on the deck
         run: node scripts/check-microduck-curb.mjs build/pages
+      - name: Check that two players see each other's MicroDuck, and a sailor sees a MicroDuck player
+        timeout-minutes: 15
+        run: node scripts/check-remote-microduck.mjs build/pages
       - name: Check that the opening dialog shows its start button at every window size
         run: node scripts/check-entry-dialog.mjs chromium build/pages
       - name: Check that the SITL plant answers ArduPilot's repeated frames as its JSON backend reads them
