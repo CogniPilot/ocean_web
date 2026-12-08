@@ -211,7 +211,9 @@ export function joinFleetRoom(transport,config,name,callbacks){
   };
   function post(type,target,action,data){bus.postMessage({type,from:self,target,action,data});}
   function forgetLocal(id){
-    if(!local.delete(id)||online.has(id))return;
+    if(!local.delete(id))return;
+    mpLog('same-browser peer lost',id.slice(0,6));
+    if(online.has(id))return;
     room.onPeerLeave?.(id);
     retryDiscovery();
   }
@@ -227,7 +229,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
         const link=local.get(id)??{};
         link.seen=performance.now();
         local.set(id,link);
-        if(joined)room.onPeerJoin?.(id);
+        if(joined){mpLog('same-browser peer',id.slice(0,6));room.onPeerJoin?.(id);}
         if(msg.type==='data')receive(msg.action,actions.get(msg.action),msg.data,{peerId:id},'local');
       }
     };

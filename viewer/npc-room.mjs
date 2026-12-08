@@ -4,6 +4,7 @@ import {racerFrameSize} from './npc-sailing-frame.mjs';
 import {oceanVehicles,vehicleCatalog} from './vehicle-catalog.mjs';
 import {validSailContact} from './sail-contact-data.mjs';
 import {parseRaceCourse} from './race-course.mjs';
+import {mpLog} from './fleet-debug.mjs';
 export function gullIndex(id){
   if(id==='gull')return 0;
   const numbered=typeof id==='string'&&/^gull-([1-6])$/.exec(id);
@@ -243,7 +244,9 @@ export function npcRoom(){
     const viable=candidates.filter(c=>!comparable||c[2]==null||c[2]<=550);
     viable.sort((a,b)=>a[1]-b[1]||String(a[0]).localeCompare(String(b[0])));
     const elected=viable[0][0];
+    const before=owner;
     owner=appointed&&(appointed===self||members.has(appointed))?appointed:elected;
+    if(owner!==before)mpLog('room host',String(owner).slice(0,6),owner===self?'(this player)':'','members',members.size);
   }
   function canTransferTo(id){
     return Boolean(channel&&owner===self&&!pendingKicks.size&&members.has(id)&&[...members.values()].every(m=>m.hostTransfer));
@@ -290,6 +293,7 @@ export function npcRoom(){
     const read=readSailingRules(data);
     if(read&&(sailingRulesOwner!==peerId||read.rules[0]>sailingRules[0])){
       sailingRules=read.rules;autoCrew=read.autoCrew;sailingRulesOwner=peerId;
+      mpLog('assist rules',JSON.stringify([...sailingRules,autoCrew]),'from',String(peerId).slice(0,6));
     }
   }
   function send(data,target){return channel?.send(data,target?{target}:undefined).catch(()=>{});}
@@ -471,6 +475,7 @@ export function npcRoom(){
             receiveHost(data,peerId,m);
             // The host's pings carry the room's assist rules too, so a lost harbor message cannot leave a player on old rules.
             if(peerId===owner)takeSailingRules(data,peerId);
+            else if(data.sailingRules)mpLog('assist rules from',peerId.slice(0,6),'ignored: the host here is',String(owner).slice(0,6));
             m.rtt=Number.isFinite(data.rtt)&&data.rtt>=0?data.rtt:undefined;
             send({type:'pong',round:data.round},peerId);elect();
           }else if(data.type==='pong'&&data.round===pingRound&&m.round!==pingRound){

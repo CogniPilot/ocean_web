@@ -13,8 +13,18 @@ import {withSite} from './check-timing-panel.mjs';
 
 const [engine = 'chromium', directory = 'viewer'] = process.argv.slice(2), problems = [], seen = {};
 const offline = () => localStorage.setItem('ocean-web-network-v1', JSON.stringify({discoveryRelays: ['ws://127.0.0.1:9/signal'], stunServers: []}));
+// A one-second timer in each page records the longest wait between its ticks: how long that page's main thread went
+// without running. A player not heard from for 15 s is dropped by the others, so a stall that long breaks the room.
+const heartbeat = () => {
+  const stall = globalThis.__checkStall = {last: performance.now(), longest: 0, at: 0};
+  setInterval(() => {
+    const now = performance.now(), wait = now - stall.last - 1000;
+    if (wait > stall.longest) { stall.longest = wait; stall.at = now; }
+    stall.last = now;
+  }, 1000);
+};
 // Runs in the page: the policy line, the assists' state, and whether forcing each one on reaches the boat.
-function look() {
+async function look() {
   const get = id => document.getElementById(id), force = (id, readout) => {
     const box = get(id), was = box.checked;
     box.checked = true; box.dispatchEvent(new Event('input'));
@@ -22,17 +32,54 @@ function look() {
     box.checked = was; box.dispatchEvent(new Event('input'));
     return shown;
   };
+  // The cockpit's own toggles are used, and kept current, with the crew-trim panel open; a compact window starts
+  // with it closed. Open it with the player's Trim control, let two frames draw, read the toggle the player now
+  // sees, and close the panel again. No drawn frame, or no visible toggle, is reported as such and fails the check.
+  const trim = get('crewTrim'), trimButton = get('hobieTrimButton'), wasOpen = trim.open;
+  let timer, cockpitCrew;
+  try {
+    if (!wasOpen) trimButton.click();
+    const drew = await Promise.race([new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
+      new Promise(resolve => { timer = setTimeout(resolve, 5000, false); })]);
+    const toggle = document.querySelector('[data-trim-toggle="autoTrim"]');
+    cockpitCrew = !toggle ? null : !drew ? 'not drawn within 5 s of opening the trim panel' :
+      !trim.open || !toggle.checkVisibility() ? 'not visible with the trim panel opened' : toggle.disabled;
+  } finally {
+    clearTimeout(timer);
+    if (!wasOpen && trim.open) trimButton.click();
+  }
   return {policy: get('raceAssists').textContent,
     boxes: Object.fromEntries(['autoTrim', 'autoDeck', 'autoJib'].map(id => [id, {checked: get(id).checked, disabled: get(id).disabled}])),
     forcedCrew: force('autoTrim', 'ballXValue'), forcedTravelers: force('autoDeck', 'mainCarValue'),
     vmg: get('hobieController').querySelector('[value="vmg"]').disabled,
-    cockpitCrew: document.querySelector('[data-trim-toggle="autoTrim"]')?.disabled ?? null};
+    cockpitCrew};
 }
 // Each phase is printed as it ends, with the seconds since the start, so a run that times out names where it stopped.
 const started = Date.now(), phase = name => console.log('[' + Math.round((Date.now() - started) / 1000) + ' s] ' + name);
+// Each player's multiplayer log (the page writes it with mpdebug=1): who it saw, who it took as host, which assist
+// rules it took and from whom. Printed when the check fails, so a failed run shows what each room held.
+const roomLogs = [], pages = [];
+// Each open player's longest main-thread stall so far; a page too busy to answer within 5 s says so instead.
+const printStalls = async () => {
+  const stalls = await Promise.all(pages.map(async (tab, index) => {
+    if (tab.isClosed()) return null;
+    let timer;
+    const stall = await Promise.race([tab.evaluate(() => globalThis.__checkStall).catch(() => null),
+      new Promise(resolve => { timer = setTimeout(resolve, 5000, 'busy'); })]);
+    clearTimeout(timer);
+    const name = roomLogs[index].name;
+    return stall === 'busy' ? name + ' did not answer within 5 s' : stall ? name + ' ' + (stall.longest / 1000).toFixed(1) +
+      ' s at +' + Math.round(stall.at / 1000) + ' s' : null;
+  }));
+  console.log('Longest main-thread stall: ' + (stalls.filter(Boolean).join('; ') || 'no open player'));
+};
+const printRoomLogs = () => {
+  for (const {name, lines} of roomLogs) console.log('--- ' + name + "'s multiplayer log\n" + lines.join('\n'));
+};
 await withSite(directory, async (browser, site) => {
-  const context = await browser.newContext({viewport: {width: 1100, height: 700}});
+  const context = await browser.newContext({viewport: {width: 480, height: 300}});
   await context.addInitScript(offline);
+  await context.addInitScript(heartbeat);
   const harborRules = '              takeSailingRules(data,peerId);\n';
   await context.route(/\/npc-room\.mjs(\?.*)?$/, async route => {
     const response = await route.fetch(), text = await response.text();
@@ -41,11 +88,40 @@ await withSite(directory, async (browser, site) => {
   });
   // Players load at the same time (as check-race-panel's do); each is ready once its startup screen has gone.
   const join = async () => {
-    const tab = await context.newPage();
-    await tab.goto(site + 'index.html?boat=Hobie16&room=assist-policy&join=1&quality=fast&mpdebug=1');
+    const tab = await context.newPage(), log = {name: ['first player', 'second player', 'later player'][roomLogs.length], lines: []};
+    roomLogs.push(log); pages.push(tab);
+    tab.on('console', message => { if (message.text().startsWith('[mp ')) log.lines.push(message.text()); });
+    await tab.goto(site + 'index.html?boat=Hobie16&room=assist-policy&join=1&quality=fast&mpdebug=1')
+      .catch(async error => { await printStalls(); throw error; });
     return tab;
   };
-  const ready = tab => tab.locator('#startupScreen').waitFor({state: 'hidden', timeout: 360000});
+  // A player that never finishes loading: what its page is doing. Chromium can pause it and give the JavaScript stack;
+  // a page that does not pause within 10 s is blocked outside JavaScript (a native call such as a shader compile).
+  const stuck = async tab => {
+    if (engine !== 'chromium') return 'no stack (Chromium only)';
+    const cdp = await context.newCDPSession(tab);
+    await cdp.send('Debugger.enable');
+    const paused = new Promise(resolve => cdp.once('Debugger.paused', resolve));
+    await cdp.send('Debugger.pause');
+    const event = await Promise.race([paused, new Promise(resolve => setTimeout(resolve, 10000))]);
+    if (!event) return 'no JavaScript pause within 10 s: the page is blocked outside JavaScript';
+    const stack = event.callFrames.slice(0, 20).map(frame =>
+      (frame.functionName || '(anonymous)') + ' ' + frame.url.split('/').pop() + ':' + (frame.location.lineNumber + 1) + ':' + (frame.location.columnNumber + 1));
+    await cdp.send('Debugger.resume').catch(() => {});
+    return 'paused in JavaScript:\n' + stack.join('\n');
+  };
+  const ready = tab => tab.locator('#startupScreen').waitFor({state: 'hidden', timeout: 360000}).catch(async error => {
+    const log = roomLogs[pages.indexOf(tab)];
+    // A renderer blocked natively may never answer the debugger at all: bound the whole report, so the error (and the
+    // room logs after it) always follow.
+    let timer;
+    const report = await Promise.race([stuck(tab).catch(e => 'no stack: ' + e.message),
+      new Promise(resolve => { timer = setTimeout(resolve, 20000, 'no answer from its debugger within 20 s: blocked outside JavaScript'); })]);
+    clearTimeout(timer);
+    console.log('--- ' + (log?.name ?? 'a player') + ' never finished loading; ' + report);
+    await printStalls();
+    throw error;
+  });
   const first = await join(), second = await join();
   await Promise.all([first, second].map(ready));
   phase('both players started');
@@ -78,13 +154,14 @@ await withSite(directory, async (browser, site) => {
     if (state.forcedCrew === 'Auto') problems.push(who + ' forced automatic crew weight on');
     if (state.forcedTravelers === 'Auto') problems.push(who + ' forced automatic travelers on');
     if (!state.vmg) problems.push(who + ' can choose the helm autopilot');
-    if (state.cockpitCrew !== true) problems.push(who + "'s cockpit Auto crew weight toggle is " + (state.cockpitCrew === null ? 'missing' : 'enabled'));
+    if (state.cockpitCrew !== true) problems.push(who + "'s cockpit Auto crew weight toggle is " +
+      (state.cockpitCrew === null ? 'missing' : state.cockpitCrew === false ? 'enabled' : state.cockpitCrew));
   };
   forbidden('the guest', seen.guest);
   phase('the guest is held to the policy');
   // Trimming the crew by hand while automatic is forbidden keeps the choice of automatic for later.
   await guest.evaluate(() => { const slider = document.getElementById('ballX'); slider.value = slider.valueAsNumber + 5; slider.dispatchEvent(new Event('input')); });
-  await guest.locator('canvas').first().click({position: {x: 550, y: 300}});
+  await guest.locator('canvas').first().click();
   await guest.keyboard.press('ArrowUp');
   seen.nudged = await guest.evaluate(() => document.getElementById('autoTrim').checked);
   if (!seen.nudged) problems.push('trimming by hand while crew weight is forbidden dropped the choice of automatic');
@@ -102,15 +179,21 @@ await withSite(directory, async (browser, site) => {
   // A player who arrives later gets the same policy. Every assist is forbidden again and the guest leaves first, so at
   // most two games run at once (a third, on a two-core runner, did not finish loading).
   await setRules(host, [false, false, false]);
+  await printStalls();
   await guest.close();
   phase('every assist forbidden again; the guest has left; a later player is loading');
   // While it loads, how busy the host's page is (its main-thread task time per wall second), every 15 s: a slow load
   // on a small runner then shows whether the host is what holds it back.
   // (Chromium only: the busy time comes from its DevTools protocol.)
-  let sampling;
+  // The host is frozen while the later player loads (Chromium only): a loading page next to a rendering host was
+  // seen blocked outside JavaScript for minutes. It resumes as soon as the player has started, and its pings then
+  // carry the rules to the newcomer as they would to any player.
+  let sampling, frozenHost;
   if (engine === 'chromium') {
     const cdp = await context.newCDPSession(host);
     await cdp.send('Performance.enable');
+    await cdp.send('Page.setWebLifecycleState', {state: 'frozen'});
+    frozenHost = cdp;
     const busy = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration').value;
     let lastBusy = await busy(), lastAt = Date.now();
     sampling = setInterval(async () => {
@@ -125,15 +208,21 @@ await withSite(directory, async (browser, site) => {
     await ready(late);
   } finally {
     clearInterval(sampling);
+    await frozenHost?.send('Page.setWebLifecycleState', {state: 'active'});
   }
-  phase('a later player started');
+  phase('a later player started; the host has resumed');
   await late.waitForFunction(policy, none, {timeout: 120000}).catch(() => {});
   seen.late = await late.evaluate(look);
   forbidden('a later player', seen.late);
   phase('the later player is held to the policy');
+  await printStalls();
   await late.close();
 
   await context.close();
-}, engine);
+}, engine).catch(error => {
+  printRoomLogs();
+  throw error;
+});
+if (problems.length) printRoomLogs();
 assert.deepEqual(problems, [], problems.join('\n'));
 console.log('In ' + engine + ', the race host\'s assist policy holds for every player: ' + JSON.stringify(seen) + '.');
