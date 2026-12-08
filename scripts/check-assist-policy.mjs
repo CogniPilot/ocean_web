@@ -61,7 +61,7 @@ const printRoomLogs = () => {
   for (const {name, lines} of roomLogs) console.log('--- ' + name + "'s multiplayer log\n" + lines.join('\n'));
 };
 await withSite(directory, async (browser, site) => {
-  const context = await browser.newContext({viewport: {width: 1100, height: 700}});
+  const context = await browser.newContext({viewport: {width: 480, height: 300}});
   await context.addInitScript(offline);
   await context.addInitScript(heartbeat);
   const harborRules = '              takeSailingRules(data,peerId);\n';
@@ -144,7 +144,7 @@ await withSite(directory, async (browser, site) => {
   phase('the guest is held to the policy');
   // Trimming the crew by hand while automatic is forbidden keeps the choice of automatic for later.
   await guest.evaluate(() => { const slider = document.getElementById('ballX'); slider.value = slider.valueAsNumber + 5; slider.dispatchEvent(new Event('input')); });
-  await guest.locator('canvas').first().click({position: {x: 550, y: 300}});
+  await guest.locator('canvas').first().click();
   await guest.keyboard.press('ArrowUp');
   seen.nudged = await guest.evaluate(() => document.getElementById('autoTrim').checked);
   if (!seen.nudged) problems.push('trimming by hand while crew weight is forbidden dropped the choice of automatic');
