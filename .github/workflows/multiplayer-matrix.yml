@@ -2,12 +2,12 @@ name: Multiplayer network matrix
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['viewer/fleet*.mjs', 'viewer/sailing-live.mjs', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
+    paths: ['viewer/fleet*.mjs', 'viewer/sailing-live.mjs', 'viewer/index.html', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
       'scripts/fleet-matrix-*.mjs', 'scripts/fleet-signal-relay.mjs', '.github/workflows/multiplayer-matrix.yml',
       '.github/actions/ci-tools/**', 'flake.nix', 'flake.lock']
   push:
     branches: [main]
-    paths: ['viewer/fleet*.mjs', 'viewer/sailing-live.mjs', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
+    paths: ['viewer/fleet*.mjs', 'viewer/sailing-live.mjs', 'viewer/index.html', 'viewer/vendor/trystero*.mjs', 'scripts/check-fleet-matrix.mjs',
       'scripts/fleet-matrix-*.mjs', 'scripts/fleet-signal-relay.mjs', '.github/workflows/multiplayer-matrix.yml',
       '.github/actions/ci-tools/**', 'flake.nix', 'flake.lock']
 permissions:
@@ -35,7 +35,7 @@ jobs:
             engine: chromium
             scenarios: >-
               netns/dns-allow-list netns/dns-names netns/netem-mobile netns/netem-lossy
-              netns/link-drop netns/network-switch netns/signal-restart netns/churn
+              netns/link-drop netns/network-switch netns/network-switch-loading netns/signal-restart netns/churn
           - group: Connectivity and recovery
             engine: firefox
             scenarios: >-
@@ -43,6 +43,7 @@ jobs:
               netns/udp-blocked-turn netns/relay-only-turn netns/proxy-only
               netns/proxy-only-turn-tls netns/inspecting-proxy
               netns/inspecting-proxy-websocket netns/dns-allow-list netns/link-drop
+              netns/network-switch-loading
     name: ${{ matrix.group }} (${{ matrix.engine }})
     steps:
       - uses: actions/checkout@v7

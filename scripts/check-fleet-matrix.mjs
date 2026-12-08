@@ -108,6 +108,11 @@ const scenarios = {
   // The first client moves to the other router's network mid-session, with a new address.
   'network-switch': {clients: 2, ...fresh, netnsOnly: true,
     steps: [{do: 'move', client: 1, router: 2}, recover(30)]},
+  // The second player's network changes while the game's page is still loading its modules, as a phone
+  // leaving Wi-Fi for cellular does: its driver holds one startup module until the move is done. Both
+  // players open the game and join through its menu, and must still see each other.
+  'network-switch-loading': {clients: 2, joinWithin: 150, ui: {shows: / · 2 online( · Host)?$/}, netnsOnly: true,
+    moveWhileLoading: {client: 2, router: 1, module: 'fleet-directory.mjs'}},
   // The signal service restarts; established links carry on, and a client that joins after it gets in.
   'signal-restart': {clients: 2, late: 1, ...fresh,
     steps: [{do: 'restart-signal'}, {wait: 5}, recover(10), {do: 'start', client: 3}, recover(30)]},
@@ -252,6 +257,7 @@ function startClient(n) {
     name: 'Matrix room', host: n === 1, stunServers, turnProvider: Boolean(scenario.turn), debug: Boolean(scenario.turn || scenario.proxy),
     relayOnly: Boolean(scenario.relayOnly), proxy: scenario.proxy ? scenario.net.proxyUrl(n) : undefined, seconds,
     firefoxProfile: scenario.firefoxProfile?.(n),
+    holdModule: scenario.moveWhileLoading?.client === n ? scenario.moveWhileLoading.module : undefined,
     ui: Boolean(scenario.ui), serverName: 'Matrix ' + room.slice(-6), webrtc: scenario.webrtc,
     log: join(out, name + '.jsonl'), commands: join(out, name + '.commands')};
   writeFileSync(join(out, name + '.spec.json'), JSON.stringify(spec, null, 1));
@@ -314,7 +320,29 @@ async function expectShown(label, within) {
 }
 
 for (let n = 1; n <= scenario.clients; n++) startClient(n);
+// Change a client's network while its driver holds one of the page's startup modules, then let the
+// module through. This runs while the initial join is awaited.
+const moved = scenario.moveWhileLoading && (async ({client, router, module}) => {
+  const log = () => events(clients.get(client).spec.log);
+  const until = Date.now() + 120000;
+  while (!log().some(event => event.event === 'holding')) {
+    if (Date.now() > until) { note('move-skipped', {client, reason: module + ' was never requested'}); return; }
+    await wait(50);
+  }
+  scenario.net.moveClient(client, router);
+  note('moved-while-loading', {client, router, module});
+  command(client, 'release');
+})(scenario.moveWhileLoading);
 failure = scenario.ui ? await expectShown('initial', scenario.joinWithin) : await expectFresh('initial', scenario.joinWithin);
+if (moved) {
+  await moved;
+  const events_ = events(clients.get(scenario.moveWhileLoading.client).spec.log);
+  // Which recovery ran: the game's own reload after a failed module, or the driver's retry of the page load.
+  note('load-recovery', {client: scenario.moveWhileLoading.client,
+    gameReloads: events_.filter(event => event.event === 'console' && /^Startup: could not load/.test(event.text)).map(event => event.text),
+    driverRetries: events_.filter(event => event.event === 'retry-load').length});
+  if (!failure && !events(timeline).some(event => event.event === 'moved-while-loading')) failure = 'the network did not change during the load';
+}
 for (const [index, step] of (scenario.steps ?? []).entries()) {
   if (failure) break;
   const label = 'step ' + (index + 1) + ' (' + (step.do ?? step.expect ?? 'wait') + ')';
