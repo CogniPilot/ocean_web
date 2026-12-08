@@ -662,12 +662,14 @@ async function run(saved=readReset(),carried){
   const offlineProgress=simulationProgress(.12),registeredDucks=new Set();
   const worldClock=world??model;
   offlineProgress.add(worldClock,worldClock.time,worldClock.time);
+  // The 'Frame stalled' overlay is for someone reading the timing panel; with it closed, stalls are still recorded.
+  let timingOpen=false;
   const diagnostics=responsivenessLog($('stallWarning'),()=>({
     model:$('controlTarget').value||selectedRole,quality:selector.value,requestedRate:playbackRate,
     phase:starting?'startup':'runtime',
   }),signal,event=>{
     if(event.type==='long-animation-frame'||event.type==='longtask')performanceTimeline.browser(event);
-  });
+  },()=>timingOpen);
   const logResponsiveness=diagnostics.record;
   let renderDiagnostics;
   function getRenderProbe(){
@@ -688,6 +690,8 @@ async function run(saved=readReset(),carried){
       npcCount:npcRosterCount,vesselCount:remote.npc.habitat.vessels.length,
       reflections:reflectionLabel()}),
     onToggle:open=>{
+      timingOpen=open;
+      if(!open)$('stallWarning').hidden=true;
       if(open)getRenderProbe();
       diagnostics.observe(open);
       world?.setPerformanceProfiling(open||diagnostics.monitor);
@@ -3739,7 +3743,8 @@ async function run(saved=readReset(),carried){
     $('trampoline').hidden=$('hobieTrim').hidden=$('outhaulControl').hidden=!cat||!boatActive;
     $('easeTraveler').hidden=!cat||!boatActive||!manual;
     hud.setSailing(boatActive);
-    racePanel.hidden=false;
+    // The regatta (its countdown, course and lap boards) is for boats and drones; a MicroDuck visitor has no part in it.
+    racePanel.hidden=selectedRole==='microduck';
     const sensorPanel=[animalSensors,motorSensors,subSensors].find(panel=>!panel.hidden);
     const rosterPanel=sensorPanel??raceSidebar;
     if(racePanel.parentElement!==rosterPanel)rosterPanel.prepend(racePanel);
