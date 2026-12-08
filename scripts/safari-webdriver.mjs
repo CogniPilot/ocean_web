@@ -36,19 +36,32 @@ async function waitForDriver(driver) {
   throw Error('safaridriver did not become ready');
 }
 
-/**
- * Start safaridriver, open one Safari session on `platform` ('macos' or 'ios'; iOS needs the simulator's `device`
- * UDID) and call `run(safari)`. `safari` navigates, evaluates a function in the page (with JSON arguments; a returned
- * promise is awaited), opens a fresh window, and taps or clicks an element.
- */
-export async function withSafari({platform, device}, run) {
+/** Run sequential Safari sessions with one driver process and one listener. */
+export async function withSafariDriver({platform, device}, run) {
   assert(['macos', 'ios'].includes(platform), 'Safari platform must be macos or ios');
   assert(platform !== 'ios' || device, 'Set OCEAN_SAFARI_DEVICE to the iPhone simulator UDID');
   const driver = spawn('/usr/bin/safaridriver', ['-p', '4444'], {stdio: 'inherit'});
-  let session;
   try {
     await once(driver, 'spawn');
     await waitForDriver(driver);
+    return await run(check => withSafariSession({platform, device}, check));
+  } finally {
+    if (driver.pid && driver.exitCode === null && driver.signalCode === null) {
+      const exited = once(driver, 'exit');
+      driver.kill();
+      await exited;
+    }
+  }
+}
+
+/** Start a driver for one session, as used by the desktop and iPhone fleet checks. */
+export function withSafari(options, check) {
+  return withSafariDriver(options, withSession => withSession(check));
+}
+
+async function withSafariSession({platform, device}, run) {
+  let session;
+  try {
     const newSession = () => request('POST', '/session', {
       capabilities: {alwaysMatch: {
         browserName: 'safari',
@@ -107,16 +120,6 @@ export async function withSafari({platform, device}, run) {
       },
     });
   } finally {
-    try {
-      if (session) await request('DELETE', session);
-    } finally {
-      // A following session uses the same port. Wait for this driver to
-      // release it before returning to the caller.
-      if (driver.pid && driver.exitCode === null && driver.signalCode === null) {
-        const exited = once(driver, 'exit');
-        driver.kill();
-        await exited;
-      }
-    }
+    if (session) await request('DELETE', session);
   }
 }
