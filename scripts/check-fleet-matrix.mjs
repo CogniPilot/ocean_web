@@ -113,6 +113,9 @@ const scenarios = {
   // done, then lets it through. Both players join through the game's menu and must still see each other. The
   // timeline records whether the held module failed and which recovery ran; a module that simply arrives over
   // the new network passes too.
+  // Not in CI yet: joining through the game's menu inside the namespaces stalled at 'Joining fleet…' for both
+  // Firefox players, the unmoved host too, so the scenario cannot pass there for reasons of its own. Run it by
+  // hand with --scenario network-switch-loading --topology netns.
   'network-switch-loading': {clients: 2, joinWithin: 150, ui: {shows: / · 2 online( · Host)?$/}, netnsOnly: true,
     loadHold: {client: 2, module: 'fleet-directory.mjs', router: 1}},
   // The same startup module is lost in transit (its request fails), as on a lossy link. The game must reload
