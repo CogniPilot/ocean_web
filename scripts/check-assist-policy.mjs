@@ -32,7 +32,7 @@ function look() {
 const started = Date.now(), phase = name => console.log('[' + Math.round((Date.now() - started) / 1000) + ' s] ' + name);
 // Each player's multiplayer log (the page writes it with mpdebug=1): who it saw, who it took as host, which assist
 // rules it took and from whom. Printed when the check fails, so a failed run shows what each room held.
-const roomLogs = [];
+const roomLogs = [], pages = [];
 const printRoomLogs = () => {
   for (const {name, lines} of roomLogs) console.log('--- ' + name + "'s multiplayer log\n" + lines.join('\n'));
 };
@@ -48,12 +48,37 @@ await withSite(directory, async (browser, site) => {
   // Players load at the same time (as check-race-panel's do); each is ready once its startup screen has gone.
   const join = async () => {
     const tab = await context.newPage(), log = {name: ['first player', 'second player', 'later player'][roomLogs.length], lines: []};
-    roomLogs.push(log);
+    roomLogs.push(log); pages.push(tab);
     tab.on('console', message => { if (message.text().startsWith('[mp ')) log.lines.push(message.text()); });
     await tab.goto(site + 'index.html?boat=Hobie16&room=assist-policy&join=1&quality=fast&mpdebug=1');
     return tab;
   };
-  const ready = tab => tab.locator('#startupScreen').waitFor({state: 'hidden', timeout: 360000});
+  // A player that never finishes loading: what its page is doing. Chromium can pause it and give the JavaScript stack;
+  // a page that does not pause within 10 s is blocked outside JavaScript (a native call such as a shader compile).
+  const stuck = async tab => {
+    if (engine !== 'chromium') return 'no stack (Chromium only)';
+    const cdp = await context.newCDPSession(tab);
+    await cdp.send('Debugger.enable');
+    const paused = new Promise(resolve => cdp.once('Debugger.paused', resolve));
+    await cdp.send('Debugger.pause');
+    const event = await Promise.race([paused, new Promise(resolve => setTimeout(resolve, 10000))]);
+    if (!event) return 'no JavaScript pause within 10 s: the page is blocked outside JavaScript';
+    const stack = event.callFrames.slice(0, 20).map(frame =>
+      (frame.functionName || '(anonymous)') + ' ' + frame.url.split('/').pop() + ':' + (frame.location.lineNumber + 1) + ':' + (frame.location.columnNumber + 1));
+    await cdp.send('Debugger.resume').catch(() => {});
+    return 'paused in JavaScript:\n' + stack.join('\n');
+  };
+  const ready = tab => tab.locator('#startupScreen').waitFor({state: 'hidden', timeout: 360000}).catch(async error => {
+    const log = roomLogs[pages.indexOf(tab)];
+    // A renderer blocked natively may never answer the debugger at all: bound the whole report, so the error (and the
+    // room logs after it) always follow.
+    let timer;
+    const report = await Promise.race([stuck(tab).catch(e => 'no stack: ' + e.message),
+      new Promise(resolve => { timer = setTimeout(resolve, 20000, 'no answer from its debugger within 20 s: blocked outside JavaScript'); })]);
+    clearTimeout(timer);
+    console.log('--- ' + (log?.name ?? 'a player') + ' never finished loading; ' + report);
+    throw error;
+  });
   const first = await join(), second = await join();
   await Promise.all([first, second].map(ready));
   phase('both players started');
