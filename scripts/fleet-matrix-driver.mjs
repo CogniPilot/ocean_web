@@ -141,18 +141,24 @@ try {
     };
   }, {network: {discoveryRelays: [spec.relay], stunServers: spec.stunServers ?? [],
     turnProviders: spec.turnProvider ? [new URL('/ice', spec.base).href] : []}, relayOnly: Boolean(spec.relayOnly)});
-  // holdModule: hold the first request for this module until the orchestrator sends 'release', so it can
-  // change the network while the page is still loading.
+  // holdModule: hold the first request for this module until the orchestrator answers 'release' (send it on)
+  // or 'drop' (fail it in transit), so the page is still loading when the orchestrator acts.
   if (spec.holdModule) {
     let held = false;
+    const answer = () => existsSync(spec.commands) &&
+      readFileSync(spec.commands, 'utf8').split('\n').find(line => line === 'release' || line === 'drop');
+    page.on('requestfailed', request => {
+      if (new URL(request.url()).pathname.endsWith('/' + spec.holdModule))
+        record('module-failed', {module: spec.holdModule, error: request.failure()?.errorText});
+    });
     await page.route('**/' + spec.holdModule + '*', async route => {
       if (held) { await route.continue(); return; }
       held = true;
       record('holding', {module: spec.holdModule});
-      while (!(existsSync(spec.commands) && readFileSync(spec.commands, 'utf8').split('\n').includes('release')))
-        await new Promise(resolve => setTimeout(resolve, 50));
-      record('released', {module: spec.holdModule});
-      await route.continue();
+      let reply;
+      while (!(reply = answer())) await new Promise(resolve => setTimeout(resolve, 50));
+      if (reply === 'drop') { record('dropped', {module: spec.holdModule}); await route.abort('internetdisconnected'); }
+      else { record('released', {module: spec.holdModule}); await route.continue(); }
     });
   }
   // A browser started just after the network was shaped can see it as a change and abort the first load.
@@ -212,7 +218,7 @@ try {
     for (const command of commands.slice(done)) {
       done++;
       if (command === 'stop') { stop = true; break; }
-      if (command === 'release') continue;
+      if (command === 'release' || command === 'drop') continue;
       if (command === 'leave') {
         await page.evaluate(async () => { clearInterval(poseTimer); await fleet.leave(); window.fleet = null; lastPose.clear(); });
         record('left');

@@ -26,7 +26,7 @@ jobs:
           - group: Connectivity
             engine: chromium
             scenarios: >-
-              host/baseline host/webrtc-proxied-only netns/baseline
+              host/baseline host/webrtc-proxied-only host/module-lost-loading netns/baseline
               netns/symmetric-nat netns/symmetric-nat-turn netns/udp-blocked
               netns/udp-blocked-turn netns/relay-only-turn netns/proxy-only
               netns/proxy-only-turn-tls netns/inspecting-proxy
