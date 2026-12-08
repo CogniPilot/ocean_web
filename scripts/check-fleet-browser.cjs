@@ -123,7 +123,7 @@ async function verifyOfflineCopy(archiveUrl){
   }finally{await browser.close();}
 }
 
-async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOnly=false,replacement=false,dropFirstReady=false,tracker}){
+async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOnly=false,replacement=false,dropFirstReady=false,tracker,iceDelayMs=0}){
   const {fleetRelays}=await import('../viewer/fleet-directory.mjs');
   const replacementUrl='wss://community.example.invalid/ocean';
   const reachable=replacement?replacementUrl:new URL(fleetRelays.at(-1)).href;
@@ -134,6 +134,8 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
   const server=createServer(async(req,res)=>{
     if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Fleet WebRTC test</title>');return;}
     if(req.url==='/ice'&&(turnProvider||turn)){
+      // A slow credential service: the answer to a TURN offer waits for it while the offerer's candidates arrive.
+      if(iceDelayMs)await new Promise(resolve=>setTimeout(resolve,iceDelayMs));
       try{
         const reply=turnProvider?await fetch(turnProvider,{signal:AbortSignal.timeout(2000),
           headers:{Origin:'http://localhost:43810'}}):Response.json({iceServers:[turn]});
@@ -390,7 +392,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     // Closing the page also releases transport resources if the engine
     // defers the data-channel close notification during teardown.
     await first.waitForFunction(()=>peers.size===0,null,{timeout:30000});
-    const path=relayOnly?'through TURN with direct candidates disabled':
+    const path=relayOnly?'through TURN with direct candidates disabled'+(iceDelayMs?' and TURN credentials '+iceDelayMs+' ms late':''):
       hasTurn?'directly with TURN available':'through native WebRTC';
     const discovery=tracker?'the community WebTorrent tracker':replacement?
       'a configured replacement signaling relay':'the surviving default signaling relay';
@@ -410,6 +412,9 @@ async function main(){
   if(tracker){await verify(engine,{tracker});return;}
   await verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl:process.env.OCEAN_TEST_SECOND_PAGE_URL,replacement:Boolean(pageUrl)});
   if(!turnUrl&&!turnProvider&&!pageUrl&&engine==='chromium')await verify(engine,{replacement:true,dropFirstReady:true});
-  if((turnUrl||turnProvider)&&!pageUrl)await verify(engine,{turnUrl,turnProvider,relayOnly:true});
+  if((turnUrl||turnProvider)&&!pageUrl){
+    await verify(engine,{turnUrl,turnProvider,relayOnly:true});
+    await verify(engine,{turnUrl,turnProvider,relayOnly:true,iceDelayMs:1500});
+  }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
