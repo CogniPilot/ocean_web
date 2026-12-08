@@ -185,10 +185,15 @@ await withSite(directory, async (browser, site) => {
   // While it loads, how busy the host's page is (its main-thread task time per wall second), every 15 s: a slow load
   // on a small runner then shows whether the host is what holds it back.
   // (Chromium only: the busy time comes from its DevTools protocol.)
-  let sampling;
+  // The host is frozen while the later player loads (Chromium only): a loading page next to a rendering host was
+  // seen blocked outside JavaScript for minutes. It resumes as soon as the player has started, and its pings then
+  // carry the rules to the newcomer as they would to any player.
+  let sampling, frozenHost;
   if (engine === 'chromium') {
     const cdp = await context.newCDPSession(host);
     await cdp.send('Performance.enable');
+    await cdp.send('Page.setWebLifecycleState', {state: 'frozen'});
+    frozenHost = cdp;
     const busy = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration').value;
     let lastBusy = await busy(), lastAt = Date.now();
     sampling = setInterval(async () => {
@@ -203,8 +208,9 @@ await withSite(directory, async (browser, site) => {
     await ready(late);
   } finally {
     clearInterval(sampling);
+    await frozenHost?.send('Page.setWebLifecycleState', {state: 'active'});
   }
-  phase('a later player started');
+  phase('a later player started; the host has resumed');
   await late.waitForFunction(policy, none, {timeout: 120000}).catch(() => {});
   seen.late = await late.evaluate(look);
   forbidden('a later player', seen.late);
