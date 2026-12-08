@@ -803,7 +803,30 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 <canvas id="entryMapCanvas" tabindex="0" aria-label="Spawn map. Select a pin, drag or use arrow keys to pan, and pinch or use plus and minus to zoom."></canvas>
 <nav aria-label="Spawn map navigation"><button id="entryMapOut" type="button" aria-label="Zoom out">−</button><button id="entryMapIn" type="button" aria-label="Zoom in">+</button><button id="entryMapFit" type="button">Fit map</button></nav>
 <div class="entry-map-footer"><label for="entryMapChoice">Spawn point<select id="entryMapChoice"></select></label><button type="button" id="entryMapUse">Use spawn point</button></div></dialog>
-<script src="propulsion.js"></script><script src="subsea-materials.js"></script><script src="vehicle.js?viewport=2"></script><script src="atmosphere.js?reflection=2"></script><script src="fauna.js"></script><script src="island-landscape.js"></script><script src="bathymetry.js"></script><script src="visuals.js"></script><dialog class="hud-panel" id="harborMap" aria-labelledby="harborMapTitle"><div><h2 id="harborMapTitle">Harbor chart</h2><form method="dialog"><button type="submit">Close</button></form></div>
+<script>
+// A script or module that fails to load at startup (a phone moving between Wi-Fi and cellular, a lossy link) leaves a
+// page that never starts, and the browser keeps that failure until the page reloads. So reload once, automatically;
+// if it fails again, say so and offer the reload. The guard lives in sessionStorage, so this can never loop, and a
+// clean load clears it for the next visit. Without sessionStorage there is no automatic reload at all.
+(()=>{
+  const key='ocean.startup-retry';
+  const read=()=>{try{return sessionStorage.getItem(key);}catch{return null;}};
+  const write=value=>{try{if(value===null)sessionStorage.removeItem(key);else sessionStorage.setItem(key,value);return true;}catch{return false;}};
+  let failed=false;
+  addEventListener('error',event=>{
+    const script=event.target;
+    if(!(script instanceof HTMLScriptElement)||failed)return;
+    failed=true;
+    const name=(script.src||'a script').split('/').pop().split('?')[0],retried=read()!==null;
+    console.error('Startup: could not load '+name+(retried?' again; not reloading':'; reloading once'));
+    if(!retried&&write(String(Date.now()))){location.reload();return;}
+    const status=document.getElementById('startupStatus'),retry=document.getElementById('startupRetry');
+    if(status)status.textContent='Could not load · Reload';
+    if(retry){retry.hidden=false;retry.onclick=()=>{write(null);location.reload();};}
+  },true);
+  addEventListener('load',()=>{if(!failed)write(null);});
+})();
+</script><script src="propulsion.js"></script><script src="subsea-materials.js"></script><script src="vehicle.js?viewport=2"></script><script src="atmosphere.js?reflection=2"></script><script src="fauna.js"></script><script src="island-landscape.js"></script><script src="bathymetry.js"></script><script src="visuals.js"></script><dialog class="hud-panel" id="harborMap" aria-labelledby="harborMapTitle"><div><h2 id="harborMapTitle">Harbor chart</h2><form method="dialog"><button type="submit">Close</button></form></div>
 <canvas id="harborMapCanvas" width="680" height="420" tabindex="0" aria-label="Harbor map. Drag or use arrow keys to pan. Pinch or use plus and minus to zoom. Select a spawn pin or use Choose spawn."></canvas>
 <nav class="chart-tools" aria-label="Chart navigation"><button id="mapChooseSpawn" type="button">Choose spawn</button><span class="chart-zoom"><button id="mapZoomOut" type="button" aria-label="Zoom out">−</button><button id="mapZoomIn" type="button" aria-label="Zoom in">+</button><button id="mapFit" type="button">Fit map</button></span><button id="mapOverlayButton" type="button" aria-controls="mapOverlayForm" aria-expanded="false">Overlay</button></nav>
 <form id="mapOverlayForm" hidden><label>Image <input id="mapOverlayFile" type="file" accept="image/*"></label><label>West m <input id="mapOverlayWest" type="number" step="any" required></label><label>East m <input id="mapOverlayEast" type="number" step="any" required></label><label>South m <input id="mapOverlaySouth" type="number" step="any" required></label><label>North m <input id="mapOverlayNorth" type="number" step="any" required></label><label>Opacity <input id="mapOverlayOpacity" type="range" min="0.1" max="1" step="0.05" value="0.85"></label> <button type="submit">Show overlay</button> <button id="mapOverlayRemove" type="button">Remove</button> <output id="mapOverlayStatus" role="status"></output></form>
