@@ -86,7 +86,7 @@ async function joinInPage({room, password, name, host}) {
 // Runs in the page: what this client sees now.
 async function statusInPage() {
   const now = performance.now();
-  const routes = [], gathered = {};
+  const routes = [], remoteAddresses = [], gathered = {};
   for (const pc of matrixConnections) {
     try {
       const stats = [...(await pc.getStats()).values()];
@@ -101,7 +101,10 @@ async function statusInPage() {
       const pair = byId.get(stats.find(row => row.type === 'transport')?.selectedCandidatePairId) ??
         stats.find(row => row.type === 'candidate-pair' && row.nominated && row.state === 'succeeded');
       const near = byId.get(pair?.localCandidateId), far = byId.get(pair?.remoteCandidateId);
-      if (near && far) routes.push([near.candidateType, far.candidateType, near.relayProtocol ?? near.protocol].join('/'));
+      if (near && far) {
+        routes.push([near.candidateType, far.candidateType, near.relayProtocol ?? near.protocol].join('/'));
+        remoteAddresses.push(far.address ?? far.ip ?? null);
+      }
     } catch {}
   }
   const text = id => document.getElementById(id)?.textContent.trim() ?? null;
@@ -112,7 +115,7 @@ async function statusInPage() {
     gap: Math.round(Math.max(maxGap.get(id) ?? 0, at === null ? 0 : now - at))})) : [];
   window.maxGap?.clear();
   return {peers, shown,
-    routes, gathered, errors: joinErrors.splice(0), events: peerEvents.splice(0)};
+    routes, remoteAddresses, gathered, errors: joinErrors.splice(0), events: peerEvents.splice(0)};
 }
 
 let exitCode = 0;
