@@ -92,7 +92,10 @@ await worker.reply();
 await worker.reply();
 assert(Math.abs(mobile.time-.12)<1e-9);
 
-const openingStandby=openWorld('flight',.45,0,1);
+// A flight world waits for the island's solids (a promise, as the game passes it) before it asks the worker to open.
+const openingStandby=openWorld('flight',.45,0,1,{islandSolids:Promise.resolve({})});
+await nextTurn();
+assert.deepEqual(worker.requests[0].islandSolids,{},'A flight world must send the island solids when it opens');
 const seaStateIndex=worker.requests[0].inputs.indexOf('seaState');
 await worker.reply();
 const standby=await openingStandby;
