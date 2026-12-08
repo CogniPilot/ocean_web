@@ -8,6 +8,7 @@
 //   OCEAN_MATRIX_TURN_PROVIDER=URL node scripts/fleet-matrix-signal.mjs --port 8443 [--cert FILE --key FILE --origin ORIGIN]
 import {createServer as createHttp} from 'node:http';
 import {createServer as createHttps} from 'node:https';
+import {appendFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join, normalize, sep, extname} from 'node:path';
@@ -21,7 +22,7 @@ const types = {'.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'ap
   '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.woff2': 'font/woff2'};
 
 /** Start the service; resolves to the listening server. */
-export async function startMatrixSignal({port = 0, host = '127.0.0.1', cert, key, turnProvider, origin} = {}) {
+export async function startMatrixSignal({port = 0, host = '127.0.0.1', cert, key, turnProvider, origin, log} = {}) {
   async function handle(req, res) {
     const path = new URL(req.url, 'http://local').pathname;
     if (path === '/') {
@@ -54,7 +55,7 @@ export async function startMatrixSignal({port = 0, host = '127.0.0.1', cert, key
     }
   }
   const server = cert ? createHttps({cert: await readFile(cert), key: await readFile(key)}, handle) : createHttp(handle);
-  const relay = attachSignalRelay(server);
+  const relay = attachSignalRelay(server, '/signal', log ? entry => appendFileSync(log, JSON.stringify({t: Date.now() / 1000, ...entry}) + '\n') : null);
   // Stop at once, as a crashed service would: open sockets are cut, not drained.
   server.stopNow = () => {
     for (const socket of relay.clients) socket.terminate();
@@ -69,10 +70,10 @@ export async function startMatrixSignal({port = 0, host = '127.0.0.1', cert, key
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const {values} = parseArgs({options: {
     port: {type: 'string', default: '8443'}, host: {type: 'string', default: '0.0.0.0'},
-    cert: {type: 'string'}, key: {type: 'string'}, origin: {type: 'string'},
+    cert: {type: 'string'}, key: {type: 'string'}, origin: {type: 'string'}, log: {type: 'string'},
   }});
   const server = await startMatrixSignal({port: Number(values.port), host: values.host, cert: values.cert,
     // The provider URL carries the TURN invite, so it comes from the environment, not argv.
-    key: values.key, turnProvider: process.env.OCEAN_MATRIX_TURN_PROVIDER || undefined, origin: values.origin});
+    key: values.key, turnProvider: process.env.OCEAN_MATRIX_TURN_PROVIDER || undefined, origin: values.origin, log: values.log});
   console.log(JSON.stringify({event: 'signal-listening', port: server.address().port}));
 }
