@@ -122,7 +122,11 @@ await withSafari({platform: 'ios', device: process.env.OCEAN_SAFARI_DEVICE}, asy
     await join(iphone);
     await until('The iPhone and the desktop did not connect through TURN', both(desktop, iphone, page => page.evaluate(() => peers.size === 1)));
     await exchange(desktop, iphone, 'turn');
-    console.log('iPhone route · ' + await iphoneLog(iphone, [/TURN · relay only/], /pc\d+ connected via relay ↔ relay/));
+    // The debug log names the configuration the game passed, before relayOnly adds its policy, so the route is the
+    // proof: relay candidates on both ends, on both sides.
+    console.log('iPhone route · ' + await iphoneLog(iphone, [], /pc\d+ connected via relay ↔ relay/));
+    assert.match((await desktop.evaluate(() => oceanMultiplayerLog)).join('\n'), /pc\d+ connected via relay ↔ relay/,
+      'The desktop connected through TURN');
   }, {turnProvider});
   else console.log('turn: skipped (OCEAN_TEST_TURN_PROVIDER is not set)');
 

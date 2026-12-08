@@ -66,6 +66,7 @@ jobs:
         timeout-minutes: 10
         shell: bash
         run: |
+          mkdir -p "$OCEAN_FLEET_LOG_DIR"
           OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
           OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
           export OCEAN_TURN_SECRET OCEAN_TURN_INVITE
@@ -76,9 +77,12 @@ jobs:
           turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=43478 \
             --realm=fleet-test --use-auth-secret --static-auth-secret="$OCEAN_TURN_SECRET" \
             --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 \
-            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$RUNNER_TEMP/iphone-multiplayer-turn.log" 2>&1 &
+            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$OCEAN_FLEET_LOG_DIR/turnserver.log" 2>&1 &
           turn_pid=$!
           trap 'kill "$turn_pid" "$issuer_pid" 2>/dev/null || true' EXIT
+          # Start the rooms only once coturn accepts connections; if it never does, show why.
+          for attempt in $(seq 1 40); do nc -z 127.0.0.1 43478 && break; sleep 0.5; done
+          if ! nc -z 127.0.0.1 43478; then cat "$OCEAN_FLEET_LOG_DIR/turnserver.log"; exit 1; fi
           OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE" node scripts/check-fleet-iphone.mjs
         env:
           OCEAN_FLEET_LOG_DIR: ${{ runner.temp }}/iphone-multiplayer
