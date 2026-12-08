@@ -98,15 +98,26 @@ for(let i=0;i<300;i++){
   assert(cruiserMiss.get('vesselDeckWrenches').every(force=>force===0));
 }
 
-// The retired cruiser swim platform must leave the water behind the transom clear.
+// The cabin cruiser's swim platform (motorboat.mjs draws it from 3.55 to 4.51 m aft of the hull's origin, its top
+// at 0.19 m) catches a drone dropped onto it
+// over its middle (3.92 m aft) and over its aft end (4.35 m aft, where the drawn platform runs past its old model),
+for(const aft of [3.92,4.35]){
+  const platform=await loadInstance('Rdd2Survey',{
+    waterLevel:-15,motorCut:1,vesselDecks:vesselRows(aft-5,0)
+  },read);
+  let platformLoad=0;
+  for(let i=0;i<350;i++){platform.advance(.005);platformLoad=Math.max(platformLoad,...platform.get('vesselDeckWrenches').map(Math.abs));}
+  assert(platformLoad>0&&Math.abs(platform.get('position')[2]-.29)<.03,'the swim platform does not hold the drone '+aft+' m aft: '+platform.get('position')[2]);
+}
+// and the water just aft of it stays clear: a drone dropped 0.6 m behind the platform's end falls into the sea.
 const sternWater=await loadInstance('Rdd2Survey',{
-  waterLevel:-15,motorCut:1,vesselDecks:vesselRows(-1.08,0)
+  waterLevel:-15,motorCut:1,vesselDecks:vesselRows(.1,0)
 },read);
 for(let i=0;i<350;i++){
   sternWater.advance(.005);
   assert(sternWater.get('vesselDeckWrenches').every(force=>force===0));
 }
-assert(sternWater.get('position')[2]<0,'retired platform still supports the drone');
+assert(sternWater.get('position')[2]<0,'something behind the swim platform supports the drone');
 
 for(const [ground,origin,minHeight,maxHeight] of [
   ['sand',[36,40],3.9,4.3],
