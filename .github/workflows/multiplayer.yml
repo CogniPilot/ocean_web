@@ -39,8 +39,10 @@ jobs:
           step: boot
       - uses: ./.github/actions/ci-tools
         with:
-          profile: ci-turn
+          profile: ci-node
           browsers: chromium
+      - name: Install a TURN server
+        run: brew install coturn
       - uses: ./.github/actions/ios-simulator
         with:
           step: ready
