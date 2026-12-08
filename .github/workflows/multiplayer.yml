@@ -54,7 +54,11 @@ jobs:
           profile: ci-node
           browsers: chromium
       - name: Install a TURN server
-        run: brew install coturn
+        run: |
+          brew install coturn
+          turnserver --version
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
       - uses: ./.github/actions/ios-simulator
         with:
           step: ready
