@@ -105,7 +105,13 @@ export async function withSafari({platform, device}, run) {
     try {
       if (session) await request('DELETE', session);
     } finally {
-      driver.kill();
+      // A following session uses the same port. Wait for this driver to
+      // release it before returning to the caller.
+      if (driver.pid && driver.exitCode === null && driver.signalCode === null) {
+        const exited = once(driver, 'exit');
+        driver.kill();
+        await exited;
+      }
     }
   }
 }

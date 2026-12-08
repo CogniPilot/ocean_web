@@ -109,10 +109,14 @@ async function waitForPage(evaluate, label, predicate) {
   throw Error(label + ' · ' + JSON.stringify(page));
 }
 
-export async function checkSimulatorStartup(site, {navigate, evaluate, click, freshPage}) {
+async function muteStartupAudio(site, {navigate, evaluate}) {
   // Set audio preferences on the site origin before a trusted Start click.
   await navigate(new URL('favicon.svg', site).href);
   await evaluate(muteSound);
+}
+
+export async function checkSimulatorStartup(site, browser, withVehicleSession) {
+  if (!withVehicleSession) await muteStartupAudio(site, browser);
   const vehicles = [
     ['Hobie 16', '?menu=1&quality=fast', 'sailing'],
     ['RDD2', '?control=drone&quality=fast', 'flight'],
@@ -121,28 +125,41 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click, fr
   ];
   const failures = [];
   for (const [label, query, runtime] of vehicles) {
-    try {
-      // Each vehicle starts in a new browsing context of its own (where the driver can give one), as a player
-      // starts one vehicle per visit; the previous one is closed. Whether that also means a new content process
-      // is up to the browser.
-      await freshPage?.();
-      await navigate(new URL(query, site).href);
-      await evaluate(captureErrors);
-      if (runtime === 'sailing') {
-        await waitForPage(evaluate, 'Opening dialog did not appear', page => page.picker);
-        await waitForSettledStartButton(evaluate);
-        await click('#launchFleet');
+    const target = new URL(query, site);
+    const check = async ({navigate, evaluate, click, freshPage}) => {
+      try {
+        if (withVehicleSession) await muteStartupAudio(site, {navigate, evaluate});
+        else await freshPage?.();
+        await navigate(target.href);
+        if (withVehicleSession) {
+          // Check the requested page before looking for simulation readiness.
+          // The sailing entry dialog can change the query after Start.
+          await waitForPage(evaluate, label + ' did not navigate to ' + target.href, page =>
+            page.url === target.href);
+        }
+        await evaluate(captureErrors);
+        if (runtime === 'sailing') {
+          await waitForPage(evaluate, 'Opening dialog did not appear', page => page.picker);
+          await waitForSettledStartButton(evaluate);
+          await click('#launchFleet');
+        }
+        const page = await waitForPage(evaluate, label + ' did not start', page =>
+          !page.picker && !page.loading && page.runtime === runtime && page.time >= .5);
+        console.log(label + ' started and advanced to ' + page.time.toFixed(2) + ' s');
+      } catch (error) {
+        try {
+          console.error(label + ' diagnostics · ' + JSON.stringify(await evaluate(startupDiagnostics)));
+        } catch (diagnosticError) {
+          console.error(label + ' diagnostics unavailable · ' + diagnosticError.message);
+        }
+        throw error;
       }
-      const page = await waitForPage(evaluate, label + ' did not start', page =>
-        !page.picker && !page.loading && page.runtime === runtime && page.time >= .5);
-      console.log(label + ' started and advanced to ' + page.time.toFixed(2) + ' s');
+    };
+    try {
+      if (withVehicleSession) await withVehicleSession(check);
+      else await check(browser);
     } catch (error) {
       console.error(label + ' · ' + error.message);
-      try {
-        console.error(label + ' diagnostics · ' + JSON.stringify(await evaluate(startupDiagnostics)));
-      } catch (diagnosticError) {
-        console.error(label + ' diagnostics unavailable · ' + diagnosticError.message);
-      }
       failures.push(error);
     }
   }

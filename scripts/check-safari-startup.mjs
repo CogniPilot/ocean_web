@@ -7,9 +7,13 @@ const [directory, prefix, platform] = process.argv.slice(2);
 assert(directory && prefix?.endsWith('/') && ['macos', 'ios'].includes(platform),
   'Usage: node scripts/check-safari-startup.mjs SITE PROJECT_PATH/ macos|ios');
 
-await withStartupSite(directory, prefix, site => withSafari({platform, device: process.env.OCEAN_SAFARI_DEVICE}, async safari => {
-  await checkSimulatorStartup(site, safari);
+const withSession = run => withSafari({platform, device: process.env.OCEAN_SAFARI_DEVICE}, async safari => {
   const agent = await safari.evaluate(() => navigator.userAgent);
   assert.match(agent, /Safari\//);
   if (platform === 'ios') assert.match(agent, /iPhone/);
-}));
+  return run(safari);
+});
+
+await withStartupSite(directory, prefix, site => platform === 'ios'
+  ? checkSimulatorStartup(site, undefined, withSession)
+  : withSession(safari => checkSimulatorStartup(site, safari)));
