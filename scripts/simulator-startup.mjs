@@ -101,7 +101,11 @@ async function waitForPage(evaluate, label, predicate) {
   const deadline = Date.now() + 120000;
   let page;
   do {
-    page = await evaluate(sampleStartup);
+    try {
+      page = await evaluate(sampleStartup);
+    } catch (error) {
+      throw Error(label + ' · ' + error.message + ' · last page ' + JSON.stringify(page), {cause: error});
+    }
     if (page.title?.includes('Unable to start')) break;
     if (predicate(page)) return page;
     await delay(500);
@@ -129,7 +133,9 @@ export async function checkSimulatorStartup(site, browser, withVehicleSession) {
     const check = async ({navigate, evaluate, click, freshPage}) => {
       try {
         if (withVehicleSession) await muteStartupAudio(site, {navigate, evaluate});
-        else await freshPage?.();
+        // Keep the desktop flow for the interactive picker: leave the audio
+        // preference page behind before sending a trusted tap to Start.
+        if (!withVehicleSession || runtime === 'sailing') await freshPage?.();
         await navigate(target.href);
         if (withVehicleSession) {
           // Check the requested page before looking for simulation readiness.

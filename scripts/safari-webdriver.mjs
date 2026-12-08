@@ -8,11 +8,16 @@ const driverURL = 'http://127.0.0.1:4444';
 const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
 
 async function request(method, path, body) {
-  const response = await fetch(driverURL + path, {
-    method,
-    ...(body === undefined ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
-    signal: AbortSignal.timeout(90000),
-  });
+  let response;
+  try {
+    response = await fetch(driverURL + path, {
+      method,
+      ...(body === undefined ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
+      signal: AbortSignal.timeout(90000),
+    });
+  } catch (error) {
+    throw Error(method + ' ' + path + ' · ' + error.message, {cause: error.cause ?? error});
+  }
   const {value} = await response.json();
   if (!response.ok) throw Error(method + ' ' + path + ' · ' + (value?.message || response.status));
   return value;
