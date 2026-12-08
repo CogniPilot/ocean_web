@@ -2,6 +2,11 @@ import {microduckDt,microduckModel} from './microduck-physics.mjs';
 import {openMicroduck} from './microduck-runtime.mjs';
 import {cpuTrainingPhysics} from './training-physics.mjs';
 
+// Pollen's walking policy stands still for slow commands. Through the island worker it stood at
+// 0.25 forward and 0.36 backward, and walked at 0.28 and 0.38, so any key or stick deflection
+// asks for a walking pace. Shift doubles the command; backward stays at 0.70, which holds on the deck.
+export const microduckPace=forward=>forward>0?.30:forward<0?-.45:0;
+export const microduckFast=twist=>twist.map((value,i)=>i===0&&value<0?Math.max(-.70,2*value):2*value);
 export const walkFeatures=([forward,lateral,turn])=>[forward/.3,lateral/.15,turn/1.4];
 export function walkCommand(twist,correction){
   const bounds=[[-.4,.3],[-.15,.15],[-1.4,1.4]];
