@@ -8,6 +8,8 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {appendFileSync, mkdirSync} from 'node:fs';
+import {basename, join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {oceanVehicles} from '../viewer/vehicle-catalog.mjs';
@@ -76,6 +78,39 @@ export async function expectTimingPanel(page, site, vehicle, {startMs = 240000, 
 }
 
 /**
+ * With BROWSER_CONSOLE_DIR set, each page's console, page errors, navigations, workers and crashes go to a file of its
+ * own (<script>-<n>.log), appended as they happen: a page that hangs until its step times out still leaves its log,
+ * which CI uploads when a check fails.
+ */
+function recordConsoles(browser) {
+  const dir = process.env.BROWSER_CONSOLE_DIR;
+  if (!dir) return;
+  mkdirSync(dir, {recursive: true});
+  const script = basename(process.argv[1] ?? 'check').replace(/\.[cm]?js$/, ''), started = Date.now(), watched = new WeakSet();
+  let pages = 0;
+  const watch = page => {
+    if (watched.has(page)) return;
+    watched.add(page);
+    const file = join(dir, script + '-' + ++pages + '.log');
+    const write = text => appendFileSync(file, '[' + ((Date.now() - started) / 1000).toFixed(1) + ' s] ' + text + '\n');
+    write('page opened');
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) write('navigated to ' + frame.url()); });
+    page.on('console', message => write(message.type() + ': ' + message.text()));
+    page.on('pageerror', error => write('page error: ' + (error.stack ?? error)));
+    page.on('worker', worker => write('worker started: ' + worker.url()));
+    page.on('crash', () => write('page crashed'));
+    page.on('close', () => write('page closed'));
+  };
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...options) => {
+    const context = await newContext(...options);
+    context.pages().forEach(watch);
+    context.on('page', watch);
+    return context;
+  };
+}
+
+/**
  * Start Chromium and call `run(browser, site)`. `target` is a packaged site directory, which is
  * served for the duration of the call, or the address of a running site.
  */
@@ -89,6 +124,7 @@ export async function withSite(target, run, engine = 'chromium') {
   const {default: playwright} = await import('playwright');
   const browser = await playwright[engine].launch(engine === 'chromium' ? {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
     args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']} : {});
+  recordConsoles(browser);
   try {
     return await run(browser, site);
   } finally {

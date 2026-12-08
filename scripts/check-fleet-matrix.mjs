@@ -192,7 +192,7 @@ if (values.topology === 'host') {
   }
   startSignal = async () => {
     const child = net.spawnIn(net.PUBLIC, process.execPath, [signalScript, '--host', net.SIGNAL_IP, '--port', '8443',
-      '--cert', cert, '--key', key, '--origin', base.slice(0, -1)],
+      '--cert', cert, '--key', key, '--origin', base.slice(0, -1), '--log', join(out, 'signal.jsonl')],
     {stdio: ['ignore', 'pipe', 'inherit'], env: {...process.env, OCEAN_MATRIX_TURN_PROVIDER: turnProvider ?? ''}});
     await listening(child, 'signal-listening', 'the signal service');
     // sudo passes the signal on to the service it started.
