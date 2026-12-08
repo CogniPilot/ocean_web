@@ -11,7 +11,7 @@ import {withSite} from './check-timing-panel.mjs';
 
 /** Two phones upright and one on its side, in CSS pixels, with the share of the screen the controls may cover. */
 // The header is as wide as its text, so the share moves by a few tenths of a percent with the readings.
-export const phoneScreens = [[390, 760, .26], [360, 640, .30], [760, 390, .27]];
+export const phoneScreens = [[390, 760, .26], [360, 640, .30], [760, 390, .27], [640, 360, .32]];
 
 // Runs in the page. Where each part is, what is drawn at its centre, and the touch targets in view.
 function measure() {
@@ -66,6 +66,12 @@ async function main() {
       if (!seen.hudRaceClock.shown || !/^(In|Next) \d+:\d\d$/.test(seen.clock)) report('the race clock reads ' + JSON.stringify(seen.clock));
       // On the narrowest screen the line may fold once. It still fits the one row beside its button.
       if (seen.hudCompactReadout.height > 34) report('the header text takes ' + Math.round(seen.hudCompactReadout.height) + ' px, more than two lines');
+      // A screen reader hears the line itself as the button's name, and what it does as its description.
+      const spoken = await page.locator('#hudCompactReadout').evaluate(node => ({label: node.getAttribute('aria-label'),
+        hint: document.getElementById(node.getAttribute('aria-describedby') ?? '')?.textContent.trim() ?? ''}));
+      if (spoken.label !== null || !spoken.hint) report('the header line is not read as its text with a hint: ' + JSON.stringify(spoken));
+      // The readings change while the check runs, so the name is matched by its form.
+      else if (!await page.getByRole('button', {name: /^\d+\.\d kn · AW \d+ kn/}).count()) report('no button is named by the header line ' + JSON.stringify(seen.line));
       const sideways = width > height, rudder = seen.hobieRudderPanel, sheet = seen.hobieQuickTrim;
       for (const id of ['hobieRudderPanel', 'hobieQuickTrim']) {
         if (!seen[id].shown || !seen[id].drawn) report(id + ' is not in view');

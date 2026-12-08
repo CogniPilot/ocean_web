@@ -297,7 +297,7 @@ body[data-hud-compact=true]:has(#vehiclePanel:not([hidden])) :is(#raceSidebar,#s
   /* The cockpit spans the foot of the screen and takes touches only on its own controls. */
   body[data-hud-compact=true] #hobieCockpit {
     inset:auto var(--hud-right) var(--hud-bottom) var(--hud-left);width:auto;pointer-events:none;
-    grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,300px);
+    grid-template-columns:minmax(0,min(300px,42vw)) minmax(0,1fr) minmax(0,min(300px,42vw));
   }
   body[data-hud-compact=true] #hobieCockpit > * {pointer-events:auto}
   body[data-hud-compact=true] #hobieCockpit #hobieRudderPanel {grid-column:1}
