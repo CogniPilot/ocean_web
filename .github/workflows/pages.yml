@@ -69,6 +69,8 @@ jobs:
         run: node scripts/check-map-imagery.mjs chromium build/pages
       - name: Check that every MicroDuck walking key moves the duck
         run: node scripts/check-microduck-drive.mjs build/pages
+      - name: Check that a MicroDuck walking straight at the boardwalk's edge stays on the deck
+        run: node scripts/check-microduck-curb.mjs build/pages
       - name: Check that the opening dialog shows its start button at every window size
         run: node scripts/check-entry-dialog.mjs chromium build/pages
       - name: Check that the SITL plant answers ArduPilot's repeated frames as its JSON backend reads them

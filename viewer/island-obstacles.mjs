@@ -98,3 +98,65 @@ export function islandObstacleInput({boxes=[],caps=[]}={},origin){
     return values;
   };
 }
+
+// A low curb along the deck's edges keeps a walker on the boardwalk where the hillside beside it is too steep
+// to stand on. It is left open where an edge meets more deck (where the helipad spur joins), or ground within
+// minDrop of the deck and no steeper than maxGrade degrees, where a walker can step off and keep walking.
+// ground(x, y, slope) fills slope with the ground's gradient. Rows are obstacle boxes
+// [x, y, z, half length, half thickness, half height, yaw], in pieces of at most maxSegments edge segments.
+// 14 cm stops the MicroDuck's body; an 8 cm curb was stepped over.
+export const curbHeight=.14,curbThickness=.04;
+export function boardwalkCurbs({centerline,sections,heightAt},ground,{minDrop=.12,maxGrade=10,maxSegments=5,rectangles=[]}={}){
+  const boxes=[],slope=new Float64Array(2),steepest=Math.tan(maxGrade*Math.PI/180);
+  // edges: points on the deck edge with an outward unit direction; closed: the last point joins the first.
+  function curbAlong(edges,closed){
+    const count=edges.length;
+    const curbed=edges.map(({x,y,z,ux,uy})=>{
+      const ox=x+ux*.15,oy=y+uy*.15;
+      if(heightAt(ox,oy)!=null)return false;
+      const height=ground(ox,oy,slope);
+      return z-height>=minDrop||Math.hypot(slope[0],slope[1])>steepest;
+    });
+    const at=i=>{const {x,y,z,ux,uy}=edges[i];return {x:x-ux*curbThickness/2,y:y-uy*curbThickness/2,z};};
+    const piece=(a,b)=>{
+      const p=at(a),q=at(b),dx=q.x-p.x,dy=q.y-p.y;
+      return [(p.x+q.x)/2,(p.y+q.y)/2,(p.z+q.z)/2+curbHeight/2,Math.hypot(dx,dy)/2,curbThickness/2,
+        curbHeight/2+Math.abs(q.z-p.z)/2,Math.atan2(dy,dx)];
+    };
+    let run=[];
+    const flush=()=>{
+      for(let k=0;k+1<run.length;k+=maxSegments)boxes.push(piece(run[k],run[Math.min(k+maxSegments,run.length-1)]));
+      run=[];
+    };
+    // A closed edge starts where the curb is open, so a run across the seam stays one run.
+    const start=closed?Math.max(0,curbed.indexOf(false)):0;
+    for(let step=0;step<(closed?count+1:count);step++){
+      const i=(start+step)%count;
+      if(curbed[i])run.push(i);else flush();
+    }
+    flush();
+  }
+  for(const side of [0,1])curbAlong(sections.map((section,i)=>{
+    const [cx,cy]=centerline[i],[x,y,z]=section[side],length=Math.hypot(x-cx,y-cy);
+    return {x,y,z,ux:(x-cx)/length,uy:(y-cy)/length};
+  }),true);
+  // Rectangular decks (the helipad spur and roof): each side, sampled about every 20 cm.
+  for(const {west,east,south,north,z} of rectangles){
+    const sides=[[west,south,east,south,0,-1],[east,south,east,north,1,0],[east,north,west,north,0,1],[west,north,west,south,-1,0]];
+    for(const [x0,y0,x1,y1,ux,uy] of sides){
+      const n=Math.max(1,Math.round(Math.hypot(x1-x0,y1-y0)/.2));
+      curbAlong(Array.from({length:n+1},(_,k)=>({x:x0+(x1-x0)*k/n,y:y0+(y1-y0)*k/n,z,ux,uy})),false);
+    }
+  }
+  return boxes;
+}
+// The helipad spur and the helipad roof it leads to are rectangles of deck; their free sides take the curb too.
+export function boardwalkRectangles({helipadSpurBounds,deckHeight},roof){
+  const rectangles=[];
+  if(helipadSpurBounds){
+    const [west,east,south,north]=helipadSpurBounds;
+    rectangles.push({west,east,south,north,z:deckHeight});
+  }
+  if(roof)rectangles.push({west:roof.x-roof.width/2,east:roof.x+roof.width/2,south:roof.y-roof.length/2,north:roof.y+roof.length/2,z:roof.height});
+  return rectangles;
+}
