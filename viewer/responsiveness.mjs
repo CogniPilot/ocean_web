@@ -3,7 +3,9 @@ const visibleStallMs=100;
 const reportIntervalMs=1000;
 const loopbackHosts=['127.0.0.1','localhost','[::1]'];
 
-export function responsivenessLog(warning,context,signal,onRecord){
+// Every event is recorded (the log, onRecord and the stall monitor); showWarning() decides only whether a long frame
+// gap also shows the 'Frame stalled' overlay.
+export function responsivenessLog(warning,context,signal,onRecord,showWarning=()=>true){
   const monitor=new URLSearchParams(location.search).get('stallMonitor')==='1'
     &&loopbackHosts.includes(location.hostname);
   const events=Array(logCapacity),pending=[];
@@ -26,7 +28,7 @@ export function responsivenessLog(warning,context,signal,onRecord){
       if(pending.length>=25)flush();
       else flushTimer??=setTimeout(flush,reportIntervalMs);
     }
-    if(entry.type!=='render-gap'||entry.gapMs<visibleStallMs)return;
+    if(entry.type!=='render-gap'||entry.gapMs<visibleStallMs||!showWarning())return;
     warning.textContent=`Frame stalled · ${Math.round(entry.gapMs)} ms`;
     warning.hidden=false;
     clearTimeout(warningTimer);

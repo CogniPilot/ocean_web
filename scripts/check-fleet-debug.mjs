@@ -52,7 +52,7 @@ await withFleetBrowser(engine, async open => {
   for (const page of pages) {
     await page.waitForFunction(() => [/ connected via /, /connections prepared so far/].every(step => oceanMultiplayerLog.some(line => step.test(line))));
     const log = await page.evaluate(() => oceanMultiplayerLog.join('\n'));
-    const route = turnProvider ? /pc\d+ connected via relay ↔ relay/ : /pc\d+ connected via \w+ ↔ \w+ \(\w+\)/;
+    const route = turnProvider ? /pc\d+ connected via relay ↔ relay \(\w+ · TURN over (udp|tcp|tls)\)/ : /pc\d+ connected via \w+ ↔ \w+ \(\w+\)/;
     const signaling = new RegExp('signaling nostr · relays 127\\.0\\.0\\.1:\\d+ · STUN ' + (useStun ? '[1-9]\\d*' : '0'));
     for (const step of [signaling, /relay 127\.0\.0\.1:\d+ open/,
       /relay 127\.0\.0\.1:\d+ accepted the first event/, /room joined as \w{6}/, /connections prepared so far/,
