@@ -919,7 +919,7 @@ async function run(saved=readReset(),carried){
   let scoreEpoch=0,scoreIdentity,lapStartedHere=false,scoreRoom;
   cleanup(()=>roleRace.reset());
   const ruleTracker=raceRules(),penaltyFlag=$('racePenalty'),raceLists=racePanelView($('racePanel'));
-  let penaltyTurns=0,penaltyCalls=[],penaltyDegrees=0,raceListsAt=-Infinity;
+  let penaltyTurns=0,penaltyCalls=[],penaltyDegrees=0,vmgPenaltySide,raceListsAt=-Infinity;
   const turnCount=turns=>turns+' turn'+(turns===1?'':'s');
   function updatePenalty(status){
     if(!status)return;
@@ -959,8 +959,10 @@ async function run(saved=readReset(),carried){
       east:x,north:y,force:loads?Math.hypot(...loads.slice(12*i,12*i+3)):0}));
     const windFrom=ocean.U.bearing.value+Math.PI;
     const status=ruleTracker.update({time:model.time,stage,countdown,boat:{east,north,heading,speed,sheet,cat},peers,marks,windFrom});
-    if(status?.remaining>0&&status.remaining!==penaltyTurns&&world?.hasControl('vmgPenaltySide'))
-      world.set('vmgPenaltySide',Math.sin(windFrom-heading)<0?-1:1);
+    if(status?.turnSide!==undefined&&status.turnSide!==vmgPenaltySide&&world?.hasControl('vmgPenaltySide')){
+      vmgPenaltySide=status.turnSide;
+      world.set('vmgPenaltySide',vmgPenaltySide);
+    }
     updatePenalty(status);
   }
   const chatPanel=$('roomChat'),chatTitle=$('roomChatTitle'),chatButton=$('openChat'),chatLog=$('chatLog'),chatInput=$('chatMessage');

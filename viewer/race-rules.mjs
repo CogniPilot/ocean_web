@@ -127,8 +127,13 @@ export function raceRules(){
         }
       }
     }
+    const reason=pending[0];
+    // Choose a direction when a call becomes active. Once its first turn is
+    // accepted, steer any remaining turn in that same direction.
+    if(reason)reason.turnSide??=Math.sin(windFrom-own.heading)<0?-1:1;
     lastBoat=own;lastTime=time;lastStage=stage;
-    return {remaining:owed(),reason:pending[0],degrees:Math.round(Math.abs(rotation)*180/Math.PI),wellClear,calls};
+    return {remaining:owed(),reason,turnSide:reason?.way??reason?.turnSide,
+      degrees:Math.round(Math.abs(rotation)*180/Math.PI),wellClear,calls};
   }
   return {update,reset};
 }

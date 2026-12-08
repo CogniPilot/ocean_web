@@ -72,16 +72,19 @@ function logic() {
     for (let i = -20; i <= 0; i++) status = at(time += .05, hull(4 * Math.cos(port) * i * .05, 4 * Math.sin(port) * i * .05, port, .5), hull(3 + 4 * Math.cos(starboard) * i * .05, 4 * Math.sin(starboard) * i * .05, starboard, -.5), i === 0 ? 50 : 0);
     assert.deepEqual(status.calls.map(call => [call.rule, call.turns, call.done]), [['10', 2, false]], 'Port tack touching starboard is called on rule 10 with two turns');
     assert.equal(status.remaining, 2);
+    assert.equal(status.turnSide, 1, 'The pilot has an initial penalty turn direction');
     assert.deepEqual(foulRows(status.calls).map(row => row.detail), ['Two turns (720°) owed']);
     // Sail clear, then circle: one way once, the other way once (not counted), then the first way again.
     for (let i = 1; i <= 40; i++) status = at(time += .25, hull(-20 - 2 * i, 0, Math.PI), hull(60, 60, starboard, -.5));
     const circle = way => { for (let i = 1; i <= 130; i++) { const angle = i * .05; status = at(time += .25, hull(-100 + 10 * Math.sin(way * angle), way * (10 - 10 * Math.cos(angle)), way * angle), hull(60, 60, starboard, -.5)); } };
-    circle(1);
-    assert.equal(status.remaining, 1, 'One full turn does half the Two-Turns Penalty');
-    assert.deepEqual(foulRows(status.calls).map(row => row.detail), ['Two turns (720°) owed · 1 of 2 done']);
     circle(-1);
-    assert.equal(status.remaining, 1, 'A turn the other way does not count as the second turn');
+    assert.equal(status.remaining, 1, 'One full turn does half the Two-Turns Penalty');
+    assert.equal(status.turnSide, -1, 'The pilot follows the first accepted turn even when the wind would favor the other side');
+    assert.deepEqual(foulRows(status.calls).map(row => row.detail), ['Two turns (720°) owed · 1 of 2 done']);
     circle(1);
+    assert.equal(status.remaining, 1, 'A turn the other way does not count as the second turn');
+    assert.equal(status.turnSide, -1, 'The missed turn does not change the pilot direction');
+    circle(-1);
     assert.deepEqual(status.calls.map(call => [call.rule, call.turned, call.done]), [['10', 2, true]], 'Two turns the same way do the penalty');
     assert.equal(status.remaining, 0);
     assert.deepEqual(foulRows(status.calls).map(row => row.detail), ['Two turns (720°) done']);
