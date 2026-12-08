@@ -54,6 +54,16 @@ patch('core/dist/offer-pool.mjs',[
 patch('core/dist/strategy.mjs',[
   ['const plainOffer = await peer.getOffer(Date.now() - peer.created > offerTtl);','const plainOffer = await peer.getOffer();']
 ]);
+// A candidate names the offer it belongs to. While an answer to a new offer waits for TURN servers, the
+// answering peer is still the one made for the previous offer; a candidate handed to it was parked under the
+// wrong ICE credentials and lost with it, so the new connection never heard from the offerer. Track the offer
+// each answering peer was made for, and park a candidate for another offer until that offer's peer exists.
+patch('core/dist/signal-handler.mjs',[
+  ['\tstate.answeringPeer = answerPeer;\n\tstate.answeringWithTurn = turnFallback;',
+   '\tstate.answeringPeer = answerPeer;\n\tstate.answeringOfferId = offerId ?? null;\n\tstate.answeringWithTurn = turnFallback;'],
+  ['const answeringPeer = state?.answeringPeer ?? null;',
+   'const answeringPeer = state?.answeringPeer && (!offerId || !state.answeringOfferId || state.answeringOfferId === offerId) ? state.answeringPeer : null;']
+]);
 // A runtime STUN list replaces the built-in list without discarding TURN.
 patch('core/dist/peer.mjs',[
   ['iceServers: defaultIceServers.concat(turnConfig ?? []),\n\t\t...rtcConfig',
