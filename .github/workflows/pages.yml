@@ -120,6 +120,8 @@ jobs:
         env:
           SITE_PATH: ${{ github.event.repository.name }}
           SAFARI_PLATFORM: ${{ matrix.platform }}
+          # Diagnostic branch only: cold then warm start timeline per vehicle, on iOS.
+          OCEAN_STARTUP_TIMELINE: ${{ matrix.platform == 'ios' && '1' || '' }}
   firefox:
     name: Firefox startup
     needs: build

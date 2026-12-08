@@ -74,11 +74,23 @@ function startupDiagnostics() {
   };
 }
 
+// Cold-start timeline (OCEAN_STARTUP_TIMELINE): wall seconds since navigation at which the startup screen cleared and
+// the simulation first advanced, and the simulation time every 5 s, so a stall (time flat) differs from a slow load.
+let timeline;
 async function waitForPage(evaluate, label, predicate) {
-  const deadline = Date.now() + 120000;
+  const deadline = Date.now() + (timeline ? 240000 : 120000);
   let page;
   do {
     page = await evaluate(sampleStartup);
+    if (timeline) {
+      const at = ((Date.now() - timeline.start) / 1000).toFixed(1);
+      if (timeline.loaded === undefined && !page.loading && !page.picker) timeline.loaded = at;
+      if (timeline.advanced === undefined && page.time > 0) timeline.advanced = at;
+      if (Date.now() >= timeline.nextTrace) {
+        timeline.trace.push(at + 's:' + page.time.toFixed(2) + (page.status ? ' ' + page.status.slice(0, 30) : ''));
+        timeline.nextTrace = Date.now() + 5000;
+      }
+    }
     if (page.title?.includes('Unable to start')) break;
     if (predicate(page)) return page;
     await delay(500);
@@ -97,7 +109,10 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click, fr
     ['MicroDuck', '?control=microduck&quality=fast', 'habitat'],
   ];
   const failures = [];
-  for (const [label, query, runtime] of vehicles) {
+  const cycles = process.env.OCEAN_STARTUP_TIMELINE ? 2 : 1;
+  const plan = Array.from({length: cycles}, (_, cycle) => vehicles.map(vehicle => [...vehicle, cycle])).flat();
+  for (const [label, query, runtime, cycle] of plan) {
+    if (process.env.OCEAN_STARTUP_TIMELINE) timeline = {start: Date.now(), trace: [], nextTrace: Date.now()};
     try {
       // Each vehicle starts in a new browsing context of its own (where the driver can give one), as a player
       // starts one vehicle per visit; the previous one is closed. Whether that also means a new content process
@@ -112,8 +127,12 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click, fr
       const page = await waitForPage(evaluate, label + ' did not start', page =>
         !page.picker && !page.loading && page.runtime === runtime && page.time >= .5);
       console.log(label + ' started and advanced to ' + page.time.toFixed(2) + ' s');
+      if (timeline) console.log('  ' + (cycle ? 'warm' : 'cold') + ' timeline · loaded ' + timeline.loaded + ' s · first advance ' +
+        timeline.advanced + ' s · passed ' + ((Date.now() - timeline.start) / 1000).toFixed(1) + ' s · trace ' + timeline.trace.join(', '));
     } catch (error) {
       console.error(label + ' · ' + error.message);
+      if (timeline) console.error('  ' + (cycle ? 'warm' : 'cold') + ' timeline (failed) · loaded ' + timeline.loaded + ' s · first advance ' +
+        timeline.advanced + ' s · trace ' + timeline.trace.join(', '));
       try {
         console.error(label + ' diagnostics · ' + JSON.stringify(await evaluate(startupDiagnostics)));
       } catch (diagnosticError) {
