@@ -819,11 +819,23 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
     failed=true;
     const name=(script.src||'a script').split('/').pop().split('?')[0],retried=read()!==null;
     console.error('Startup: could not load '+name+(retried?' again; not reloading':'; reloading once'));
-    if(!retried&&write(String(Date.now()))){location.reload();return;}
+    if(!retried&&write(String(Date.now()))){reloadWhenReachable();return;}
+    offerReload();
+  },true);
+  // A failed load often comes with a network change, and a reload at once can land on the browser's own error
+  // page. Reload as soon as this page's address answers again; after about 16 s, offer the button instead.
+  async function reloadWhenReachable(){
+    for(let wait=250;wait<=8000;wait*=2){
+      try{if((await fetch(location.href,{method:'HEAD',cache:'no-store'})).ok){location.reload();return;}}catch{}
+      await new Promise(resolve=>setTimeout(resolve,wait));
+    }
+    offerReload();
+  }
+  function offerReload(){
     const status=document.getElementById('startupStatus'),retry=document.getElementById('startupRetry');
     if(status)status.textContent='Could not load · Reload';
     if(retry){retry.hidden=false;retry.onclick=()=>{write(null);location.reload();};}
-  },true);
+  }
   addEventListener('load',()=>{if(!failed)write(null);});
 })();
 </script><script src="propulsion.js"></script><script src="subsea-materials.js"></script><script src="vehicle.js?viewport=2"></script><script src="atmosphere.js?reflection=2"></script><script src="fauna.js"></script><script src="island-landscape.js"></script><script src="bathymetry.js"></script><script src="visuals.js"></script><dialog class="hud-panel" id="harborMap" aria-labelledby="harborMapTitle"><div><h2 id="harborMapTitle">Harbor chart</h2><form method="dialog"><button type="submit">Close</button></form></div>

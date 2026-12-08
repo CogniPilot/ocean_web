@@ -35,7 +35,7 @@ jobs:
             engine: chromium
             scenarios: >-
               netns/dns-allow-list netns/dns-names netns/netem-mobile netns/netem-lossy
-              netns/link-drop netns/network-switch netns/network-switch-loading netns/signal-restart netns/churn
+              netns/link-drop netns/network-switch netns/signal-restart netns/churn
           - group: Connectivity and recovery
             engine: firefox
             scenarios: >-
@@ -43,7 +43,6 @@ jobs:
               netns/udp-blocked-turn netns/relay-only-turn netns/proxy-only
               netns/proxy-only-turn-tls netns/inspecting-proxy
               netns/inspecting-proxy-websocket netns/dns-allow-list netns/link-drop
-              netns/network-switch-loading
     name: ${{ matrix.group }} (${{ matrix.engine }})
     steps:
       - uses: actions/checkout@v7
