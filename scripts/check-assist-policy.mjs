@@ -13,6 +13,16 @@ import {withSite} from './check-timing-panel.mjs';
 
 const [engine = 'chromium', directory = 'viewer'] = process.argv.slice(2), problems = [], seen = {};
 const offline = () => localStorage.setItem('ocean-web-network-v1', JSON.stringify({discoveryRelays: ['ws://127.0.0.1:9/signal'], stunServers: []}));
+// A one-second timer in each page records the longest wait between its ticks: how long that page's main thread went
+// without running. A player not heard from for 15 s is dropped by the others, so a stall that long breaks the room.
+const heartbeat = () => {
+  const stall = globalThis.__checkStall = {last: performance.now(), longest: 0, at: 0};
+  setInterval(() => {
+    const now = performance.now(), wait = now - stall.last - 1000;
+    if (wait > stall.longest) { stall.longest = wait; stall.at = now; }
+    stall.last = now;
+  }, 1000);
+};
 // Runs in the page: the policy line, the assists' state, and whether forcing each one on reaches the boat.
 function look() {
   const get = id => document.getElementById(id), force = (id, readout) => {
@@ -33,12 +43,27 @@ const started = Date.now(), phase = name => console.log('[' + Math.round((Date.n
 // Each player's multiplayer log (the page writes it with mpdebug=1): who it saw, who it took as host, which assist
 // rules it took and from whom. Printed when the check fails, so a failed run shows what each room held.
 const roomLogs = [], pages = [];
+// Each open player's longest main-thread stall so far; a page too busy to answer within 5 s says so instead.
+const printStalls = async () => {
+  const stalls = await Promise.all(pages.map(async (tab, index) => {
+    if (tab.isClosed()) return null;
+    let timer;
+    const stall = await Promise.race([tab.evaluate(() => globalThis.__checkStall).catch(() => null),
+      new Promise(resolve => { timer = setTimeout(resolve, 5000, 'busy'); })]);
+    clearTimeout(timer);
+    const name = roomLogs[index].name;
+    return stall === 'busy' ? name + ' did not answer within 5 s' : stall ? name + ' ' + (stall.longest / 1000).toFixed(1) +
+      ' s at +' + Math.round(stall.at / 1000) + ' s' : null;
+  }));
+  console.log('Longest main-thread stall: ' + (stalls.filter(Boolean).join('; ') || 'no open player'));
+};
 const printRoomLogs = () => {
   for (const {name, lines} of roomLogs) console.log('--- ' + name + "'s multiplayer log\n" + lines.join('\n'));
 };
 await withSite(directory, async (browser, site) => {
   const context = await browser.newContext({viewport: {width: 1100, height: 700}});
   await context.addInitScript(offline);
+  await context.addInitScript(heartbeat);
   const harborRules = '              takeSailingRules(data,peerId);\n';
   await context.route(/\/npc-room\.mjs(\?.*)?$/, async route => {
     const response = await route.fetch(), text = await response.text();
@@ -50,7 +75,8 @@ await withSite(directory, async (browser, site) => {
     const tab = await context.newPage(), log = {name: ['first player', 'second player', 'later player'][roomLogs.length], lines: []};
     roomLogs.push(log); pages.push(tab);
     tab.on('console', message => { if (message.text().startsWith('[mp ')) log.lines.push(message.text()); });
-    await tab.goto(site + 'index.html?boat=Hobie16&room=assist-policy&join=1&quality=fast&mpdebug=1');
+    await tab.goto(site + 'index.html?boat=Hobie16&room=assist-policy&join=1&quality=fast&mpdebug=1')
+      .catch(async error => { await printStalls(); throw error; });
     return tab;
   };
   // A player that never finishes loading: what its page is doing. Chromium can pause it and give the JavaScript stack;
@@ -77,6 +103,7 @@ await withSite(directory, async (browser, site) => {
       new Promise(resolve => { timer = setTimeout(resolve, 20000, 'no answer from its debugger within 20 s: blocked outside JavaScript'); })]);
     clearTimeout(timer);
     console.log('--- ' + (log?.name ?? 'a player') + ' never finished loading; ' + report);
+    await printStalls();
     throw error;
   });
   const first = await join(), second = await join();
@@ -135,6 +162,7 @@ await withSite(directory, async (browser, site) => {
   // A player who arrives later gets the same policy. Every assist is forbidden again and the guest leaves first, so at
   // most two games run at once (a third, on a two-core runner, did not finish loading).
   await setRules(host, [false, false, false]);
+  await printStalls();
   await guest.close();
   phase('every assist forbidden again; the guest has left; a later player is loading');
   // While it loads, how busy the host's page is (its main-thread task time per wall second), every 15 s: a slow load
@@ -164,6 +192,7 @@ await withSite(directory, async (browser, site) => {
   seen.late = await late.evaluate(look);
   forbidden('a later player', seen.late);
   phase('the later player is held to the policy');
+  await printStalls();
   await late.close();
 
   await context.close();
