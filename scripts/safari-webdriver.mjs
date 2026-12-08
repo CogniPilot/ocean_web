@@ -8,11 +8,16 @@ const driverURL = 'http://127.0.0.1:4444';
 const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
 
 async function request(method, path, body) {
-  const response = await fetch(driverURL + path, {
-    method,
-    ...(body === undefined ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
-    signal: AbortSignal.timeout(90000),
-  });
+  let response;
+  try {
+    response = await fetch(driverURL + path, {
+      method,
+      ...(body === undefined ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
+      signal: AbortSignal.timeout(90000),
+    });
+  } catch (error) {
+    throw Error(method + ' ' + path + ' · ' + error.message, {cause: error.cause ?? error});
+  }
   const {value} = await response.json();
   if (!response.ok) throw Error(method + ' ' + path + ' · ' + (value?.message || response.status));
   return value;
@@ -31,19 +36,32 @@ async function waitForDriver(driver) {
   throw Error('safaridriver did not become ready');
 }
 
-/**
- * Start safaridriver, open one Safari session on `platform` ('macos' or 'ios'; iOS needs the simulator's `device`
- * UDID) and call `run(safari)`. `safari` navigates, evaluates a function in the page (with JSON arguments; a returned
- * promise is awaited), opens a fresh window, and taps or clicks an element.
- */
-export async function withSafari({platform, device}, run) {
+/** Run sequential Safari sessions with one driver process and one listener. */
+export async function withSafariDriver({platform, device}, run) {
   assert(['macos', 'ios'].includes(platform), 'Safari platform must be macos or ios');
   assert(platform !== 'ios' || device, 'Set OCEAN_SAFARI_DEVICE to the iPhone simulator UDID');
   const driver = spawn('/usr/bin/safaridriver', ['-p', '4444'], {stdio: 'inherit'});
-  let session;
   try {
     await once(driver, 'spawn');
     await waitForDriver(driver);
+    return await run(check => withSafariSession({platform, device}, check));
+  } finally {
+    if (driver.pid && driver.exitCode === null && driver.signalCode === null) {
+      const exited = once(driver, 'exit');
+      driver.kill();
+      await exited;
+    }
+  }
+}
+
+/** Start a driver for one session, as used by the desktop and iPhone fleet checks. */
+export function withSafari(options, check) {
+  return withSafariDriver(options, withSession => withSession(check));
+}
+
+async function withSafariSession({platform, device}, run) {
+  let session;
+  try {
     const newSession = () => request('POST', '/session', {
       capabilities: {alwaysMatch: {
         browserName: 'safari',
@@ -69,9 +87,13 @@ export async function withSafari({platform, device}, run) {
         // Open a new window, close the previous one, and continue in the new one.
         const previous = await request('GET', session + '/window');
         const {handle} = await request('POST', session + '/window/new', {type: 'tab'});
+        if (handle === previous) throw Error('Safari reused the window it was asked to replace');
+        // Close Window acts on the selected context. Select the old tab explicitly
+        // because Safari can change the current window when creating a tab.
+        await request('POST', session + '/window', {handle: previous});
         await request('DELETE', session + '/window');
         await request('POST', session + '/window', {handle});
-        if (handle === previous) throw Error('Safari reused the window it was asked to replace');
+        assert.equal(await request('GET', session + '/window'), handle, 'Safari did not select the new window');
       },
       async click(selector) {
         const button = await request('POST', session + '/element', {using: 'css selector', value: selector});
@@ -98,10 +120,6 @@ export async function withSafari({platform, device}, run) {
       },
     });
   } finally {
-    try {
-      if (session) await request('DELETE', session);
-    } finally {
-      driver.kill();
-    }
+    if (session) await request('DELETE', session);
   }
 }
