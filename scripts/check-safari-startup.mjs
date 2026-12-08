@@ -57,7 +57,26 @@ await withStartupSite(directory, prefix, async site => {
       evaluate: fn => request('POST', session + '/execute/sync', {args: [], script: 'return (' + fn + ')();'}),
       async click(selector) {
         const button = await request('POST', session + '/element', {using: 'css selector', value: selector});
-        await request('POST', session + '/element/' + button[elementKey] + '/click', {});
+        if (platform !== 'ios') {
+          await request('POST', session + '/element/' + button[elementKey] + '/click', {});
+          return;
+        }
+        // On the iPhone simulator the element-click command reaches no page event at all (no pointer, touch or
+        // click), so tap as a finger does: a touch pointer pressed and released at the element's centre.
+        try {
+          await request('POST', session + '/actions', {actions: [{
+            type: 'pointer', id: 'finger', parameters: {pointerType: 'touch'},
+            actions: [
+              {type: 'pointerMove', duration: 0, origin: {[elementKey]: button[elementKey]}, x: 0, y: 0},
+              {type: 'pointerDown', button: 0},
+              {type: 'pause', duration: 80},
+              {type: 'pointerUp', button: 0},
+            ],
+          }]});
+        } finally {
+          // Release the touch even if the tap failed, without hiding the tap's own error.
+          await request('DELETE', session + '/actions').catch(error => console.error('Releasing the tap failed · ' + error.message));
+        }
       },
     });
     const agent = await request('POST', session + '/execute/sync', {args: [], script: 'return navigator.userAgent;'});
