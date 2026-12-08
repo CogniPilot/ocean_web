@@ -5,7 +5,7 @@ import {createProfiledWorker} from './worker-profile.mjs';
 import {loadMicroduckModel} from './microduck-model.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
-import {walkCommand,walkFeatures} from './microduck-training.mjs';
+import {walkCommand,walkFeatures,microduckPace,microduckFast} from './microduck-training.mjs';
 import {offlineCatchUpSeconds} from './simulation-progress.mjs';
 import {microduckDt,microduckWalkingBatch,microduckRecoveryWaterClearance} from './microduck-physics.mjs';
 import {boardwalkSurfaceFromLayout,microduckSurface,microduckTipped,microduckHasFallSupport,taxiDeckHeight} from './microduck-ground.mjs';
@@ -370,11 +370,11 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const forward=Math.max(-1,Math.min(1,Number(up)-Number(back)+touchForward));
     const turn=Math.max(-1,Math.min(1,Number(left)-Number(right)+touchTurn));
     if(state.rollers)return [(forward>=0?.6:.5)*forward,0,.3*turn];
-    let twist=[(forward>=0?.30:.35)*forward,0,1.4*turn];
+    let twist=[microduckPace(forward),0,1.4*turn];
     const checkpoint=getAppliedPolicy('microduck');
     if(checkpoint&&policyActor&&twist.some(Boolean))
       twist=walkCommand(twist,policyActor.decide(checkpoint.weights,walkFeatures(twist),undefined,0,true));
-    if(fastKeys.some(key=>pressed.has(key)))return twist.map(value=>2*value);
+    if(fastKeys.some(key=>pressed.has(key)))return microduckFast(twist);
     return twist;
   }
   function recoveryBatchLimit(from){

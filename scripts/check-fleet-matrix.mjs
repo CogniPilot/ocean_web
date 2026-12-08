@@ -108,6 +108,18 @@ const scenarios = {
   // The first client moves to the other router's network mid-session, with a new address.
   'network-switch': {clients: 2, ...fresh, netnsOnly: true,
     steps: [{do: 'move', client: 1, router: 2}, recover(30)]},
+  // A regression scenario: the second player's network changes while the game's page is still loading its
+  // modules, as a phone leaving Wi-Fi for cellular does. Its driver holds one startup module until the move is
+  // done, then lets it through. Both players join through the game's menu and must still see each other. The
+  // timeline records whether the held module failed and which recovery ran; a module that simply arrives over
+  // the new network passes too.
+  'network-switch-loading': {clients: 2, joinWithin: 150, ui: {shows: / · 2 online( · Host)?$/}, netnsOnly: true,
+    loadHold: {client: 2, module: 'fleet-directory.mjs', router: 1}},
+  // The same startup module is lost in transit (its request fails), as on a lossy link. The game must reload
+  // itself once and then join: the scenario fails if the players never meet, or if they meet without the
+  // game's own reload.
+  'module-lost-loading': {clients: 2, joinWithin: 150, ui: {shows: / · 2 online( · Host)?$/},
+    loadHold: {client: 2, module: 'fleet-directory.mjs', drop: true}, expectGameReload: true},
   // The signal service restarts; established links carry on, and a client that joins after it gets in.
   'signal-restart': {clients: 2, late: 1, ...fresh,
     steps: [{do: 'restart-signal'}, {wait: 5}, recover(10), {do: 'start', client: 3}, recover(30)]},
@@ -192,7 +204,7 @@ if (values.topology === 'host') {
   }
   startSignal = async () => {
     const child = net.spawnIn(net.PUBLIC, process.execPath, [signalScript, '--host', net.SIGNAL_IP, '--port', '8443',
-      '--cert', cert, '--key', key, '--origin', base.slice(0, -1)],
+      '--cert', cert, '--key', key, '--origin', base.slice(0, -1), '--log', join(out, 'signal.jsonl')],
     {stdio: ['ignore', 'pipe', 'inherit'], env: {...process.env, OCEAN_MATRIX_TURN_PROVIDER: turnProvider ?? ''}});
     await listening(child, 'signal-listening', 'the signal service');
     // sudo passes the signal on to the service it started.
@@ -252,6 +264,7 @@ function startClient(n) {
     name: 'Matrix room', host: n === 1, stunServers, turnProvider: Boolean(scenario.turn), debug: Boolean(scenario.turn || scenario.proxy),
     relayOnly: Boolean(scenario.relayOnly), proxy: scenario.proxy ? scenario.net.proxyUrl(n) : undefined, seconds,
     firefoxProfile: scenario.firefoxProfile?.(n),
+    holdModule: scenario.loadHold?.client === n ? scenario.loadHold.module : undefined,
     ui: Boolean(scenario.ui), serverName: 'Matrix ' + room.slice(-6), webrtc: scenario.webrtc,
     log: join(out, name + '.jsonl'), commands: join(out, name + '.commands')};
   writeFileSync(join(out, name + '.spec.json'), JSON.stringify(spec, null, 1));
@@ -314,7 +327,37 @@ async function expectShown(label, within) {
 }
 
 for (let n = 1; n <= scenario.clients; n++) startClient(n);
+// While a client's driver holds one of the page's startup modules: change its network (router), then
+// let the module through, or fail its request (drop). This runs while the initial join is awaited.
+const held = scenario.loadHold && (async ({client, router, module, drop}) => {
+  const log = () => events(clients.get(client).spec.log);
+  const until = Date.now() + 120000;
+  while (!log().some(event => event.event === 'holding')) {
+    if (Date.now() > until) { note('hold-skipped', {client, reason: module + ' was never requested'}); return; }
+    await wait(50);
+  }
+  try {
+    if (router) {
+      scenario.net.moveClient(client, router);
+      note('moved-while-loading', {client, router, module});
+    }
+  } finally {
+    // Always answer the held request, so a failed move is a readable failure rather than a stalled page.
+    command(client, drop ? 'drop' : 'release');
+  }
+})(scenario.loadHold);
 failure = scenario.ui ? await expectShown('initial', scenario.joinWithin) : await expectFresh('initial', scenario.joinWithin);
+if (held) {
+  await held;
+  const {client, router} = scenario.loadHold, log = events(clients.get(client).spec.log);
+  // Whether the held module failed, and which recovery ran: the game's own reload or the driver's retry of the page load.
+  const gameReloads = log.filter(event => event.event === 'console' && /^Startup: could not load/.test(event.text)).map(event => event.text);
+  note('load-recovery', {client, moduleFailures: log.filter(event => event.event === 'module-failed').map(event => event.error),
+    gameReloads, driverRetries: log.filter(event => event.event === 'retry-load').length});
+  if (!failure && !log.some(event => event.event === 'released' || event.event === 'dropped')) failure = 'the held module was never answered';
+  if (!failure && router && !events(timeline).some(event => event.event === 'moved-while-loading')) failure = 'the network did not change during the load';
+  if (!failure && scenario.expectGameReload && !gameReloads.length) failure = 'the players met without the game reloading after the lost module';
+}
 for (const [index, step] of (scenario.steps ?? []).entries()) {
   if (failure) break;
   const label = 'step ' + (index + 1) + ' (' + (step.do ?? step.expect ?? 'wait') + ')';

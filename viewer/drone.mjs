@@ -41,6 +41,11 @@ export async function remoteDroneMesh(T){
   return assembleAirframe(T,model,[d,-d,0,-d,-d,0,-d,d,0,d,d,0]).group;
 }
 
+// The position lights on the drawn airframe (drone.glb as assembled here, forward-left-up): red on the leading face
+// of the front-left arm and green on the front-right one, four fifths of the way out to the motor at mid-arm height,
+// and white on the middle of the body's rear face. check-rdd2-lights holds them to the drawn arms and body.
+export const positionLights=[['Port position light',[.145,.159,-.035],0xff2420],
+  ['Starboard position light',[.145,-.159,-.035],0x23ff5b],['Aft position light',[-.128,0,-.037],0xf3f6ff]];
 function nightLights(T,group){
   const lens=new T.SphereGeometry(.010,8,6),size=32;
   const pixels=new Uint8Array(size*size*4);
@@ -57,9 +62,7 @@ function nightLights(T,group){
     halo.scale.setScalar(radius);mesh.add(halo);
     return mesh;
   }
-  const position=[light('Port position light',[.10,.211,-.058],0xff2420,.095),
-    light('Starboard position light',[.10,-.211,-.058],0x23ff5b,.095),
-    light('Aft position light',[-.14,0,-.035],0xf3f6ff,.095)];
+  const position=positionLights.map(([name,at,color])=>light(name,at,color,.095));
   const strobe=[light('Upper anti-collision strobe',[.018,0,.067],0xffffff,.28),
     light('Lower anti-collision strobe',[.04,0,-.096],0xffffff,.28)];
   return (night,armed,seconds)=>{

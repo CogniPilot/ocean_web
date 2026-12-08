@@ -53,10 +53,22 @@ jobs:
         run: node scripts/check-ort-memory.mjs build/pages
       - name: Check the timing panel for three vehicles
         run: node scripts/check-timing-panel.mjs build/pages hobie sub microduck
+      - name: Check that a first visitor sees a stall overlay only with the timing panel open, and a MicroDuck visitor no regatta
+        timeout-minutes: 12
+        run: node scripts/check-first-visit.mjs chromium build/pages
+      - name: Check that the RDD2 air taxi comes only when a MicroDuck calls it
+        timeout-minutes: 12
+        run: |
+          node scripts/check-rdd2-patrol.mjs
+          node scripts/check-air-taxi.mjs chromium build/pages
       - name: Check the timing panel on the basin, tunnel and wreck pages
         run: node scripts/check-timing-pages.mjs build/pages
+      - name: Check that the RDD2 position lights sit on its arms and body
+        run: node scripts/check-rdd2-lights.mjs chromium build/pages
       - name: Check the map's satellite imagery and overlay
         run: node scripts/check-map-imagery.mjs chromium build/pages
+      - name: Check that every MicroDuck walking key moves the duck
+        run: node scripts/check-microduck-drive.mjs build/pages
       - name: Check that the opening dialog shows its start button at every window size
         run: node scripts/check-entry-dialog.mjs chromium build/pages
       - name: Check that the SITL plant answers ArduPilot's repeated frames as its JSON backend reads them
