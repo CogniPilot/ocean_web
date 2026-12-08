@@ -213,6 +213,15 @@ await withSite(directory, async (browser, site) => {
   phase('a later player started; the host has resumed');
   await late.waitForFunction(policy, none, {timeout: 120000}).catch(() => {});
   seen.late = await late.evaluate(look);
+  // The later player must take the original host as its host, not itself (a frozen host sends no pings): the host
+  // each room log last names, against the host's own id, printed either way.
+  const roomId = log => log.lines.map(line => /room joined as (\S+)/.exec(line)?.[1]).find(Boolean);
+  const lastHost = log => log.lines.map(line => /room host (\S+)/.exec(line)?.[1]).filter(Boolean).at(-1);
+  const hostId = roomId(roomLogs[pages.indexOf(host)]), lateLog = roomLogs[pages.indexOf(late)];
+  seen.lateHost = {host: hostId, takenByLater: lastHost(lateLog), later: roomId(lateLog)};
+  console.log('The later player takes ' + seen.lateHost.takenByLater + ' as host; the host is ' + hostId + '.');
+  if (!hostId || seen.lateHost.takenByLater !== hostId) problems.push('the later player took ' +
+    (seen.lateHost.takenByLater === seen.lateHost.later ? 'itself' : seen.lateHost.takenByLater) + ' as host, not ' + hostId);
   forbidden('a later player', seen.late);
   phase('the later player is held to the policy');
   await printStalls();
