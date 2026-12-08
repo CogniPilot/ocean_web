@@ -1,0 +1,26 @@
+name: RDD2 contact
+on:
+  pull_request:
+    paths: ['viewer/board/Rdd2Survey.mo', 'viewer/board/Shore.mo', 'viewer/fmi3/Rdd2Survey.*', 'viewer/fmi3/instance.mjs',
+      'scripts/check-deck-settle.mjs', '.github/workflows/rdd2-contact.yml']
+  push:
+    branches: [main]
+    paths: ['viewer/board/Rdd2Survey.mo', 'viewer/board/Shore.mo', 'viewer/fmi3/Rdd2Survey.*', 'viewer/fmi3/instance.mjs',
+      'scripts/check-deck-settle.mjs', '.github/workflows/rdd2-contact.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  deck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-tools
+        with:
+          profile: ci-node22
+      - name: Check that an RDD2 landing on the committee launch settles and holds its place
+        run: node scripts/check-deck-settle.mjs

@@ -135,6 +135,9 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
   Real islandFootShear[4,2](each start=0,each fixed=true)
     "Elastic tangential deflection of each foot on the island pad [m]";
   Real islandFootShearRate[4,2];
+  Real deckFootShear[4,2](each start=0,each fixed=true);
+  Real deckFootShearRate[4,2];
+  Real deckContact[12];
   input Real sailDeckEnabled,sailDeckState[12],isCatamaran;
   input Real vesselDecks[4,14]=zeros(4,14) "Active, surface kind, ENU deck pose and twist";
   input Real autoLand=0,landingCue[6]=zeros(6) "Visual lock, east/north offset, height above pad, east/north pad velocity";
@@ -507,7 +510,8 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
           lower[axis]:=min(obstacle[:,axis]);upper[axis]:=max(obstacle[:,axis]);
         end for;
         best:=zeros(4);origin:=zeros(3);
-        for part in 1:13 loop
+        // The hull only (fuselage, arms, struts): a propeller envelope resting on a deck never settles.
+        for part in 1:9 loop
           for i in 1:8 loop
             vertices[i,:]:=center+body*parts[part,i,:];
           end for;
@@ -540,6 +544,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
     input Real surfaceKind "0 committee launch, 1 trampoline, 2 sloop hatch, 3 cabin cruiser, 4 island pad";
     input Real wind[2]=zeros(2);
     input Real footShear[4,2]=zeros(4,2) "Elastic deflection on the fixed island pad [m]";
+    input Real footGrip=0 "1: the struts grip this deck as they grip the island pad";
     output Real result[12];
     output Real footShearRate[4,2];
   protected
@@ -584,7 +589,8 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
             elseif surfaceKind<1.5 then Shore.boxVertices({-.425,0,.40},{.975,.97,.014})
             else Shore.boxVertices({-.27,0,.154},{.37,.20,.0045});
           aboveDeck:=center[3]>deckBox[8,3];
-          for part in 1:13 loop
+          // The hull only (fuselage, arms, struts): a propeller envelope resting on a deck never settles.
+          for part in 1:9 loop
             for i in 1:8 loop
               r:=A*parts[part,i,:];
               local:=B*(delta+r);
@@ -613,7 +619,7 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
                 pt.armA:=r;
                 pt.n:=transpose(B)*gap[2:4];
                 pt.armB:=delta+r-pt.gap*pt.n;
-                padFoot:=surfaceKind>3.5 and part>=6 and part<=9 and gap[4]>.99;
+                padFoot:=(surfaceKind>3.5 or footGrip>.5) and part>=6 and part<=9 and gap[4]>.99;
                 (f,m,fb,mb):=Geometry.pairWrenches(pt,v,w,deck[7:9],deck[10:12],
                   if padFoot then footNormal else rubber);
                 result:=result+cat(1,f,m,fb,mb);
@@ -627,11 +633,11 @@ model Rdd2Survey "CogniPilot RDD2 hovering over the wreck survey area"
         end if;
       end if;
     end if;
-    if surfaceKind>3.5 then
+    if surfaceKind>3.5 or footGrip>.5 then
       for k in 1:4 loop
         if partLoad[k+5]>.01 then
           arm:=partMomentArm[k+5,:]/partLoad[k+5];
-          siteVelocity:=v+cross(w,arm);
+          siteVelocity:=v+cross(w,arm)-(deck[7:9]+cross(deck[10:12],delta+arm));
           limit:=rubber.mu*partLoad[k+5];
           elasticRadius:=limit/shearStiffness;
           offsetLength:=sqrt(footShear[k,:]*footShear[k,:]+1e-20);
@@ -873,8 +879,11 @@ equation
   for axis in 1:6 loop
     landingWrench[axis]=deckWrench[axis]+sailWrench[axis]+terrainWrench[axis]+islandPadWrench[axis]+sum(vesselDeckWrenches[:,axis]);
   end for;
+  (deckContact,deckFootShearRate)=landingContact(if onCarrier>.5 then 0 else deckEnabled,deckState,position,quaternion,velocityENU,
+    aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,0,windENU[1:2],footShear=deckFootShear,footGrip=1);
+  der(deckFootShear)=deckFootShearRate;
   deckWrench=if onCarrier>.5 then cat(1,zeros(6),(if launchRise<=0 then cat(1,carrierWeight,cross(carrierArm,carrierWeight)) else zeros(6)))
-    else landingContact(deckEnabled,deckState,position,quaternion,velocityENU,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,0,windENU[1:2]);
+    else deckContact;
   sailWrench=landingContact(sailDeckEnabled,sailDeckState,position,quaternion,aircraft.truth.velocityWorldEnu_m_s,aircraft.truth.angularVelocityBodyFlu_rad_s,droneContactParts,if isCatamaran>.5 then 1 else 2);
   // Hold discrete mesh contact loads between the 100 Hz contact ticks.
   when sample(0,.01) then
