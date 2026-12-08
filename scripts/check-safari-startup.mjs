@@ -43,11 +43,20 @@ await withStartupSite(directory, prefix, async site => {
   try {
     await once(driver, 'spawn');
     await waitForDriver(driver);
-    const {sessionId, capabilities} = await request('POST', '/session', {
+    const newSession = () => request('POST', '/session', {
       capabilities: {alwaysMatch: {
         browserName: 'safari',
         ...(platform === 'ios' ? {platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': device} : {}),
       }},
+    });
+    // The iPhone simulator's Safari is sometimes not ready to attach: safaridriver times out waiting for its
+    // RWIApplication. Only that timeout, only on iOS, is tried once more.
+    const {sessionId, capabilities} = await newSession().catch(error => {
+      if (platform !== 'ios' || !/timed out/.test(error.message) || !/waiting for its RWIApplication/.test(error.message)) {
+        throw error;
+      }
+      console.error('Retrying the Safari session · ' + error.message);
+      return newSession();
     });
     assert(sessionId, 'Safari did not return a session ID');
     session = '/session/' + sessionId;
@@ -55,6 +64,14 @@ await withStartupSite(directory, prefix, async site => {
     await checkSimulatorStartup(site, {
       navigate: url => request('POST', session + '/url', {url}),
       evaluate: fn => request('POST', session + '/execute/sync', {args: [], script: 'return (' + fn + ')();'}),
+      async freshPage() {
+        // Open a new window, close the previous one, and continue in the new one.
+        const previous = await request('GET', session + '/window');
+        const {handle} = await request('POST', session + '/window/new', {type: 'tab'});
+        await request('DELETE', session + '/window');
+        await request('POST', session + '/window', {handle});
+        if (handle === previous) throw Error('Safari reused the window it was asked to replace');
+      },
       async click(selector) {
         const button = await request('POST', session + '/element', {using: 'css selector', value: selector});
         if (platform !== 'ios') {
