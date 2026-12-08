@@ -148,7 +148,10 @@ function traceConnections(){
           const pair=stats.get(rows.find(row=>row.type==='transport')?.selectedCandidatePairId)??
             rows.find(row=>row.type==='candidate-pair'&&row.nominated&&row.state==='succeeded');
           const near=stats.get(pair?.localCandidateId),far=stats.get(pair?.remoteCandidateId);
-          if(near&&far)route=' via '+near.candidateType+' ↔ '+far.candidateType+' ('+near.protocol+')'+
+          // A relayed route also names how this browser reaches its TURN server (udp, tcp or tls), which is what
+          // a restricted network allows or blocks.
+          if(near&&far)route=' via '+near.candidateType+' ↔ '+far.candidateType+' ('+near.protocol+
+            (near.candidateType==='relay'&&near.relayProtocol?' · TURN over '+near.relayProtocol:'')+')'+
             (Number.isFinite(pair.currentRoundTripTime)?' · '+Math.round(pair.currentRoundTripTime*1000)+' ms':'');
         }catch{}
         say('connected'+route);
