@@ -56,6 +56,11 @@ jobs:
       - name: Check that a first visitor sees a stall overlay only with the timing panel open, and a MicroDuck visitor no regatta
         timeout-minutes: 12
         run: node scripts/check-first-visit.mjs chromium build/pages
+      - name: Check that the RDD2 air taxi comes only when a MicroDuck calls it
+        timeout-minutes: 12
+        run: |
+          node scripts/check-rdd2-patrol.mjs
+          node scripts/check-air-taxi.mjs chromium build/pages
       - name: Check the timing panel on the basin, tunnel and wreck pages
         run: node scripts/check-timing-pages.mjs build/pages
       - name: Check the map's satellite imagery and overlay
