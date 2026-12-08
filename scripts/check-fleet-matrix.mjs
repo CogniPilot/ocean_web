@@ -57,7 +57,11 @@ const scenarios = {
   // from the networks around it.
   // Firefox fails the direct attempt at once here, so it also covers the TURN retry when no
   // direct answer could be made.
-  'relay-only-turn': {clients: 2, ...fresh, turn: true, relayOnly: true, expectRoute: /^relay\/relay\//, netnsOnly: true},
+  // Each side's own candidate must be relayed. The far side may be peer-reflexive: a client that receives the peer's
+  // connectivity check before its relay candidate arrives by signaling labels that address prflx. So every far
+  // address must be the TURN server's, which only a relayed peer can send from.
+  'relay-only-turn': {clients: 2, ...fresh, turn: true, relayOnly: true, expectRoute: /^relay\/(relay|prflx)\//, farAtRelay: true,
+    netnsOnly: true},
   // Corporate networks. Each router runs an HTTP proxy for its LAN, and the browsers are set to use it.
   // Proxy only: nothing leaves the LAN except through the proxy, which allows HTTPS-like ports only
   // (8443 for the signal service here, and 443). TURN is configured on 3478, which the proxy refuses.
@@ -376,13 +380,17 @@ for (const [index, step] of (scenario.steps ?? []).entries()) {
 }
 
 // The route each active client's connections took, for the relay scenarios and the TURN numbers.
-routes = Object.fromEntries([...clients.values()].filter(client => client.active).map(client => {
-  const statuses = events(client.spec.log).filter(event => event.event === 'status');
-  return [client.name, statuses.at(-1)?.routes ?? []];
-}));
+const lastStatus = client => events(client.spec.log).filter(event => event.event === 'status').at(-1);
+const active = [...clients.values()].filter(client => client.active);
+routes = Object.fromEntries(active.map(client => [client.name, lastStatus(client)?.routes ?? []]));
 if (!failure && scenario.expectRoute) {
   const wrong = Object.entries(routes).filter(([, list]) => !list.length || !list.every(route => scenario.expectRoute.test(route)));
   if (wrong.length) failure = 'route: expected ' + scenario.expectRoute + ', got ' + JSON.stringify(Object.fromEntries(wrong));
+}
+if (!failure && scenario.farAtRelay) {
+  const far = Object.fromEntries(active.map(client => [client.name, lastStatus(client)?.remoteAddresses ?? []]));
+  const wrong = Object.entries(far).filter(([, list]) => !list.length || !list.every(address => address === scenario.net.RELAY_IP));
+  if (wrong.length) failure = 'route: expected every far address to be the TURN server ' + scenario.net.RELAY_IP + ', got ' + JSON.stringify(Object.fromEntries(wrong));
 }
 
 } catch (error) {
