@@ -63,6 +63,8 @@ jobs:
           node scripts/check-air-taxi.mjs chromium build/pages
       - name: Check the timing panel on the basin, tunnel and wreck pages
         run: node scripts/check-timing-pages.mjs build/pages
+      - name: Check that the RDD2 position lights sit on its arms and body
+        run: node scripts/check-rdd2-lights.mjs chromium build/pages
       - name: Check the map's satellite imagery and overlay
         run: node scripts/check-map-imagery.mjs chromium build/pages
       - name: Check that the opening dialog shows its start button at every window size
