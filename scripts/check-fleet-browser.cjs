@@ -145,9 +145,16 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       return;
     }
     if(!modules.has(req.url)){res.writeHead(404).end();return;}
+    let body;
+    try{body=await readFile(join(__dirname,'../viewer',req.url));}catch(error){
+      console.error('The test server could not read '+req.url+': '+error.code);
+      res.writeHead(500).end();return;
+    }
     res.setHeader('Content-Type','text/javascript');
-    res.end(await readFile(join(__dirname,'../viewer',req.url)));
+    res.end(body);
   });
+  // Module requests the browser itself reports as failed in transit: no response reached the page.
+  const failedModules=new Map();
   // Run the production Nostr client against a deterministic signaling relay.
   const {attachSignalRelay}=await import('./fleet-signal-relay.mjs');
   const relay=attachSignalRelay(server);
@@ -163,6 +170,13 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       ...(browserType==='firefox'?{firefoxUserPrefs:{'media.peerconnection.ice.obfuscate_host_addresses':false,'media.volume_scale':'0.0'}}:{})});
     browsers.push(browser);
     const page=await browser.newPage(pageUrl&&isChromium?{permissions:['clipboard-read','clipboard-write']}:undefined);
+    page.on('requestfailed',request=>{
+      const url=new URL(request.url());
+      if(url.port!==String(server.address().port)||!modules.has(url.pathname))return;
+      const error=request.failure()?.errorText;
+      console.error('Module request failed in transit: '+url.pathname+' ('+error+')');
+      failedModules.set(page,[...(failedModules.get(page)??[]),url.pathname+' ('+error+')']);
+    });
     await page.addInitScript(({host,reachable,relayOnly,replacement,dropFirstReady,tracker})=>{
       globalThis.BroadcastChannel=undefined;
       if(replacement||tracker)localStorage.setItem('ocean-web-network-v1',JSON.stringify(tracker?{
@@ -264,6 +278,20 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
     console.log('Hosted, discovered and joined a room from separate game copies, then recovered after the host closed.');
   }
   async function joinRoom(page,fleetHost){
+    // A module request can fail in transit (seen on Windows runners), and the page keeps that failure in its
+    // module map. Then, and only then, reload the page and join once more. A 404, a server error or a module
+    // that throws gets no retry.
+    for(let attempt=1;;attempt++){
+      try{await joinRoomOnce(page,fleetHost);return;}catch(error){
+        const failed=failedModules.get(page)??[];
+        if(attempt===2||!failed.length||!/Failed to fetch dynamically imported module|error loading dynamically imported module/.test(String(error)))throw error;
+        console.log('Reloading the page and joining again after a module failed in transit: '+failed.join(', '));
+        failedModules.delete(page);
+        await page.reload();
+      }
+    }
+  }
+  async function joinRoomOnce(page,fleetHost){
     await page.evaluate(async({id,name,password,fleetHost,hasTurn})=>{
       const {joinFleetRoom}=await import('/fleet-room.mjs');
       const {namedRoomChannel,observeDirectory}=await import('/fleet-directory.mjs');
