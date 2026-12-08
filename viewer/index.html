@@ -823,11 +823,15 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
     offerReload();
   },true);
   // A failed load often comes with a network change, and a reload at once can land on the browser's own error
-  // page. Reload as soon as this page's address answers again; after about 16 s, offer the button instead.
+  // page. Reload as soon as this page's address answers again. Each request gets at most 4 s, and after 16 s in
+  // all the button is offered instead, even if a request never answers.
   async function reloadWhenReachable(){
-    for(let wait=250;wait<=8000;wait*=2){
-      try{if((await fetch(location.href,{method:'HEAD',cache:'no-store'})).ok){location.reload();return;}}catch{}
-      await new Promise(resolve=>setTimeout(resolve,wait));
+    const deadline=Date.now()+16000,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    for(let wait=250;Date.now()<deadline;wait=Math.min(2*wait,4000)){
+      const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),Math.min(4000,deadline-Date.now()));
+      try{if((await fetch(location.href,{method:'HEAD',cache:'no-store',signal:abort.signal})).ok){location.reload();return;}}catch{}
+      finally{clearTimeout(timer);}
+      await sleep(Math.max(0,Math.min(wait,deadline-Date.now())));
     }
     offerReload();
   }
