@@ -74,6 +74,29 @@ function startupDiagnostics() {
   };
 }
 
+// Where the Start button is and whether a tap at its centre reaches it: the dialog grows while the vehicle loads, so
+// a tap aimed at the button's first position can land on the vehicle picker instead.
+function startButtonTarget() {
+  const button = document.querySelector('#launchFleet');
+  if (!button || button.disabled) return null;
+  const rect = button.getBoundingClientRect(), x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+  return {rect: [rect.left, rect.top, rect.width, rect.height].map(Math.round).join(','),
+    reachable: rect.width > 0 && button.contains(document.elementFromPoint(x, y))};
+}
+
+// Wait until the Start button is reachable at its centre and has kept the same place for half a second.
+async function waitForSettledStartButton(evaluate) {
+  const deadline = Date.now() + 60000;
+  let previous = null, target = null;
+  while (Date.now() < deadline) {
+    target = await evaluate(startButtonTarget);
+    if (target?.reachable && target.rect === previous) return;
+    previous = target?.reachable ? target.rect : null;
+    await delay(500);
+  }
+  throw Error('Start button did not settle · ' + JSON.stringify(target));
+}
+
 async function waitForPage(evaluate, label, predicate) {
   const deadline = Date.now() + 120000;
   let page;
@@ -107,6 +130,7 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click, fr
       await evaluate(captureErrors);
       if (runtime === 'sailing') {
         await waitForPage(evaluate, 'Opening dialog did not appear', page => page.picker);
+        await waitForSettledStartButton(evaluate);
         await click('#launchFleet');
       }
       const page = await waitForPage(evaluate, label + ' did not start', page =>

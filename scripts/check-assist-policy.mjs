@@ -9,6 +9,7 @@
 // the pings, sent every few seconds, carry them again.
 // Run as `node scripts/check-assist-policy.mjs [engine] [directory]`.
 import assert from 'node:assert/strict';
+import {setTimeout as delay} from 'node:timers/promises';
 import {withSite} from './check-timing-panel.mjs';
 
 const [engine = 'chromium', directory = 'viewer'] = process.argv.slice(2), problems = [], seen = {};
@@ -182,37 +183,53 @@ await withSite(directory, async (browser, site) => {
   await printStalls();
   await guest.close();
   phase('every assist forbidden again; the guest has left; a later player is loading');
-  // While it loads, how busy the host's page is (its main-thread task time per wall second), every 15 s: a slow load
-  // on a small runner then shows whether the host is what holds it back.
-  // (Chromium only: the busy time comes from its DevTools protocol.)
-  // The host is frozen while the later player loads (Chromium only): a loading page next to a rendering host was
-  // seen blocked outside JavaScript for minutes. It resumes as soon as the player has started, and its pings then
-  // carry the rules to the newcomer as they would to any player.
-  let sampling, frozenHost;
+  // The host is held while the later player loads (Chromium only): a loading page next to a rendering host was seen
+  // blocked outside JavaScript for minutes. It is paused in its debugger, which stops all of its JavaScript (timers,
+  // rendering, messages, and the workers that only answer it), and resumes as soon as the player has started; its pings
+  // then carry the rules to the newcomer as they would to any player. Page.setWebLifecycleState cannot do this here:
+  // Playwright's focus emulation keeps a page awake, so a 'frozen' host ran on. A timer in the host, read while it is
+  // paused when the hold starts and again just before it ends, proves the hold: any tick between them means it ran.
+  let held;
   if (engine === 'chromium') {
+    await host.evaluate(() => { window.assistPolicyHoldTicks = 0; setInterval(() => window.assistPolicyHoldTicks++, 100); });
     const cdp = await context.newCDPSession(host);
-    await cdp.send('Performance.enable');
-    await cdp.send('Page.setWebLifecycleState', {state: 'frozen'});
-    frozenHost = cdp;
-    const busy = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration').value;
-    let lastBusy = await busy(), lastAt = Date.now();
-    sampling = setInterval(async () => {
-      const value = await busy().catch(() => lastBusy), at = Date.now();
-      phase('the host page was busy ' + Math.round(100 * (value - lastBusy) / ((at - lastAt) / 1000)) + '% of the last ' + Math.round((at - lastAt) / 1000) + ' s');
-      lastBusy = value; lastAt = at;
-    }, 15000);
+    const ticks = async () => (await cdp.send('Runtime.evaluate', {expression: 'window.assistPolicyHoldTicks', returnByValue: true})).result.value;
+    await cdp.send('Debugger.enable');
+    const paused = new Promise(resolve => cdp.once('Debugger.paused', resolve));
+    await cdp.send('Debugger.pause');
+    if (!await Promise.race([paused, delay(10000)])) throw Error('the host did not pause within 10 s');
+    held = {cdp, ticks, start: await ticks(), at: Date.now()};
   }
   let late;
   try {
     late = await join();
     await ready(late);
   } finally {
-    clearInterval(sampling);
-    await frozenHost?.send('Page.setWebLifecycleState', {state: 'active'});
+    // The resume must happen whatever the last read does: a host left paused would stall the rest of the run.
+    try {
+      if (held) held.ran = await held.ticks() - held.start;
+    } finally {
+      await held?.cdp.send('Debugger.resume');
+      await held?.cdp.send('Debugger.disable');
+    }
+  }
+  if (held) {
+    const seconds = Math.round((Date.now() - held.at) / 1000);
+    console.log('The host was held for ' + seconds + ' s; its 100 ms timer fired ' + held.ran + ' times while held.');
+    if (held.ran !== 0) problems.push('the host ran while it was held: its 100 ms timer fired ' + held.ran + ' times in ' + seconds + ' s');
   }
   phase('a later player started; the host has resumed');
   await late.waitForFunction(policy, none, {timeout: 120000}).catch(() => {});
   seen.late = await late.evaluate(look);
+  // The later player must take the original host as its host, not itself (a held host sends no pings): the host
+  // each room log last names, against the host's own id, printed either way.
+  const roomId = log => log.lines.map(line => /room joined as (\S+)/.exec(line)?.[1]).find(Boolean);
+  const lastHost = log => log.lines.map(line => /room host (\S+)/.exec(line)?.[1]).filter(Boolean).at(-1);
+  const hostId = roomId(roomLogs[pages.indexOf(host)]), lateLog = roomLogs[pages.indexOf(late)];
+  seen.lateHost = {host: hostId, takenByLater: lastHost(lateLog), later: roomId(lateLog)};
+  console.log('The later player takes ' + seen.lateHost.takenByLater + ' as host; the host is ' + hostId + '.');
+  if (!hostId || seen.lateHost.takenByLater !== hostId) problems.push('the later player took ' +
+    (seen.lateHost.takenByLater === seen.lateHost.later ? 'itself' : seen.lateHost.takenByLater) + ' as host, not ' + hostId);
   forbidden('a later player', seen.late);
   phase('the later player is held to the policy');
   await printStalls();
