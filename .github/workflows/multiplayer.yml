@@ -34,14 +34,34 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-simulator
+        with:
+          step: boot
       - uses: ./.github/actions/ci-tools
         with:
-          profile: ci-node
+          profile: ci-turn
           browsers: chromium
       - uses: ./.github/actions/ios-simulator
-      - name: Check that an iPhone and a desktop browser play in one room
-        timeout-minutes: 8
-        run: node scripts/check-fleet-iphone.mjs
+        with:
+          step: ready
+      - name: Check that an iPhone and a desktop browser play in one room, directly and through TURN
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
+          OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
+          export OCEAN_TURN_SECRET OCEAN_TURN_INVITE
+          export OCEAN_ORIGINS='http://localhost:43810'
+          export OCEAN_TURN_URLS='turn:127.0.0.1:43478?transport=tcp'
+          node services/turn-credentials.mjs &
+          issuer_pid=$!
+          turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=43478 \
+            --realm=fleet-test --use-auth-secret --static-auth-secret="$OCEAN_TURN_SECRET" \
+            --no-udp --no-tls --no-dtls --allow-loopback-peers --no-cli --relay-threads=1 \
+            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$RUNNER_TEMP/iphone-multiplayer-turn.log" 2>&1 &
+          turn_pid=$!
+          trap 'kill "$turn_pid" "$issuer_pid" 2>/dev/null || true' EXIT
+          OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE" node scripts/check-fleet-iphone.mjs
         env:
           OCEAN_FLEET_LOG_DIR: ${{ runner.temp }}/iphone-multiplayer
       - name: Keep the multiplayer logs

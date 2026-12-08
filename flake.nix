@@ -90,6 +90,11 @@
             "chromium"
             "webkit"
           ];
+          # Node and a TURN server alone, for the macOS iPhone multiplayer job.
+          ci-turn = ciTools "turn" [
+            pkgs.nodejs_24
+            pkgs.coturn
+          ];
           ci-network = ciTools "network" [
             pkgs.nodejs_24
             pkgs.coturn

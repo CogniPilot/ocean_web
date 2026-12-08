@@ -1,12 +1,19 @@
 name: Boot an iPhone simulator for Safari
 description: Enable Safari WebDriver, boot the newest available iPhone simulator, open Safari in it, and export its UDID as OCEAN_SAFARI_DEVICE.
+inputs:
+  step:
+    description: "'boot' starts booting and returns; 'ready' waits for the boot and opens Safari; 'all' does both"
+    default: all
 runs:
   using: composite
   steps:
     - name: Enable Safari WebDriver
+      if: inputs.step != 'ready'
       shell: bash
       run: sudo /usr/bin/safaridriver --enable
-    - name: Boot an iPhone simulator
+    # A new device spends most of its first boot migrating data; starting it early lets that overlap other setup.
+    - name: Start booting an iPhone simulator
+      if: inputs.step != 'ready'
       shell: bash
       run: |
         device=$(xcrun simctl list devices available --json | node --input-type=module -e '
@@ -18,6 +25,11 @@ runs:
           if (!iphone) throw Error("No available iPhone simulator");
           console.log(iphone.udid);
         ')
-        xcrun simctl bootstatus "$device" -b
-        xcrun simctl launch "$device" com.apple.mobilesafari
+        xcrun simctl boot "$device"
         echo "OCEAN_SAFARI_DEVICE=$device" >> "$GITHUB_ENV"
+    - name: Wait for the iPhone simulator and open Safari
+      if: inputs.step != 'boot'
+      shell: bash
+      run: |
+        xcrun simctl bootstatus "$OCEAN_SAFARI_DEVICE" -b
+        xcrun simctl launch "$OCEAN_SAFARI_DEVICE" com.apple.mobilesafari
