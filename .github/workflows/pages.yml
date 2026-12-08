@@ -111,22 +111,10 @@ jobs:
         env:
           SITE_PATH: ${{ github.event.repository.name }}
       - name: Enable Safari WebDriver
+        if: matrix.platform == 'macos'
         run: sudo /usr/bin/safaridriver --enable
-      - name: Boot an iPhone simulator
+      - uses: ./.github/actions/ios-simulator
         if: matrix.platform == 'ios'
-        run: |
-          device=$(xcrun simctl list devices available --json | node --input-type=module -e '
-            import {readFileSync} from "node:fs";
-            const {devices} = JSON.parse(readFileSync(0, "utf8"));
-            const runtimes = Object.keys(devices).filter(key => key.startsWith("com.apple.CoreSimulator.SimRuntime.iOS-"))
-              .sort((a, b) => b.localeCompare(a, undefined, {numeric: true}));
-            const iphone = runtimes.flatMap(key => devices[key]).find(device => device.isAvailable && device.name.startsWith("iPhone"));
-            if (!iphone) throw Error("No available iPhone simulator");
-            console.log(iphone.udid);
-          ')
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl launch "$device" com.apple.mobilesafari
-          echo "OCEAN_SAFARI_DEVICE=$device" >> "$GITHUB_ENV"
       - name: Start the simulator in Safari
         run: node scripts/check-safari-startup.mjs build/safari-site "$SITE_PATH/" "$SAFARI_PLATFORM"
         env:

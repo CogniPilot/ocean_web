@@ -139,6 +139,7 @@ export async function expectJoinAfterStaleOffer(open, {
  * Serve viewer/ with a local signaling relay, start `engine` and call `run(open)`. `open(query)`
  * returns a page in an independent browser process whose saved network settings name that relay.
  * Pass `open(query, peerEngine)` to test a different engine on one side of the same connection.
+ * `run` also receives `{origin, settings}`: the server's origin and the network settings `open` stores.
  */
 export async function withFleetBrowser(engine, run, {turnProvider, useStun = false} = {}) {
   const {default: playwright} = await import('playwright');
@@ -190,7 +191,8 @@ export async function withFleetBrowser(engine, run, {turnProvider, useStun = fal
       await page.goto(pageOrigin + '/' + query);
       return page;
     };
-    return await run(open);
+    // A peer outside Playwright (Safari over WebDriver) opens `origin` and stores `settings` itself.
+    return await run(open, {origin, settings});
   } finally {
     await Promise.all(browsers.map(browser => browser.close()));
     for (const socket of relay.clients) socket.terminate();

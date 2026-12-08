@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
   pull_request:
     types: [opened, reopened, synchronize, closed]
-    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'scripts/check-startup-retry.mjs', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'scripts/check-assist-policy.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'scripts/check-startup-retry.mjs', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/safari-webdriver.mjs', '.github/actions/ios-simulator/**', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'scripts/check-assist-policy.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
   push:
     branches: [main]
-    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'scripts/check-startup-retry.mjs', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'scripts/check-assist-policy.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
+    paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'scripts/check-startup-retry.mjs', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/safari-webdriver.mjs', '.github/actions/ios-simulator/**', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'scripts/check-assist-policy.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
 permissions:
   contents: read
 env:
@@ -39,6 +39,62 @@ jobs:
           path: build/browser-console
           if-no-files-found: ignore
           retention-days: 7
+  # An iPhone simulator's Safari, driven over WebDriver, plays against a desktop Chromium on the same macOS runner.
+  iphone-safari:
+    if: github.event.action != 'closed'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-simulator
+        with:
+          step: boot
+      - uses: ./.github/actions/ci-tools
+        with:
+          profile: ci-node
+          browsers: chromium
+      - name: Install a TURN server
+        run: |
+          brew install coturn
+          turnserver --version
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - uses: ./.github/actions/ios-simulator
+        with:
+          step: ready
+      - name: Check that an iPhone and a desktop browser play in one room, directly and through TURN
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          mkdir -p "$OCEAN_FLEET_LOG_DIR"
+          OCEAN_TURN_SECRET="$(openssl rand -hex 32)"
+          OCEAN_TURN_INVITE="$(openssl rand -hex 24)"
+          export OCEAN_TURN_SECRET OCEAN_TURN_INVITE
+          export OCEAN_ORIGINS='http://localhost:43810'
+          export OCEAN_TURN_URLS='turn:127.0.0.1:43478?transport=tcp'
+          node services/turn-credentials.mjs &
+          issuer_pid=$!
+          # Homebrew's coturn starts neither DTLS nor its CLI unless asked, and no longer accepts --no-dtls or --no-cli,
+          # so this is the Linux job's TURN server without those two flags.
+          turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=43478 \
+            --realm=fleet-test --use-auth-secret --static-auth-secret="$OCEAN_TURN_SECRET" \
+            --no-udp --no-tls --allow-loopback-peers --relay-threads=1 \
+            --pidfile="$RUNNER_TEMP/ocean-test-turn.pid" --log-file=stdout > "$OCEAN_FLEET_LOG_DIR/turnserver.log" 2>&1 &
+          turn_pid=$!
+          trap 'kill "$turn_pid" "$issuer_pid" 2>/dev/null || true' EXIT
+          # Start the rooms only once coturn accepts connections; if it never does, show why.
+          for attempt in $(seq 1 40); do nc -z 127.0.0.1 43478 && break; sleep 0.5; done
+          if ! nc -z 127.0.0.1 43478; then cat "$OCEAN_FLEET_LOG_DIR/turnserver.log"; exit 1; fi
+          OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE" node scripts/check-fleet-iphone.mjs
+        env:
+          OCEAN_FLEET_LOG_DIR: ${{ runner.temp }}/iphone-multiplayer
+      - name: Keep the multiplayer logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: iphone-multiplayer-logs
+          path: ${{ runner.temp }}/iphone-multiplayer
+          if-no-files-found: ignore
   native-webrtc:
     if: github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
