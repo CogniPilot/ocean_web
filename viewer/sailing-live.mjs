@@ -15,7 +15,7 @@ import {WaterReflectionBudget,waterReflectionTiers} from './water-reflection-bud
 import {createPerformancePanel,performanceHud} from './performance-hud.mjs';
 import {createMusicRadio} from './music-radio.mjs';
 import {fixedSpawnPoints,entryPose,islandPad,committeePad,islandWalk} from './spawn-sites.mjs';
-import {boardwalkObstacleBoxes,boardwalkSolids,islandSolidWire} from './island-obstacles.mjs';
+import {boardwalkObstacleBoxes,boardwalkSolids,islandSolidWire,boardwalkCurbs,boardwalkRectangles} from './island-obstacles.mjs';
 import {boardwalkSurfaceFromLayout} from './microduck-ground.mjs';
 import {droneSensors,placeDownCamera} from './drone-sensors.mjs';
 import {liftPose,portLiftWireframes,liftMechanism,liftX,hingeY} from './stern-lift.mjs';
@@ -750,15 +750,27 @@ async function run(saved=readReset(),carried){
       .then(([{boardwalkSurface},shell])=>{
         const roof=shorePad.getObjectByName('Island helipad roof').geometry.parameters;
         const walk=boardwalkSurface(shell,{x:islandPad.x,y:islandPad.y,width:roof.width,length:roof.height,height:islandTop},islandWalk);
-        walk.obstacles={boxes:boardwalkObstacleBoxes(shell),caps:island.userData.palmTrunkCapsules??[]};
+        // The curb keeps a MicroDuck on the deck where the hillside beside it is too steep to stand on.
+        walk.curbs=boardwalkCurbs(walk,(x,y,slope)=>harborBed.surfaceHeight(x,y,slope),{rectangles:boardwalkRectangles(walk.terrain.layout,walk.terrain.roof)});
+        walk.obstacles={boxes:[...boardwalkObstacleBoxes(shell),...walk.curbs],caps:island.userData.palmTrunkCapsules??[]};
         return microduckWalk=walk;
       }).catch(error=>{microduckWalkLoading=undefined;throw error;});
     return microduckWalkLoading;
   }
   void Promise.all([import('./island-boardwalk-props.mjs'),openMicroduckWalk()]).then(([{boardwalkProps},walk])=>{
-    if(!signal.aborted)islandDress=boardwalkProps(T,scene,islandWalk,walk.deckHeight,microduckGround,
+    if(signal.aborted)return;
+    islandDress=boardwalkProps(T,scene,islandWalk,walk.deckHeight,microduckGround,
       (x,y)=>walk.heightAt(x,y)??microduckGround(x,y),point=>audio.glassImpact(point,camera));
+    scene.add(boardwalkCurbMesh(T,walk.curbs));
   }).catch(error=>console.warn('Island boardwalk accessories unavailable',error));
+  // The curb the MicroDuck walks against, drawn where its obstacle boxes are.
+  function boardwalkCurbMesh(T,curbs){
+    const mesh=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshStandardMaterial({name:'Boardwalk curb',color:0x7d6248,roughness:.86}),curbs.length);
+    const matrix=new T.Matrix4(),turn=new T.Quaternion(),up=new T.Vector3(0,0,1),at=new T.Vector3(),size=new T.Vector3();
+    curbs.forEach(([x,y,z,hx,hy,hz,yaw],i)=>mesh.setMatrixAt(i,matrix.compose(at.set(x,y,z),turn.setFromAxisAngle(up,yaw),size.set(2*hx,2*hy,2*hz))));
+    mesh.name='Boardwalk curb';mesh.castShadow=mesh.receiveShadow=true;
+    return mesh;
+  }
   let duckSpray;
   function splashDuck(x,y,z,speed){
     duckSpray??=waterStreaks(T,scene,'MicroDuck water entry',384);
