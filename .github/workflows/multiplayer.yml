@@ -9,6 +9,10 @@ on:
     paths: ['viewer/fleet*.mjs', 'viewer/race-course.mjs', 'viewer/regatta.mjs', 'viewer/board/RegattaBase.mo', 'scripts/check-regatta.mjs', 'viewer/index.html', 'viewer/sailing-live.mjs', 'viewer/vehicle-catalog.mjs', 'viewer/npc-room.mjs', 'viewer/lap-board.mjs', 'viewer/vendor/trystero*.mjs', 'services/home-relay/**', 'services/*.mjs', 'scripts/check-fleet*', 'scripts/check-entry-dialog.mjs', 'scripts/check-mobile-hud.mjs', 'scripts/check-crew-trim.mjs', 'scripts/check-assist-policy.mjs', 'viewer/harbor-hud.*', 'scripts/check-race-panel.mjs', 'viewer/race-panel.mjs', 'viewer/race-rules.mjs', 'scripts/check-timing-panel.mjs', 'scripts/serve-viewer.mjs', 'scripts/fleet-signal-relay.mjs', 'scripts/check-npc-room.mjs', 'scripts/check-turn-credentials.mjs', '.github/workflows/multiplayer.yml']
 permissions:
   contents: read
+env:
+  # Checks that start the game through withSite (scripts/check-timing-panel.mjs) log every page's console here, as it
+  # happens, so a page that hangs until its step times out can still be read. Uploaded only when a job fails.
+  BROWSER_CONSOLE_DIR: build/browser-console
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id)) || github.ref }}
   cancel-in-progress: true
@@ -27,6 +31,14 @@ jobs:
       - name: Check that the race host's assist policy holds for every player
         timeout-minutes: 10
         run: node scripts/check-assist-policy.mjs chromium
+      - name: Keep each page's console when a check fails
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-console-assist-policy
+          path: build/browser-console
+          if-no-files-found: ignore
+          retention-days: 7
   native-webrtc:
     if: github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
@@ -118,3 +130,11 @@ jobs:
           turn_pid=$!
           trap 'kill "$turn_pid" "$issuer_pid" 2>/dev/null || true' EXIT
           OCEAN_TEST_TURN_PROVIDER="http://127.0.0.1:8788/ice/$OCEAN_TURN_INVITE" node scripts/check-fleet-browser.cjs chromium
+      - name: Keep each page's console when a check fails
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-console-native-webrtc-${{ matrix.os }}-${{ matrix.engine }}
+          path: build/browser-console
+          if-no-files-found: ignore
+          retention-days: 7
