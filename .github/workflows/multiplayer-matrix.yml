@@ -70,9 +70,11 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
-      - if: always()
+      # Each scenario's client logs, captures and summaries, kept only when a scenario fails.
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
           name: fleet-matrix-${{ matrix.group }}-${{ matrix.engine }}
           path: build/fleet-matrix
           if-no-files-found: ignore
+          retention-days: 7

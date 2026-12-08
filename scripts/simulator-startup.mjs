@@ -86,7 +86,7 @@ async function waitForPage(evaluate, label, predicate) {
   throw Error(label + ' · ' + JSON.stringify(page));
 }
 
-export async function checkSimulatorStartup(site, {navigate, evaluate, click}) {
+export async function checkSimulatorStartup(site, {navigate, evaluate, click, freshPage}) {
   // Set audio preferences on the site origin before a trusted Start click.
   await navigate(new URL('favicon.svg', site).href);
   await evaluate(muteSound);
@@ -99,6 +99,10 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click}) {
   const failures = [];
   for (const [label, query, runtime] of vehicles) {
     try {
+      // Each vehicle starts in a new browsing context of its own (where the driver can give one), as a player
+      // starts one vehicle per visit; the previous one is closed. Whether that also means a new content process
+      // is up to the browser.
+      await freshPage?.();
       await navigate(new URL(query, site).href);
       await evaluate(captureErrors);
       if (runtime === 'sailing') {
