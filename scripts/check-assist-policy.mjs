@@ -24,7 +24,7 @@ const heartbeat = () => {
   }, 1000);
 };
 // Runs in the page: the policy line, the assists' state, and whether forcing each one on reaches the boat.
-function look() {
+async function look() {
   const get = id => document.getElementById(id), force = (id, readout) => {
     const box = get(id), was = box.checked;
     box.checked = true; box.dispatchEvent(new Event('input'));
@@ -32,11 +32,27 @@ function look() {
     box.checked = was; box.dispatchEvent(new Event('input'));
     return shown;
   };
+  // The cockpit's own toggles are used, and kept current, with the crew-trim panel open; a compact window starts
+  // with it closed. Open it with the player's Trim control, let two frames draw, read the toggle the player now
+  // sees, and close the panel again. No drawn frame, or no visible toggle, is reported as such and fails the check.
+  const trim = get('crewTrim'), trimButton = get('hobieTrimButton'), wasOpen = trim.open;
+  let timer, cockpitCrew;
+  try {
+    if (!wasOpen) trimButton.click();
+    const drew = await Promise.race([new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
+      new Promise(resolve => { timer = setTimeout(resolve, 5000, false); })]);
+    const toggle = document.querySelector('[data-trim-toggle="autoTrim"]');
+    cockpitCrew = !toggle ? null : !drew ? 'not drawn within 5 s of opening the trim panel' :
+      !trim.open || !toggle.checkVisibility() ? 'not visible with the trim panel opened' : toggle.disabled;
+  } finally {
+    clearTimeout(timer);
+    if (!wasOpen && trim.open) trimButton.click();
+  }
   return {policy: get('raceAssists').textContent,
     boxes: Object.fromEntries(['autoTrim', 'autoDeck', 'autoJib'].map(id => [id, {checked: get(id).checked, disabled: get(id).disabled}])),
     forcedCrew: force('autoTrim', 'ballXValue'), forcedTravelers: force('autoDeck', 'mainCarValue'),
     vmg: get('hobieController').querySelector('[value="vmg"]').disabled,
-    cockpitCrew: document.querySelector('[data-trim-toggle="autoTrim"]')?.disabled ?? null};
+    cockpitCrew};
 }
 // Each phase is printed as it ends, with the seconds since the start, so a run that times out names where it stopped.
 const started = Date.now(), phase = name => console.log('[' + Math.round((Date.now() - started) / 1000) + ' s] ' + name);
@@ -138,7 +154,8 @@ await withSite(directory, async (browser, site) => {
     if (state.forcedCrew === 'Auto') problems.push(who + ' forced automatic crew weight on');
     if (state.forcedTravelers === 'Auto') problems.push(who + ' forced automatic travelers on');
     if (!state.vmg) problems.push(who + ' can choose the helm autopilot');
-    if (state.cockpitCrew !== true) problems.push(who + "'s cockpit Auto crew weight toggle is " + (state.cockpitCrew === null ? 'missing' : 'enabled'));
+    if (state.cockpitCrew !== true) problems.push(who + "'s cockpit Auto crew weight toggle is " +
+      (state.cockpitCrew === null ? 'missing' : state.cockpitCrew === false ? 'enabled' : state.cockpitCrew));
   };
   forbidden('the guest', seen.guest);
   phase('the guest is held to the policy');
