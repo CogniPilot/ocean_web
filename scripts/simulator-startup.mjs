@@ -1,4 +1,4 @@
-import {spawn} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -86,7 +86,27 @@ async function waitForPage(evaluate, label, predicate) {
   throw Error(label + ' · ' + JSON.stringify(page));
 }
 
+// Diagnostics for switching vehicles in one tab (OCEAN_STARTUP_SWITCH_CYCLES): WebGL context state in the page,
+// and the host's WebKit content processes (the iPhone simulator's processes run on the host).
+function webglState() {
+  return [...document.querySelectorAll('canvas')].map(canvas => {
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    return gl ? (gl.isContextLost() ? 'lost' : 'ok') : 'none';
+  });
+}
+function contentProcessMegabytes() {
+  try {
+    return execFileSync('ps', ['-axo', 'rss=,comm='], {encoding: 'utf8'}).split('\n')
+      .filter(line => /WebContent/.test(line))
+      .map(line => Math.round(Number(line.trim().split(/\s+/)[0]) / 1024));
+  } catch (error) {
+    return 'ps failed: ' + error.message;
+  }
+}
+
 export async function checkSimulatorStartup(site, {navigate, evaluate, click, freshPage}) {
+  const cycles = Number(process.env.OCEAN_STARTUP_SWITCH_CYCLES) || 0;
+  if (cycles) freshPage = undefined;
   // Set audio preferences on the site origin before a trusted Start click.
   await navigate(new URL('favicon.svg', site).href);
   await evaluate(muteSound);
@@ -97,7 +117,9 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click, fr
     ['MicroDuck', '?control=microduck&quality=fast', 'habitat'],
   ];
   const failures = [];
-  for (const [label, query, runtime] of vehicles) {
+  const plan = cycles ? Array.from({length: cycles}, () => vehicles).flat() : vehicles;
+  if (cycles) console.log('Switching vehicles in one tab: ' + plan.length + ' starts; content processes MB ' + JSON.stringify(contentProcessMegabytes()));
+  for (const [label, query, runtime] of plan) {
     try {
       // Each vehicle starts in a new browsing context of its own (where the driver can give one), as a player
       // starts one vehicle per visit; the previous one is closed. Whether that also means a new content process
@@ -112,6 +134,8 @@ export async function checkSimulatorStartup(site, {navigate, evaluate, click, fr
       const page = await waitForPage(evaluate, label + ' did not start', page =>
         !page.picker && !page.loading && page.runtime === runtime && page.time >= .5);
       console.log(label + ' started and advanced to ' + page.time.toFixed(2) + ' s');
+      if (cycles) console.log('  switch state · webgl ' + JSON.stringify(await evaluate(webglState)) +
+        ' · content processes MB ' + JSON.stringify(contentProcessMegabytes()));
     } catch (error) {
       console.error(label + ' · ' + error.message);
       try {

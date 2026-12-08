@@ -120,6 +120,8 @@ jobs:
         env:
           SITE_PATH: ${{ github.event.repository.name }}
           SAFARI_PLATFORM: ${{ matrix.platform }}
+          # Diagnostic branch only: switch vehicles in one tab, three cycles, on iOS.
+          OCEAN_STARTUP_SWITCH_CYCLES: ${{ matrix.platform == 'ios' && '3' || '' }}
   firefox:
     name: Firefox startup
     needs: build
