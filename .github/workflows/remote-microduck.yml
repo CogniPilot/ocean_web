@@ -1,0 +1,45 @@
+name: Remote MicroDuck
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/remote-microduck.yml
+      - scripts/check-remote-microduck.mjs
+      - viewer/fleet.mjs
+      - viewer/microduck-play.mjs
+      - viewer/sailing-live.mjs
+permissions:
+  contents: read
+concurrency:
+  group: remote-microduck-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    name: Remote MicroDuck in two tabs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Record tested source
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'Pull request head %s\nTested merge commit %s\n' "$PR_HEAD_SHA" "$GITHUB_SHA"
+      - uses: actions/checkout@v7
+        with:
+          repository: CogniPilot/microduck_web
+          ref: 0f79b0819c3bf16d9cb2ed682cf1e8896234053d
+          path: .deps/microduck_web
+          persist-credentials: false
+      - uses: ./.github/actions/ci-tools
+        with:
+          profile: ci-build
+          browsers: chromium
+      - run: npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
+      - run: cargo xtask package-pages build/pages --world
+      - name: Check mutual rendering and peer departure
+        timeout-minutes: 15
+        run: node scripts/check-remote-microduck.mjs build/pages chromium
