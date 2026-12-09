@@ -24,15 +24,31 @@ await withSite(directory,async (browser,site)=>{
   }
   const seesDuck=()=>[...(globalThis.oceanRemoteDucks?.values()??[])].some(({robot})=>
     robot?.group.parent&&robot.group.visible&&robot.group.children.some(body=>body.children.some(part=>part.isMesh)));
+  const jawReaches=({minimum,maximum})=>[...(globalThis.oceanRemoteDucks?.values()??[])].some(({robot})=>{
+    const jaw=robot?.group.getObjectByName('MicroDuck jaw pivot');
+    if(!jaw)return false;
+    const angle=2*Math.acos(Math.min(1,Math.abs(jaw.quaternion.w)));
+    return angle>=minimum&&angle<=maximum;
+  });
   for(const other of ['microduck','hobie']){
     const room='remote-duck-'+other;
     const duck=await join('microduck',room);
     const observer=await join(other,room);
     await observer.waitForFunction(seesDuck,null,{timeout:90000});
     if(other==='microduck')await duck.waitForFunction(seesDuck,null,{timeout:90000});
+    await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
+    await duck.bringToFront();
+    await duck.evaluate(()=>document.activeElement?.blur());
+    await duck.keyboard.down('Space');
+    try{
+      await observer.waitForFunction(jawReaches,{minimum:.24,maximum:.33},{timeout:30000});
+    }finally{
+      await duck.keyboard.up('Space');
+    }
+    await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
     await duck.close();
     await observer.waitForFunction(()=>globalThis.oceanRemoteDucks?.size===0,null,{timeout:30000});
     await observer.close();
-    console.log('Remote MicroDuck renders and clears with '+other);
+    console.log('Remote MicroDuck renders, opens and closes its jaw, and clears with '+other);
   }
 },engine);

@@ -200,13 +200,14 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   function pickPhase(){return pickAt===undefined?0:(state.time-pickAt)/4;}
   return {subject,
     // For other players: the model's world position and rotation (the model rides on a taxi's deck or in its cabin as a
-    // child of that aircraft), then the solver's body poses in the model's own frame. False until the first state.
+    // child of that aircraft), then the solver's body poses in the model's own frame and the rendered mouth opening.
     writeFleetPose(packet){
       if(!state)return false;
       robot.group.updateWorldMatrix(true,false);
       robot.group.matrixWorld.decompose(fleetPosition,fleetRotation,fleetScale);
       fleetPosition.toArray(packet,1);fleetRotation.toArray(packet,4);
-      packet.set(state.rig.subarray(0,packet.length-8),8);
+      packet.set(state.rig.subarray(0,packet.length-9),8);
+      packet[packet.length-1]=mouth;
       return true;
     },
     useBeak,callTaxi(){requestAt=state.time;},get aboard(){return !!ride;},
