@@ -12,6 +12,23 @@ await withSite(directory,async (browser,site)=>{
   await context.addInitScript(()=>localStorage.setItem('ocean-web-network-v1',JSON.stringify({
     discoveryRelays:['ws://127.0.0.1:9/signal'],stunServers:[]
   })));
+  await context.addInitScript(()=>{
+    const prototype=BroadcastChannel.prototype;
+    const descriptor=Object.getOwnPropertyDescriptor(prototype,'onmessage');
+    Object.defineProperty(prototype,'onmessage',{...descriptor,set(handler){
+      descriptor.set.call(this,function(event){
+        if(globalThis.oceanJawOnlyObserver){
+          const {action,data}=event.data??{};
+          if(action==='duck-skates-v1'){
+            if(data?.byteLength===196)globalThis.oceanIgnoredSkatePose=true;
+            return;
+          }
+          if(action==='duck-pose-v2'&&data?.byteLength!==756)return;
+        }
+        return handler?.call(this,event);
+      });
+    }});
+  });
   async function join(vehicle,room){
     const tab=await context.newPage();
     const url=new URL(vehiclePage(site,oceanVehicles.find(entry=>entry.id===vehicle)));
@@ -48,7 +65,19 @@ await withSite(directory,async (browser,site)=>{
       await duck.keyboard.up('Space');
     }
     await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
+    if(other==='microduck')await observer.evaluate(()=>{globalThis.oceanJawOnlyObserver=true;});
     await duck.keyboard.press('z');
+    if(other==='microduck'){
+      await observer.waitForFunction(()=>globalThis.oceanIgnoredSkatePose,null,{timeout:90000});
+      await duck.keyboard.down('Space');
+      try{
+        await observer.waitForFunction(jawReaches,{minimum:.24,maximum:.33},{timeout:30000});
+      }finally{
+        await duck.keyboard.up('Space');
+      }
+      await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
+      await observer.evaluate(()=>{globalThis.oceanJawOnlyObserver=false;});
+    }
     await observer.waitForFunction(skateVisible,true,{timeout:90000});
     await duck.keyboard.press('z');
     await observer.waitForFunction(skateVisible,false,{timeout:90000});

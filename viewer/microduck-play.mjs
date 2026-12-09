@@ -200,19 +200,17 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   function pickPhase(){return pickAt===undefined?0:(state.time-pickAt)/4;}
   return {subject,
     // For other players: the model's world position and rotation (the model rides on a taxi's deck or in its cabin as a
-    // child of that aircraft), then the solver body poses, mouth opening and optional solved wheel poses.
-    writeFleetPose(packet,mouthEnd){
-      if(!state)return 0;
+    // child of that aircraft), then the solver body poses and mouth opening.
+    writeFleetPose(packet){
+      if(!state)return false;
       robot.group.updateWorldMatrix(true,false);
       robot.group.matrixWorld.decompose(fleetPosition,fleetRotation,fleetScale);
       fleetPosition.toArray(packet,1);fleetRotation.toArray(packet,4);
-      packet.set(state.rig.subarray(0,mouthEnd-9),8);
-      packet[mouthEnd-1]=mouth;
-      const wheels=state.rollers&&state.wheelPose;
-      if(!wheels||wheels.length!==packet.length-mouthEnd)return mouthEnd;
-      packet.set(wheels,mouthEnd);
-      return packet.length;
+      packet.set(state.rig.subarray(0,packet.length-9),8);
+      packet[packet.length-1]=mouth;
+      return true;
     },
+    get fleetWheelPose(){return state?.rollers?state.wheelPose:undefined;},
     useBeak,callTaxi(){requestAt=state.time;},get aboard(){return !!ride;},
     riderReport(){
       const point=beak(),floor=surface(...state.rig.subarray(0,3)).worldHeight;

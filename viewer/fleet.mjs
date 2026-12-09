@@ -33,7 +33,7 @@ const dronePoseFloats=13,poseFormat=2,rigFormat=1,sailViewFormat=1,raceLegFormat
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
 // A MicroDuck player's pose: a time, the model's world position and rotation, then 15 bodies of 12 numbers each.
-const duckPoseLength=8+15*12,duckPoseWithMouthLength=duckPoseLength+1,duckPoseWithSkatesLength=duckPoseWithMouthLength+4*12,duckPoseTimeout=2000;
+const duckPoseLength=8+15*12,duckPoseWithMouthLength=duckPoseLength+1,duckSkatePoseLength=1+4*12,duckPoseTimeout=2000;
 // Metres within which a boat sends its mast and sail shape at all. Farther away its last shape stays.
 const sailViewRange=400;
 // Deployed copies use this wire identifier to discover the same rooms.
@@ -180,8 +180,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const fleetNumber=id=>numbers.get(id??(room?selfId:'you'));
   const peerNames=new Map(),playerPositions=new Map(),remoteDucks=new Map();
   if(mpDebug)globalThis.oceanRemoteDucks=remoteDucks;
-  let duckPoseChannel,duckPoseWithMouthChannel,duckFootstepChannel,lastDuckPoseSend=-Infinity;
-  const outgoingDuckPose=new Float32Array(duckPoseWithSkatesLength);
+  let duckPoseChannel,duckPoseWithMouthChannel,duckSkateChannel,duckFootstepChannel,lastDuckPoseSend=-Infinity;
+  const outgoingDuckPose=new Float32Array(duckPoseWithMouthLength);
+  const outgoingDuckSkates=new Float32Array(duckSkatePoseLength);
   function removeRemoteDuck(id){
     const duck=remoteDucks.get(id);
     remoteDucks.delete(id);
@@ -452,7 +453,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
     }
     for(const id of remoteDucks.keys())removeRemoteDuck(id);
-    duckPoseChannel=duckPoseWithMouthChannel=duckFootstepChannel=null;lastDuckPoseSend=-Infinity;
+    duckPoseChannel=duckPoseWithMouthChannel=duckSkateChannel=duckFootstepChannel=null;lastDuckPoseSend=-Infinity;
     for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();sailViewPeers.clear();raceLegPeers.clear();raceLegs.clear();raceLegHeard.clear();raceLegAsked.clear();failedPeers.clear();
     nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
     poseCount=missedPoseSlots=poseLateness.length=0;report();}
@@ -635,10 +636,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     duckPoseChannel=room.makeAction('duck-pose-v1',{latest:true});
     duckPoseWithMouthChannel=room.makeAction('duck-pose-v2',{latest:true});
-    const receiveDuckPose=(...lengths)=>(bytes,{peerId})=>{
-      if(room!==active||!participants.has(peerId)||!(bytes instanceof Uint8Array))return;
-      const length=bytes.byteLength/Float32Array.BYTES_PER_ELEMENT;
-      if(!lengths.includes(length))return;
+    const receiveDuckPose=length=>(bytes,{peerId})=>{
+      if(room!==active||!participants.has(peerId)||!(bytes instanceof Uint8Array)||
+          bytes.byteLength!==length*Float32Array.BYTES_PER_ELEMENT)return;
       const pose=new Float32Array(bytes.slice().buffer);
       if(pose[0]<=0||!pose.every(value=>Number.isFinite(value)&&Math.abs(value)<=1e6))return;
       let duck=remoteDucks.get(peerId);
@@ -651,14 +651,23 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         remoteDucks.set(peerId,duck);
       }
       duck.pose=pose;
-      if(mouth!==undefined){
-        duck.mouth=mouth;
-        duck.wheelPose=length===duckPoseWithSkatesLength?pose.subarray(duckPoseWithMouthLength):undefined;
-      }
+      if(mouth!==undefined)duck.mouth=mouth;
       duck.arrival=performance.now();
     };
     duckPoseChannel.onMessage=receiveDuckPose(duckPoseLength);
-    duckPoseWithMouthChannel.onMessage=receiveDuckPose(duckPoseWithMouthLength,duckPoseWithSkatesLength);
+    duckPoseWithMouthChannel.onMessage=receiveDuckPose(duckPoseWithMouthLength);
+    duckSkateChannel=room.makeAction('duck-skates-v1',{latest:true});
+    duckSkateChannel.onMessage=(bytes,{peerId})=>{
+      if(room!==active||!(bytes instanceof Uint8Array))return;
+      const duck=remoteDucks.get(peerId),length=bytes.byteLength/Float32Array.BYTES_PER_ELEMENT;
+      if(!duck||(length!==1&&length!==duckSkatePoseLength))return;
+      const pose=new Float32Array(bytes.slice().buffer);
+      if(pose[0]<=0||pose[0]<=(duck.skateTime??0)||!pose.every(value=>Number.isFinite(value)&&Math.abs(value)<=1e6))return;
+      duck.skateTime=pose[0];
+      const wheelPose=length===duckSkatePoseLength?pose.subarray(1):undefined;
+      if(duck.wheelPose||wheelPose)duck.drawn=undefined;
+      duck.wheelPose=wheelPose;
+    };
     duckFootstepChannel=room.makeAction('duck-footstep');
     duckFootstepChannel.onMessage=(event,{peerId})=>{
       if(room!==active||!participants.has(peerId)||!Array.isArray(event)||event.length!==5)return;
@@ -1080,12 +1089,16 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       lastDuckPoseSend=now;
       outgoingDuckPose[0]=now/1000;
       // The action can queue its payload, so each send owns its bytes.
-      const length=microduck.writeFleetPose(outgoingDuckPose,duckPoseWithMouthLength);
-      if(length){
+      if(microduck.writeFleetPose(outgoingDuckPose)){
         // Keep sending the original action and packet size for older viewers.
-        const bytes=new Uint8Array(outgoingDuckPose.buffer.slice(0,length*Float32Array.BYTES_PER_ELEMENT));
+        const bytes=new Uint8Array(outgoingDuckPose.buffer.slice(0));
         duckPoseChannel.send(bytes.slice(0,duckPoseLength*Float32Array.BYTES_PER_ELEMENT)).catch(()=>{});
         duckPoseWithMouthChannel.send(bytes).catch(()=>{});
+        outgoingDuckSkates[0]=outgoingDuckPose[0];
+        const wheels=microduck.fleetWheelPose;
+        const skateLength=wheels?.length===duckSkatePoseLength-1?duckSkatePoseLength:1;
+        if(skateLength>1)outgoingDuckSkates.set(wheels,1);
+        duckSkateChannel.send(new Uint8Array(outgoingDuckSkates.buffer.slice(0,skateLength*Float32Array.BYTES_PER_ELEMENT))).catch(()=>{});
       }
     }
     for(const [id,duck] of remoteDucks){
