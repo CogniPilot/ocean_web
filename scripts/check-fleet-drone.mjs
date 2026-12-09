@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mock} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {fleet} from '../viewer/fleet.mjs';
+import {packStateFrame,readStateFrame,stateAction} from '../viewer/fleet-state.mjs';
 import {loadVehicleShell} from '../viewer/vehicle-assets.mjs';
 
 globalThis.BroadcastChannel=undefined;
@@ -46,7 +47,7 @@ const pilot=fleet(T,new T.Scene(),'drone-test');
 const remoteScene=new T.Scene();
 const observer=fleet(T,remoteScene,'drone-test');
 const senderTransport=transport('pilot'),receiverTransport=transport('observer');
-transport('legacy');
+transport('second-observer');
 // Room authority is elected by join time, with peer ID breaking ties.
 // Give the pilot the earlier join even on hosts that run both in one millisecond.
 let joinTime=Date.now();
@@ -58,10 +59,11 @@ try{
 }
 try{
   networks.get('pilot').onPeerJoin('observer');
-  networks.get('pilot').onPeerJoin('legacy');
+  networks.get('pilot').onPeerJoin('second-observer');
   networks.get('observer').onPeerJoin('pilot');
   await deliver();
 
+  pilot.setRaceLeg([100,1,2,30,0]);
   const airframe=new T.Group();airframe.position.set(1,2,7);
   for(let i=0;i<4;i++){
     const rotor=new T.Group();rotor.name='RDD2 rotor '+i;airframe.add(rotor);
@@ -70,14 +72,24 @@ try{
   const start=performance.now();
   const fly=(now,poseTime)=>pilot.frame(now,null,false,null,null,airframe,'drone',false,aircraft,
     undefined,undefined,undefined,undefined,undefined,poseTime);
-  const poseMessages=()=>sent.filter(row=>row.from==='pilot'&&row.name==='sail-pose').length;
+  const poseMessages=()=>sent.filter(row=>row.from==='pilot'&&row.name===stateAction).length;
   fly(start,1);
   await deliver();
-  const combined=sent.find(row=>row.from==='pilot'&&row.target==='observer'&&row.name==='sail-pose');
-  assert.equal(combined.data.length,52,'A current peer gets pose and speeds in the same packet');
-  assert.equal(sent.find(row=>row.from==='pilot'&&row.target==='legacy'&&row.name==='sail-pose').data.length,36);
-  assert(sent.some(row=>row.from==='pilot'&&row.target==='legacy'&&row.name==='rdd2-rotors'));
-  assert(!sent.some(row=>row.from==='pilot'&&row.target==='observer'&&row.name==='rdd2-rotors'));
+  const combined=sent.filter(row=>row.from==='pilot'&&row.name===stateAction);
+  function unpack(bytes){
+    const records=readStateFrame(bytes,'pilot',(_id,record)=>({generation:record.generation,
+      schema:{revision:1,maxBytes:1000,read:payload=>payload}}));
+    assert.equal(records?.length,1);
+    return records[0];
+  }
+  assert.deepEqual(combined.map(({target})=>target),['observer','second-observer']);
+  assert.deepEqual(combined[0].data,combined[1].data,'Observers receive the same state format');
+  assert.equal(observer.players().find(player=>player.id==='pilot').raceLeg.leg,2,
+    'The first model state preserves a separately received race report');
+  const initial=unpack(combined[0].data);
+  assert.equal(initial.model,'drone');
+  assert.equal(initial.fields.length,52,'Drone pose and rotor speeds share a single record');
+
   const draw=now=>observer.frame(now,null,false,null,null,airframe,'sub');
   draw(start+30);draw(start+63);
   const ghost=remoteScene.children.find(object=>object.getObjectByName('RDD2 rotor 0'));
@@ -103,6 +115,10 @@ try{
   assert.equal(poseMessages(),announced+2,'Publishing resumes as soon as the solver completes a new step');
 
   const receiver=networks.get('observer');
+  function inject(model,generation,sequence,sampledAt,values){
+    const packet=packStateFrame([{entity:'player',model,revision:1,generation,sequence,sampledAt,payload:new Uint8Array(values.buffer)}]);
+    receiver.actions.get(stateAction).onMessage(packet,{peerId:'pilot'});
+  }
   receiver.onPeerLeave('pilot');
   draw(performance.now()+100);
   assert(ghost.visible,'Keep the last pose during reconnect grace');
@@ -110,7 +126,7 @@ try{
   receiver.onPeerJoin('pilot');
   await deliver();
   const fresh=new Float32Array([2,.001,4,2,7,0,0,0,1,0,0,0,0]);
-  receiver.actions.get('sail-pose').onMessage(new Uint8Array(fresh.buffer),{peerId:'pilot'});
+  inject('drone',1,1,1,fresh);
   draw(performance.now()+130);
   assert.equal(ghost.position.x,4,'Accept a new sender clock after reconnect');
   assert.equal(observer.droneContacts([4,2,6],performance.now()+130)[0],1,'A stopped drone remains collidable');
@@ -132,8 +148,8 @@ try{
     light.target.name=name+' target';light.target.position.copy(light.position);light.target.position.x+=1;
     vehicle.add(light,lens,light.target);
   }
-  const subPose=new Float32Array([1,.002,4,2,-7,0,0,0,1]);
-  receiver.actions.get('sail-pose').onMessage(new Uint8Array(subPose.buffer),{peerId:'pilot'});
+  const subPose=new Float32Array([1,.002,4,2,-7,0,0,0,1,0,0,0,0,0,0]);
+  inject('sub',2,0,2,subPose);
   const showSub=()=>observer.frame(performance.now(),null,false,null,vehicle,airframe,'drone');
   showSub();
   assert.equal(observer.lamps.length,2);
@@ -148,17 +164,16 @@ try{
     null,null,null,0,0,rpm,2);
   sendRPM(start+6000);await deliver();showSub();
   assert.deepEqual(proxy.userData.thrusterRPM,rpm);
-  const drive=sent.find(row=>row.name==='sub-drive');
-  assert.equal(drive.data.byteLength,16);
+  const drive=unpack(sent.findLast(row=>row.from==='pilot'&&row.name===stateAction).data);
+  assert.equal(drive.model,'sub');
+  assert.equal(drive.fields.length,60);
   observer.frame(performance.now()+950,null,false,null,vehicle,airframe,'drone');
   assert.deepEqual(proxy.userData.thrusterRPM,rpm,'A delayed packet must not interrupt a running motor');
   observer.frame(performance.now()+2150,null,false,null,vehicle,airframe,'drone');
   assert.equal(proxy.userData.thrusterRPM,undefined);
   receiver.onPeerLeave('pilot');receiver.onPeerJoin('pilot');
-  const rebootPose=new Float32Array(subPose);rebootPose[1]=.001;
-  receiver.actions.get('sail-pose').onMessage(new Uint8Array(rebootPose.buffer),{peerId:'pilot'});
-  const reboot=drive.data.slice();new DataView(reboot.buffer).setFloat32(0,.001,true);
-  receiver.actions.get('sub-drive').onMessage(reboot,{peerId:'pilot'});
+  const rebootPose=new Float32Array(subPose);rebootPose.set(rpm,9);
+  inject('sub',1,1,1,rebootPose);
   showSub();assert.deepEqual(proxy.userData.thrusterRPM,rpm);
   for(const on of [false,true]){
     receiver.actions.get('sub-lamp').onMessage(on,{peerId:'pilot'});
@@ -200,9 +215,9 @@ try{
     anchorLowered:true,bilgeOn:false,starterRemaining:0,engineRunning:true,propellerWetFraction:.82};
   pilot.frame(start+9550,null,false,null,null,null,'whaler',false,null,null,null,0,0,null,4,whaler,engine);
   for(let i=0;pending.length&&i<10;i++)await deliver();
-  const whalerMessages=sent.filter(row=>row.from==='pilot'&&row.name==='sail-pose'&&row.data.byteLength===68);
-  assert.deepEqual(whalerMessages.map(row=>row.target),['observer'],'Only compatible peers receive the Whaler pose');
-  assert.equal(new Float32Array(whalerMessages[0].data.buffer)[0],4);
+  const whalerRecord=unpack(sent.findLast(row=>row.from==='pilot'&&row.name===stateAction).data);
+  assert.equal(whalerRecord.model,'whaler');
+  assert.equal(whalerRecord.fields.byteLength,68);
   const before=performance.now();
   draw(before);await Promise.resolve();draw(before+20);draw(before+60);
   assert.equal(observer.players().find(player=>player.id==='pilot')?.model,'whaler');
@@ -221,17 +236,16 @@ try{
   assert.equal(observer.nearbyDecks(-18,20,before+60)[0],0);
   assert.equal(observer.contacts(-20,20,0)[0],0);
   assert.equal(observer.vessels(before+60).find(vessel=>vessel.id==='pilot').hull,0);
-  const malformed=whalerMessages[0].data.slice();
-  const invalid=new Float32Array(malformed.buffer);
-  invalid[1]+=1;invalid[9]=9000;
-  receiver.actions.get('sail-pose').onMessage(malformed,{peerId:'pilot'});
+  const invalid=new Float32Array(whalerRecord.fields.slice().buffer);
+  invalid[9]=9000;
+  inject('whaler',whalerRecord.generation+1,1,whalerRecord.sampledAt+100,invalid);
   draw(before+410);
   assert.equal(observer.whalers[0].shaftRPM,engine.rpm);
   draw(before+850);
   assert.equal(observer.whalers.length,0,'Stale Whaler snapshots stop producing engine audio');
   assert(remoteWhaler.group.visible,'Retain the last visible hull while updates are delayed');
-  console.log('Whaler poses, engine signals, real artwork, stale audio and capability negotiation passed.');
-  console.log('Combined drone packets, legacy fallback, prop animation, stale poses and reconnect passed.');
+  console.log('Whaler poses, engine signals, real artwork, stale audio and malformed generations passed.');
+  console.log('Unified vehicle state, prop animation, stale poses and reconnect passed.');
 }finally{
   observer.leave();
   pilot.leave();

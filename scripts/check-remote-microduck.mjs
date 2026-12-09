@@ -12,29 +12,13 @@ await withSite(directory,async (browser,site)=>{
   await context.addInitScript(()=>localStorage.setItem('ocean-web-network-v1',JSON.stringify({
     discoveryRelays:['ws://127.0.0.1:9/signal'],stunServers:[]
   })));
-  await context.addInitScript(()=>{
-    const prototype=BroadcastChannel.prototype;
-    const descriptor=Object.getOwnPropertyDescriptor(prototype,'onmessage');
-    Object.defineProperty(prototype,'onmessage',{...descriptor,set(handler){
-      descriptor.set.call(this,function(event){
-        if(globalThis.oceanJawOnlyObserver){
-          const {action,data}=event.data??{};
-          if(action==='duck-skates-v1'){
-            if(data?.byteLength===196)globalThis.oceanIgnoredSkatePose=true;
-            return;
-          }
-          if(action==='duck-pose-v2'&&data?.byteLength!==756)return;
-        }
-        return handler?.call(this,event);
-      });
-    }});
-  });
   async function join(vehicle,room){
     const tab=await context.newPage();
     const url=new URL(vehiclePage(site,oceanVehicles.find(entry=>entry.id===vehicle)));
     url.searchParams.set('room',room);
     url.searchParams.set('join','1');
     url.searchParams.set('mpdebug','1');
+    url.searchParams.set('netstats','1');
     await tab.goto(url.href,{waitUntil:'domcontentloaded'});
     await tab.locator('#startupScreen').waitFor({state:'hidden',timeout:360000});
     return tab;
@@ -50,7 +34,7 @@ await withSite(directory,async (browser,site)=>{
   const skateVisible=visible=>[...(globalThis.oceanRemoteDucks?.values()??[])].some(({robot})=>
     robot?.group.getObjectByName('MicroDuck skate')?.visible===visible);
   for(const other of ['microduck','hobie']){
-    const room='remote-duck-'+other;
+    const room='remote-duck-'+other+'-'+Date.now().toString(36);
     const duck=await join('microduck',room);
     const observer=await join(other,room);
     await observer.waitForFunction(seesDuck,null,{timeout:90000});
@@ -65,19 +49,7 @@ await withSite(directory,async (browser,site)=>{
       await duck.keyboard.up('Space');
     }
     await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
-    if(other==='microduck')await observer.evaluate(()=>{globalThis.oceanJawOnlyObserver=true;});
     await duck.keyboard.press('z');
-    if(other==='microduck'){
-      await observer.waitForFunction(()=>globalThis.oceanIgnoredSkatePose,null,{timeout:90000});
-      await duck.keyboard.down('Space');
-      try{
-        await observer.waitForFunction(jawReaches,{minimum:.24,maximum:.33},{timeout:30000});
-      }finally{
-        await duck.keyboard.up('Space');
-      }
-      await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
-      await observer.evaluate(()=>{globalThis.oceanJawOnlyObserver=false;});
-    }
     await observer.waitForFunction(skateVisible,true,{timeout:90000});
     await duck.keyboard.press('z');
     await observer.waitForFunction(skateVisible,false,{timeout:90000});
@@ -88,6 +60,12 @@ await withSite(directory,async (browser,site)=>{
     }finally{
       await duck.keyboard.up('w');
     }
+    await observer.locator('#fleetDiagnostics').evaluate(element=>{element.open=true;});
+    await observer.waitForFunction(()=>{
+      const output=document.querySelector('#fleetConnectionDetails').textContent;
+      return output.includes('p95 jitter ')&&output.includes('p95 pose jump ');
+    },null,{timeout:10000});
+    console.log(await observer.locator('#fleetConnectionDetails').textContent());
     await duck.close();
     await observer.waitForFunction(()=>globalThis.oceanRemoteDucks?.size===0,null,{timeout:30000});
     await observer.close();

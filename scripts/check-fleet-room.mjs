@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {joinFleetRoom} from '../viewer/fleet-room.mjs';
+import {packStateFrame, readStateFrame, stateAction, StatePresentation} from '../viewer/fleet-state.mjs';
 
 test('discovery continues with a local sailor and after a WebRTC join',t=>{
   t.mock.timers.enable({apis:['setTimeout','setInterval']});
@@ -118,4 +119,67 @@ test('bandwidth counts UTF-8 and binary payloads by action and actual route',asy
   room.measureBandwidth(false);
   now+=2000;
   assert.equal((await room.diagnostics()).bandwidth,undefined);
+});
+
+test('one state action accepts a complete authorized frame across model schemas',t=>{
+  let bus;
+  t.mock.method(globalThis,'BroadcastChannel',function(){
+    bus={postMessage(){},close(){}};
+    return bus;
+  });
+  const network={getPeers:()=>({}),reannounce(){},leave(){},makeAction:()=>({async send(){}})};
+  const room=joinFleetRoom({selfId:'observer',joinRoom:()=>network},{appId:'test'},'system-state');
+  t.after(()=>room.leave());
+  const current=new Map();
+  let owner='a',epoch=1;
+  const hull={entity:'player:a',model:'test-hull',revision:1,generation:0,sequence:1,sampledAt:550,payload:Uint8Array.of(1,2)};
+  const prop={entity:'world:prop',model:'test-prop',revision:1,generation:epoch,sequence:3,sampledAt:600,payload:Uint8Array.of(3,1,0)};
+  const schema=(width,read)=>({revision:1,maxBytes:width,read:bytes=>bytes.length===width?read(bytes):undefined});
+  const hullSchema=schema(2,bytes=>Array.from(bytes));
+  const propSchema=schema(3,bytes=>bytes[1]<=1?Array.from(bytes):undefined);
+  const action=room.makeAction(stateAction,{latest:true});
+  action.onMessage=(data,{peerId})=>{
+    const frame=readStateFrame(data,peerId,(sender,{entity,model})=>{
+      if(entity===hull.entity&&model===hull.model&&sender==='a')
+        return {generation:0,schema:hullSchema,previous:current.get(entity)};
+      if(entity===prop.entity&&model===prop.model&&sender===owner)
+        return {generation:epoch,schema:propSchema,previous:current.get(entity)};
+    });
+    for(const record of frame??[])current.set(record.entity,record);
+  };
+  const send=(from,records)=>bus.onmessage({data:{type:'data',from,action:stateAction,data:packStateFrame(records)}});
+  for(const from of ['a','b'])bus.onmessage({data:{type:'hello',from}});
+  send('a',[hull,{...prop,payload:Uint8Array.of(3,2,0)}]);
+  assert.equal(current.size,0);
+  send('b',[prop]);
+  assert.equal(current.size,0);
+  send('a',[hull,prop]);
+  assert.deepEqual([...current.values()].map(record=>record.fields),[[1,2],[3,1,0]]);
+  owner='b';epoch=2;
+  const newer={...prop,generation:2,sequence:0,sampledAt:10};
+  send('a',[newer]);
+  send('b',[{...newer,revision:2}]);
+  assert.equal(current.get(prop.entity).generation,1);
+  send('b',[newer]);
+  send('b',[{...newer,sequence:1,sampledAt:5}]);
+  assert.equal(current.get(prop.entity).generation,2);
+  assert.equal(current.get(prop.entity).sequence,0);
+});
+
+test('discrete state follows the rendered clock and a new generation starts with its own sample',()=>{
+  const presentation=new StatePresentation(100);
+  const first={generation:1,sampledAt:100,fields:{x:0,equipped:false}};
+  const second={generation:1,sampledAt:200,fields:{x:1,equipped:true}};
+  presentation.accept(first,110);
+  presentation.accept(second,210);
+  const before=presentation.at(280);
+  assert.equal(before.discrete.equipped,false);
+  assert.ok(before.fraction>0&&before.fraction<1);
+  assert.equal(presentation.latest,second);
+  const after=presentation.at(430);
+  assert.equal(after.discrete.equipped,true);
+  const next={generation:2,sampledAt:20,fields:{x:4,equipped:false}};
+  presentation.accept(next,500);
+  assert.equal(presentation.at(500).discrete,next.fields);
+  assert.equal(presentation.latest,next);
 });

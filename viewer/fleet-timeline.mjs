@@ -44,12 +44,13 @@ export class ReceiveDeadline {
 
 // Sender times and local arrival times are monotonic milliseconds with unrelated origins.
 export class PeerTimeline {
-  constructor(timestampIndex = 215, periodMs = 0) {
+  constructor(timestampIndex = 215, periodMs = 0, minimumDelay = 100) {
     this.timestampIndex = timestampIndex;
     this.samples = [];
     this.clockOffset = Infinity;
     this.presentationOffset = Infinity;
-    this.presentationDelay = 150;
+    this.minimumDelay = minimumDelay;
+    this.presentationDelay = Math.max(150, minimumDelay);
     this.presentationTime = this.presentedAt = undefined;
     this.receiveDeadline=periodMs?new ReceiveDeadline(periodMs):undefined;
     this.reordered=0;
@@ -59,7 +60,10 @@ export class PeerTimeline {
   receive(data, arrival) {
     // Earlier clients leave this reserved float at zero.
     const stamp = data[this.timestampIndex];
-    const sent = stamp > 0 ? stamp * 1000 : arrival;
+    return this.receiveAt(data, stamp > 0 ? stamp * 1000 : arrival, arrival);
+  }
+
+  receiveAt(data, sent, arrival) {
     const latest = this.samples.at(-1);
     if(latest&&sent<=latest.sent){this.reordered++;return false;}
     this.receiveDeadline?.receive(arrival);
@@ -80,8 +84,8 @@ export class PeerTimeline {
         intervals.push(next.arrival-prior.sent-this.presentationOffset);
     }
     intervals.sort((a,b)=>a-b);
-    this.presentationDelay=intervals.length<2?150:
-      Math.max(100,Math.min(195,intervals[Math.ceil(.67*intervals.length)-1]+12));
+    this.presentationDelay=intervals.length<2?Math.max(150,this.minimumDelay):
+      Math.max(this.minimumDelay,Math.min(195,intervals[Math.ceil(.67*intervals.length)-1]+12));
     return true;
   }
 

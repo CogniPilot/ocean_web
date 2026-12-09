@@ -73,7 +73,7 @@ async function joinInPage({room, password, name, host}) {
   window.maxGap = new Map();
   fleet.onPeerJoin = id => { lastPose.set(id, null); peerEvents.push(['peer-join', id]); };
   fleet.onPeerLeave = id => { lastPose.delete(id); maxGap.delete(id); peerEvents.push(['peer-leave', id]); };
-  const pose = fleet.makeAction('sail-pose', {latest: true});
+  const pose = fleet.makeAction('system-state', {latest: true});
   pose.onMessage = (_data, meta) => {
     const now = performance.now(), last = lastPose.get(meta.peerId);
     if (last) maxGap.set(meta.peerId, Math.max(maxGap.get(meta.peerId) ?? 0, now - last));

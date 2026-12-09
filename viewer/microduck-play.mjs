@@ -199,15 +199,15 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   function useBeak(){if(ride){release=true;return;}if(ropeOffer&&!state.rollers)touchGrab=true;}
   function pickPhase(){return pickAt===undefined?0:(state.time-pickAt)/4;}
   return {subject,
-    // For other players: the model's world position and rotation (the model rides on a taxi's deck or in its cabin as a
-    // child of that aircraft), then the solver body poses and mouth opening.
-    writeFleetPose(packet){
+    // The same solver and facial state used by the local renderer, in world coordinates.
+    writePresentationPose(pose){
       if(!state)return false;
       robot.group.updateWorldMatrix(true,false);
       robot.group.matrixWorld.decompose(fleetPosition,fleetRotation,fleetScale);
-      fleetPosition.toArray(packet,1);fleetRotation.toArray(packet,4);
-      packet.set(state.rig.subarray(0,packet.length-9),8);
-      packet[packet.length-1]=mouth;
+      fleetPosition.toArray(pose,0);fleetRotation.toArray(pose,3);
+      pose.set(state.rig.subarray(0,15*12),7);
+      pose[187]=mouth;
+      pose.set(drawnHead,188);
       return true;
     },
     get fleetWheelPose(){return state?.rollers?state.wheelPose:undefined;},

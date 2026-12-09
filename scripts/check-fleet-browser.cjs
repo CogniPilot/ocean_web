@@ -88,7 +88,7 @@ async function verifyOfflineCopy(archiveUrl){
       localStorage.setItem('ocean-web-network-v1',JSON.stringify({discoveryRelays:[],stunServers:[]}));
       globalThis.BroadcastChannel=class extends BroadcastChannel{
         postMessage(message){
-          if(window.dropTestPoses&&message?.type==='data'&&message.action==='sail-pose')return;
+          if(window.dropTestPoses&&message?.type==='data'&&message.action==='system-state')return;
           return super.postMessage(message);
         }
       };
@@ -337,7 +337,7 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       window.peers=new Set();
       fleet.onPeerJoin=id=>{peers.add(id);window.handshakeMs=performance.now()-handshakeStarted;};
       fleet.onPeerLeave=id=>peers.delete(id);
-      window.pose=fleet.makeAction('sail-pose',{latest:true});
+      window.pose=fleet.makeAction('system-state',{latest:true});
       pose.onMessage=data=>received.push(Array.from(data));
     },{id,name,password,fleetHost,hasTurn});
   }
