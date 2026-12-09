@@ -221,9 +221,9 @@ try{
   const before=performance.now();
   draw(before);await Promise.resolve();draw(before+20);draw(before+60);
   assert.equal(observer.players().find(player=>player.id==='pilot')?.model,'whaler');
-  assert.equal(observer.whalers.length,1);
+  assert.equal(observer.engineBoats.length,1);
   assert.equal(observer.cruisers.length,0,'A Whaler does not advertise cruiser lights, deck or lift');
-  const remoteWhaler=observer.whalers[0];
+  const remoteWhaler=observer.engineBoats[0];
   assert.equal(remoteWhaler.shaftRPM,engine.rpm);
   assert.equal(remoteWhaler.engineRunning,true);
   assert(Math.abs(remoteWhaler.group.rotation.z-.7)<1e-6);
@@ -240,9 +240,9 @@ try{
   invalid[9]=9000;
   inject('whaler',whalerRecord.generation+1,1,whalerRecord.sampledAt+100,invalid);
   draw(before+410);
-  assert.equal(observer.whalers[0].shaftRPM,engine.rpm);
+  assert.equal(observer.engineBoats[0].shaftRPM,engine.rpm);
   draw(before+850);
-  assert.equal(observer.whalers.length,0,'Stale Whaler snapshots stop producing engine audio');
+  assert.equal(observer.engineBoats.length,0,'Stale Whaler snapshots stop producing engine audio');
   assert(remoteWhaler.group.visible,'Retain the last visible hull while updates are delayed');
   console.log('Whaler poses, engine signals, real artwork, stale audio and malformed generations passed.');
   console.log('Unified vehicle state, prop animation, stale poses and reconnect passed.');

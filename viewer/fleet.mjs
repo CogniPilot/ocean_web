@@ -11,14 +11,13 @@ import {joinFleetRoom} from './fleet-room.mjs';
 // Snapshot transport only. Each boat owns its local Rumoca FMU.
 import {PeerTimeline,ReceiveDeadline} from './fleet-timeline.mjs';
 import {packStateFrame,readStateFrame,stateAction,stateVersion} from './fleet-state.mjs';
-import {whalerWetIndex} from './vehicle-presentation.mjs';
 import {PeerMotionStats,motionStatsEnabled} from './fleet-motion-stats.mjs';
 import {fleetFinishes} from './lap-board.mjs';
 import {playerDisplayName,storedPlayerName} from './fleet-name.mjs';
 import {fleetNumbers} from './fleet-numbers.mjs';
 import {FleetSeaClock} from './fleet-sea-clock.mjs';
 import {loadVehicleShell,vehicleShell} from './vehicle-assets.mjs';
-import {classicBuoyFrameSize,createWhaler,raceBuoyFrameSize,raceCourseFrame,raceCourseFrameSize} from './regatta.mjs';
+import {classicBuoyFrameSize,raceBuoyFrameSize,raceCourseFrame,raceCourseFrameSize} from './regatta.mjs';
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
 import {sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
@@ -66,7 +65,7 @@ function drawGhost(T,scene,peer,kind,template,offset,p,d,f){
         peer.surveyLamps.push({light:o,lens:ghost.getObjectByName(o.name+' lens')});
       }else if(o.isLight)lights.push(o);
     });
-    if(kind==='drone')peer.rotors=Array.from({length:4},(_,i)=>ghost.getObjectByName('RDD2 rotor '+i));
+    if(kind==='drone')peer.rotors=peer.vehicle.presentation.bindRotors?.(ghost);
     lights.forEach(o=>o.removeFromParent());
     addSpawnedModel(scene,ghost);peer[kind]=ghost;
   }
@@ -75,7 +74,6 @@ function drawGhost(T,scene,peer,kind,template,offset,p,d,f){
 }
 export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked,onPresentationEffect){
   let remoteAirframe,loadingAirframe,remoteSub,loadingSub,retrySubAt=0,retryAirframeAt=0;
-  let whalerReady=false,loadingWhaler,retryWhalerAt=0;
   const duckRadio=duckChoirRadio();
   let selfId,room,action,participants=new Set();
   let nextPoseAt=-Infinity,lastPoseSent,poseCount=0,missedPoseSlots=0;
@@ -192,7 +190,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const lifts=fleetLifts();
   const peers=new Map();
   if(mpDebug)globalThis.oceanFleetPeers=peers;
-  const lamps=[],cruisers=[],whalers=[],drones=[],submarines=[],lampStates=new Map();
+  const lamps=[],cruisers=[],engineBoats=[],drones=[],submarines=[],lampStates=new Map();
   let starterChannel,engineChannel,encounterChannel,encounter,lastEncounterSend=-Infinity;
   function sendEncounter(now,snapshot){
     if(!room||!npc.host||!participants.size||now-lastEncounterSend<85)return;
@@ -377,35 +375,6 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       peer.loadingHull=false;
     }
   }
-  function drawPeerWhaler(peer,p,d,f,now){
-    if(!whalerReady){
-      if(!loadingWhaler&&now>=retryWhalerAt){
-        loadingWhaler=Promise.resolve(loadVehicleShell(peer.vehicle.asset))
-          .then(()=>{whalerReady=true;})
-          .catch(error=>{retryWhalerAt=performance.now()+10000;console.warn('Remote Whaler mesh',error);})
-          .finally(()=>{loadingWhaler=null;});
-      }
-      return;
-    }
-    if(!peer.whaler){
-      peer.whaler=createWhaler(T,scene);
-      peer.whaler.group.traverse(node=>{node.layers.disable(0);node.layers.enable(1);});
-    }
-    const boat=peer.whaler;
-    interpolateRigidPose(boat.group.position,boat.group.quaternion,peer.target,peer.rotation,216,p,d,f);
-    const fresh=peer.leftAt===undefined&&!peer.awaitingPose&&peer.timeline.age(now)<=650;
-    const dt=fresh?Math.max(0,Math.min(.12,(now-(peer.whalerFrameAt??now))/1000)):0;
-    peer.whalerFrameAt=now;
-    const blend=Math.min(1,f),value=index=>p[index]+blend*(d[index]-p[index]);
-    const sample=blend===1?d:p;
-    const flags=sample[213];
-    boat.throttle=value(212);
-    boat.engineRunning=Boolean(flags&4);
-    boat.starterRemaining=value(214);
-    boat.propellerWetFraction=value(whalerWetIndex);
-    boat.draw([value(208),value(209),sample[210],value(211)],dt,boat.throttle,Boolean(flags&1),Boolean(flags&2));
-    if(fresh)whalers.push(boat);
-  }
   function remove(id,departed=true){
     lifts.leave(id);
     starters.delete(id);engineStates.delete(id);
@@ -417,7 +386,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const peer=peers.get(id);
     if(peer){discardPeerBoat(peer);peer.sub?.removeFromParent();peer.drone?.removeFromParent();peer.motorboat?.removeFromParent();
       peer.cruiser?.dispose();
-      peer.whaler?.dispose();
+      peer.modelView?.dispose();
       if(peer.vehicle.capabilities.peerHullClass){boatCount--;trafficChanged=true;}
       peers.delete(id);}
   }
@@ -897,8 +866,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     (localAnchor??=new T.Vector3()).set(x,y,z+zOffset);
     positionChannel.send(new Uint8Array(Float32Array.of(now/1000,x,y,z+zOffset).buffer)).catch(()=>{});
   }
-  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,sailView,cameraPosition,playerPosition,localPresentation,workerPose}={}){
-    lamps.length=cruisers.length=whalers.length=drones.length=submarines.length=0;
+  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,engineBoat,engineBoatState,{localRig,sailView,cameraPosition,playerPosition,localPresentation,workerPose}={}){
+    lamps.length=cruisers.length=engineBoats.length=drones.length=submarines.length=0;
     tickFinishes(now);
     if(!room)return;
     room.checkStateSchemas(now);
@@ -971,7 +940,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       lampChannel.send(lampOn).catch(()=>{if(room && sentLamp===lampOn)sentLamp=undefined;});
     }
     if(!workerPose&&poseDue(now,kind,poseTime))
-      publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig,sailView});
+      publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,engineBoat,engineBoatState,localRig,sailView});
     const view={s,sub,drone,kind,radarTime,cameraPosition};
     for(const [id,replica] of remotePresentations)
       if(replica.render?.(now,view)===false)removePresentation(id);
@@ -996,9 +965,11 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       peer.motion?.render(now,peer.motorboat,peer.timeline.presentationTime);
       return;
     }
-    if(peer.kind==='whaler'){
-      drawPeerWhaler(peer,p,d,f,now);
-      peer.motion?.render(now,peer.whaler?.group,peer.timeline.presentationTime);
+    const {drawEnginePeer}=peer.vehicle.presentation;
+    if(drawEnginePeer){
+      const boat=drawEnginePeer({T,scene,peer,p,d,f,now,interpolateRigidPose});
+      if(boat)engineBoats.push(boat);
+      peer.motion?.render(now,peer.modelView?.group,peer.timeline.presentationTime);
       return;
     }
     if(d[216]===1 && !sub && !remoteSub && !loadingSub && now>=retrySubAt){
@@ -1373,7 +1344,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     ({scene,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked,onDuckFootstep}=bindings);
     repositoryModels.attachScene(scene);
     for(const peer of peers.values()){
-      for(const part of [peer.mesh?.group,peer.sub,peer.drone,peer.motorboat,peer.whaler?.group]){
+      for(const part of [peer.mesh?.group,peer.sub,peer.drone,peer.motorboat,peer.modelView?.group]){
         if(part)scene.add(part);
       }
     }
@@ -1406,8 +1377,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     }
     if(peer?.vehicle.id!==kind||peer.awaitingPose||peer.timeline.age(now)>2500)return;
     if(peer.kind==='boat')return peer.mesh?.group;
-    if(peer.kind==='whaler')return peer.whaler?.group;
-    return peer[peer.kind];
+    return peer.modelView?.group??peer[peer.kind];
   }
   function playerAnchor(id,latest){
     const anchor=playerPositions.get(id),kind=controlPolicies.get(id)?.[0];
@@ -1500,5 +1470,5 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     // Only while the unanswered message is still showing: a newer status (e.g. a recovery's) stays.
     else if(!failedPeers.size&&unansweredText.includes(connectionIssue))connectionIssue=participants.size?'':beforeUnanswered;
     report();
-  },setControlPolicy,lamps,cruisers,whalers,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.whaler?.group.visible||peer.sub?.visible).length;}};
+  },setControlPolicy,lamps,cruisers,engineBoats,drones,submarines,imagingHit,contacts,rotorWakes,droneContacts,nearbyDeck,nearbyDecks,npc,vessels,players,contactPeers,contactTilts,contactRigs,collisionRank,drawRigContacts,get hasPeers(){return participants.size>0;},needsTraffic(periodic){return trafficChanged || (periodic && boatCount>0);},seaTime,changeWeather,windAnchor,wakeSources,setWakeReception,get wantsWakeSource(){return !!room && participants.size>wakeOptOut.size;},get visible(){return [...peers.values()].filter(peer=>peer.mesh?.group.visible||peer.drone?.visible||peer.motorboat?.visible||peer.modelView?.group.visible||peer.sub?.visible).length;}};
 }

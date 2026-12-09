@@ -3,10 +3,12 @@ import {packSailView,unpackSailView,sailViewBytes,sailViewPeriod,sailViewFarPeri
 import {sailboatMesh} from './board/boat.mjs';
 import {readSailPanels} from './board/sail-battens.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
+import {createWhaler} from './regatta.mjs';
+import {loadVehicleShell} from './vehicle-assets.mjs';
 
 export const packetFloats=232;
 const dronePoseFloats=13,whalerPoseFloats=17,whalerPacketKind=4;
-export const whalerWetIndex=packetFloats;
+const whalerWetIndex=packetFloats;
 const sailViewRange=400;
 
 function posePacket(kind,now,object,rotors){
@@ -181,12 +183,15 @@ export const sloopPresentation={
   ...rigidPresentation({kind:'boat',length:packetFloats},sailboatSample),
   createBoatMesh:T=>sailboatMesh(T),
 };
-export const dronePresentation=rigidPresentation({kind:'drone',length:dronePoseFloats,type:2},(now,{drone,aircraft})=>{
-  if(!drone)return;
-  const speeds=aircraft?.rotorSpeeds;
-  const packet=posePacket('drone',now,drone,speeds&&validRotorSpeeds(speeds)?speeds:[0,0,0,0]);
-  return captured(packet,packet.subarray(2,5));
-});
+export const dronePresentation={
+  ...rigidPresentation({kind:'drone',length:dronePoseFloats,type:2},(now,{drone,aircraft})=>{
+    if(!drone)return;
+    const speeds=aircraft?.rotorSpeeds;
+    const packet=posePacket('drone',now,drone,speeds&&validRotorSpeeds(speeds)?speeds:[0,0,0,0]);
+    return captured(packet,packet.subarray(2,5));
+  }),
+  bindRotors:group=>Array.from({length:4},(_,i)=>group.getObjectByName('RDD2 rotor '+i)),
+};
 export const subPresentation=rigidPresentation({kind:'sub',length:15,type:1},(now,{sub,subRPM})=>{
   if(!sub)return;
   const packet=new Float32Array(15);
@@ -203,8 +208,42 @@ export const motorboatPresentation=rigidPresentation({kind:'motorboat',length:15
   packet.set(motorState.slice(0,6),9);
   return captured(packet,packet.subarray(2,5),motorState.slice(6));
 });
-export const whalerPresentation=rigidPresentation({kind:'whaler',length:whalerPoseFloats,type:whalerPacketKind},(now,{whaler,whalerState})=>{
-  if(!whaler||!whalerState)return;
-  const packet=whalerPacket(now,whaler,whalerState);
-  if(packet)return captured(packet,packet.subarray(2,5));
-});
+let whalerReady=false,loadingWhaler,retryWhalerAt=0;
+function drawWhalerPeer({T,scene,peer,p,d,f,now,interpolateRigidPose}){
+  if(!whalerReady){
+    if(!loadingWhaler&&now>=retryWhalerAt){
+      loadingWhaler=Promise.resolve(loadVehicleShell(peer.vehicle.asset))
+        .then(()=>{whalerReady=true;})
+        .catch(error=>{retryWhalerAt=performance.now()+10000;console.warn('Remote Whaler mesh',error);})
+        .finally(()=>{loadingWhaler=null;});
+    }
+    return;
+  }
+  if(!peer.modelView){
+    peer.modelView=createWhaler(T,scene);
+    peer.modelView.group.traverse(node=>{node.layers.disable(0);node.layers.enable(1);});
+  }
+  const boat=peer.modelView;
+  interpolateRigidPose(boat.group.position,boat.group.quaternion,peer.target,peer.rotation,216,p,d,f);
+  const fresh=peer.leftAt===undefined&&!peer.awaitingPose&&peer.timeline.age(now)<=650;
+  const dt=fresh?Math.max(0,Math.min(.12,(now-(peer.modelFrameAt??now))/1000)):0;
+  peer.modelFrameAt=now;
+  const blend=Math.min(1,f),value=index=>p[index]+blend*(d[index]-p[index]);
+  const sample=blend===1?d:p;
+  const flags=sample[213];
+  boat.throttle=value(212);
+  boat.engineRunning=Boolean(flags&4);
+  boat.starterRemaining=value(214);
+  boat.propellerWetFraction=value(whalerWetIndex);
+  boat.draw([value(208),value(209),sample[210],value(211)],dt,boat.throttle,Boolean(flags&1),Boolean(flags&2));
+  if(fresh)return boat;
+}
+
+export const whalerPresentation={
+  ...rigidPresentation({kind:'whaler',length:whalerPoseFloats,type:whalerPacketKind},(now,{engineBoat,engineBoatState})=>{
+    if(!engineBoat||!engineBoatState)return;
+    const packet=whalerPacket(now,engineBoat,engineBoatState);
+    if(packet)return captured(packet,packet.subarray(2,5));
+  }),
+  drawEnginePeer:drawWhalerPeer,
+};

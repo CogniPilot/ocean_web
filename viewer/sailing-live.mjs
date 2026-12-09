@@ -6704,7 +6704,7 @@ async function run(saved=readReset(),carried){
       probe?.mark('weather display');
       const radioCruiser=motor??backgroundCruiser;
       if(radio&&!radio.paused&&radioCruiser?.group.visible)placeRadio(radioCruiser.cabinObjects.get('radio'),camera);
-      const engineBoats=[...litBoats,...remote.whalers,...(npcTraffic?.cruisers??[])];
+      const engineBoats=[...litBoats,...remote.engineBoats,...(npcTraffic?.cruisers??[])];
       const wetSound=underwaterMix(eyeHeight);
       listening.voices.clear();
       chorale.update(performance.now(),localDucks,duckSong.value==='chorale'?microduckId:undefined,camera,remote.hasPeers,running&&!starting&&!document.hidden);
