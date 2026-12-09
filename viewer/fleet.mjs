@@ -32,6 +32,8 @@ const packetFloats=sailFloats+16; // two presence flags and two xyz/xyzw poses
 const dronePoseFloats=13,poseFormat=2,rigFormat=1,sailViewFormat=1,raceLegFormat=1;
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
+// A MicroDuck player's pose: a time, the model's world position and rotation, then 15 bodies of 12 numbers each.
+const duckPoseLength=8+15*12,duckPoseTimeout=2000;
 // Metres within which a boat sends its mast and sail shape at all. Farther away its last shape stays.
 const sailViewRange=400;
 // Deployed copies use this wire identifier to discover the same rooms.
@@ -176,7 +178,16 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const offlineNumbers=fleetNumbers(String(Math.random()),['you']);
   let numbers=offlineNumbers;
   const fleetNumber=id=>numbers.get(id??(room?selfId:'you'));
-  const peerNames=new Map(),playerPositions=new Map();
+  const peerNames=new Map(),playerPositions=new Map(),remoteDucks=new Map();
+  if(mpDebug)globalThis.oceanRemoteDucks=remoteDucks;
+  let duckPoseChannel,lastDuckPoseSend=-Infinity;
+  const outgoingDuckPose=new Float32Array(duckPoseLength);
+  function removeRemoteDuck(id){
+    const duck=remoteDucks.get(id);
+    remoteDucks.delete(id);
+    duck?.robot?.group.removeFromParent();
+    duck?.robot?.dispose();
+  }
   let localName=storedPlayerName(),nameChannel,positionChannel,lastPositionSend=-Infinity;
   const playerName=id=>((id===undefined||id===selfId)?localName:peerNames.get(id))||numberedName('Player',fleetNumber(id));
   function setPlayerName(value){
@@ -439,6 +450,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       roomClosing=closing;
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
     }
+    for(const id of remoteDucks.keys())removeRemoteDuck(id);
+    duckPoseChannel=null;lastDuckPoseSend=-Infinity;
     for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();sailViewPeers.clear();raceLegPeers.clear();raceLegs.clear();raceLegHeard.clear();raceLegAsked.clear();failedPeers.clear();
     nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
     poseCount=missedPoseSlots=poseLateness.length=0;report();}
@@ -618,6 +631,21 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       }
       anchor.stamp=stamp;anchor.arrival=performance.now();anchor.position.set(x,y,z);
       anchor.deadline.receive(anchor.arrival);
+    };
+    duckPoseChannel=room.makeAction('duck-pose-v1',{latest:true});
+    duckPoseChannel.onMessage=(bytes,{peerId})=>{
+      if(room!==active||!participants.has(peerId)||!(bytes instanceof Uint8Array)||
+          bytes.byteLength!==duckPoseLength*Float32Array.BYTES_PER_ELEMENT)return;
+      const pose=new Float32Array(bytes.slice().buffer);
+      if(pose[0]<=0||!pose.every(value=>Number.isFinite(value)&&Math.abs(value)<=1e6))return;
+      let duck=remoteDucks.get(peerId);
+      if(duck&&pose[0]<=duck.pose[0])return;
+      if(!duck){
+        duck={};
+        remoteDucks.set(peerId,duck);
+      }
+      duck.pose=pose;
+      duck.arrival=performance.now();
     };
     nameChannel=room.makeAction('player-name');
     nameChannel.onMessage=(value,{peerId})=>{
@@ -832,7 +860,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       duckRadio.forget(id);lifts.leave(id);participants.delete(id);currentPosePeers.delete(id);whalerPosePeers.delete(id);packedRigPeers.delete(id);sailViewPeers.delete(id);raceLegPeers.delete(id);raceLegs.delete(id);raceLegHeard.delete(id);raceLegAsked.delete(id);npc.leave(id);lampStates.delete(id);
       membershipChanged=performance.now();
       wakeOptOut.delete(id);seaClock.remove(id);gustReports.delete(id);
-      controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);
+      controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);removeRemoteDuck(id);
       clearWake(id);
       const peer=peers.get(id);
       if(peer){peer.leftAt=performance.now();trafficChanged=true;}
@@ -1023,11 +1051,41 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     (localAnchor??=new T.Vector3()).set(x,y,z+zOffset);
     positionChannel.send(new Uint8Array(Float32Array.of(now/1000,x,y,z+zOffset).buffer)).catch(()=>{});
   }
-  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,sailView,cameraPosition,playerPosition,workerPose}={}){
+  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,sailView,cameraPosition,playerPosition,microduck,workerPose}={}){
     lamps.length=cruisers.length=whalers.length=drones.length=submarines.length=0;
     tickFinishes(now);
     if(!room)return;
     if(playerPosition)publishAnchor(now,playerPosition);
+    if(microduck&&participants.size&&now-lastDuckPoseSend>=posePeriod){
+      lastDuckPoseSend=now;
+      outgoingDuckPose[0]=now/1000;
+      // The action can queue its payload, so each send owns its bytes.
+      if(microduck.writeFleetPose(outgoingDuckPose))duckPoseChannel.send(new Uint8Array(outgoingDuckPose.buffer.slice(0))).catch(()=>{});
+    }
+    for(const [id,duck] of remoteDucks){
+      if(now-duck.arrival>=duckPoseTimeout){removeRemoteDuck(id);continue;}
+      const {robot,pose}=duck;
+      if(!robot){
+        if(!duck.loading&&now>=(duck.retryAt??0)){
+          duck.loading=import('./microduck-model.mjs').then(({loadMicroduckModel})=>loadMicroduckModel(T)).then(model=>{
+            if(remoteDucks.get(id)!==duck){model.dispose();return;}
+            duck.robot=model;
+            model.group.visible=false;
+            addSpawnedModel(scene,model.group);
+          }).catch(error=>{
+            duck.retryAt=performance.now()+10000;
+            console.warn('Remote MicroDuck mesh',error);
+          }).finally(()=>{duck.loading=null;});
+        }
+        continue;
+      }
+      if(duck.drawn===pose)continue;
+      robot.group.position.fromArray(pose,1);
+      robot.group.quaternion.fromArray(pose,4);
+      robot.pose(pose.subarray(8));
+      robot.group.visible=true;
+      duck.drawn=pose;
+    }
     let failuresChanged=false;
     for(const [id,until] of failedPeers)if(now>=until){
       failedPeers.delete(id);failuresChanged=true;

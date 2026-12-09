@@ -42,6 +42,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   const beakPoint=new T.Vector3();
   let top=walk.heightAt(site.x,site.y)??walk.deckHeight;
   const subject=new T.Group(),pressed=new Set();
+  const fleetPosition=new T.Vector3(),fleetRotation=new T.Quaternion(),fleetScale=new T.Vector3();
   addSpawnedModel(scene,robot.group);scene.add(subject);
   let viewSignal,mayStep,reportStep,onActuatorChange,requestedServo;
   const stepping=()=>!viewSignal?.aborted&&canAdvance();
@@ -198,6 +199,16 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   function useBeak(){if(ride){release=true;return;}if(ropeOffer&&!state.rollers)touchGrab=true;}
   function pickPhase(){return pickAt===undefined?0:(state.time-pickAt)/4;}
   return {subject,
+    // For other players: the model's world position and rotation (the model rides on a taxi's deck or in its cabin as a
+    // child of that aircraft), then the solver's body poses in the model's own frame. False until the first state.
+    writeFleetPose(packet){
+      if(!state)return false;
+      robot.group.updateWorldMatrix(true,false);
+      robot.group.matrixWorld.decompose(fleetPosition,fleetRotation,fleetScale);
+      fleetPosition.toArray(packet,1);fleetRotation.toArray(packet,4);
+      packet.set(state.rig.subarray(0,packet.length-8),8);
+      return true;
+    },
     useBeak,callTaxi(){requestAt=state.time;},get aboard(){return !!ride;},
     riderReport(){
       const point=beak(),floor=surface(...state.rig.subarray(0,3)).worldHeight;
