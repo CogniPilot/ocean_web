@@ -33,7 +33,7 @@ const dronePoseFloats=13,poseFormat=2,rigFormat=1,sailViewFormat=1,raceLegFormat
 const whalerPoseFloats=17,whalerPoseFormat=1,whalerPacketKind=4,whalerWetIndex=packetFloats;
 const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
 // A MicroDuck player's pose: a time, the model's world position and rotation, then 15 bodies of 12 numbers each.
-const duckPoseLength=8+15*12,duckPoseWithMouthLength=duckPoseLength+1,duckPoseTimeout=2000;
+const duckPoseLength=8+15*12,duckPoseWithMouthLength=duckPoseLength+1,duckPoseWithSkatesLength=duckPoseWithMouthLength+4*12,duckPoseTimeout=2000;
 // Metres within which a boat sends its mast and sail shape at all. Farther away its last shape stays.
 const sailViewRange=400;
 // Deployed copies use this wire identifier to discover the same rooms.
@@ -181,10 +181,11 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const peerNames=new Map(),playerPositions=new Map(),remoteDucks=new Map();
   if(mpDebug)globalThis.oceanRemoteDucks=remoteDucks;
   let duckPoseChannel,duckPoseWithMouthChannel,duckFootstepChannel,lastDuckPoseSend=-Infinity;
-  const outgoingDuckPose=new Float32Array(duckPoseWithMouthLength);
+  const outgoingDuckPose=new Float32Array(duckPoseWithSkatesLength);
   function removeRemoteDuck(id){
     const duck=remoteDucks.get(id);
     remoteDucks.delete(id);
+    duck?.skateLoad?.abort();
     duck?.robot?.group.removeFromParent();
     duck?.robot?.dispose();
   }
@@ -634,9 +635,10 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     duckPoseChannel=room.makeAction('duck-pose-v1',{latest:true});
     duckPoseWithMouthChannel=room.makeAction('duck-pose-v2',{latest:true});
-    const receiveDuckPose=length=>(bytes,{peerId})=>{
-      if(room!==active||!participants.has(peerId)||!(bytes instanceof Uint8Array)||
-          bytes.byteLength!==length*Float32Array.BYTES_PER_ELEMENT)return;
+    const receiveDuckPose=(...lengths)=>(bytes,{peerId})=>{
+      if(room!==active||!participants.has(peerId)||!(bytes instanceof Uint8Array))return;
+      const length=bytes.byteLength/Float32Array.BYTES_PER_ELEMENT;
+      if(!lengths.includes(length))return;
       const pose=new Float32Array(bytes.slice().buffer);
       if(pose[0]<=0||!pose.every(value=>Number.isFinite(value)&&Math.abs(value)<=1e6))return;
       let duck=remoteDucks.get(peerId);
@@ -649,11 +651,14 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         remoteDucks.set(peerId,duck);
       }
       duck.pose=pose;
-      if(mouth!==undefined)duck.mouth=mouth;
+      if(mouth!==undefined){
+        duck.mouth=mouth;
+        duck.wheelPose=length===duckPoseWithSkatesLength?pose.subarray(duckPoseWithMouthLength):undefined;
+      }
       duck.arrival=performance.now();
     };
     duckPoseChannel.onMessage=receiveDuckPose(duckPoseLength);
-    duckPoseWithMouthChannel.onMessage=receiveDuckPose(duckPoseWithMouthLength);
+    duckPoseWithMouthChannel.onMessage=receiveDuckPose(duckPoseWithMouthLength,duckPoseWithSkatesLength);
     duckFootstepChannel=room.makeAction('duck-footstep');
     duckFootstepChannel.onMessage=(event,{peerId})=>{
       if(room!==active||!participants.has(peerId)||!Array.isArray(event)||event.length!==5)return;
@@ -1075,9 +1080,10 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       lastDuckPoseSend=now;
       outgoingDuckPose[0]=now/1000;
       // The action can queue its payload, so each send owns its bytes.
-      if(microduck.writeFleetPose(outgoingDuckPose)){
+      const length=microduck.writeFleetPose(outgoingDuckPose,duckPoseWithMouthLength);
+      if(length){
         // Keep sending the original action and packet size for older viewers.
-        const bytes=new Uint8Array(outgoingDuckPose.buffer.slice(0));
+        const bytes=new Uint8Array(outgoingDuckPose.buffer.slice(0,length*Float32Array.BYTES_PER_ELEMENT));
         duckPoseChannel.send(bytes.slice(0,duckPoseLength*Float32Array.BYTES_PER_ELEMENT)).catch(()=>{});
         duckPoseWithMouthChannel.send(bytes).catch(()=>{});
       }
@@ -1099,11 +1105,25 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         }
         continue;
       }
+      if(duck.wheelPose&&!duck.skatesReady&&!duck.skateLoad&&now>=(duck.skateRetryAt??0)){
+        const load=new AbortController();
+        duck.skateLoad=load;
+        robot.prepareRollers(load.signal).then(()=>{
+          if(load.signal.aborted)return;
+          duck.skatesReady=true;
+          duck.drawn=undefined;
+        }).catch(error=>{
+          if(load.signal.aborted)return;
+          duck.skateRetryAt=performance.now()+10000;
+          console.warn('Remote MicroDuck skates',error);
+        }).finally(()=>{duck.skateLoad=undefined;});
+      }
       if(duck.drawn===pose)continue;
       robot.group.position.fromArray(pose,1);
       robot.group.quaternion.fromArray(pose,4);
       robot.pose(pose.subarray(8,duckPoseLength));
       robot.setMouth(duck.mouth??0);
+      robot.rollerPose(duck.wheelPose);
       robot.group.visible=true;
       duck.drawn=pose;
     }

@@ -30,6 +30,8 @@ await withSite(directory,async (browser,site)=>{
     const angle=2*Math.acos(Math.min(1,Math.abs(jaw.quaternion.w)));
     return angle>=minimum&&angle<=maximum;
   });
+  const skateVisible=visible=>[...(globalThis.oceanRemoteDucks?.values()??[])].some(({robot})=>
+    robot?.group.getObjectByName('MicroDuck skate')?.visible===visible);
   for(const other of ['microduck','hobie']){
     const room='remote-duck-'+other;
     const duck=await join('microduck',room);
@@ -46,6 +48,10 @@ await withSite(directory,async (browser,site)=>{
       await duck.keyboard.up('Space');
     }
     await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
+    await duck.keyboard.press('z');
+    await observer.waitForFunction(skateVisible,true,{timeout:90000});
+    await duck.keyboard.press('z');
+    await observer.waitForFunction(skateVisible,false,{timeout:90000});
     const footsteps=await observer.evaluate(()=>globalThis.oceanRemoteDuckFootsteps??0);
     await duck.keyboard.down('w');
     try{
@@ -56,6 +62,6 @@ await withSite(directory,async (browser,site)=>{
     await duck.close();
     await observer.waitForFunction(()=>globalThis.oceanRemoteDucks?.size===0,null,{timeout:30000});
     await observer.close();
-    console.log('Remote MicroDuck renders, opens and closes its jaw, sends footsteps, and clears with '+other);
+    console.log('Remote MicroDuck renders, opens and closes its jaw, sends footsteps, shows and removes skates, and clears with '+other);
   }
 },engine);

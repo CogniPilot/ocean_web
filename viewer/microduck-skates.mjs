@@ -45,6 +45,7 @@ export async function attachSkates(T,feet,signal){
   const ankles=feet.map((foot,i)=>{
     const shell=foot.children.find(mesh=>mesh.name===foot.name+'.stl');
     const replacement=new T.Group();
+    replacement.name="MicroDuck skate";
     const position=i?[.022,.00622291,-.0647]:[-.022,.00622291,-.0647];
     const rotation=i?[.5,-.5,.5,.5]:[.5,-.5,-.5,-.5];
     replacement.add(part(files[i],0,position,rotation),part('roller_blade',1,i?[.022,.00622291,.0355181]:position,rotation));
