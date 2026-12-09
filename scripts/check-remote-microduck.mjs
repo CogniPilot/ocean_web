@@ -46,9 +46,16 @@ await withSite(directory,async (browser,site)=>{
       await duck.keyboard.up('Space');
     }
     await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
+    const footsteps=await observer.evaluate(()=>globalThis.oceanRemoteDuckFootsteps??0);
+    await duck.keyboard.down('w');
+    try{
+      await observer.waitForFunction(previous=>(globalThis.oceanRemoteDuckFootsteps??0)>previous,footsteps,{timeout:30000});
+    }finally{
+      await duck.keyboard.up('w');
+    }
     await duck.close();
     await observer.waitForFunction(()=>globalThis.oceanRemoteDucks?.size===0,null,{timeout:30000});
     await observer.close();
-    console.log('Remote MicroDuck renders, opens and closes its jaw, and clears with '+other);
+    console.log('Remote MicroDuck renders, opens and closes its jaw, sends footsteps, and clears with '+other);
   }
 },engine);

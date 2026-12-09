@@ -112,7 +112,7 @@ function drawGhost(T,scene,peer,kind,template,offset,p,d,f){
   const ghost=peer[kind];ghost.visible=true;
   interpolateRigidPose(ghost.position,ghost.quaternion,peer.target,peer.rotation,offset,p,d,f);
 }
-export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked){
+export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked,onDuckFootstep){
   let remoteAirframe,loadingAirframe,remoteSub,loadingSub,retrySubAt=0,retryAirframeAt=0;
   let whalerReady=false,loadingWhaler,retryWhalerAt=0;
   const duckRadio=duckChoirRadio();
@@ -180,7 +180,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const fleetNumber=id=>numbers.get(id??(room?selfId:'you'));
   const peerNames=new Map(),playerPositions=new Map(),remoteDucks=new Map();
   if(mpDebug)globalThis.oceanRemoteDucks=remoteDucks;
-  let duckPoseChannel,duckPoseWithMouthChannel,lastDuckPoseSend=-Infinity;
+  let duckPoseChannel,duckPoseWithMouthChannel,duckFootstepChannel,lastDuckPoseSend=-Infinity;
   const outgoingDuckPose=new Float32Array(duckPoseWithMouthLength);
   function removeRemoteDuck(id){
     const duck=remoteDucks.get(id);
@@ -451,7 +451,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
     }
     for(const id of remoteDucks.keys())removeRemoteDuck(id);
-    duckPoseChannel=duckPoseWithMouthChannel=null;lastDuckPoseSend=-Infinity;
+    duckPoseChannel=duckPoseWithMouthChannel=duckFootstepChannel=null;lastDuckPoseSend=-Infinity;
     for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;currentPosePeers.clear();whalerPosePeers.clear();packedRigPeers.clear();sailViewPeers.clear();raceLegPeers.clear();raceLegs.clear();raceLegHeard.clear();raceLegAsked.clear();failedPeers.clear();
     nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
     poseCount=missedPoseSlots=poseLateness.length=0;report();}
@@ -654,6 +654,14 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     duckPoseChannel.onMessage=receiveDuckPose(duckPoseLength);
     duckPoseWithMouthChannel.onMessage=receiveDuckPose(duckPoseWithMouthLength);
+    duckFootstepChannel=room.makeAction('duck-footstep');
+    duckFootstepChannel.onMessage=(event,{peerId})=>{
+      if(room!==active||!participants.has(peerId)||!Array.isArray(event)||event.length!==5)return;
+      const [x,y,worldHeight,wood,load]=event;
+      if(![x,y,worldHeight].every(value=>Number.isFinite(value)&&Math.abs(value)<=1e6)||
+          typeof wood!=='boolean'||!Number.isFinite(load)||load<=0)return;
+      onDuckFootstep?.({x,y,worldHeight,wood},load);
+    };
     nameChannel=room.makeAction('player-name');
     nameChannel.onMessage=(value,{peerId})=>{
       if(room!==active||!participants.has(peerId))return;
@@ -1544,12 +1552,15 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     }
     return result;
   }
+  function sendDuckFootstep({x,y,worldHeight,wood},load){
+    if(participants.size)duckFootstepChannel?.send([x,y,worldHeight,Boolean(wood),load]).catch(()=>{});
+  }
   function detachView(){
     setResetHandler(undefined);
-    status=weather=crew=laps=onImagingHit=chat=onFinish=onKicked=undefined;
+    status=weather=crew=laps=onImagingHit=chat=onFinish=onKicked=onDuckFootstep=undefined;
   }
   function attachView(bindings){
-    ({scene,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked}=bindings);
+    ({scene,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked,onDuckFootstep}=bindings);
     repositoryModels.attachScene(scene);
     for(const peer of peers.values()){
       for(const part of [peer.mesh?.group,peer.sub,peer.drone,peer.motorboat,peer.whaler?.group]){
@@ -1666,7 +1677,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       room.publishCourse(frame);
     }
   }
-  return {duckRadio,repositoryModels,diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
+  return {duckRadio,sendDuckFootstep,repositoryModels,diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
     if(ourPenalty!==turns){ourPenalty=turns;lastPenaltySend=-Infinity;}
   },setRaceLeg(leg){ourRaceLeg=leg;},
   // The room is listed but no peer has connected (fleet-peer-expectation.mjs): tell the player as for a failed join.
