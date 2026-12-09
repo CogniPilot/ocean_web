@@ -18,7 +18,6 @@ import {playerDisplayName,storedPlayerName} from './fleet-name.mjs';
 import {fleetNumbers} from './fleet-numbers.mjs';
 import {FleetSeaClock} from './fleet-sea-clock.mjs';
 import {loadVehicleShell,vehicleShell} from './vehicle-assets.mjs';
-import {sailboatMesh} from './board/boat.mjs';
 import {classicBuoyFrameSize,createWhaler,raceBuoyFrameSize,raceCourseFrame,raceCourseFrameSize} from './regatta.mjs';
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
@@ -26,8 +25,6 @@ import {sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact
 import {blendSailView,sailViewPeriod,sailViewFarPeriod} from './fleet-sail-view.mjs';
 import {mpDebug,mpLog} from './fleet-debug.mjs';
 import {readRaceLeg} from './race-panel.mjs';
-import {readSailPanels} from './board/sail-battens.mjs';
-import {loadInstance} from './fmi3/instance.mjs';
 const channels=4;
 const visiblePeerLimit=9;
 const raceLegFormat=1;
@@ -217,11 +214,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   // one lost message cannot leave two players blind to each other.
   const raceLegHeard=new Set(),raceLegAsked=new Map(),raceLegAnnouncements=8;
   let raceLegChannel,raceLegProtocol,ourRaceLeg=null,lastRaceLegSend=-Infinity,raceLegTargets;
-  let sailViewTargets,hobiePanels;
-  // The Hobie's sail panel layout, read once from the model, so another player's sails are cut like the player's own.
-  const hobieSailPanels=()=>hobiePanels??=loadInstance('Hobie16',{windEast:0,windNorth:8}).then(model=>{
-    try{return readSailPanels(model);}finally{model.close();}
-  });
+  let sailViewTargets;
   let lampChannel,sentLamp,imagingChannel,imagingSequence=0;
   function rememberRotorSpeeds(peer,time,speeds,received){
     if(time>(peer.rotorSpeedSample?.time??0))peer.rotorSpeedSample={time,received,speeds};
@@ -357,16 +350,17 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   // which that shape is given in. Until then, and for a client that sends none, it keeps the mesh
   // that is drawn from the pose alone.
   async function cutPeerSails(id,peer){
-    if(peer.sailPanels||peer.cuttingSails||!peer.mesh)return;
+    const {prepareSailMesh}=peer.vehicle.presentation;
+    if(!prepareSailMesh||peer.sailPanels||peer.cuttingSails||!peer.mesh)return;
     peer.cuttingSails=true;
     try{
-      const panels=await hobieSailPanels();
-      if(peers.get(id)!==peer||!peer.mesh||!peer.cat||!panels)return;
-      showPeerBoat(id,peer,sailboatMesh(T,true,undefined,panels));
+      const createMesh=await prepareSailMesh(peer.vehicle);
+      if(peers.get(id)!==peer||!peer.mesh||!createMesh)return;
+      showPeerBoat(id,peer,createMesh(T));
       peer.sailPanels=true;
       mpLog('peer',String(id).slice(0,6),'is drawn with its own mast and sails');
     }catch(error){
-      console.warn('Hobie sail panels',error);
+      console.warn('Remote sail panels',error);
     }finally{peer.cuttingSails=false;}
   }
   async function loadPeerBoat(id,peer){
@@ -374,7 +368,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     try{
       await loadVehicleShell(peer.vehicle.asset);
       if(peers.get(id)!==peer)return;
-      showPeerBoat(id,peer,sailboatMesh(T,peer.cat));
+      showPeerBoat(id,peer,peer.vehicle.presentation.createBoatMesh(T));
       peer.mesh.group.visible=false;
     }catch(error){
       peer.retryHullAt=performance.now()+10000;

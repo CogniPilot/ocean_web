@@ -1,5 +1,8 @@
 import {packSailContact,unpackSailContact,packedSailContactBytes} from './sail-contact-data.mjs';
 import {packSailView,unpackSailView,sailViewBytes,sailViewPeriod,sailViewFarPeriod,sailViewNear} from './fleet-sail-view.mjs';
+import {sailboatMesh} from './board/boat.mjs';
+import {readSailPanels} from './board/sail-battens.mjs';
+import {loadInstance} from './fmi3/instance.mjs';
 
 export const packetFloats=232;
 const dronePoseFloats=13,whalerPoseFloats=17,whalerPacketKind=4;
@@ -161,8 +164,23 @@ function rigidPresentation(definition,capture,sendState=ordinaryTargets){
   };
 }
 
-export const hobiePresentation=rigidPresentation({kind:'boat',length:packetFloats,contactRig:true},sailboatSample,hobieTargets);
-export const sloopPresentation=rigidPresentation({kind:'boat',length:packetFloats},sailboatSample);
+const createHobieMesh=(T,panels)=>sailboatMesh(T,true,undefined,panels);
+let hobieSailPanels;
+export const hobiePresentation={
+  ...rigidPresentation({kind:'boat',length:packetFloats,contactRig:true},sailboatSample,hobieTargets),
+  createBoatMesh:createHobieMesh,
+  async prepareSailMesh({launchBoat}){
+    hobieSailPanels??=loadInstance(launchBoat,{windEast:0,windNorth:8}).then(model=>{
+      try{return readSailPanels(model);}finally{model.close();}
+    });
+    const panels=await hobieSailPanels;
+    if(panels)return T=>createHobieMesh(T,panels);
+  },
+};
+export const sloopPresentation={
+  ...rigidPresentation({kind:'boat',length:packetFloats},sailboatSample),
+  createBoatMesh:T=>sailboatMesh(T),
+};
 export const dronePresentation=rigidPresentation({kind:'drone',length:dronePoseFloats,type:2},(now,{drone,aircraft})=>{
   if(!drone)return;
   const speeds=aircraft?.rotorSpeeds;
