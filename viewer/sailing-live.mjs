@@ -5298,7 +5298,7 @@ async function run(saved=readReset(),carried){
     transform.position.fromArray(hull);
     transform.rotation.set(hull[3],hull[4],hull[5],'ZYX');
     if(kind==='motorboat')remote.publishPose(now,{kind,poseTime,motor:transform,motorState:cruiserNetworkState(engine)});
-    else remote.publishPose(now,{kind,poseTime,whaler:transform,whalerState:engine});
+    else remote.publishPose(now,{kind,poseTime,engineBoat:transform,engineBoatState:engine});
   }
   const wavePresentation=waterPresentation(100), seaPresentation=waterPresentation(200);
   const windPresentation=waterPresentation(250);

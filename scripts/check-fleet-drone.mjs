@@ -236,11 +236,22 @@ try{
   assert.equal(observer.nearbyDecks(-18,20,before+60)[0],0);
   assert.equal(observer.contacts(-20,20,0)[0],0);
   assert.equal(observer.vessels(before+60).find(vessel=>vessel.id==='pilot').hull,0);
-  const invalid=new Float32Array(whalerRecord.fields.slice().buffer);
-  invalid[9]=9000;
-  inject('whaler',whalerRecord.generation+1,1,whalerRecord.sampledAt+100,invalid);
+
+  const measuredEngine={...engine,rpm:3600};
+  pilot.publishPose(start+9750,{kind:'whaler',poseTime:4.2,engineBoat:whaler,engineBoatState:measuredEngine});
+  for(let i=0;pending.length&&i<10;i++)await deliver();
+  const measuredRecord=unpack(sent.findLast(row=>row.from==='pilot'&&row.name===stateAction).data);
+  assert.equal(measuredRecord.model,'whaler');
+  assert(measuredRecord.sampledAt>whalerRecord.sampledAt,'The direct sender publishes a new Whaler sample');
   draw(before+410);
-  assert.equal(observer.engineBoats[0].shaftRPM,engine.rpm);
+  assert.equal(observer.engineBoats[0].shaftRPM,measuredEngine.rpm,'The receiving boat renders the directly published engine state');
+  console.log('Direct Whaler publishPose reached the receiver with the measured engine state.');
+
+  const invalid=new Float32Array(measuredRecord.fields.slice().buffer);
+  invalid[9]=9000;
+  inject('whaler',measuredRecord.generation+1,1,measuredRecord.sampledAt+100,invalid);
+  draw(before+420);
+  assert.equal(observer.engineBoats[0].shaftRPM,measuredEngine.rpm);
   draw(before+850);
   assert.equal(observer.engineBoats.length,0,'Stale Whaler snapshots stop producing engine audio');
   assert(remoteWhaler.group.visible,'Retain the last visible hull while updates are delayed');
