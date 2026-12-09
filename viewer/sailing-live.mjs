@@ -741,11 +741,14 @@ async function run(saved=readReset(),carried){
   const canStepMicroduck=()=>!starting&&running&&!document.hidden&&!document.querySelector('dialog[open]:not(.ground-station-side)');
   const microduckGround=(x,y)=>harborBed.surfaceHeight(x,y);
   const microduckFootstep=({x,y,worldHeight,wood},load)=>audio.footstep([x,y,worldHeight],wood,load,camera);
-  let sendFleetDuckFootstep,sendFleetDuckSplash;
-  const remoteDuckFootstep=(contact,load)=>{
-    microduckFootstep(contact,load);
-    if(url.searchParams.has('mpdebug'))globalThis.oceanRemoteDuckFootsteps=(globalThis.oceanRemoteDuckFootsteps??0)+1;
-  };
+  function remotePresentationEffect(model,_id,effect){
+    if(model!=='microduck')return;
+    if(effect.kind==='splash')splashDuck(effect.x,effect.y,effect.worldHeight,effect.load);
+    if(effect.kind==='footstep'){
+      microduckFootstep(effect,effect.load);
+      if(url.searchParams.has('mpdebug'))globalThis.oceanRemoteDuckFootsteps=(globalThis.oceanRemoteDuckFootsteps??0)+1;
+    }
+  }
   function isMicroduckSubject(subject){
     if(subject)for(const duck of localDucks.values())if(duck.subject===subject)return true;
     return false;
@@ -792,10 +795,10 @@ async function run(saved=readReset(),carried){
     duck.attachView({scene,current:()=>[model?.get('currentEast')??.2,model?.get('currentNorth')??.04,0],water:(x,y)=>ocean.sampleSurface(x,y),
       waterSnapshot:(x,y)=>ocean.waterSnapshot(x,y),splash:(x,y,z,speed)=>{
         splashDuck(x,y,z,speed);
-        if(duck===microduck)sendFleetDuckSplash?.(x,y,z,speed);
+        if(duck===microduck)duck.presentation.effect('splash',{x,y,worldHeight:z},speed);
       },ground:microduckGround,footstep:(contact,load)=>{
         microduckFootstep(contact,load);
-        if(duck===microduck)sendFleetDuckFootstep?.(contact,load);
+        if(duck===microduck)duck.presentation.effect('footstep',contact,load);
       },canAdvance:canStepMicroduck,signal,
       mayStep:(time,resume)=>speedSelect.disabled||offlineProgress.canStep(duck,time,resume),
       onActuatorChange:enabled=>{
@@ -1023,9 +1026,7 @@ async function run(saved=readReset(),carried){
     },
     receive:chatMessage
   };
-  const remote=carried?.remote??fleet(T,scene,roomName,$('online'),weather,$('crew'),laps,playImagingHit,chat,audio.finishGun,removedFromFleet,remoteDuckFootstep,splashDuck);
-  sendFleetDuckFootstep=remote.sendDuckFootstep;
-  sendFleetDuckSplash=remote.sendDuckSplash;
+  const remote=carried?.remote??fleet(T,scene,roomName,$('online'),weather,$('crew'),laps,playImagingHit,chat,audio.finishGun,removedFromFleet,remotePresentationEffect);
   const listening=duckListening(T,()=>audio.choraleOutput,signal,remote.npc);
   const chorale=microduckChorale(remote.duckRadio,()=>audio.choraleOutput,signal,(id,position,rms)=>listening.voices.set(id,{id,position,rms}));
   const duckSong=$('duckSong');
@@ -6159,7 +6160,7 @@ async function run(saved=readReset(),carried){
       const networkStarted=probe?performance.now():0;
       remote.frame(now,s,cat,extra,subPose,drone?.group,poseKind,lamp?.visible,drone,motor?.group,motorState,roomTime,mastRotation,sub?.frame?.rpm,
         sub?.active&&!sub.seatedOnLift?sub.frame?.time??NaN:t,tender?.group,whalerState,
-        {localRig:readLocalSailRig,sailView,cameraPosition:camera.position,playerPosition,microduck,workerPose:workerPublishesPose(poseKind)});
+        {localRig:readLocalSailRig,sailView,cameraPosition:camera.position,playerPosition,localPresentation:microduck?.presentation,workerPose:workerPublishesPose(poseKind)});
       if(probe)networkFrameMs=performance.now()-networkStarted;
       if(!starting)updateEncounter(now,t,roomTime,running);
       reportFleet(now);

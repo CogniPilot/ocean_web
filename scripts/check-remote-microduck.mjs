@@ -23,15 +23,15 @@ await withSite(directory,async (browser,site)=>{
     await tab.locator('#startupScreen').waitFor({state:'hidden',timeout:360000});
     return tab;
   }
-  const seesDuck=()=>[...(globalThis.oceanRemoteDucks?.values()??[])].some(({robot})=>
+  const seesDuck=()=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot})=>
     robot?.group.parent&&robot.group.visible&&robot.group.children.some(body=>body.children.some(part=>part.isMesh)));
-  const jawReaches=({minimum,maximum})=>[...(globalThis.oceanRemoteDucks?.values()??[])].some(({robot})=>{
+  const jawReaches=({minimum,maximum})=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot})=>{
     const jaw=robot?.group.getObjectByName('MicroDuck jaw pivot');
     if(!jaw)return false;
     const angle=2*Math.acos(Math.min(1,Math.abs(jaw.quaternion.w)));
     return angle>=minimum&&angle<=maximum;
   });
-  const skateVisible=visible=>[...(globalThis.oceanRemoteDucks?.values()??[])].some(({robot})=>
+  const skateVisible=visible=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot})=>
     robot?.group.getObjectByName('MicroDuck skate')?.visible===visible);
   for(const other of ['microduck','hobie']){
     const room='remote-duck-'+other+'-'+Date.now().toString(36);
@@ -67,7 +67,7 @@ await withSite(directory,async (browser,site)=>{
     },null,{timeout:10000});
     console.log(await observer.locator('#fleetConnectionDetails').textContent());
     await duck.close();
-    await observer.waitForFunction(()=>globalThis.oceanRemoteDucks?.size===0,null,{timeout:30000});
+    await observer.waitForFunction(()=>![...(globalThis.oceanRemotePresentations?.values()??[])].some(replica=>replica.model==='microduck'),null,{timeout:30000});
     await observer.close();
     console.log('Remote MicroDuck renders, opens and closes its jaw, sends footsteps, shows and removes skates, and clears with '+other);
   }

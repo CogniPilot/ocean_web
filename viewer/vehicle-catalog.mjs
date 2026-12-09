@@ -1,22 +1,26 @@
+import {hobiePresentation,sloopPresentation,dronePresentation,subPresentation,
+  motorboatPresentation,whalerPresentation} from './vehicle-presentation.mjs';
+import {microduckPresentation} from './microduck-presentation.mjs';
+
 // IDs are shared by spawn selection, multiplayer, and saved settings.
 // A peerHullClass of zero means there is no supported multiplayer contact shape.
 const definitions=[
-  {id:'hobie',label:'Hobie 16',role:'boat',runtime:'sailing',category:'sailboat',asset:'hobie-hulls',
+  {id:'hobie',presentation:hobiePresentation,label:'Hobie 16',role:'boat',runtime:'sailing',category:'sailboat',asset:'hobie-hulls',
     trainingTask:'hobie16',launchBoat:'Hobie16',
     capabilities:{npc:'vessel',npcRace:true,peerPose:'rigged',peerHullClass:1,landingDeck:true,wake:'twin'}},
   {id:'diver',label:'Scuba diver',runtime:'habitat',category:'animal',
     capabilities:{npc:'animal',peerPose:'hosted',alongsideDive:true}},
-  {id:'motorboat',label:'Sea Ray Sundancer 320',runtime:'motorboat',category:'powerboat',
+  {id:'motorboat',presentation:motorboatPresentation,label:'Sea Ray Sundancer 320',runtime:'motorboat',category:'powerboat',
     capabilities:{npc:'vessel',peerPose:'rigid',peerHullClass:3,landingDeck:true,sternLift:true,
       engine:true,fuel:true,anchor:true,bilge:true,wake:'planing'}},
-  {id:'whaler',label:'Boston Whaler 190',runtime:'whaler',category:'powerboat',asset:'boston-whaler-190',
+  {id:'whaler',presentation:whalerPresentation,label:'Boston Whaler 190',runtime:'whaler',category:'powerboat',asset:'boston-whaler-190',
     capabilities:{peerPose:'rigid',engine:true,fuel:true,anchor:true,bilge:true,wake:'planing'}},
-  {id:'sloop',label:'Pilothouse sloop',role:'boat',runtime:'sloop',category:'sailboat',asset:'sloop-hull',
+  {id:'sloop',presentation:sloopPresentation,label:'Pilothouse sloop',role:'boat',runtime:'sloop',category:'sailboat',asset:'sloop-hull',
     trainingTask:'sailboat',launchBoat:'Sailboat',
     capabilities:{npc:'vessel',peerPose:'rigged',peerHullClass:2,landingDeck:true,wake:'single'}},
-  {id:'drone',label:'RDD2 drone',runtime:'flight',category:'aircraft',
+  {id:'drone',presentation:dronePresentation,label:'RDD2 drone',runtime:'flight',category:'aircraft',
     capabilities:{npc:'vessel',peerPose:'rigid',groundStation:true}},
-  {id:'sub',label:'Piccard Sub',runtime:'submarine',category:'submarine',asset:'survey-pressure-housing',
+  {id:'sub',presentation:subPresentation,label:'Piccard Sub',runtime:'submarine',category:'submarine',asset:'survey-pressure-housing',
     trainingTask:'submarine',
     capabilities:{npc:'vessel',peerPose:'rigid',liftRider:true}},
   {id:'whale',label:'Humpback whale',runtime:'habitat',category:'animal',
@@ -27,7 +31,7 @@ const definitions=[
     capabilities:{npc:'animal',peerPose:'hosted'}},
   {id:'gull',label:'Herring gull',runtime:'habitat',category:'animal',
     capabilities:{npc:'gull',peerPose:'hosted'}},
-  {id:'microduck',label:'MicroDuck',runtime:'habitat',category:'robot',capabilities:{npc:'local'}},
+  {id:'microduck',presentation:microduckPresentation,label:'MicroDuck',runtime:'habitat',category:'robot',capabilities:{npc:'local'}},
   {id:'onrt',label:'ONR Tumblehome',runtime:'onrt',world:'basin',category:'ship',capabilities:{}},
 ];
 

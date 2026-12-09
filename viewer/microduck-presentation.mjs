@@ -1,8 +1,15 @@
+import {StatePresentation} from './fleet-state.mjs';
+import {PeerMotionStats,motionStatsEnabled} from './fleet-motion-stats.mjs';
+import {addSpawnedModel} from './model-spawn.mjs';
+
 // The MicroDuck adapter owns its model-specific presentation layout. The fleet
 // sends only a catalog record and never addresses the fields in its payload.
 export const microduckPoseLength = 7 + 15 * 12 + 1 + 4;
 const wheelLength = 4 * 12;
 const eventBytes = 32;
+const replicaTimeout = 2000;
+// A 134 ms p95 hosted TURN arrival interval plus one display interval.
+const presentationDelay = 150;
 export const microduckEffectLimit = 8;
 const bytesPerFloat = Float32Array.BYTES_PER_ELEMENT;
 const within = value => Number.isFinite(value) && Math.abs(value) <= 1e6;
@@ -68,7 +75,15 @@ export const microduckPresentationSchema = {
   },
 };
 
-export function drawMicroduckPresentation(robot, snapshot, workspace) {
+// Both the local simulation and the remote timeline supply this sample.
+export function applyMicroduckPresentation(robot, {rig,head,mouth,wheels},
+    {bodyChanged=true,headChanged=true,revealScene}={}) {
+  if(bodyChanged){robot.pose(rig);robot.rollerPose(wheels,revealScene);}
+  if(headChanged)robot.setSingingHead(rig,head);
+  robot.setMouth(mouth);
+}
+
+function drawMicroduckPresentation(robot, snapshot, workspace) {
   const {left, right, discrete, fraction} = snapshot;
   const {basis, from, to, rig, head, wheels} = workspace;
   const blend = Math.min(1, Math.max(0, fraction));
@@ -98,18 +113,121 @@ export function drawMicroduckPresentation(robot, snapshot, workspace) {
     }
   }
   interpolateBodies(left.pose, right.pose, 7, rig);
-  robot.pose(rig);
   for (let i = 0; i < head.length; i++) head[i] = mix(left.pose[188+i], right.pose[188+i]);
-  if (head.some(angle => angle !== 0)) robot.setSingingHead(rig, head);
-  robot.setMouth(mix(left.pose[187], right.pose[187]));
+  let wheelPose=discrete.wheels;
   if (left.wheels && right.wheels) {
     interpolateBodies(left.wheels, right.wheels, 0, wheels);
-    robot.rollerPose(wheels);
-  } else robot.rollerPose(discrete.wheels);
+    wheelPose=wheels;
+  }
+  applyMicroduckPresentation(robot,{rig,head,mouth:mix(left.pose[187],right.pose[187]),wheels:wheelPose},
+    {headChanged:head.some(angle=>angle!==0)});
   robot.group.visible = true;
 }
 
-export function microduckPresentationWorkspace(T) {
+function microduckPresentationWorkspace(T) {
   return {basis:new T.Matrix4(), from:new T.Quaternion(), to:new T.Quaternion(),
     rig:new Float32Array(15*12), head:new Float32Array(4), wheels:new Float32Array(wheelLength)};
 }
+
+export function localMicroduckPresentation(T,robot,sample) {
+  const position=new T.Vector3(),rotation=new T.Quaternion(),scale=new T.Vector3();
+  const pose=new Float32Array(microduckPoseLength),effects=[];
+  let effectSequence=0,sampledAt;
+  return {
+    model:'microduck',
+    draw(now,options){
+      applyMicroduckPresentation(robot,sample,options);
+      robot.group.updateWorldMatrix(true,false);
+      robot.group.matrixWorld.decompose(position,rotation,scale);
+      sampledAt=now;
+    },
+    capture(now){
+      if(sampledAt===undefined)return;
+      position.toArray(pose,0);rotation.toArray(pose,3);
+      pose.set(sample.rig.subarray(0,15*12),7);
+      pose[187]=sample.mouth;pose.set(sample.head,188);
+      while(effects.length&&now-effects[0].sampledAt>replicaTimeout)effects.shift();
+      const payload=packMicroduckPresentation(pose,sample.wheels,effects.filter(effect=>effect.sampledAt<=sampledAt));
+      return {payload,sampledAt};
+    },
+    effect(kind,{x,y,worldHeight,wood=false},load){
+      effects.push({id:++effectSequence,sampledAt:performance.now(),kind,x,y,worldHeight,wood:Boolean(wood),load});
+      if(effects.length>microduckEffectLimit)effects.shift();
+    },
+  };
+}
+
+export const microduckPresentation={
+  usesPlayerAnchor:true,
+  schema:microduckPresentationSchema,
+  createReplica({T,scene,periodMs,onEffect,model,id}){
+    const presentation=new StatePresentation(periodMs,presentationDelay);
+    const effects=new Map(),workspace=microduckPresentationWorkspace(T);
+    const motion=motionStatsEnabled?new PeerMotionStats(T):undefined;
+    let robot,trunk,leg,arrival,effectCursor,loading,retryAt,skatesReady,skateLoad,skateRetryAt,disposed=false;
+    return {
+      presentation,motion,
+      get robot(){return robot;},
+      get subject(){return robot?.group;},
+      accept(record,now){
+        effectCursor??=record.fields.effects.at(-1)?.id??0;
+        presentation.accept(record,now);
+        arrival=now;
+        motion?.receive(record.sampledAt,now);
+        for(const effect of record.fields.effects){
+          if(effect.id<=effectCursor)continue;
+          effects.set(effect.id,effect);
+          if(effects.size>2*microduckEffectLimit)effects.delete(effects.keys().next().value);
+        }
+      },
+      render(now){
+        if(now-arrival>=replicaTimeout)return false;
+        if(!robot){
+          if(!loading&&now>=(retryAt??0)){
+            loading=import('./microduck-model.mjs').then(({loadMicroduckModel})=>loadMicroduckModel(T)).then(loaded=>{
+              if(disposed){loaded.dispose();return;}
+              robot=loaded;
+              if(motion){
+                trunk=robot.group.getObjectByName('trunk_base');
+                leg=robot.group.getObjectByName('upper_leg_left');
+              }
+              robot.group.visible=false;
+              addSpawnedModel(scene,robot.group);
+            }).catch(error=>{
+              retryAt=performance.now()+10000;
+              console.warn('Remote MicroDuck mesh',error);
+            }).finally(()=>{loading=null;});
+          }
+          return;
+        }
+        if(presentation.latest.fields.wheels&&!skatesReady&&!skateLoad&&now>=(skateRetryAt??0)){
+          const load=new AbortController();
+          skateLoad=load;
+          robot.prepareRollers(load.signal).then(()=>{
+            if(!load.signal.aborted)skatesReady=true;
+          }).catch(error=>{
+            if(load.signal.aborted)return;
+            skateRetryAt=performance.now()+10000;
+            console.warn('Remote MicroDuck skates',error);
+          }).finally(()=>{skateLoad=undefined;});
+        }
+        const view=presentation.at(now);
+        drawMicroduckPresentation(robot,view,workspace);
+        motion?.render(now,trunk??robot.group,view.sampledAt,leg);
+        for(const [effectId,effect] of effects){
+          if(effect.sampledAt>view.sampledAt)continue;
+          effects.delete(effectId);
+          if(effectId<=effectCursor)continue;
+          effectCursor=effectId;
+          onEffect?.(model,id,effect);
+        }
+      },
+      dispose(){
+        disposed=true;
+        skateLoad?.abort();
+        robot?.group.removeFromParent();
+        robot?.dispose();
+      },
+    };
+  },
+};

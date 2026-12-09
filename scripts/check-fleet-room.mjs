@@ -1,3 +1,6 @@
+import * as T from '../viewer/vendor/three.module.mjs';
+import {vehicleCatalog} from '../viewer/vehicle-catalog.mjs';
+import {localMicroduckPresentation} from '../viewer/microduck-presentation.mjs';
 // Exercise recovery without depending on a public signaling relay.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -182,4 +185,35 @@ test('discrete state follows the rendered clock and a new generation starts with
   presentation.accept(next,500);
   assert.equal(presentation.at(500).discrete,next.fields);
   assert.equal(presentation.latest,next);
+});
+
+test('registered rigid and articulated models supply the same fleet binding',()=>{
+  const rig=new Float32Array(15*12),head=new Float32Array([.25,0,0,0]);
+  for(let i=0;i<rig.length;i+=12)rig[i+3]=rig[i+7]=rig[i+11]=1;
+  const sample={rig,head,mouth:.4};
+  const robot={group:new T.Group(),pose(){},rollerPose(){},setSingingHead(_rig,angles){
+    assert.deepEqual(angles,head);
+  },setMouth(value){assert.equal(value,sample.mouth);}};
+  robot.group.position.set(1,2,3);
+  const local=localMicroduckPresentation(T,robot,sample);
+  local.draw(100);
+  robot.group.position.set(9,9,9);
+  const captured=local.capture(125);
+  assert.equal(captured.sampledAt,100);
+  const drone=new T.Group();
+  drone.position.set(4,5,6);
+  const rigid=vehicleCatalog.drone.presentation.capture(110,{drone});
+  const received=[];
+  for(const [model,sampledAt,payload] of [[local.model,captured.sampledAt,captured.payload],['drone',110,rigid.bytes]]){
+    const wire=packStateFrame([{entity:'player',model,revision:1,generation:1,sequence:1,sampledAt,payload}]);
+    const [frame]=readStateFrame(wire,model,(_id,header)=>({
+      schema:vehicleCatalog[header.model].presentation.schema,generation:1,
+    }));
+    const replica=vehicleCatalog[frame.model].presentation.createReplica({T,id:model,model,periodMs:100,
+      acceptVehicle:(_id,record)=>received.push(record.fields.data)});
+    replica.accept(frame,150);
+    if(replica.presentation)received.push(replica.presentation.latest.fields.pose);
+  }
+  assert.deepEqual(Array.from(received[0].subarray(0,3)),[1,2,3]);
+  assert.deepEqual(Array.from(received[1].subarray(225,228)),[4,5,6]);
 });

@@ -10,9 +10,8 @@ import {npcRoom} from './npc-room.mjs';
 import {joinFleetRoom} from './fleet-room.mjs';
 // Snapshot transport only. Each boat owns its local Rumoca FMU.
 import {PeerTimeline,ReceiveDeadline} from './fleet-timeline.mjs';
-import {packStateFrame,readStateFrame,stateAction,stateVersion,StatePresentation} from './fleet-state.mjs';
-import {drawMicroduckPresentation,microduckEffectLimit,microduckPoseLength,microduckPresentationSchema,
-  microduckPresentationWorkspace,packMicroduckPresentation} from './microduck-presentation.mjs';
+import {packStateFrame,readStateFrame,stateAction,stateVersion} from './fleet-state.mjs';
+import {whalerWetIndex} from './vehicle-presentation.mjs';
 import {PeerMotionStats,motionStatsEnabled} from './fleet-motion-stats.mjs';
 import {fleetFinishes} from './lap-board.mjs';
 import {playerDisplayName,storedPlayerName} from './fleet-name.mjs';
@@ -23,106 +22,19 @@ import {sailboatMesh} from './board/boat.mjs';
 import {classicBuoyFrameSize,createWhaler,raceBuoyFrameSize,raceCourseFrame,raceCourseFrameSize} from './regatta.mjs';
 import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
-import {packSailContact,unpackSailContact,packedSailContactBytes,sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
-import {packSailView,unpackSailView,blendSailView,sailViewBytes,sailViewPeriod,sailViewFarPeriod,sailViewNear} from './fleet-sail-view.mjs';
+import {sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
+import {blendSailView,sailViewPeriod,sailViewFarPeriod} from './fleet-sail-view.mjs';
 import {mpDebug,mpLog} from './fleet-debug.mjs';
 import {readRaceLeg} from './race-panel.mjs';
 import {readSailPanels} from './board/sail-battens.mjs';
 import {loadInstance} from './fmi3/instance.mjs';
 const channels=4;
 const visiblePeerLimit=9;
-const sailFloats=216;
-const packetFloats=sailFloats+16; // two presence flags and two xyz/xyzw poses
-const dronePoseFloats=13,raceLegFormat=1;
-const whalerPoseFloats=17,whalerPacketKind=4,whalerWetIndex=packetFloats;
+const raceLegFormat=1;
 const reconnectGrace=5000,posePeriod=100,anchorPeriod=200;
-const duckPoseTimeout=2000;
-// The hosted TURN trace had a 134 ms p95 arrival interval at a 17 ms RTT.
-const duckPresentationDelay=150;
-const rigidPoseLengths={hobie:packetFloats,sloop:packetFloats,sub:15,drone:dronePoseFloats,motorboat:15,whaler:whalerPoseFloats};
-const revision=1;
-// Metres within which a boat sends its mast and sail shape at all. Farther away its last shape stays.
-const sailViewRange=400;
 // Deployed copies use this wire identifier to discover the same rooms.
 const fleetAppId='pelagic-sailing-v1';
 
-// Sailboats keep the full rig snapshot format. A rigid vehicle needs only
-// its kind, sender time, position and orientation.
-function posePacket(kind,now,object,rotors){
-  const packet=new Float32Array(rotors?dronePoseFloats:9);
-  packet[0]=kind==='drone'?2:1;
-  packet[1]=now/1000;
-  object.position.toArray(packet,2);object.quaternion.toArray(packet,5);
-  if(rotors)packet.set(rotors,9);
-  return packet;
-}
-function whalerPacket(now,group,state){
-  const packet=new Float32Array(whalerPoseFloats);
-  packet.set(posePacket('whaler',now,group));
-  packet[0]=whalerPacketKind;
-  const flags=Number(state.anchorLowered===true)+2*Number(state.bilgeOn===true)+4*Number(state.engineRunning===true);
-  packet.set([state.rpm,state.speed,Math.sign(state.thrust),state.steering,state.throttle,flags,
-    state.starterRemaining,state.propellerWetFraction??1],9);
-  return validWhalerPacket(packet)?packet:undefined;
-}
-function validWhalerPacket(packet){
-  const [kind,stamp,,,,qx,qy,qz,qw,rpm,speed,thrust,steering,throttle,flags,starter,wet]=packet;
-  const norm=Math.hypot(qx,qy,qz,qw);
-  return kind===whalerPacketKind && stamp>0 && norm>.9 && norm<1.1 &&
-    rpm>=0 && rpm<=8000 && speed>=0 && speed<=65 &&
-    (thrust===-1 || thrust===0 || thrust===1) && Math.abs(steering)<.56 &&
-    Math.abs(throttle)<=1 && Number.isInteger(flags) && flags>=0 && flags<=7 &&
-    starter>=0 && starter<=5 && wet>=0 && wet<=1;
-}
-function validRotorSpeeds(speeds){
-  return speeds.length===4&&speeds.every(speed=>Number.isFinite(speed)&&speed>=0&&speed<=1400);
-}
-function readRigidPresentation(payload, model) {
-  const length=rigidPoseLengths[model],poseBytes=length*Float32Array.BYTES_PER_ELEMENT;
-  if(payload.length<poseBytes||model!=='hobie'&&payload.length!==poseBytes)return;
-  let sailView,rigContacts;
-  if(payload.length>poseBytes){
-    const flags=payload[poseBytes];
-    if(flags<1||flags>3)return;
-    const viewLength=flags&1?sailViewBytes:0,rigLength=flags&2?packedSailContactBytes:0;
-    const start=poseBytes+1,end=start+viewLength;
-    if(payload.length!==end+rigLength)return;
-    if(viewLength){sailView=unpackSailView(payload.subarray(start,end));if(!sailView)return;}
-    if(rigLength){rigContacts=unpackSailContact(payload.subarray(end));if(!rigContacts)return;}
-  }
-  const values=new Float32Array(length);
-  const bytes=new DataView(payload.buffer,payload.byteOffset,payload.byteLength);
-  for(let i=0;i<length;i++)values[i]=bytes.getFloat32(i*4,true);
-  if(!values.every(value=>Number.isFinite(value)&&Math.abs(value)<1e8))return;
-  const kind=vehicleCatalog[model].role;
-  if(kind==='boat'){
-    if(values[207]!==Number(model==='hobie')||sailView&&sailView.stamp!==values[215]||
-        rigContacts&&rigContacts.stamp!==values[215]*1000)return;
-    return {kind,data:values,sailView,rigContacts};
-  }
-  const expected=kind==='sub'?1:kind==='drone'?2:kind==='motorboat'?3:whalerPacketKind;
-  const norm=Math.hypot(...values.subarray(5,9));
-  if(values[0]!==expected||norm<.9||norm>1.1)return;
-  const rotorSpeeds=kind==='drone'?values.slice(9):undefined;
-  if(rotorSpeeds&&!validRotorSpeeds(rotorSpeeds))return;
-  if(kind==='whaler'&&!validWhalerPacket(values))return;
-  const driveRPM=kind==='sub'?Array.from(values.subarray(9)):undefined;
-  if(driveRPM&&!driveRPM.every(value=>Math.abs(value)<=32767))return;
-  const data=new Float32Array(packetFloats+Number(kind==='whaler'));
-  const offset=kind==='drone'?224:216;
-  data[offset]=1;
-  data.set(values.subarray(2,9),offset+1);
-  if(kind==='motorboat')data.set(values.subarray(9),208);
-  if(kind==='whaler'){
-    data.set(values.subarray(9,16),208);
-    data[whalerWetIndex]=values[16];
-  }
-  return {kind,data,rotorSpeeds,driveRPM};
-}
-const presentationSchemas=new Map(Object.entries(rigidPoseLengths).map(([model,length])=>[model,{
-  revision,maxBytes:length*4+(model==='hobie'?1+sailViewBytes+packedSailContactBytes:0),read:payload=>readRigidPresentation(payload,model)
-}]));
-presentationSchemas.set('microduck',microduckPresentationSchema);
 function receivedRotorSpeeds(peer,now,limit){
   const exact=peer.rotorSpeedSample;
   if(exact&&now-exact.received<limit)return exact.speeds;
@@ -164,7 +76,7 @@ function drawGhost(T,scene,peer,kind,template,offset,p,d,f){
   const ghost=peer[kind];ghost.visible=true;
   interpolateRigidPose(ghost.position,ghost.quaternion,peer.target,peer.rotation,offset,p,d,f);
 }
-export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked,onDuckFootstep,onDuckSplash){
+export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked,onPresentationEffect){
   let remoteAirframe,loadingAirframe,remoteSub,loadingSub,retrySubAt=0,retryAirframeAt=0;
   let whalerReady=false,loadingWhaler,retryWhalerAt=0;
   const duckRadio=duckChoirRadio();
@@ -230,17 +142,16 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const offlineNumbers=fleetNumbers(String(Math.random()),['you']);
   let numbers=offlineNumbers;
   const fleetNumber=id=>numbers.get(id??(room?selfId:'you'));
-  const peerNames=new Map(),playerPositions=new Map(),remoteDucks=new Map();
-  if(mpDebug)globalThis.oceanRemoteDucks=remoteDucks;
-  let lastDuckPoseSend=-Infinity;
+  const peerNames=new Map(),playerPositions=new Map(),remotePresentations=new Map();
+  if(mpDebug)globalThis.oceanRemotePresentations=remotePresentations;
+  let nextLocalPresentationAt=-Infinity;
   const statePeers=new Map();
   let stateFormatIssue=false;
   const stateFormatMessage='Player state format differs. Reload both browsers to update.';
-  let playerModel,playerSampleAt,playerGeneration=0,playerSequence=0,duckEffectSequence=0;
-  const acceptedPlayers=new Map(),outgoingDuckEffects=[];
-  const outgoingDuckPose=new Float32Array(microduckPoseLength);
+  let playerModel,playerSampleAt,playerGeneration=0,playerSequence=0;
+  const acceptedPlayers=new Map();
   function publishPlayerState(model,payload,sampledAt,target){
-    const schema=presentationSchemas.get(model);
+    const schema=vehicleCatalog[model]?.presentation?.schema;
     if(!schema||!payload)return;
     if(model!==playerModel){
       playerGeneration++;playerSequence=0;playerModel=model;playerSampleAt=undefined;
@@ -250,12 +161,10 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       sequence:playerSequence,sampledAt,payload}]);
     if(frame)action.send(frame,{target}).catch(()=>{});
   }
-  function removeRemoteDuck(id){
-    const duck=remoteDucks.get(id);
-    remoteDucks.delete(id);
-    duck?.skateLoad?.abort();
-    duck?.robot?.group.removeFromParent();
-    duck?.robot?.dispose();
+  function removePresentation(id){
+    const replica=remotePresentations.get(id);
+    remotePresentations.delete(id);
+    replica?.dispose();
   }
   let localName=storedPlayerName(),nameChannel,positionChannel,lastPositionSend=-Infinity;
   const playerName=id=>((id===undefined||id===selfId)?localName:peerNames.get(id))||numberedName('Player',fleetNumber(id));
@@ -506,7 +415,10 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   function remove(id,departed=true){
     lifts.leave(id);
     starters.delete(id);engineStates.delete(id);
-    if(departed){penalties.delete(id);raceLegs.delete(id);raceLegHeard.delete(id);raceLegAsked.delete(id);}
+    if(departed){
+      penalties.delete(id);raceLegs.delete(id);raceLegHeard.delete(id);raceLegAsked.delete(id);
+      remotePresentations.delete(id);
+    }
     clearWake(id);
     const peer=peers.get(id);
     if(peer){discardPeerBoat(peer);peer.sub?.removeFromParent();peer.drone?.removeFromParent();peer.motorboat?.removeFromParent();
@@ -520,10 +432,10 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       roomClosing=closing;
       void closing.then(()=>{if(roomClosing===closing)roomClosing=null;});
     }
-    for(const id of remoteDucks.keys())removeRemoteDuck(id);
-    lastDuckPoseSend=-Infinity;
-    playerModel=playerSampleAt=undefined;playerGeneration=playerSequence=duckEffectSequence=0;
-    outgoingDuckEffects.length=0;acceptedPlayers.clear();statePeers.clear();stateFormatIssue=false;
+    for(const id of remotePresentations.keys())removePresentation(id);
+    nextLocalPresentationAt=-Infinity;
+    playerModel=playerSampleAt=undefined;playerGeneration=playerSequence=0;
+    acceptedPlayers.clear();statePeers.clear();stateFormatIssue=false;
     for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;sailViewPeers.clear();raceLegPeers.clear();raceLegs.clear();raceLegHeard.clear();raceLegAsked.clear();failedPeers.clear();
     nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
     poseCount=missedPoseSlots=poseLateness.length=0;report();}
@@ -866,7 +778,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       duckRadio.forget(id);lifts.leave(id);participants.delete(id);acceptedPlayers.delete(id);statePeers.delete(id);sailViewPeers.delete(id);raceLegPeers.delete(id);raceLegs.delete(id);raceLegHeard.delete(id);raceLegAsked.delete(id);npc.leave(id);lampStates.delete(id);
       membershipChanged=performance.now();
       wakeOptOut.delete(id);seaClock.remove(id);gustReports.delete(id);
-      controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);removeRemoteDuck(id);
+      controlPolicies.delete(id);peerNames.delete(id);playerPositions.delete(id);
+      if(!remotePresentations.get(id)?.keepOnDeparture)removePresentation(id);
       clearWake(id);
       const peer=peers.get(id);
       if(peer){peer.leftAt=performance.now();trafficChanged=true;}
@@ -876,7 +789,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(room!==active||!participants.has(peerId))return;
       const previous=acceptedPlayers.get(peerId);
       const records=readStateFrame(packet,peerId,(_id,{entity,model,generation})=>{
-        const schema=presentationSchemas.get(model);
+        const schema=vehicleCatalog[model]?.presentation?.schema;
         if(entity!=='player'||!schema)return;
         return {schema,generation,previous};
       });
@@ -885,174 +798,103 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       if(statePeer)statePeer.version=stateVersion;
       const [record]=records;
       const now=performance.now();
-      if(!previous||record.generation!==previous.generation){
-        removeRemoteDuck(peerId);
-        const oldPeer=peers.get(peerId);
-        if(oldPeer&&(previous||!oldPeer.awaitingPose))remove(peerId,false);
+      const vehicle=vehicleCatalog[record.model];
+      let replica=remotePresentations.get(peerId);
+      if(replica&&(replica.model!==record.model||previous&&record.generation!==previous.generation)){
+        removePresentation(peerId);
+        replica=undefined;
+      }
+      if(!replica){
+        replica=vehicle.presentation.createReplica({T,scene,id:peerId,model:record.model,periodMs:posePeriod,
+          onEffect:onPresentationEffect,acceptVehicle,renderVehicle,disposeVehicle:id=>remove(id,false)});
+        replica.model=record.model;
+        remotePresentations.set(peerId,replica);
       }
       acceptedPlayers.set(peerId,record);
-      if(record.model==='microduck'){
-        let duck=remoteDucks.get(peerId);
-        if(!duck){
-          duck={presentation:new StatePresentation(posePeriod,duckPresentationDelay),
-            effects:new Map(),effectCursor:record.fields.effects.at(-1)?.id??0,
-            motion:motionStatsEnabled?new PeerMotionStats(T):undefined};
-          remoteDucks.set(peerId,duck);
-        }
-        duck.presentation.accept(record,now);
-        duck.arrival=now;
-        duck.motion?.receive(record.sampledAt,now);
-        for(const effect of record.fields.effects){
-          if(effect.id<=duck.effectCursor)continue;
-          duck.effects.set(effect.id,effect);
-          if(duck.effects.size>2*microduckEffectLimit)duck.effects.delete(duck.effects.keys().next().value);
-        }
-        return;
-      }
-      const {kind,data,rotorSpeeds,driveRPM,sailView,rigContacts}=record.fields;
-      data[215]=record.sampledAt/1000;
-      let peer=peers.get(peerId);
-      if(!peer){
-        if(peers.size>=visiblePeerLimit){
-          const departed=[...peers].find(([,candidate])=>candidate.leftAt!==undefined);
-          if(departed)remove(departed[0]);
-        }
-        if(peers.size>=visiblePeerLimit)return;
-        const vehicle=vehicleForRole(kind,Boolean(data[207]));
-        peer={id:peerId,vehicle,state:kind==='boat'?new Float32Array(207):null,kind,timeline:new PeerTimeline(215,posePeriod),cat:!!data[207],
-          retryHullAt:0,target:new T.Vector3(),rotation:new T.Quaternion()};
-        if(vehicle.capabilities.peerHullClass)boatCount++;
-        peers.set(peerId,peer);
-      }else if(peer.awaitingPose){
-        peer.awaitingPose=false;
-        peer.motion=undefined;
-        peer.timeline=new PeerTimeline(215,posePeriod);
-        peer.droneContactArmed=false;
-        peer.rotorSpeedSample=peer.rigContacts=null;
-        peer.sailView=peer.sailViewBefore=undefined;
-      }
-      if(kind==='boat'&&!peer.mesh&&!peer.loadingHull&&performance.now()>=peer.retryHullAt)loadPeerBoat(peerId,peer);
-      if(peer.timeline.receiveAt(data,record.sampledAt,now)){
-        if(motionStatsEnabled){
-          peer.motion??=new PeerMotionStats(T);
-          peer.motion.receive(peer.timeline.latest.sent,now);
-        }
-        if(peer.vehicle.capabilities.peerHullClass)trafficChanged=true;
-        if(rotorSpeeds)rememberRotorSpeeds(peer,record.sampledAt/1000,rotorSpeeds,now);
-        if(driveRPM){peer.driveAt=now;peer.driveRPM=driveRPM;}
-        if(rigContacts){
-          peer.rigContacts={...rigContacts,stamp:record.sampledAt};
-          trafficChanged=true;
-        }
-        if(sailView){
-          sailView.at=record.sampledAt;
-          sailView.span=Math.max(sailViewPeriod,Math.min(sailViewFarPeriod,sailView.at-(peer.sailView?.at??-Infinity)));
-          peer.sailViewBefore=peer.sailView;
-          peer.sailView=sailView;
-          cutPeerSails(peerId,peer);
-        }
-      }
+      replica.accept(record,now);
     };report();
+  }
+  function acceptVehicle(peerId,record,now){
+    const {kind,data,rotorSpeeds,driveRPM,sailView,rigContacts}=record.fields;
+    data[215]=record.sampledAt/1000;
+    let peer=peers.get(peerId);
+    if(!peer){
+      if(peers.size>=visiblePeerLimit){
+        const departed=[...peers].find(([,candidate])=>candidate.leftAt!==undefined);
+        if(departed)remove(departed[0]);
+      }
+      if(peers.size>=visiblePeerLimit)return;
+      const vehicle=vehicleCatalog[record.model];
+      peer={id:peerId,vehicle,state:kind==='boat'?new Float32Array(207):null,kind,timeline:new PeerTimeline(215,posePeriod),cat:!!data[207],
+        retryHullAt:0,target:new T.Vector3(),rotation:new T.Quaternion()};
+      if(vehicle.capabilities.peerHullClass)boatCount++;
+      peers.set(peerId,peer);
+    }else if(peer.awaitingPose){
+      peer.awaitingPose=false;
+      peer.motion=undefined;
+      peer.timeline=new PeerTimeline(215,posePeriod);
+      peer.droneContactArmed=false;
+      peer.rotorSpeedSample=peer.rigContacts=null;
+      peer.sailView=peer.sailViewBefore=undefined;
+    }
+    if(kind==='boat'&&!peer.mesh&&!peer.loadingHull&&performance.now()>=peer.retryHullAt)loadPeerBoat(peerId,peer);
+    if(peer.timeline.receiveAt(data,record.sampledAt,now)){
+      if(motionStatsEnabled){
+        peer.motion??=new PeerMotionStats(T);
+        peer.motion.receive(peer.timeline.latest.sent,now);
+      }
+      if(peer.vehicle.capabilities.peerHullClass)trafficChanged=true;
+      if(rotorSpeeds)rememberRotorSpeeds(peer,record.sampledAt/1000,rotorSpeeds,now);
+      if(driveRPM){peer.driveAt=now;peer.driveRPM=driveRPM;}
+      if(rigContacts){
+        peer.rigContacts={...rigContacts,stamp:record.sampledAt};
+        trafficChanged=true;
+      }
+      if(sailView){
+        sailView.at=record.sampledAt;
+        sailView.span=Math.max(sailViewPeriod,Math.min(sailViewFarPeriod,sailView.at-(peer.sailView?.at??-Infinity)));
+        peer.sailViewBefore=peer.sailView;
+        peer.sailView=sailView;
+        cutPeerSails(peerId,peer);
+      }
+    }
   }
   function poseDue(now,kind,time){
     return room&&participants.size&&now>=nextPoseAt&&Number.isFinite(time)&&
       (time!==lastPoseTime||kind!==lastPoseKind);
   }
-  function publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig,sailView}){
-    // Packet stamps are still the sender's monotonic wall time. A stalled
-    // physics sample may remain visible locally, but it cannot renew a peer's contacts.
+  function publishPose(now,snapshot){
+    const {kind,cat,poseTime}=snapshot;
+    // A stalled solver may remain visible locally and cannot renew a peer's contacts.
     if(!poseDue(now,kind,poseTime))return;
-    let packet;
-    if(kind==='boat'&&s){
-      packet=new Float32Array(packetFloats);packet.set(s.subarray?s.subarray(0,207):s.slice(0,207));
-      packet[207]=Number(cat);packet.set(extra,208);packet[215]=now/1000;
-      // Standalone sailboats use the inactive position fields for the mast angle.
-      if(Number.isFinite(mastRotation)){packet[217]=mastRotation;packet[218]=1;}
-    }else{
-      if(kind==='motorboat'&&motor){
-        packet=new Float32Array(15);packet.set(posePacket(kind,now,motor));packet[0]=3;packet.set(motorState.slice(0,6),9);
-        const starter=motorState[6],engine=motorState[7],starting=starter>0;
-        if(now>=nextEngineStatusAt||starting!==lastStarterActive||engine!==lastEngineStatus){
-          nextEngineStatusAt=now+2000;lastStarterActive=starting;lastEngineStatus=engine;
-          starterChannel.send(starter).catch(()=>{});
-          if(typeof engine==='boolean')engineChannel.send(engine).catch(()=>{});
-        }
-      }
-      if(kind==='whaler'&&whaler&&whalerState)packet=whalerPacket(now,whaler,whalerState);
-      const vehicle=kind==='drone'?drone:kind==='sub'?sub:null;
-      if(vehicle){
-        if(kind==='drone'){
-          const speeds=aircraft?.rotorSpeeds;
-          packet=posePacket(kind,now,vehicle,speeds&&validRotorSpeeds(speeds)?speeds:[0,0,0,0]);
-        }else{
-          packet=new Float32Array(15);packet.set(posePacket(kind,now,vehicle));
-          if(subRPM?.length===6&&subRPM.every(Number.isFinite))
-            packet.set(Array.from(subRPM,rpm=>Math.max(-32767,Math.min(32767,Math.round(rpm)))),9);
-        }
+    const vehicle=vehicleForRole(kind,cat),adapter=vehicle?.presentation;
+    const sample=adapter?.capture?.(now,snapshot);
+    if(!sample)return;
+    if(sample.engine){
+      const [starter,engine]=sample.engine,starting=starter>0;
+      if(now>=nextEngineStatusAt||starting!==lastStarterActive||engine!==lastEngineStatus){
+        nextEngineStatusAt=now+2000;lastStarterActive=starting;lastEngineStatus=engine;
+        starterChannel.send(starter).catch(()=>{});
+        if(typeof engine==='boolean')engineChannel.send(engine).catch(()=>{});
       }
     }
-    if(packet){
-      const late=Number.isFinite(nextPoseAt)?now-nextPoseAt:0,missed=Math.floor(late/posePeriod);
-      nextPoseAt=Math.max(now+posePeriod/2,now+posePeriod-late%posePeriod);
-      poseCount++;missedPoseSlots+=missed;
-      poseLateness.push(late);
-      if(poseLateness.length>32)poseLateness.shift();
-      lastPoseSent=now;lastPoseTime=poseTime;lastPoseKind=kind;
-      (localPosePosition??=new T.Vector3()).set(...(kind==='boat'?[packet[0],packet[1],packet[3]]:packet.subarray(2,5)));
-    }
-    if(!packet)return;
-    const model=vehicleForRole(kind,cat)?.id;
-    const bytes=new Uint8Array(packet.length*4),view=new DataView(bytes.buffer);
-    for(let i=0;i<packet.length;i++)view.setFloat32(i*4,packet[i],true);
-    if(model!=='hobie'){
-      publishPlayerState(model,bytes,now);
-      return;
-    }
-
-    // Sail geometry is sent less often and only to peers close enough to see it.
-    // Contact rigs go to nearby solvers and the host of any NPC Hobies.
-    let within=0;
-    const shapeTargets=new Set(),rigTargets=new Set();
-    const hostNeedsRig=npc.habitat.vessels.some(row=>row.kind==='hobie');
-    for(const id of participants){
-      const peer=peers.get(id),data=peer?.timeline.latest?.data;
-      const range=data?Math.hypot(s[0]-data[0],s[1]-data[1]):0;
-      if(range<=sailViewRange){
-        within++;
-        if(now>=(sailViewPeers.get(id)??-Infinity)){
-          shapeTargets.add(id);
-          sailViewPeers.set(id,now+(range<=sailViewNear?sailViewPeriod:sailViewFarPeriod));
+    const late=Number.isFinite(nextPoseAt)?now-nextPoseAt:0,missed=Math.floor(late/posePeriod);
+    nextPoseAt=Math.max(now+posePeriod/2,now+posePeriod-late%posePeriod);
+    poseCount++;missedPoseSlots+=missed;
+    poseLateness.push(late);
+    if(poseLateness.length>32)poseLateness.shift();
+    lastPoseSent=now;lastPoseTime=poseTime;lastPoseKind=kind;
+    (localPosePosition??=new T.Vector3()).set(...sample.position);
+    adapter.sendState(sample,snapshot,now,{
+      participants,peerFor:id=>peers.get(id),history:sailViewPeers,npc,
+      send:(payload,target)=>publishPlayerState(vehicle.id,payload,now,target),
+      reportShapes(within){
+        if(mpDebug&&sailViewTargets!==within+'/'+participants.size){
+          sailViewTargets=within+'/'+participants.size;
+          mpLog('sail shape sent to',within,'of',participants.size,'peers');
         }
-      }
-      if(hostNeedsRig&&id===npc.owner||!data||peer.awaitingPose||peer.timeline.age(now)>650||peer.cat&&range<=80)
-        rigTargets.add(id);
-    }
-    const shape=shapeTargets.size?sailView?.():undefined;
-    const shapeBytes=shape&&packSailView(packet[215],shape.rig,shape.cloth);
-    const rig=rigTargets.size?localRig?.():undefined;
-    const rigBytes=rig&&packSailContact(packet[215],rig);
-    if(!shapeBytes&&!rigBytes)publishPlayerState(model,bytes,now);
-    else{
-      const variants=new Map([[0,bytes]]);
-      for(const target of participants){
-        const shape=shapeTargets.has(target)?shapeBytes:undefined,contact=rigTargets.has(target)?rigBytes:undefined;
-        const flags=Number(!!shape)+2*Number(!!contact);
-        let payload=variants.get(flags);
-        if(!payload){
-          const shapeLength=shape?.length??0;
-          payload=new Uint8Array(bytes.length+1+shapeLength+(contact?.length??0));
-          payload.set(bytes);payload[bytes.length]=flags;
-          if(shape)payload.set(shape,bytes.length+1);
-          if(contact)payload.set(contact,bytes.length+1+shapeLength);
-          variants.set(flags,payload);
-        }
-        publishPlayerState(model,payload,now,target);
-      }
-    }
-    if(mpDebug&&sailViewTargets!==within+'/'+participants.size){
-      sailViewTargets=within+'/'+participants.size;
-      mpLog('sail shape sent to',within,'of',participants.size,'peers');
-    }
+      },
+    });
   }
   function publishAnchor(now,position,zOffset=0){
     if(!room||!participants.size||now-lastPositionSend<anchorPeriod)return;
@@ -1061,65 +903,17 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     (localAnchor??=new T.Vector3()).set(x,y,z+zOffset);
     positionChannel.send(new Uint8Array(Float32Array.of(now/1000,x,y,z+zOffset).buffer)).catch(()=>{});
   }
-  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,sailView,cameraPosition,playerPosition,microduck,workerPose}={}){
+  function frame(now,s,cat,extra,sub,drone,kind,lampOn,aircraft,motor,motorState,radarTime,mastRotation,subRPM,poseTime,whaler,whalerState,{localRig,sailView,cameraPosition,playerPosition,localPresentation,workerPose}={}){
     lamps.length=cruisers.length=whalers.length=drones.length=submarines.length=0;
     tickFinishes(now);
     if(!room)return;
     room.checkStateSchemas(now);
     if(playerPosition)publishAnchor(now,playerPosition);
-    if(microduck&&participants.size&&now-lastDuckPoseSend>=posePeriod){
-      lastDuckPoseSend=now;
-      if(microduck.writePresentationPose(outgoingDuckPose)){
-        while(outgoingDuckEffects.length&&now-outgoingDuckEffects[0].sampledAt>duckPoseTimeout)
-          outgoingDuckEffects.shift();
-        publishPlayerState('microduck',packMicroduckPresentation(outgoingDuckPose,
-          microduck.fleetWheelPose,outgoingDuckEffects.filter(effect=>effect.sampledAt<=now)),now);
-      }
-    }
-    for(const [id,duck] of remoteDucks){
-      if(now-duck.arrival>=duckPoseTimeout){removeRemoteDuck(id);continue;}
-      const {robot}=duck;
-      if(!robot){
-        if(!duck.loading&&now>=(duck.retryAt??0)){
-          duck.loading=import('./microduck-model.mjs').then(({loadMicroduckModel})=>loadMicroduckModel(T)).then(model=>{
-            if(remoteDucks.get(id)!==duck){model.dispose();return;}
-            duck.robot=model;
-            if(duck.motion){
-              duck.trunk=model.group.getObjectByName('trunk_base');
-              duck.leg=model.group.getObjectByName('upper_leg_left');
-            }
-            model.group.visible=false;
-            addSpawnedModel(scene,model.group);
-          }).catch(error=>{
-            duck.retryAt=performance.now()+10000;
-            console.warn('Remote MicroDuck mesh',error);
-          }).finally(()=>{duck.loading=null;});
-        }
-        continue;
-      }
-      if(duck.presentation.latest.fields.wheels&&!duck.skatesReady&&!duck.skateLoad&&now>=(duck.skateRetryAt??0)){
-        const load=new AbortController();
-        duck.skateLoad=load;
-        robot.prepareRollers(load.signal).then(()=>{
-          if(load.signal.aborted)return;
-          duck.skatesReady=true;
-        }).catch(error=>{
-          if(load.signal.aborted)return;
-          duck.skateRetryAt=performance.now()+10000;
-          console.warn('Remote MicroDuck skates',error);
-        }).finally(()=>{duck.skateLoad=undefined;});
-      }
-      const view=duck.presentation.at(now);
-      drawMicroduckPresentation(robot,view,duck.workspace??=microduckPresentationWorkspace(T));
-      duck.motion?.render(now,duck.trunk??robot.group,view.sampledAt,duck.leg);
-      for(const [effectId,effect] of duck.effects){
-        if(effect.sampledAt>view.sampledAt)continue;
-        duck.effects.delete(effectId);
-        if(effectId<=duck.effectCursor)continue;
-        duck.effectCursor=effectId;
-        if(effect.kind==='splash')onDuckSplash?.(effect.x,effect.y,effect.worldHeight,effect.load);
-        else onDuckFootstep?.(effect,effect.load);
-      }
+    if(localPresentation&&participants.size&&now>=nextLocalPresentationAt){
+      nextLocalPresentationAt=now+posePeriod;
+      const captured=localPresentation.capture(now);
+      if(captured&&(localPresentation.model!==playerModel||captured.sampledAt!==playerSampleAt))
+        publishPlayerState(localPresentation.model,captured.payload,captured.sampledAt);
     }
     let failuresChanged=false;
     for(const [id,until] of failedPeers)if(now>=until){
@@ -1184,95 +978,100 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     }
     if(!workerPose&&poseDue(now,kind,poseTime))
       publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,whaler,whalerState,localRig,sailView});
-    for(const [id,peer] of peers){
-      if(peer.leftAt!==undefined&&now-peer.leftAt>=reconnectGrace){remove(id);continue;}
-      if(peer.mesh)peer.mesh.group.visible=true;
-      const {left:p,right:d,fraction:f}=peer.timeline.presentationAt(now);
-      if(peer.kind==='motorboat'){
-        if(!peer.cruiser){peer.cruiser=cabinCruiser(T);peer.motorboat=peer.cruiser.group;addSpawnedModel(scene,peer.motorboat);}
-        drawGhost(T,scene,peer,'motorboat',peer.motorboat,216,p,d,f);
-        const blend=Math.max(0,Math.min(1,f));
-        peer.cruiser.update(now/1000,p[208]+blend*(d[208]-p[208]),d[209],d.subarray(210,214),radarTime);
-        const starter=starters.get(peer.id);
-        peer.cruiser.engineRunning=engineStates.get(peer.id);
-        peer.cruiser.starterRemaining=starter===undefined?0:Math.max(0,(starter-now)/1000);
-        const hoist=lifts.remote.get(id);
-        peer.cruiser.setLift(hoist?.level??1,hoist?.cable,hoist?.poseCarrier,Boolean(hoist?.rider),hoist?.pose,hoist?.goal);
-        cruisers.push(peer.cruiser);
-        peer.motion?.render(now,peer.motorboat,peer.timeline.presentationTime);
-        continue;
-      }
-      if(peer.kind==='whaler'){
-        drawPeerWhaler(peer,p,d,f,now);
-        peer.motion?.render(now,peer.whaler?.group,peer.timeline.presentationTime);
-        continue;
-      }
-      if(d[216]===1 && !sub && !remoteSub && !loadingSub && now>=retrySubAt){
-        loadingSub=Promise.resolve(loadVehicleShell(vehicleCatalog.sub.asset))
-          .then(()=>{remoteSub=surveyVehicle(T,vehicleShell(vehicleCatalog.sub.asset));})
-          .catch(error=>{retrySubAt=performance.now()+10000;console.warn('Remote submarine mesh',error);})
-          .finally(()=>{loadingSub=null;});
-      }
-      drawGhost(T,scene,peer,'sub',sub??remoteSub,216,p,d,f);
-      if(peer.sub?.visible){
-        peer.sub.userData.thrusterRPM=peer.leftAt===undefined&&now-peer.driveAt<2000?peer.driveRPM:undefined;
-        submarines.push(peer.sub);
-        const on=lampStates.get(peer.id)??true;
-        for(const {light,lens} of peer.surveyLamps){
-          light.visible=on;
-          if(lens)lens.visible=on;
-          if(on)lamps.push(light);
-        }
-      }
-      if(d[224]===1&&!drone&&!remoteAirframe&&!loadingAirframe&&now>=retryAirframeAt){
-        loadingAirframe=import('./drone.mjs').then(({remoteDroneMesh})=>remoteDroneMesh(T))
-          .then(mesh=>{remoteAirframe=mesh;})
-          .catch(error=>{retryAirframeAt=performance.now()+10000;console.warn('Remote drone mesh',error);})
-          .finally(()=>{loadingAirframe=null;});
-      }
-      drawGhost(T,scene,peer,'drone',drone??remoteAirframe,224,p,d,f);
-      if(peer.drone?.visible){
-        spinPeerRotors(peer,now,receivedRotorSpeeds(peer,now,2200));
-        const rotorSpeeds=receivedRotorSpeeds(peer,now,650);
-        if(rotorSpeeds&&peer.leftAt===undefined){
-          drones.push({group:peer.drone,rotorSpeeds});
-        }
-      }
-      if(peer.motion&&peer.kind!=='boat')
-        peer.motion.render(now,peer[peer.kind],peer.timeline.presentationTime);
-      if(!peer.mesh)continue;
-      // A remote hull's pose still interpolates every frame. Reduce sail
-      // deformation work when its screen footprint is small.
-      const measured=peer.timeline.latest.data;
-      const range=kind==='boat'&&s&&peer.leftAt===undefined&&peer.timeline.age(now)<650?
-        Math.hypot(measured[0]-s[0],measured[1]-s[1]):Infinity;
-      // Ease toward the current solver pose as the two hulls approach.
-      const contactBlend=1-T.MathUtils.smoothstep(range,5.8,9);
-      const rig=contactBlend>.5?measured:d;
-      const distant=cameraPosition&&Math.hypot(rig[0]-cameraPosition.x,rig[1]-cameraPosition.y)>160;
-      if(peer.rigFrame!==rig&&(!distant||now-(peer.rigDrawAt??-Infinity)>=400)){
-        peer.rigDrawAt=now;
-        // With a shape from the sender the copy has the sender's own mast and cloth. Without one it is drawn from the pose alone.
-        const view=peer.sailPanels?peer.sailView:undefined;
-        const shape=view?(peer.sailShape=blendSailView(peer.sailViewBefore,view,
-          1+(peer.timeline.presentationTime-view.at)/view.span,peer.sailShape)):
-          peer.sailPanels?peer.sailShape:undefined;
-        peer.mesh.update(rig,rig.subarray(208,210),peer.cat?rig.subarray(210,212):null,null,
-          null,null,null,undefined,{mastRotation:rig[216]===0&&rig[218]===1&&Math.abs(rig[217])<2?rig[217]:undefined,
-            rig:shape?.rig,cloth:shape?.cloth});
-        peer.rigFrame=rig;
-      }
-      const state=peer.state;
-      for(const i of [0,1,3,4,5]){
-        const presented=p[i]+(d[i]-p[i])*f;
-        state[i]=presented+(measured[i]-presented)*contactBlend;
-      }
-      const heading=p[2]+Math.atan2(Math.sin(d[2]-p[2]),Math.cos(d[2]-p[2]))*f;
-      const correction=measured[2]-heading;
-      state[2]=heading+Math.atan2(Math.sin(correction),Math.cos(correction))*contactBlend;
-      peer.mesh.setPose(state);
-      peer.motion?.render(now,peer.mesh.group,peer.timeline.presentationTime);
+    const view={s,sub,drone,kind,radarTime,cameraPosition};
+    for(const [id,replica] of remotePresentations)
+      if(replica.render?.(now,view)===false)removePresentation(id);
+  }
+  function renderVehicle(id,now,{s,sub,drone,kind,radarTime,cameraPosition}){
+    const peer=peers.get(id);
+    if(!peer)return;
+    if(peer.leftAt!==undefined&&now-peer.leftAt>=reconnectGrace){remove(id);return;}
+    if(peer.mesh)peer.mesh.group.visible=true;
+    const {left:p,right:d,fraction:f}=peer.timeline.presentationAt(now);
+    if(peer.kind==='motorboat'){
+      if(!peer.cruiser){peer.cruiser=cabinCruiser(T);peer.motorboat=peer.cruiser.group;addSpawnedModel(scene,peer.motorboat);}
+      drawGhost(T,scene,peer,'motorboat',peer.motorboat,216,p,d,f);
+      const blend=Math.max(0,Math.min(1,f));
+      peer.cruiser.update(now/1000,p[208]+blend*(d[208]-p[208]),d[209],d.subarray(210,214),radarTime);
+      const starter=starters.get(peer.id);
+      peer.cruiser.engineRunning=engineStates.get(peer.id);
+      peer.cruiser.starterRemaining=starter===undefined?0:Math.max(0,(starter-now)/1000);
+      const hoist=lifts.remote.get(id);
+      peer.cruiser.setLift(hoist?.level??1,hoist?.cable,hoist?.poseCarrier,Boolean(hoist?.rider),hoist?.pose,hoist?.goal);
+      cruisers.push(peer.cruiser);
+      peer.motion?.render(now,peer.motorboat,peer.timeline.presentationTime);
+      return;
     }
+    if(peer.kind==='whaler'){
+      drawPeerWhaler(peer,p,d,f,now);
+      peer.motion?.render(now,peer.whaler?.group,peer.timeline.presentationTime);
+      return;
+    }
+    if(d[216]===1 && !sub && !remoteSub && !loadingSub && now>=retrySubAt){
+      loadingSub=Promise.resolve(loadVehicleShell(vehicleCatalog.sub.asset))
+        .then(()=>{remoteSub=surveyVehicle(T,vehicleShell(vehicleCatalog.sub.asset));})
+        .catch(error=>{retrySubAt=performance.now()+10000;console.warn('Remote submarine mesh',error);})
+        .finally(()=>{loadingSub=null;});
+    }
+    drawGhost(T,scene,peer,'sub',sub??remoteSub,216,p,d,f);
+    if(peer.sub?.visible){
+      peer.sub.userData.thrusterRPM=peer.leftAt===undefined&&now-peer.driveAt<2000?peer.driveRPM:undefined;
+      submarines.push(peer.sub);
+      const on=lampStates.get(peer.id)??true;
+      for(const {light,lens} of peer.surveyLamps){
+        light.visible=on;
+        if(lens)lens.visible=on;
+        if(on)lamps.push(light);
+      }
+    }
+    if(d[224]===1&&!drone&&!remoteAirframe&&!loadingAirframe&&now>=retryAirframeAt){
+      loadingAirframe=import('./drone.mjs').then(({remoteDroneMesh})=>remoteDroneMesh(T))
+        .then(mesh=>{remoteAirframe=mesh;})
+        .catch(error=>{retryAirframeAt=performance.now()+10000;console.warn('Remote drone mesh',error);})
+        .finally(()=>{loadingAirframe=null;});
+    }
+    drawGhost(T,scene,peer,'drone',drone??remoteAirframe,224,p,d,f);
+    if(peer.drone?.visible){
+      spinPeerRotors(peer,now,receivedRotorSpeeds(peer,now,2200));
+      const rotorSpeeds=receivedRotorSpeeds(peer,now,650);
+      if(rotorSpeeds&&peer.leftAt===undefined){
+        drones.push({group:peer.drone,rotorSpeeds});
+      }
+    }
+    if(peer.motion&&peer.kind!=='boat')
+      peer.motion.render(now,peer[peer.kind],peer.timeline.presentationTime);
+    if(!peer.mesh)return;
+    // A remote hull's pose still interpolates every frame. Reduce sail
+    // deformation work when its screen footprint is small.
+    const measured=peer.timeline.latest.data;
+    const range=kind==='boat'&&s&&peer.leftAt===undefined&&peer.timeline.age(now)<650?
+      Math.hypot(measured[0]-s[0],measured[1]-s[1]):Infinity;
+    // Ease toward the current solver pose as the two hulls approach.
+    const contactBlend=1-T.MathUtils.smoothstep(range,5.8,9);
+    const rig=contactBlend>.5?measured:d;
+    const distant=cameraPosition&&Math.hypot(rig[0]-cameraPosition.x,rig[1]-cameraPosition.y)>160;
+    if(peer.rigFrame!==rig&&(!distant||now-(peer.rigDrawAt??-Infinity)>=400)){
+      peer.rigDrawAt=now;
+      // With a shape from the sender the copy has the sender's own mast and cloth. Without one it is drawn from the pose alone.
+      const view=peer.sailPanels?peer.sailView:undefined;
+      const shape=view?(peer.sailShape=blendSailView(peer.sailViewBefore,view,
+        1+(peer.timeline.presentationTime-view.at)/view.span,peer.sailShape)):
+        peer.sailPanels?peer.sailShape:undefined;
+      peer.mesh.update(rig,rig.subarray(208,210),peer.cat?rig.subarray(210,212):null,null,
+        null,null,null,undefined,{mastRotation:rig[216]===0&&rig[218]===1&&Math.abs(rig[217])<2?rig[217]:undefined,
+          rig:shape?.rig,cloth:shape?.cloth});
+      peer.rigFrame=rig;
+    }
+    const state=peer.state;
+    for(const i of [0,1,3,4,5]){
+      const presented=p[i]+(d[i]-p[i])*f;
+      state[i]=presented+(measured[i]-presented)*contactBlend;
+    }
+    const heading=p[2]+Math.atan2(Math.sin(d[2]-p[2]),Math.cos(d[2]-p[2]))*f;
+    const correction=measured[2]-heading;
+    state[2]=heading+Math.atan2(Math.sin(correction),Math.cos(correction))*contactBlend;
+    peer.mesh.setPose(state);
+    peer.motion?.render(now,peer.mesh.group,peer.timeline.presentationTime);
   }
   const traffic=new Float64Array(9*channels),contactTilts=new Float64Array(2*channels);
   const contactPeers=Array(channels).fill(null);
@@ -1477,7 +1276,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   const hullEuler=new T.Euler(0,0,0,'ZYX'),hullQuarter=new T.Quaternion();
   function players(){
     return [...participants].map(id=>{
-      const model=peers.get(id)?.vehicle.id;
+      const model=remotePresentations.get(id)?.model??peers.get(id)?.vehicle.id;
       return {id,name:roster.get(id)??'Player',model,penalty:penalties.get(id)??0,raceLeg:raceLegs.get(id),controlPolicy:controlPolicies.get(id)};
     });
   }
@@ -1572,13 +1371,6 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     }
     return result;
   }
-  function queueDuckEffect({x,y,worldHeight,wood=false},load,kind){
-    if(!participants.size)return;
-    outgoingDuckEffects.push({id:++duckEffectSequence,sampledAt:performance.now(),x,y,worldHeight,wood:Boolean(wood),load,kind});
-    if(outgoingDuckEffects.length>microduckEffectLimit)outgoingDuckEffects.shift();
-  }
-  const sendDuckFootstep=(contact,load)=>queueDuckEffect(contact,load,'footstep');
-  const sendDuckSplash=(x,y,worldHeight,speed)=>queueDuckEffect({x,y,worldHeight},speed,'splash');
   function detachView(){
     setResetHandler(undefined);
     status=weather=crew=laps=onImagingHit=chat=onFinish=onKicked=onDuckFootstep=undefined;
@@ -1614,7 +1406,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   function nameplateSubject(id,kind,now){
     if(!participants.has(id))return;
     const peer=peers.get(id);
-    if(kind==='microduck'){
+    if(vehicleCatalog[kind]?.presentation?.usesPlayerAnchor){
       const anchor=playerPositions.get(id);
       if(anchor&&now-anchor.arrival<2000&&anchor.stamp*1000>=(peer?.timeline.latest?.sent??0))return anchor.position;
     }
@@ -1625,7 +1417,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   function playerAnchor(id,latest){
     const anchor=playerPositions.get(id),kind=controlPolicies.get(id)?.[0];
-    if(kind)return ['microduck','whale','shark','manta','diver','gull'].includes(kind)?anchor:undefined;
+    if(kind)return vehicleCatalog[kind]?.runtime==='habitat'?anchor:undefined;
     return anchor&&(!latest||anchor.stamp*1000>=latest.sent-650)?anchor:undefined;
   }
   function peerDistance(id,now){
@@ -1683,7 +1475,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       const timeline=peer?.awaitingPose?undefined:peer?.timeline;
       const latest=timeline?.latest,anchor=playerAnchor(path.id,latest);
       const pose=anchor?anchor.deadline.diagnostics(now):latest?timeline.diagnostics(now):undefined;
-      const motion=(remoteDucks.get(path.id)?.motion??peer?.motion)?.summary(now);
+      const motion=(remotePresentations.get(path.id)?.motion??peer?.motion)?.summary(now);
       return {...path,name:playerName(path.id),distanceM,nearby,pose,motion};
     }),
       turn:active.turnStatus(),failure:stateFormatIssue?stateFormatMessage:failedPeers.size?connectionIssue:undefined};
@@ -1702,7 +1494,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       room.publishCourse(frame);
     }
   }
-  return {duckRadio,sendDuckFootstep,sendDuckSplash,repositoryModels,diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
+  return {duckRadio,repositoryModels,diagnostics,networkPerformance,overdueNearbyPoseSlots,measureBandwidth:enabled=>room?.measureBandwidth(enabled),lifts,liftCarrier,collisionBodies,seatRemoteRiders,nameplateSubject,join,leave,recover:()=>room?.recover(),setResetHandler,resetFleet,poseDue,publishPose,publishAnchor,frame,sendChat,sendEncounter,receiveEncounter,recordFinish,fleetNumber,playerName,setPlayerName,npcName,raceWinner:finishes.get,syncCourse,hostCruiser:()=>peers.get(npc.owner)?.cruiser,detachView,attachView,resumeClock,get connected(){return Boolean(room);},get peerCount(){return participants.size;},setPenalty(turns){
     if(ourPenalty!==turns){ourPenalty=turns;lastPenaltySend=-Infinity;}
   },setRaceLeg(leg){ourRaceLeg=leg;},
   // The room is listed but no peer has connected (fleet-peer-expectation.mjs): tell the player as for a failed join.
