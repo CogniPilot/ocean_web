@@ -1,3 +1,4 @@
+import {fleetProtocol} from './fleet-protocol.mjs';
 import {validRoomName} from './vendor/names.js';
 
 import {defaultDiscoveryRelays,fleetNetwork} from './fleet-network.mjs';
@@ -81,7 +82,7 @@ export function observeDirectory({signal,onList,getFleet,onStatus,network=fleetN
     const fleet=getFleet?.();
     if(!fleet)return;
     lastAnswer=Date.now();
-    send(fleet,only);
+    send({...fleet,protocol:fleetProtocol},only);
   }
   function receive(row){
     if(row==='list'){
@@ -94,7 +95,7 @@ export function observeDirectory({signal,onList,getFleet,onStatus,network=fleetN
     const key=named?row.id:row.fleet;
     if(!active.has(key)&&active.size>=128)return;
     const entry=named?{id:row.id,name:row.name.trim()}:{fleet:row.fleet};
-    active.set(key,{...entry,count:row.count,time:Date.now()});render();
+    active.set(key,{...entry,count:row.count,protocol:typeof row.protocol==='string'&&row.protocol.length<=256?row.protocol:undefined,time:Date.now()});render();
   }
   try{bus=new BroadcastChannel(topic);bus.onmessage=e=>receive(e.data);}catch{}
   function refresh(){

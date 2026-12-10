@@ -8,16 +8,10 @@ const rateScale=800,radiusScale=131068;
 const fieldScale=index=>index<rigCapsuleValues&&index%7===6?radiusScale:
   index<rigCapsuleValues+rigVertexValues?geometryScale:rateScale;
 export const packedSailContactBytes=4+2*rigContactValues;
-const legacySailContactBytes=4*(1+rigContactValues);
 
 // The validated rig's local coordinates fit in millimetre-scale signed
 // integers. Active capsule radii stay positive when quantized.
-export function packSailContact(stamp,values,packed){
-  if(!packed){
-    const frame=new Float32Array(1+rigContactValues);
-    frame[0]=stamp;frame.set(values,1);
-    return new Uint8Array(frame.buffer);
-  }
+export function packSailContact(stamp,values){
   const bytes=new Uint8Array(packedSailContactBytes),view=new DataView(bytes.buffer);
   view.setFloat32(0,stamp,true);
   for(let i=0;i<rigContactValues;i++){
@@ -28,17 +22,10 @@ export function packSailContact(stamp,values,packed){
 }
 
 export function unpackSailContact(bytes){
-  if(!(bytes instanceof Uint8Array))return;
-  let stamp,values;
-  if(bytes.byteLength===packedSailContactBytes){
-    const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-    stamp=view.getFloat32(0,true);
-    values=new Float32Array(rigContactValues);
-    for(let i=0;i<values.length;i++)values[i]=view.getInt16(4+2*i,true)/fieldScale(i);
-  }else if(bytes.byteLength===legacySailContactBytes){
-    const frame=new Float32Array(bytes.slice().buffer);
-    stamp=frame[0];values=frame.subarray(1);
-  }else return;
+  if(!(bytes instanceof Uint8Array)||bytes.byteLength!==packedSailContactBytes)return;
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const stamp=view.getFloat32(0,true),values=new Float32Array(rigContactValues);
+  for(let i=0;i<values.length;i++)values[i]=view.getInt16(4+2*i,true)/fieldScale(i);
   if(Number.isFinite(stamp)&&stamp>0&&validSailContact(values))return {stamp:stamp*1000,values};
 }
 

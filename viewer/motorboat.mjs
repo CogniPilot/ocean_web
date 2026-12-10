@@ -256,7 +256,7 @@ function cruiserDrive(T,group,geometry,collectPart,addBatch){
     ];
     mesh(drive,foilLoft(T,stations.length,(row,u,t)=>{
       const [z,x,chord,half]=stations[row];
-      return [x+(.54-u)*chord,11*half*t,z];
+      return [x+(.54-u)*chord,half*t,z];
     }),cast);
     mesh(drive,new T.BoxGeometry(.414,.312,.025),cast,[-axleOffset+.080,0,.252]);
     mesh(drive,new T.BoxGeometry(.306,.241,.020),cast,[-axleOffset+.094,0,.445]);

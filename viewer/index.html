@@ -261,6 +261,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
 
 #worldType{margin:4px 0 12px}
 #basinInfo{margin:0 0 12px}
+#fleetProtocolWarning{position:fixed;z-index:12;top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;margin:0;padding:10px 14px;border:1px solid #ffc781;border-radius:8px;background:#2e2319;color:#fff2d8;text-align:center;pointer-events:none}
 #fleetBrowser{border:0;padding:0;min-width:0}
 #fleetBrowser legend{font-weight:600;margin-bottom:4px}
 #fleetBrowser label{display:flex;align-items:center;gap:7px;min-height:34px;cursor:pointer}
@@ -300,6 +301,7 @@ footer button:focus-visible,footer select:focus-visible,footer input:focus-visib
     <button id="startupRetry" type="button" hidden>Reload simulator</button>
   </div>
 </section>
+<p id="fleetProtocolWarning" role="alert" hidden></p>
 <canvas id="view" tabindex="0" aria-label="Interactive ocean simulation"></canvas>
 <div id="fleetNameplates" aria-hidden="true" hidden></div>
 <output id="loadProbe" hidden style="position:fixed;z-index:5;pointer-events:none;padding:.35em .6em;color:white;background:#092935;border-radius:.3em"></output>

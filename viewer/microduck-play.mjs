@@ -3,6 +3,7 @@ import {towelOrigin} from './boardwalk-towel.mjs';
 import {addSpawnedModel} from './model-spawn.mjs';
 import {createProfiledWorker} from './worker-profile.mjs';
 import {loadMicroduckModel} from './microduck-model.mjs';
+import {localMicroduckPresentation} from './microduck-presentation.mjs';
 import {openPolicyActor} from './live-policy-actor.mjs';
 import {getAppliedPolicy} from './live-training-tasks.mjs';
 import {walkCommand,walkFeatures,microduckPace,microduckFast} from './microduck-training.mjs';
@@ -42,7 +43,6 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   const beakPoint=new T.Vector3();
   let top=walk.heightAt(site.x,site.y)??walk.deckHeight;
   const subject=new T.Group(),pressed=new Set();
-  const fleetPosition=new T.Vector3(),fleetRotation=new T.Quaternion(),fleetScale=new T.Vector3();
   addSpawnedModel(scene,robot.group);scene.add(subject);
   let viewSignal,mayStep,reportStep,onActuatorChange,requestedServo;
   const stepping=()=>!viewSignal?.aborted&&canAdvance();
@@ -50,6 +50,8 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   let state,drawnState,start,preparing=false,failure,modeError,next=0,speed=0,requestedAction;
   let behavior='walk',behaviorStart=0,tippedAt,uprightSince,kick='kickLeft';
   const songHead=new Float64Array(4),drawnHead=new Float64Array(4);
+  const sample={head:drawnHead};
+  const presentation=localMicroduckPresentation(T,robot,sample);
   let musicMouth=0,singingMouth=0,singingPart,choraleTarget,choraleSlot,choraleRank,seatedNear;
   let unregisterContacts;
   function joinContacts(){
@@ -198,19 +200,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   }
   function useBeak(){if(ride){release=true;return;}if(ropeOffer&&!state.rollers)touchGrab=true;}
   function pickPhase(){return pickAt===undefined?0:(state.time-pickAt)/4;}
-  return {subject,
-    // For other players: the model's world position and rotation (the model rides on a taxi's deck or in its cabin as a
-    // child of that aircraft), then the solver body poses and mouth opening.
-    writeFleetPose(packet){
-      if(!state)return false;
-      robot.group.updateWorldMatrix(true,false);
-      robot.group.matrixWorld.decompose(fleetPosition,fleetRotation,fleetScale);
-      fleetPosition.toArray(packet,1);fleetRotation.toArray(packet,4);
-      packet.set(state.rig.subarray(0,packet.length-9),8);
-      packet[packet.length-1]=mouth;
-      return true;
-    },
-    get fleetWheelPose(){return state?.rollers?state.wheelPose:undefined;},
+  return {subject,presentation,
     useBeak,callTaxi(){requestAt=state.time;},get aboard(){return !!ride;},
     riderReport(){
       const point=beak(),floor=surface(...state.rig.subarray(0,3)).worldHeight;
@@ -293,25 +283,24 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
       robot.group.position.copy(parent.worldToLocal(base.set(site.x-start[0],site.y-start[1],top)));
       parent.getWorldQuaternion(robot.group.quaternion).invert();
     }
-    if(state!==drawnState){
-      robot.pose(state.rig);
-      robot.rollerPose(state.wheelPose,drawnState&&drawnState.rollers!==state.rollers?scene:undefined);
-      drawnState=state;
-    }
+    const bodyChanged=state!==drawnState;
+    const revealScene=drawnState&&drawnState.rollers!==state.rollers?scene:undefined;
     const dt=Math.min(.10,(now-(mouthTime??now))/1000),target=ride?Number(release):pickAt!==undefined?Math.max(0,Math.min(1,(pickPhase()-.10)/.1,(.50-pickPhase())/.10)):singingPart?singingMouth:Math.max(musicMouth,Number(touchGrab||pressed.has('Space')));
     mouthTime=now;
     mouth+=(target-mouth)*-Math.expm1(-dt/(singingPart?.09:target?.026:.038));
     const attentive=now<alertUntil&&!singingPart&&!ride&&!ropeOffer;
-    if(singingPart||attentive||drawnHead.some(v=>v!==0)){
+    const headChanged=Boolean(singingPart||attentive||drawnHead.some(v=>v!==0));
+    if(headChanged){
       const alpha=-Math.expm1(-dt/.09);
       for(let i=0;i<4;i++){
         const targetAngle=attentive&&i===1?.12:songHead[i];
         drawnHead[i]+=(targetAngle-drawnHead[i])*alpha;
         if(!singingPart&&Math.abs(drawnHead[i])<.0001)drawnHead[i]=0;
       }
-      robot.setSingingHead(state.rig,drawnHead);
     }
-    robot.setMouth(mouth);
+    sample.rig=state.rig;sample.wheels=state.rollers?state.wheelPose:undefined;sample.mouth=mouth;
+    presentation.draw(now,{bodyChanged,headChanged,revealScene});
+    drawnState=state;
   },status(){
     const keys=state.rollers?'W/S skate · A/D turn · C crouch · Space mouth · Z walk':
       'W/S walk · A/D turn · Shift 2× · C sit · Q/E kick · Space mouth · Z skates';

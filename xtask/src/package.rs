@@ -23,6 +23,12 @@ const LEGACY_SERVICES: &[&str] = &[
 
 pub fn pages(out: &Path, world: bool, portable: bool) -> io::Result<()> {
     let viewer = Path::new("viewer");
+    let fish_collision = "fish-collision-shapes.mjs";
+    run(Command::new("node").args([
+        "--experimental-vm-modules",
+        "scripts/check-pages-imports.mjs",
+        fish_collision,
+    ]))?;
     for file in SITE_FILES.lines() {
         copy(&viewer.join(file), &out.join(file))?;
     }
@@ -52,7 +58,7 @@ pub fn pages(out: &Path, world: bool, portable: bool) -> io::Result<()> {
         fs::read_to_string(viewer.join("board/UPSTREAM-NOTICES.md"))?
             .replace("](../../LICENSE)", "](../LICENSE)"),
     )?;
-    run(node("scripts/bake-fish-collision.mjs").arg(out.join("fish-collision-shapes.mjs")))?;
+    run(node("scripts/bake-fish-collision.mjs").arg(out.join(fish_collision)))?;
     let network = fs::File::create(out.join("network-config.json"))?;
     run(Command::new("node").args(["--input-type=module", "-e",
         r#"import {fleetNetwork} from "./viewer/fleet-network.mjs"; console.log(JSON.stringify(fleetNetwork(),null,2));"#,

@@ -38,7 +38,7 @@ async function start() {
   spawnAudio.preload='none';
   radio.connectEffects(muted=>{spawnAudio.muted=muted;},lifetime.signal);
   lifetime.signal.addEventListener('abort',()=>spawnAudio.pause(),{once:true});
-  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,lifetime.signal,'y',cue=>{
+  const {draw:drawSpawnEffects}=modelSpawnEffects(T,scene,renderer,lifetime.signal,'y',cue=>{
     if(radio.muted||document.hidden)return;
     let volume=100;
     try{volume=Number(localStorage.getItem('ocean_web.effectsVolume')??100);}catch{}

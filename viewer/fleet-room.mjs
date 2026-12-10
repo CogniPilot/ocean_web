@@ -1,4 +1,5 @@
 import {mpLog,mpText} from './fleet-debug.mjs';
+import {stateAction} from './fleet-state.mjs';
 const openRooms=new WeakMap();
 
 function measureTraffic(){
@@ -97,7 +98,7 @@ export function joinFleetRoom(transport,config,name,callbacks){
             const link=online.get(id);
             if(local.has(id)||!link)return;
             if(pending.get(id)===link){
-              if(name==='sail-pose')poseBackpressureDrops++;
+              if(name===stateAction)poseBackpressureDrops++;
               return;
             }
             pending.set(id,link);

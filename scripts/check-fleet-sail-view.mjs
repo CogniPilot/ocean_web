@@ -91,8 +91,6 @@ console.log('A Hobie 16 sends its mast and sails in ' + sailViewBytes + ' bytes:
 
 // With an engine named, the same is checked end to end in the game: two tabs of one browser join a
 // room, and the copy one tab draws of the other's boat is compared with that boat, in the boat's frame.
-// A second pair repeats it with a receiver that never announces the sail shape, as an older client
-// would not, and requires that the sender sends it none.
 // Run as `node scripts/check-fleet-sail-view.mjs [engine] [directory]`.
 const [engine, directory = 'viewer'] = process.argv.slice(2);
 
@@ -128,50 +126,33 @@ function measureRig(own) {
 
 async function copies() {
   const {withSite} = await import('./check-timing-panel.mjs');
-  // An older client is stood in for by a page whose fleet module does not announce the sail shape.
-  const announce = "      sailViewProtocol.send(sailViewFormat,{target:id}).catch(()=>{});\n";
-  const report = [];
+  let report;
   await withSite(directory, async (browser, site) => {
-    for (const current of [true, false]) {
-      const context = await browser.newContext({viewport: {width: 480, height: 320}}), room = 'sail-copy-' + Number(current);
-      // No public relay is contacted: tabs of one browser reach each other directly.
-      await context.addInitScript(() => localStorage.setItem('ocean-web-network-v1', JSON.stringify({discoveryRelays: ['ws://127.0.0.1:9/signal'], stunServers: []})));
-      const open = async older => {
-        const page = await context.newPage();
-        if (older) await page.route(/\/fleet\.mjs/, async route => {
-          const response = await route.fetch(), text = await response.text();
-          assert(text.includes(announce), 'The fleet module announces the sail shape where this check removes it');
-          await route.fulfill({response, body: text.replace(announce, '')});
-        });
-        await page.goto(site + 'index.html?boat=Hobie16&room=' + room + '&join=1&quality=fast&mpdebug=1');
-        return page;
-      };
-      const sender = await open(false), receiver = await open(!current), sent = /sail shape sent to (\d+) of (\d+) peers/;
-      await Promise.all([sender, receiver].map(page => page.waitForFunction(() => /\b2 online/.test(document.querySelector('#online')?.textContent ?? ''), null, {timeout: 360000})));
-      await receiver.waitForFunction(() => [...(globalThis.oceanFleetPeers?.values() ?? [])].some(entry => entry.mesh && entry.cat), null, {timeout: 240000});
-      await sender.waitForFunction(pattern => oceanMultiplayerLog.some(line => new RegExp(pattern).test(line)), sent.source, {timeout: 240000});
-      if (current) await receiver.waitForFunction(() => [...oceanFleetPeers.values()].some(entry => entry.sailPanels && entry.sailShape), null, {timeout: 240000});
-      else await sender.waitForTimeout(8000);
-      const [own, copy, lines] = [await sender.evaluate(measureRig, true), await receiver.evaluate(measureRig, false),
-        (await sender.evaluate(() => oceanMultiplayerLog)).map(line => sent.exec(line)).filter(Boolean).map(([, to, of]) => to + ' of ' + of)];
-      assert(own && copy, 'Both pages draw the sender\'s boat');
-      assert(own.luff.length === 5 && own.luff.every(gap => gap !== null && gap < .15), 'The sender\'s own mainsail lies along its mast: ' + JSON.stringify(own.luff));
-      if (current) {
-        assert.deepEqual([...new Set(lines)].filter(line => line !== '0 of 1'), ['1 of 1'], 'The sender sends its shape to the one player who announced it');
-        assert(copy.cut && copy.shapes, 'The copy is cut in the model\'s panels and has the sender\'s shape');
-        const apart = Math.hypot(...copy.top.map((value, k) => value - own.top[k]));
-        assert(Math.abs(copy.lean - own.lean) < .5 && apart < .15, 'The copy\'s mast stands where the sender\'s does: lean ' + copy.lean.toFixed(2) + '° against ' + own.lean.toFixed(2) + '°, mastheads ' + apart.toFixed(3) + ' m apart');
-        assert(copy.luff.length === 5 && copy.luff.every(gap => gap !== null && gap < .15), 'The copy\'s mainsail lies along its mast: ' + JSON.stringify(copy.luff));
-        report.push('the copy\'s mast leans ' + copy.lean.toFixed(2) + '° against the sender\'s ' + own.lean.toFixed(2) + '°, with the mastheads ' + apart.toFixed(2) + ' m apart and its mainsail within ' + Math.max(...copy.luff).toFixed(2) + ' m of its mast');
-      } else {
-        assert.deepEqual([...new Set(lines)], ['0 of 1'], 'A player who does not announce the sail shape is sent none');
-        assert(!copy.cut && !copy.shapes, 'That player draws the boat from the pose alone');
-        report.push('a player who does not announce the shape is sent none');
-      }
-      await context.close();
-    }
+    const context = await browser.newContext({viewport: {width: 480, height: 320}}), room = 'sail-copy-' + Date.now().toString(36);
+    await context.addInitScript(() => localStorage.setItem('ocean-web-network-v1', JSON.stringify({discoveryRelays: ['ws://127.0.0.1:9/signal'], stunServers: []})));
+    const open = async () => {
+      const page = await context.newPage();
+      await page.goto(site + 'index.html?boat=Hobie16&room=' + room + '&join=1&quality=fast&mpdebug=1');
+      return page;
+    };
+    const sender = await open(), receiver = await open(), sent = /sail shape sent to (\d+) of (\d+) peers/;
+    await Promise.all([sender, receiver].map(page => page.waitForFunction(() => /\b2 online/.test(document.querySelector('#online')?.textContent ?? ''), null, {timeout: 360000})));
+    await receiver.waitForFunction(() => [...(globalThis.oceanFleetPeers?.values() ?? [])].some(entry => entry.mesh && entry.cat), null, {timeout: 240000});
+    await sender.waitForFunction(pattern => oceanMultiplayerLog.some(line => new RegExp(pattern).test(line)), sent.source, {timeout: 240000});
+    await receiver.waitForFunction(() => [...oceanFleetPeers.values()].some(entry => entry.sailPanels && entry.sailShape), null, {timeout: 240000});
+    const [own, copy, lines] = [await sender.evaluate(measureRig, true), await receiver.evaluate(measureRig, false),
+    (await sender.evaluate(() => oceanMultiplayerLog)).map(line => sent.exec(line)).filter(Boolean).map(([, to, of]) => to + ' of ' + of)];
+    assert(own && copy, 'Both pages draw the sender\'s boat');
+    assert(own.luff.length === 5 && own.luff.every(gap => gap !== null && gap < .15), 'The sender\'s own mainsail lies along its mast: ' + JSON.stringify(own.luff));
+    assert.deepEqual([...new Set(lines)].filter(line => line !== '0 of 1'), ['1 of 1'], 'The sender sends its shape to the one nearby player');
+    assert(copy.cut && copy.shapes, 'The copy is cut in the model\'s panels and has the sender\'s shape');
+    const apart = Math.hypot(...copy.top.map((value, k) => value - own.top[k]));
+    assert(Math.abs(copy.lean - own.lean) < .5 && apart < .15, 'The copy\'s mast stands where the sender\'s does: lean ' + copy.lean.toFixed(2) + '° against ' + own.lean.toFixed(2) + '°, mastheads ' + apart.toFixed(3) + ' m apart');
+    assert(copy.luff.length === 5 && copy.luff.every(gap => gap !== null && gap < .15), 'The copy\'s mainsail lies along its mast: ' + JSON.stringify(copy.luff));
+    report = 'the copy\'s mast leans ' + copy.lean.toFixed(2) + '° against the sender\'s ' + own.lean.toFixed(2) + '°, with the mastheads ' + apart.toFixed(2) + ' m apart and its mainsail within ' + Math.max(...copy.luff).toFixed(2) + ' m of its mast';
+    await context.close();
   }, engine);
-  console.log('In ' + engine + ', with two players in one room, ' + report.join('; ') + '.');
+  console.log('In ' + engine + ', with two players in one room, ' + report + '.');
 }
 
 if (engine) await copies();

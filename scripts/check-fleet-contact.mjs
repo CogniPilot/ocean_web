@@ -80,10 +80,8 @@ console.log('Coincident VMG Hobies received separating peer loads.',lateral);
 
 const rig=readSailContact(vmg[0]);
 assert(rig,'The Hobie exports its rig collision geometry');
-const legacyRig=packSailContact(10,rig,false),compactRig=packSailContact(10,rig,true);
-assert.equal(legacyRig.byteLength,1568);
+const compactRig=packSailContact(10,rig);
 assert.equal(compactRig.byteLength,786);
-assert.deepEqual(unpackSailContact(legacyRig),{stamp:10000,values:rig});
 const unpacked=unpackSailContact(compactRig);
 assert.equal(unpacked.stamp,10000);
 for(let i=0;i<rig.length;i++)assert(Math.abs(unpacked.values[i]-rig[i])<.00064);

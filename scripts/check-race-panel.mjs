@@ -144,7 +144,7 @@ async function pages() {
     // the second player's is removed, so the two reach each other only through the first player's announcement sent
     // again and then the second player's reports. A player whose client announces another format, standing in for an older
     // client, is sent none.
-    const call = 'raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});', onJoin = '      ' + call + '\n', format = 'sailViewFormat=1,raceLegFormat=1;';
+    const call = 'raceLegProtocol.send(raceLegFormat,{target:id}).catch(()=>{});', onJoin = '      ' + call + '\n', format = 'raceLegFormat=1;';
     for (const current of [true, false]) {
       const context = await browser.newContext({viewport: {width: 1100, height: 700}}), room = 'race-order-' + Number(current);
       await context.addInitScript(offline);
@@ -153,7 +153,7 @@ async function pages() {
         if (change) await tab.route(/\/fleet\.mjs/, async route => {
           const response = await route.fetch(), text = await response.text();
           assert(text.includes(onJoin) && text.includes(format), 'The fleet module announces the race report where this check changes it');
-          const body = change === 'lost' ? text.split(call).join('') : change === 'join-lost' ? text.replace(onJoin, '') : text.replace(format, 'sailViewFormat=1,raceLegFormat=0;');
+          const body = change === 'lost' ? text.split(call).join('') : change === 'join-lost' ? text.replace(onJoin, '') : text.replace(format, 'raceLegFormat=0;');
           await route.fulfill({response, body});
         });
         await tab.goto(site + 'index.html?boat=Hobie16&room=' + room + '&join=1&quality=fast&mpdebug=1');
