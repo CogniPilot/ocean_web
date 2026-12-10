@@ -57,6 +57,7 @@ fleet-nameplates.mjs
 fleet-network.mjs
 fleet-numbers.mjs
 fleet-peer-expectation.mjs
+fleet-protocol.mjs
 fleet-room.mjs
 fleet-sail-view.mjs
 fleet-sea-clock.mjs

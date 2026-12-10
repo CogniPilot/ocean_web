@@ -143,7 +143,6 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   let nextLocalPresentationAt=-Infinity;
   const statePeers=new Map();
   let stateFormatIssue='';
-  const protocolWarning=document.getElementById('fleetProtocolWarning');
   let playerModel,playerSampleAt,playerGeneration=0,playerSequence=0;
   const acceptedPlayers=new Map();
   function publishPlayerState(model,payload,sampledAt,target){
@@ -313,6 +312,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const partial=failedPeers.size?' · '+failedPeers.size+
       (failedPeers.size===1?' peer connection failed':' peer connections failed'):'';
     const history=room?.historyConflict?' · Separate room histories detected':'';
+    const protocolWarning=document.getElementById('fleetProtocolWarning');
     protocolWarning.hidden=!stateFormatIssue;
     protocolWarning.textContent=stateFormatIssue;
     const stateFormat=stateFormatIssue?' · '+stateFormatIssue:'';
