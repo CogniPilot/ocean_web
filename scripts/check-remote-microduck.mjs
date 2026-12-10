@@ -42,8 +42,13 @@ await withSite(directory,async (browser,site)=>{
     const angle=2*Math.acos(Math.min(1,Math.abs(jaw.quaternion.w)));
     return angle>=minimum&&angle<=maximum;
   });
-  const skateVisible=visible=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot})=>
-    robot?.group.getObjectByName('MicroDuck skate')?.visible===visible);
+  const skateVisible=equipped=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot,presentation})=>{
+    const record=presentation?.latest;
+    const group=robot?.group;
+    if(!record||!group?.parent||!group.visible||Boolean(record.fields.wheels)!==equipped)return false;
+    // A replica recreated from a walking snapshot has no skate meshes yet.
+    return Boolean(group.getObjectByName('MicroDuck skate')?.visible)===equipped;
+  });
   async function setSkates(duck,observer,equipped){
     await duck.bringToFront();
     await duck.evaluate(()=>document.activeElement?.blur());
