@@ -48,4 +48,13 @@ jobs:
       - run: cargo xtask package-pages build/pages --world
       - name: Check mutual rendering and peer departure
         timeout-minutes: 15
+        env:
+          BROWSER_CONSOLE_DIR: ${{ runner.temp }}/remote-microduck-console
         run: node scripts/check-remote-microduck.mjs build/pages chromium
+      - name: Upload browser console logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: remote-microduck-browser-console
+          path: ${{ runner.temp }}/remote-microduck-console
+          if-no-files-found: ignore

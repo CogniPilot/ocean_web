@@ -33,6 +33,16 @@ await withSite(directory,async (browser,site)=>{
   });
   const skateVisible=visible=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot})=>
     robot?.group.getObjectByName('MicroDuck skate')?.visible===visible);
+  async function setSkates(duck,observer,equipped){
+    await duck.bringToFront();
+    await duck.evaluate(()=>document.activeElement?.blur());
+    await duck.waitForFunction(cue=>document.hasFocus()&&document.querySelector('#readout')?.textContent.endsWith(cue),
+      equipped?'Z skates':'Z walk',{timeout:30000});
+    await duck.keyboard.press('z');
+    await duck.waitForFunction(mode=>document.querySelector('#readout')?.textContent.includes(mode),
+      equipped?'W/S skate':'W/S walk',{timeout:90000});
+    await observer.waitForFunction(skateVisible,equipped,{timeout:90000});
+  }
   for(const other of ['microduck','hobie']){
     const room='remote-duck-'+other+'-'+Date.now().toString(36);
     const duck=await join('microduck',room);
@@ -49,10 +59,8 @@ await withSite(directory,async (browser,site)=>{
       await duck.keyboard.up('Space');
     }
     await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
-    await duck.keyboard.press('z');
-    await observer.waitForFunction(skateVisible,true,{timeout:90000});
-    await duck.keyboard.press('z');
-    await observer.waitForFunction(skateVisible,false,{timeout:90000});
+    await setSkates(duck,observer,true);
+    await setSkates(duck,observer,false);
     const footsteps=await observer.evaluate(()=>globalThis.oceanRemoteDuckFootsteps??0);
     await duck.keyboard.down('w');
     try{
