@@ -1,3 +1,4 @@
+import {fleetProtocol} from './fleet-protocol.mjs';
 import {duckChoirRadio} from './microduck-chorale.mjs';
 import {addSpawnedModel} from './model-spawn.mjs';
 import {fleetLifts,seatRider} from './stern-lift.mjs';
@@ -10,7 +11,7 @@ import {npcRoom} from './npc-room.mjs';
 import {joinFleetRoom} from './fleet-room.mjs';
 // Snapshot transport only. Each boat owns its local Rumoca FMU.
 import {PeerTimeline,ReceiveDeadline} from './fleet-timeline.mjs';
-import {packStateFrame,readStateFrame,stateAction,stateVersion} from './fleet-state.mjs';
+import {packStateFrame,readStateFrame,stateAction} from './fleet-state.mjs';
 import {PeerMotionStats,motionStatsEnabled} from './fleet-motion-stats.mjs';
 import {fleetFinishes} from './lap-board.mjs';
 import {playerDisplayName,storedPlayerName} from './fleet-name.mjs';
@@ -141,8 +142,8 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   if(mpDebug)globalThis.oceanRemotePresentations=remotePresentations;
   let nextLocalPresentationAt=-Infinity;
   const statePeers=new Map();
-  let stateFormatIssue=false;
-  const stateFormatMessage='Player state format differs. Reload both browsers to update.';
+  let stateFormatIssue='';
+  const protocolWarning=document.getElementById('fleetProtocolWarning');
   let playerModel,playerSampleAt,playerGeneration=0,playerSequence=0;
   const acceptedPlayers=new Map();
   function publishPlayerState(model,payload,sampledAt,target){
@@ -312,7 +313,9 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const partial=failedPeers.size?' · '+failedPeers.size+
       (failedPeers.size===1?' peer connection failed':' peer connections failed'):'';
     const history=room?.historyConflict?' · Separate room histories detected':'';
-    const stateFormat=stateFormatIssue?' · '+stateFormatMessage:'';
+    protocolWarning.hidden=!stateFormatIssue;
+    protocolWarning.textContent=stateFormatIssue;
+    const stateFormat=stateFormatIssue?' · '+stateFormatIssue:'';
     status.textContent=room?roomName+' · '+roster.get(selfId)+' · '+roster.size+' online'+(npc.host?' · Host':'')+
       (roster.size===1?' · '+(connectionIssue||(waitingForPrivateHost?'Waiting for host · Check the password if nobody joins':'Waiting for peers')):partial)+history+stateFormat:'Offline';
     for(const id of ['wind','sky','storm','seaState']){
@@ -403,7 +406,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     for(const id of remotePresentations.keys())removePresentation(id);
     nextLocalPresentationAt=-Infinity;
     playerModel=playerSampleAt=undefined;playerGeneration=playerSequence=0;
-    acceptedPlayers.clear();statePeers.clear();stateFormatIssue=false;
+    acceptedPlayers.clear();statePeers.clear();stateFormatIssue='';
     for(const id of peers.keys())remove(id);participants.clear();peerNames.clear();playerPositions.clear();nameChannel=positionChannel=null;lastPositionSend=-Infinity;sailViewPeers.clear();raceLegPeers.clear();raceLegs.clear();raceLegHeard.clear();raceLegAsked.clear();failedPeers.clear();
     nextPoseAt=-Infinity;lastPoseSent=localAnchor=localPosePosition=undefined;
     poseCount=missedPoseSlots=poseLateness.length=0;report();}
@@ -699,19 +702,22 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     const stateSchema=room.makeAction('state-schema');
     stateSchema.onMessage=(version,{peerId})=>{
       const entry=statePeers.get(peerId);
-      if(room!==active||!entry||!Number.isInteger(version)||version===entry.version)return;
+      if(room!==active||!entry||typeof version!=='string'||version.length>256||version===entry.version)return;
       entry.version=version;
-      stateSchema.send(stateVersion,{target:peerId}).catch(()=>{});
+      stateSchema.send(fleetProtocol,{target:peerId}).catch(()=>{});
     };
     room.checkStateSchemas=now=>{
-      let issue=false;
+      const incompatible=[];
       for(const [id,entry] of statePeers){
         if(entry.version===undefined&&now-entry.sentAt>=3000){
           entry.sentAt=now;
-          stateSchema.send(stateVersion,{target:id}).catch(()=>{});
+          stateSchema.send(fleetProtocol,{target:id}).catch(()=>{});
         }
-        if(entry.version!==stateVersion&&(entry.version!==undefined||now-entry.joinedAt>=9000))issue=true;
+        if(entry.version!==fleetProtocol&&(entry.version!==undefined||now-entry.joinedAt>=9000))
+          incompatible.push(playerName(id));
       }
+      const issue=incompatible.length?
+        incompatible.join(', ')+(incompatible.length===1?' is':' are')+' on a different version. Reload to update.':'';
       if(issue!==stateFormatIssue){stateFormatIssue=issue;report();}
     };
     room.onPeerJoin=id=>{
@@ -724,7 +730,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       participants.add(id);npc.join(id);lifts.publish(id);repositoryModels.sync(id);
       membershipChanged=performance.now();
       statePeers.set(id,{joinedAt:membershipChanged,sentAt:membershipChanged});
-      stateSchema.send(stateVersion,{target:id}).catch(()=>{});
+      stateSchema.send(fleetProtocol,{target:id}).catch(()=>{});
       if(network.discoveryRelays.length)knownRelays.send(network.discoveryRelays,{target:id}).catch(()=>{});
       if(npc.host&&clockPaused)clockPauseChannel.send(true,{target:id}).catch(()=>{});
       const peer=peers.get(id);
@@ -754,7 +760,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       report();
     };
     action.onMessage=(packet,{peerId})=>{
-      if(room!==active||!participants.has(peerId))return;
+      if(room!==active||statePeers.get(peerId)?.version!==fleetProtocol)return;
       const previous=acceptedPlayers.get(peerId);
       const records=readStateFrame(packet,peerId,(_id,{entity,model,generation})=>{
         const schema=vehicleCatalog[model]?.presentation?.schema;
@@ -762,8 +768,6 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
         return {schema,generation,previous};
       });
       if(!records)return;
-      const statePeer=statePeers.get(peerId);
-      if(statePeer)statePeer.version=stateVersion;
       const [record]=records;
       const now=performance.now();
       const vehicle=vehicleCatalog[record.model];
@@ -1451,7 +1455,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       const motion=(remotePresentations.get(path.id)?.motion??peer?.motion)?.summary(now);
       return {...path,name:playerName(path.id),distanceM,nearby,pose,motion};
     }),
-      turn:active.turnStatus(),failure:stateFormatIssue?stateFormatMessage:failedPeers.size?connectionIssue:undefined};
+      turn:active.turnStatus(),failure:stateFormatIssue||(failedPeers.size?connectionIssue:undefined)};
   }
   function syncCourse(now,race){
     if(!room)return;

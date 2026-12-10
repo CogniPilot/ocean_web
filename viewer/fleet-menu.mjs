@@ -1,3 +1,4 @@
+import {fleetProtocol} from './fleet-protocol.mjs';
 import {harborMap} from './harbor-map.mjs';
 import {chartNavigation} from './harbor-map-input.mjs';
 import {vehicleCatalog} from './vehicle-catalog.mjs';
@@ -75,7 +76,7 @@ export async function chooseVehicle(url){
     const named=invite&&namedRoomId(room)?{id:room,name:validRoomName(inviteName)?inviteName:'Named server'}:
       rows.find(row=>row.id===option);
     if(named)return {room:named.id,fleet:1,exact:true,named};
-    const fleet=invite?number:Number(option)||rows.find(row=>!row.id&&row.count<10)?.fleet||nextFleet();
+    const fleet=invite?number:Number(option)||rows.find(row=>!row.id&&row.protocol===fleetProtocol&&row.count<10)?.fleet||nextFleet();
     return {room:invite?room:publicRoom,fleet,exact:option!=='any'};
   }
   function nextFleet(){
@@ -86,6 +87,9 @@ export async function chooseVehicle(url){
     const host=choice()==='host',locked=host?access.value==='private':privateRoom(target.room);
     const count=host?undefined:target.named?rows.find(row=>row.id===target.room)?.count:
       target.room===publicRoom?rows.find(row=>row.fleet===target.fleet)?.count:undefined;
+    const listed=target.named?rows.find(row=>row.id===target.room):
+      target.room===publicRoom?rows.find(row=>!row.id&&row.fleet===target.fleet):undefined;
+    const differentVersion=!host&&listed&&listed.protocol!==fleetProtocol;
     const full=count>=10||(choice()==='invite'&&inviteFull);
     // One line names the fleet or the world that the folded choices have set.
     const fleetName=!multi?null:host?'Host a server':choice()==='invite'?invitedFleet.querySelector('span').textContent:
@@ -94,9 +98,9 @@ export async function chooseVehicle(url){
     $('fleetHostFields').hidden=!host;
     $('fleetPasswordLabel').hidden=!locked;
     password.disabled=busy||!locked;
-    launch.disabled=busy||(multi&&full);
+    launch.disabled=busy||(multi&&(full||differentVersion));
     if(multi){
-      launch.textContent=host?'Host server':full?'Fleet full':choice()==='invite'?'Join this fleet':'Join fleet';
+      launch.textContent=host?'Host server':differentVersion?'Different version':full?'Fleet full':choice()==='invite'?'Join this fleet':'Join fleet';
       if(count!==undefined)launch.textContent+=' · '+count+'/10';
     }else launch.textContent=world.value==='basin'?'Open model basin':world.value==='tunnel'?'Open wind tunnel':'Start simulation';
     const chooseSpawn=world.value==='ocean'&&mapped.length>0;
@@ -112,7 +116,7 @@ export async function chooseVehicle(url){
   let directoryRows=[],serviceRows=[],directoryStatus='';
   function display(){
     const name=row=>row.name??'Regatta '+row.fleet;
-    const fleetRows=[...directoryRows.filter(row=>row.id||!serviceRows.some(service=>service.fleet===row.fleet)),...serviceRows];
+    const fleetRows=[...directoryRows,...serviceRows.filter(service=>!directoryRows.some(row=>!row.id&&row.fleet===service.fleet))];
     const fleetsNow=fleetRows.filter(row=>(namedRoomId(row.id)?validRoomName(row.name):Number.isSafeInteger(row.fleet)&&row.fleet>0)&&
       Number.isInteger(row.count)&&row.count>0&&row.count<=10).sort((a,b)=>{
       const byName=name(a).localeCompare(name(b),undefined,{numeric:true});
@@ -121,17 +125,17 @@ export async function chooseVehicle(url){
       const accessOrder=Number(privateRoom(a.id))-Number(privateRoom(b.id));
       return (sort.value==='private'?-accessOrder:accessOrder)||b.count-a.count||byName;
     });
-    if(fleetsNow.length!==rows.length||fleetsNow.some((r,i)=>r.id!==rows[i].id||r.name!==rows[i].name||r.fleet!==rows[i].fleet||r.count!==rows[i].count)){
+    if(fleetsNow.length!==rows.length||fleetsNow.some((r,i)=>r.id!==rows[i].id||r.name!==rows[i].name||r.fleet!==rows[i].fleet||r.count!==rows[i].count||r.protocol!==rows[i].protocol)){
       const previous=choice(),focused=list.contains(document.activeElement);
       rows=fleetsNow;
       const entries=rows.map(entry=>{
         const {id,fleet,count}=entry;
         const row=document.createElement('tr'),label=document.createElement('label'),radio=document.createElement('input');
         radio.type='radio';radio.name='fleetChoice';radio.value=id??String(fleet);
-        radio.disabled=count===10;radio.checked=previous===radio.value;
+        radio.disabled=count===10||entry.protocol!==fleetProtocol;radio.checked=previous===radio.value;
         label.append(radio,name(entry));row.insertCell().append(label);
         row.insertCell().textContent=count+'/10';
-        row.insertCell().textContent=privateRoom(id)?'Password required':'Public';
+        row.insertCell().textContent=entry.protocol!==fleetProtocol?'Different version':privateRoom(id)?'Password required':'Public';
         return row;
       });
       list.replaceChildren(...entries);
