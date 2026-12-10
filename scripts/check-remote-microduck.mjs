@@ -86,11 +86,50 @@ await withSite(directory,async (browser,site)=>{
     }finally{
       await duck.keyboard.up('w');
     }
-    await observer.locator('#fleetDiagnostics').evaluate(element=>{element.open=true;});
-    await observer.waitForFunction(()=>{
-      const output=document.querySelector('#fleetConnectionDetails').textContent;
-      return output.includes('p95 jitter ')&&output.includes('p95 pose jump ');
-    },null,{timeout:10000});
+    const motionProbe=await observer.locator('#fleetDiagnostics').evaluateHandle(element=>{
+      const peerMotion=()=>[...(globalThis.oceanRemotePresentations?.values()??[])]
+        .find(replica=>replica.model==='microduck')?.motion;
+      const drawGapsMs=[];
+      let lastDrawAt=peerMotion()?.drawnAt, longestDrawGapMs=0, gapsOver250Ms=0;
+      const deadline=performance.now()+10000;
+      function sampleDraw(now){
+        const drawnAt=peerMotion()?.drawnAt;
+        if(drawnAt!==undefined&&drawnAt!==lastDrawAt){
+          if(lastDrawAt!==undefined){
+            const gap=drawnAt-lastDrawAt;
+            longestDrawGapMs=Math.max(longestDrawGapMs,gap);
+            if(gap>250)gapsOver250Ms++;
+            drawGapsMs.push(Math.round(gap));
+            if(drawGapsMs.length>20)drawGapsMs.shift();
+          }
+          lastDrawAt=drawnAt;
+        }
+        if(now<deadline)requestAnimationFrame(sampleDraw);
+      }
+      element.open=true;
+      requestAnimationFrame(sampleDraw);
+      return ()=>{
+        const now=performance.now();
+        return {focus:document.hasFocus(),visibility:document.visibilityState,
+          motion:peerMotion()?.summary(now)??null,
+          drawGapsMs,longestDrawGapMs:Math.round(longestDrawGapMs),gapsOver250Ms,
+          lastDrawAgeMs:lastDrawAt===undefined?null:Math.round(now-lastDrawAt),
+          panel:document.querySelector('#fleetConnectionDetails')?.textContent};
+      };
+    });
+    try{
+      await observer.waitForFunction(()=>{
+        const output=document.querySelector('#fleetConnectionDetails').textContent;
+        return output.includes('p95 jitter ')&&output.includes('p95 pose jump ');
+      },null,{timeout:10000});
+    }catch(error){
+      const diagnostics=await Promise.race([
+        motionProbe.evaluate(snapshot=>snapshot()).catch(probeError=>({error:String(probeError)})),
+        new Promise(resolve=>setTimeout(resolve,8000,{error:'Observer did not return diagnostics'}).unref())
+      ]);
+      console.error('Remote MicroDuck motion diagnostics with '+other+': '+JSON.stringify(diagnostics));
+      throw error;
+    }
     console.log(await observer.locator('#fleetConnectionDetails').textContent());
     await duck.close();
     await observer.waitForFunction(()=>![...(globalThis.oceanRemotePresentations?.values()??[])].some(replica=>replica.model==='microduck'),null,{timeout:30000});
