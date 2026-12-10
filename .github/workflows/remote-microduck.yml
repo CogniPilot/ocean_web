@@ -50,8 +50,9 @@ jobs:
         timeout-minutes: 15
         env:
           BROWSER_CONSOLE_DIR: ${{ runner.temp }}/remote-microduck-console
+          REMOTE_MICRODUCK_TRACE_DIR: ${{ runner.temp }}/remote-microduck-console
         run: node scripts/check-remote-microduck.mjs build/pages chromium
-      - name: Upload browser console logs
+      - name: Upload browser logs and motion traces
         if: failure()
         uses: actions/upload-artifact@v7
         with:

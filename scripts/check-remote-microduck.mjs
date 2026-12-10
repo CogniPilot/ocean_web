@@ -1,15 +1,57 @@
 // Run against a packaged viewer with its MicroDuck assets.
+import {once} from 'node:events';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
 import {withSite,vehiclePage} from './check-timing-panel.mjs';
 import {oceanVehicles} from '../viewer/vehicle-catalog.mjs';
 
 const [directory,engine='chromium']=process.argv.slice(2);
 if(!directory)throw Error('Usage: node scripts/check-remote-microduck.mjs SITE [ENGINE]');
 
+async function startMotionTrace(browser,outputDirectory,pairing){
+  const session=await browser.newBrowserCDPSession();
+  try{
+    await session.send('Tracing.start',{
+      transferMode:'ReturnAsStream',streamFormat:'json',streamCompression:'gzip',
+      traceConfig:{recordMode:'recordContinuously',traceBufferSizeInKb:32768,includedCategories:[
+        'toplevel','devtools.timeline','blink.user_timing','v8','disabled-by-default-v8.gc',
+        'disabled-by-default-v8.cpu_profiler','gpu','disabled-by-default-gpu.service'
+      ]}
+    });
+  }catch(error){
+    await session.detach();
+    throw error;
+  }
+  return async()=>{
+    try{
+      const complete=once(session,'Tracing.tracingComplete');
+      await session.send('Tracing.end');
+      const [{stream,dataLossOccurred}]=await complete;
+      if(!stream)throw Error('Chromium did not return a trace stream');
+      const chunks=[];
+      try{
+        let eof=false;
+        while(!eof){
+          const chunk=await session.send('IO.read',{handle:stream,size:1048576});
+          chunks.push(Buffer.from(chunk.data,chunk.base64Encoded?'base64':'utf8'));
+          eof=chunk.eof;
+        }
+      }finally{
+        await session.send('IO.close',{handle:stream});
+      }
+      await mkdir(outputDirectory,{recursive:true});
+      await writeFile(join(outputDirectory,'motion-'+pairing+'.trace.json.gz'),Buffer.concat(chunks));
+      if(dataLossOccurred)console.warn('Chromium motion trace buffer dropped events for '+pairing);
+    }finally{
+      await session.detach();
+    }
+  };
+}
+
 await withSite(directory,async (browser,site)=>{
   const model=await fetch(new URL('microduck/microduck.glb',site),{method:'HEAD'});
   if(!model.ok)throw Error('The packaged MicroDuck model is unavailable (HTTP '+model.status+')');
-  // Keep the viewport layout while reducing raster work for two software-rendered tabs.
-  const context=await browser.newContext({viewport:{width:480,height:300},deviceScaleFactor:.5});
+  const context=await browser.newContext({viewport:{width:480,height:300}});
   await context.addInitScript(()=>localStorage.setItem('ocean-web-network-v1',JSON.stringify({
     discoveryRelays:['ws://127.0.0.1:9/signal'],stunServers:[]
   })));
@@ -80,56 +122,77 @@ await withSite(directory,async (browser,site)=>{
     await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
     await setSkates(duck,observer,true);
     await setSkates(duck,observer,false);
-    const footsteps=await observer.evaluate(()=>globalThis.oceanRemoteDuckFootsteps??0);
-    await duck.keyboard.down('w');
+    const traceDirectory=process.env.REMOTE_MICRODUCK_TRACE_DIR;
+    const stopTrace=traceDirectory&&engine==='chromium'
+      ?await startMotionTrace(browser,traceDirectory,other).catch(error=>{
+        console.warn('Could not start Chromium motion trace for '+other+': '+error);
+        return null;
+      }):null;
     try{
-      await observer.waitForFunction(previous=>(globalThis.oceanRemoteDuckFootsteps??0)>previous,footsteps,{timeout:30000});
-    }finally{
-      await duck.keyboard.up('w');
-    }
-    const motionProbe=await observer.locator('#fleetDiagnostics').evaluateHandle(element=>{
-      const peerMotion=()=>[...(globalThis.oceanRemotePresentations?.values()??[])]
-        .find(replica=>replica.model==='microduck')?.motion;
-      const drawGapsMs=[];
-      let lastDrawAt=peerMotion()?.drawnAt, longestDrawGapMs=0, gapsOver250Ms=0;
-      const deadline=performance.now()+10000;
-      function sampleDraw(now){
-        const drawnAt=peerMotion()?.drawnAt;
-        if(drawnAt!==undefined&&drawnAt!==lastDrawAt){
-          if(lastDrawAt!==undefined){
-            const gap=drawnAt-lastDrawAt;
-            longestDrawGapMs=Math.max(longestDrawGapMs,gap);
-            if(gap>250)gapsOver250Ms++;
-            drawGapsMs.push(Math.round(gap));
-            if(drawGapsMs.length>20)drawGapsMs.shift();
-          }
-          lastDrawAt=drawnAt;
-        }
-        if(now<deadline)requestAnimationFrame(sampleDraw);
-      }
-      element.open=true;
-      requestAnimationFrame(sampleDraw);
-      return ()=>{
-        const now=performance.now();
-        return {focus:document.hasFocus(),visibility:document.visibilityState,
-          motion:peerMotion()?.summary(now)??null,
-          drawGapsMs,longestDrawGapMs:Math.round(longestDrawGapMs),gapsOver250Ms,
-          lastDrawAgeMs:lastDrawAt===undefined?null:Math.round(now-lastDrawAt),
-          panel:document.querySelector('#fleetConnectionDetails')?.textContent};
-      };
-    });
-    try{
-      await observer.waitForFunction(()=>{
-        const output=document.querySelector('#fleetConnectionDetails').textContent;
-        return output.includes('p95 jitter ')&&output.includes('p95 pose jump ');
-      },null,{timeout:10000});
-    }catch(error){
-      const diagnostics=await Promise.race([
-        motionProbe.evaluate(snapshot=>snapshot()).catch(probeError=>({error:String(probeError)})),
-        new Promise(resolve=>setTimeout(resolve,8000,{error:'Observer did not return diagnostics'}).unref())
+      if(stopTrace)await Promise.all([
+        duck.evaluate(()=>performance.mark('remote-microduck-sender')),
+        observer.evaluate(()=>performance.mark('remote-microduck-observer'))
       ]);
-      console.error('Remote MicroDuck motion diagnostics with '+other+': '+JSON.stringify(diagnostics));
-      throw error;
+      const footsteps=await observer.evaluate(()=>globalThis.oceanRemoteDuckFootsteps??0);
+      await duck.keyboard.down('w');
+      try{
+        await observer.waitForFunction(previous=>(globalThis.oceanRemoteDuckFootsteps??0)>previous,footsteps,{timeout:30000});
+      }finally{
+        await duck.keyboard.up('w');
+      }
+      const motionProbe=await observer.locator('#fleetDiagnostics').evaluateHandle((element,tracing)=>{
+        if(tracing)performance.mark('remote-microduck-metrics-wait');
+        const peerMotion=()=>[...(globalThis.oceanRemotePresentations?.values()??[])]
+          .find(replica=>replica.model==='microduck')?.motion;
+        const drawGapsMs=[];
+        let lastDrawAt=peerMotion()?.drawnAt, longestDrawGapMs=0, gapsOver250Ms=0;
+        const deadline=performance.now()+10000;
+        function sampleDraw(now){
+          const drawnAt=peerMotion()?.drawnAt;
+          if(drawnAt!==undefined&&drawnAt!==lastDrawAt){
+            if(lastDrawAt!==undefined){
+              const gap=drawnAt-lastDrawAt;
+              longestDrawGapMs=Math.max(longestDrawGapMs,gap);
+              if(gap>250)gapsOver250Ms++;
+              drawGapsMs.push(Math.round(gap));
+              if(drawGapsMs.length>20)drawGapsMs.shift();
+            }
+            lastDrawAt=drawnAt;
+          }
+          if(now<deadline)requestAnimationFrame(sampleDraw);
+        }
+        element.open=true;
+        requestAnimationFrame(sampleDraw);
+        return ()=>{
+          const now=performance.now();
+          return {focus:document.hasFocus(),visibility:document.visibilityState,
+            motion:peerMotion()?.summary(now)??null,
+            drawGapsMs,longestDrawGapMs:Math.round(longestDrawGapMs),gapsOver250Ms,
+            lastDrawAgeMs:lastDrawAt===undefined?null:Math.round(now-lastDrawAt),
+            panel:document.querySelector('#fleetConnectionDetails')?.textContent};
+        };
+      },Boolean(stopTrace));
+      try{
+        await observer.waitForFunction(()=>{
+          const output=document.querySelector('#fleetConnectionDetails').textContent;
+          return output.includes('p95 jitter ')&&output.includes('p95 pose jump ');
+        },null,{timeout:10000});
+      }catch(error){
+        const diagnostics=await Promise.race([
+          motionProbe.evaluate(snapshot=>snapshot()).catch(probeError=>({error:String(probeError)})),
+          new Promise(resolve=>setTimeout(resolve,8000,{error:'Observer did not return diagnostics'}).unref())
+        ]);
+        console.error('Remote MicroDuck motion diagnostics with '+other+': '+JSON.stringify(diagnostics));
+        throw error;
+      }
+    }finally{
+      if(stopTrace){
+        const result=await Promise.race([
+          stopTrace().catch(error=>console.warn('Chromium motion trace failed for '+other+': '+error)),
+          new Promise(resolve=>setTimeout(resolve,12000,'timeout').unref())
+        ]);
+        if(result==='timeout')console.warn('Chromium motion trace timed out for '+other);
+      }
     }
     console.log(await observer.locator('#fleetConnectionDetails').textContent());
     await duck.close();
