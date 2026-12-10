@@ -82,17 +82,16 @@ export async function expectTimingPanel(page, site, vehicle, {startMs = 240000, 
  * own (<script>-<n>.log), appended as they happen: a page that hangs until its step times out still leaves its log,
  * which CI uploads when a check fails.
  */
-function recordConsoles(browser) {
+function recordConsoles(browser, log) {
   const dir = process.env.BROWSER_CONSOLE_DIR;
   if (!dir) return;
   mkdirSync(dir, {recursive: true});
-  const script = basename(process.argv[1] ?? 'check').replace(/\.[cm]?js$/, ''), started = Date.now(), watched = new WeakSet();
-  let pages = 0;
+  const script = basename(process.argv[1] ?? 'check').replace(/\.[cm]?js$/, ''), watched = new WeakSet();
   const watch = page => {
     if (watched.has(page)) return;
     watched.add(page);
-    const file = join(dir, script + '-' + ++pages + '.log');
-    const write = text => appendFileSync(file, '[' + ((Date.now() - started) / 1000).toFixed(1) + ' s] ' + text + '\n');
+    const file = join(dir, script + '-' + ++log.pages + '.log');
+    const write = text => appendFileSync(file, '[' + ((Date.now() - log.started) / 1000).toFixed(1) + ' s] ' + text + '\n');
     write('page opened');
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) write('navigated to ' + frame.url()); });
     page.on('console', message => write(message.type() + ': ' + message.text()));
@@ -111,25 +110,30 @@ function recordConsoles(browser) {
 }
 
 /**
- * Start Chromium and call `run(browser, site)`. `target` is a packaged site directory, which is
- * served for the duration of the call, or the address of a running site.
+ * Start a browser and call `run(browser, site, peer)`. With separatePeer, the
+ * peer has its own browser process. `target` may be a packaged directory or an address.
  */
-export async function withSite(target, run, engine = 'chromium') {
+export async function withSite(target, run, engine = 'chromium', {separatePeer = false} = {}) {
   let site = target, server;
   if (!/^https?:/.test(target)) {
     server = spawn(process.execPath, [fileURLToPath(new URL('serve-viewer.mjs', import.meta.url)), target, '0'], {stdio: ['ignore', 'pipe', 'inherit']});
     const [line] = await once(createInterface({input: server.stdout}), 'line');
     site = line.match(/https?:\S+/)[0] + '/';
   }
-  const {default: playwright} = await import('playwright');
-  const browser = await playwright[engine].launch(engine === 'chromium' ? {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
-    args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']} : {});
-  recordConsoles(browser);
+  const browsers = [], log = {started: Date.now(), pages: 0};
   try {
-    return await run(browser, site);
+    const {default: playwright} = await import('playwright');
+    for (let i = 0; i < (separatePeer ? 2 : 1); i++) {
+      const browser = await playwright[engine].launch(engine === 'chromium' ? {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+        args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']} : {});
+      browsers.push(browser);
+      recordConsoles(browser, log);
+    }
+    const [browser, peer = browser] = browsers;
+    return await run(browser, site, peer);
   } finally {
-    await browser.close();
-    server?.kill();
+    try { await Promise.all(browsers.map(browser => browser.close())); }
+    finally { server?.kill(); }
   }
 }
 

@@ -1,7 +1,9 @@
 // Run against a packaged viewer with its MicroDuck assets.
 import {once} from 'node:events';
 import {mkdir,writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
 import {join} from 'node:path';
+import {attachSignalRelay} from './fleet-signal-relay.mjs';
 import {withSite,vehiclePage} from './check-timing-panel.mjs';
 import {oceanVehicles} from '../viewer/vehicle-catalog.mjs';
 import {stateAction} from '../viewer/fleet-state.mjs';
@@ -49,14 +51,7 @@ async function startMotionTrace(browser,outputDirectory,pairing){
   };
 }
 
-function observeReplicaPrograms(poseAction){
-  const postMessage=BroadcastChannel.prototype.postMessage;
-  BroadcastChannel.prototype.postMessage=function(message){
-    if(globalThis.suspendRemoteDuckPose&&this.name.startsWith('ocean-web/')&&
-      message?.type==='data'&&message.action===poseAction)return;
-    return postMessage.call(this,message);
-  };
-
+function observeReplicaPrograms(){
   const gl=WebGL2RenderingContext.prototype;
   const {shaderSource,attachShader,linkProgram}=gl;
   const sources=new WeakMap(),programs=new WeakMap(),links=new Map();
@@ -88,14 +83,23 @@ function observeReplicaPrograms(poseAction){
   globalThis.remoteDuckScanLinks=()=>[...links.values()];
 }
 
-await withSite(directory,async (browser,site)=>{
-  const model=await fetch(new URL('microduck/microduck.glb',site),{method:'HEAD'});
-  if(!model.ok)throw Error('The packaged MicroDuck model is unavailable (HTTP '+model.status+')');
+async function prepareClient(browser,relayUrl){
   const context=await browser.newContext({viewport:{width:480,height:300}});
-  await context.addInitScript(observeReplicaPrograms,stateAction);
-  await context.addInitScript(()=>localStorage.setItem('ocean-web-network-v1',JSON.stringify({
-    discoveryRelays:['ws://127.0.0.1:9/signal'],stunServers:[]
-  })));
+  await context.addInitScript(observeReplicaPrograms);
+  await context.addInitScript(relayUrl=>{
+    if(location.origin!=='null')localStorage.setItem('ocean-web-network-v1',JSON.stringify({
+      discoveryRelays:[relayUrl],stunServers:[]
+    }));
+  },relayUrl);
+  // Drop only player state during the expiry control, leaving the WebRTC link open.
+  await context.route(url=>url.pathname.endsWith('/fleet-room.mjs'),async route=>{
+    const response=await route.fetch();
+    const source=await response.text();
+    const send='async send(data,{target}={}){';
+    if(!response.ok()||source.split(send).length!==2)throw Error('Cannot observe packaged fleet pose dispatch');
+    const guard='\n          if(name==='+JSON.stringify(stateAction)+'&&globalThis.suspendRemoteDuckPose)return;';
+    await route.fulfill({response,body:source.replace(send,send+guard)});
+  });
   // Read the sender's existing gear-switch guard without changing the packaged viewer.
   await context.route(url=>url.pathname.endsWith('/microduck-play.mjs'),async route=>{
     const response=await route.fetch();
@@ -107,7 +111,13 @@ await withSite(directory,async (browser,site)=>{
     const body=source.replace(ready,ready+'\n  if(!controller)globalThis.skateSwitchReady=()=>!('+blocked+');');
     await route.fulfill({response,body});
   });
-  async function join(vehicle,room){
+  return context;
+}
+
+async function checkRemoteDucks(browser,peer,site,relayUrl){
+  const senderContext=await prepareClient(browser,relayUrl);
+  const observerContext=await prepareClient(peer,relayUrl);
+  async function join(context,vehicle,room){
     const tab=await context.newPage();
     const url=new URL(vehiclePage(site,oceanVehicles.find(entry=>entry.id===vehicle)));
     url.searchParams.set('room',room);
@@ -154,8 +164,8 @@ await withSite(directory,async (browser,site)=>{
   }
   for(const other of ['microduck','hobie']){
     const room='remote-duck-'+other+'-'+Date.now().toString(36);
-    const duck=await join('microduck',room);
-    const observer=await join(other,room);
+    const duck=await join(senderContext,'microduck',room);
+    const observer=await join(observerContext,other,room);
     await observer.waitForFunction(seesDuck,null,{timeout:90000});
     if(other==='microduck')await duck.waitForFunction(seesDuck,null,{timeout:90000});
     await observer.waitForFunction(jawReaches,{minimum:0,maximum:.03},{timeout:30000});
@@ -171,13 +181,14 @@ await withSite(directory,async (browser,site)=>{
     await setSkates(duck,observer,true);
     await setSkates(duck,observer,false);
     const traceDirectory=process.env.REMOTE_MICRODUCK_TRACE_DIR;
-    const stopTrace=traceDirectory&&engine==='chromium'
-      ?await startMotionTrace(browser,traceDirectory,other).catch(error=>{
-        console.warn('Could not start Chromium motion trace for '+other+': '+error);
-        return null;
-      }):null;
+    const traces=traceDirectory&&engine==='chromium'
+      ?(await Promise.all([[browser,'sender'],[peer,'observer']].map(([client,role])=>
+        startMotionTrace(client,traceDirectory,other+'-'+role).catch(error=>{
+          console.warn('Could not start Chromium motion trace for '+other+' '+role+': '+error);
+          return null;
+        })))).filter(Boolean):[];
     try{
-      if(stopTrace)await Promise.all([
+      if(traces.length)await Promise.all([
         duck.evaluate(()=>performance.mark('remote-microduck-sender')),
         observer.evaluate(()=>performance.mark('remote-microduck-observer'))
       ]);
@@ -219,7 +230,7 @@ await withSite(directory,async (browser,site)=>{
             lastDrawAgeMs:lastDrawAt===undefined?null:Math.round(now-lastDrawAt),
             panel:document.querySelector('#fleetConnectionDetails')?.textContent};
         };
-      },Boolean(stopTrace));
+      },traces.length>0);
       try{
         await observer.waitForFunction(()=>{
           const output=document.querySelector('#fleetConnectionDetails').textContent;
@@ -234,9 +245,9 @@ await withSite(directory,async (browser,site)=>{
         throw error;
       }
     }finally{
-      if(stopTrace){
+      if(traces.length){
         const result=await Promise.race([
-          stopTrace().catch(error=>console.warn('Chromium motion trace failed for '+other+': '+error)),
+          Promise.all(traces.map(stop=>stop().catch(error=>console.warn('Chromium motion trace failed for '+other+': '+error)))),
           new Promise(resolve=>setTimeout(resolve,12000,'timeout').unref())
         ]);
         if(result==='timeout')console.warn('Chromium motion trace timed out for '+other);
@@ -260,4 +271,20 @@ await withSite(directory,async (browser,site)=>{
     await observer.close();
     console.log('Remote MicroDuck renders, opens and closes its jaw, sends footsteps, shows and removes skates, and clears with '+other);
   }
-},engine);
+}
+
+await withSite(directory,async (browser,site,peer)=>{
+  const model=await fetch(new URL('microduck/microduck.glb',site),{method:'HEAD'});
+  if(!model.ok)throw Error('The packaged MicroDuck model is unavailable (HTTP '+model.status+')');
+  const server=createServer(),relay=attachSignalRelay(server);
+  try{
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const url='ws://127.0.0.1:'+server.address().port+'/signal';
+    await checkRemoteDucks(browser,peer,site,url);
+  }finally{
+    for(const socket of relay.clients)socket.terminate();
+    relay.close();
+    server.close();
+  }
+},engine,{separatePeer:true});

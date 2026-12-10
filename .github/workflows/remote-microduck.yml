@@ -11,6 +11,7 @@ on:
       - scripts/check-pages-imports.mjs
       - scripts/check-timing-panel.mjs
       - scripts/serve-viewer.mjs
+      - scripts/fleet-signal-relay.mjs
       - viewer/index.html
       - viewer/fleet-directory.mjs
       - viewer/fleet-menu.mjs
@@ -68,7 +69,6 @@ jobs:
         timeout-minutes: 15
         env:
           BROWSER_CONSOLE_DIR: ${{ runner.temp }}/remote-microduck-console
-          REMOTE_MICRODUCK_TRACE_DIR: ${{ runner.temp }}/remote-microduck-console
         run: node scripts/check-remote-microduck.mjs build/pages chromium
       - name: Check course changes preserve the host
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
