@@ -8,7 +8,8 @@ if(!directory)throw Error('Usage: node scripts/check-remote-microduck.mjs SITE [
 await withSite(directory,async (browser,site)=>{
   const model=await fetch(new URL('microduck/microduck.glb',site),{method:'HEAD'});
   if(!model.ok)throw Error('The packaged MicroDuck model is unavailable (HTTP '+model.status+')');
-  const context=await browser.newContext({viewport:{width:480,height:300}});
+  // Keep the viewport layout while reducing raster work for two software-rendered tabs.
+  const context=await browser.newContext({viewport:{width:480,height:300},deviceScaleFactor:.5});
   await context.addInitScript(()=>localStorage.setItem('ocean-web-network-v1',JSON.stringify({
     discoveryRelays:['ws://127.0.0.1:9/signal'],stunServers:[]
   })));
