@@ -5,6 +5,20 @@ on:
     paths:
       - .github/workflows/remote-microduck.yml
       - scripts/check-remote-microduck.mjs
+      - scripts/check-fleet-course-host.mjs
+      - scripts/check-fleet-respawn.mjs
+      - scripts/check-fleet-version.mjs
+      - scripts/check-pages-imports.mjs
+      - scripts/check-timing-panel.mjs
+      - scripts/serve-viewer.mjs
+      - viewer/index.html
+      - viewer/fleet-directory.mjs
+      - viewer/fleet-menu.mjs
+      - viewer/fleet-protocol.mjs
+      - viewer/fleet-room.mjs
+      - viewer/npc-room.mjs
+      - viewer/spawn-sites.mjs
+      - xtask/src/package.rs
       - viewer/fleet.mjs
       - viewer/fleet-motion-stats.mjs
       - viewer/fleet-state.mjs
@@ -23,7 +37,7 @@ jobs:
   browser:
     name: Remote MicroDuck in two tabs
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,13 +59,32 @@ jobs:
           profile: ci-build
           browsers: chromium
       - run: npm install --prefix .deps/ocean-component --no-save @bytecodealliance/jco-transpile@0.23.0
-      - run: cargo xtask package-pages build/pages --world
+      - id: package
+        run: cargo xtask package-pages build/pages --world
       - name: Check mutual rendering and peer departure
         timeout-minutes: 15
         env:
           BROWSER_CONSOLE_DIR: ${{ runner.temp }}/remote-microduck-console
           REMOTE_MICRODUCK_TRACE_DIR: ${{ runner.temp }}/remote-microduck-console
         run: node scripts/check-remote-microduck.mjs build/pages chromium
+      - name: Check course changes preserve the host
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        timeout-minutes: 6
+        env:
+          BROWSER_CONSOLE_DIR: ${{ runner.temp }}/remote-microduck-console
+        run: node scripts/check-fleet-course-host.mjs build/pages
+      - name: Check matching and different multiplayer versions
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        timeout-minutes: 8
+        env:
+          BROWSER_CONSOLE_DIR: ${{ runner.temp }}/remote-microduck-console
+        run: node scripts/check-fleet-version.mjs build/pages
+      - name: Check Solo and Multiplayer respawn across the catalog
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        timeout-minutes: 22
+        env:
+          BROWSER_CONSOLE_DIR: ${{ runner.temp }}/remote-microduck-console
+        run: node scripts/check-fleet-respawn.mjs build/pages
       - name: Upload browser logs and motion traces
         if: failure()
         uses: actions/upload-artifact@v7
