@@ -4,13 +4,13 @@ package Perception "Acoustic/optical acquisition and pressure- and gravity-aided
   constant Real cameraFx=18/tan(40*pi/180),cameraFy=12/tan(32*pi/180);
   constant Real dvlMount[3]={0,0,-.075} "Assumed transducer face below the body origin, FLU";
   constant Real cameraMount[3]={.31,0,.045};
-  function directions = Robotics.Marine.Wreck.Perception.directions;
+  function directions = Rumoca.Marine.Wreck.Perception.directions;
 
-  function slabInterval = Robotics.Marine.Wreck.Perception.slabInterval;
+  function slabInterval = Rumoca.Marine.Wreck.Perception.slabInterval;
 
-  function intersectsBounds = Robotics.Marine.Wreck.Perception.intersectsBounds;
+  function intersectsBounds = Rumoca.Marine.Wreck.Perception.intersectsBounds;
 
-  function plateRange = Robotics.Marine.Wreck.Perception.plateRange;
+  function plateRange = Rumoca.Marine.Wreck.Perception.plateRange;
 
   function renderDepth "First returns along the four DVL, 149 sonar and 864 pinhole-camera rays"
     input Real pos[3],T[3,3],d[rays,3];
@@ -29,18 +29,18 @@ package Perception "Acoustic/optical acquisition and pressure- and gravity-aided
     end for;
   end renderDepth;
 
-  function noise = Robotics.Marine.Wreck.Perception.noise;
+  function noise = Rumoca.Marine.Wreck.Perception.noise;
 
-  function instruments = Robotics.Marine.Wreck.Perception.instruments;
+  function instruments = Rumoca.Marine.Wreck.Perception.instruments;
 
-  function features = Robotics.Marine.Wreck.Perception.features;
+  function features = Rumoca.Marine.Wreck.Perception.features;
 
-  function registration = Robotics.Marine.Wreck.Perception.registration;
-  function estimate = Robotics.Marine.Wreck.Perception.estimate;
+  function registration = Rumoca.Marine.Wreck.Perception.registration;
+  function estimate = Rumoca.Marine.Wreck.Perception.estimate;
 
-  function seaHeight = Robotics.Marine.Wreck.Perception.seaHeight;
+  function seaHeight = Rumoca.Marine.Wreck.Perception.seaHeight;
 
-  function boatEnvironment = Robotics.Marine.Wreck.Perception.boatEnvironment;
+  function boatEnvironment = Rumoca.Marine.Wreck.Perception.boatEnvironment;
 
   function launchGyroBias "Zero-rate calibration in the stationary fixture before deployment"
     input Real d[rays,3];

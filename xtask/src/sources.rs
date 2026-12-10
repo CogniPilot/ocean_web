@@ -15,10 +15,7 @@ const LIB_PATCHES: &[&str] = &[
     "compiler/modelica-sailing-line.patch",
     "compiler/modelica-sailing-penalty.patch",
     "compiler/modelica-swimmer-breaking.patch",
-    "patches/marine-wreck-sensor-mounts.patch",
-    "patches/marine-sonar-patch-width.patch",
     "patches/marine-wake-row-updates.patch",
-    "patches/marine-shroud-row-bounds.patch",
 ];
 const COMPILER_PATCHES: &[&str] = &[
     "compiler/rumoca-nested-output-ranges.patch",
