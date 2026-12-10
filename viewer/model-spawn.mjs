@@ -5,7 +5,7 @@ const scenes=new WeakMap();
 const revealed=new WeakSet();
 const originalMaterials=new WeakMap();
 
-export function addSpawnedModel(scene,root){
+export function addSpawnedModel(scene,root,{replaces}={}){
   // A multiplayer ghost can be cloned from a model midway through its reveal.
   // Discard the copied effect before it becomes the new model's permanent skin.
   if(!revealed.has(root)){
@@ -17,6 +17,8 @@ export function addSpawnedModel(scene,root){
       }else if(originalMaterials.has(mesh.material))mesh.material=originalMaterials.get(mesh.material);
     });
     for(const overlay of overlays)overlay.removeFromParent();
+    // Refining an existing model's mesh keeps its reveal state.
+    if(replaces&&revealed.has(replaces))revealed.add(root);
   }
   scene.add(root);
   if(!revealed.has(root))scenes.get(scene)?.set(root,{roots:[root],cue:spawnCue});

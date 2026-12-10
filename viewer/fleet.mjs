@@ -340,13 +340,14 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     for(const item of [...textures,...geometries])item.dispose();
   }
   function showPeerBoat(id,peer,mesh){
-    const shown=peer.mesh?.group.visible??false;
+    const previous=peer.mesh?.group;
+    const shown=previous?.visible??false;
     discardPeerBoat(peer);
     peer.mesh=mesh;peer.rigFrame=undefined;
     if(peer.cat)mesh.setSailNumber(fleetNumber(id));
     mesh.group.traverse(o=>{o.layers.disable(0);o.layers.enable(1);});
     mesh.group.visible=shown;
-    addSpawnedModel(scene,mesh.group);
+    addSpawnedModel(scene,mesh.group,{replaces:previous});
   }
   // A boat that sends its mast and sail shape is redrawn with sails cut in the model's own panels,
   // which that shape is given in. Until then, and for a client that sends none, it keeps the mesh
