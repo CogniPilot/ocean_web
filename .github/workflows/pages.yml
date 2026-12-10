@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: CogniPilot/electrode_web
-          ref: a6c044fedbf622dd92520fceacf842c13e308923
+          ref: c6e83f25cc35aa9797f77eda5caf73994cd35910
           path: .deps/electrode-web
       - uses: ./.github/actions/ci-tools
         with:
@@ -33,7 +33,6 @@ jobs:
         env:
           ELECTRODE_WEB_BASE_PATH: /${{ github.event.repository.name }}/electrode
         run: |
-          git apply "$GITHUB_WORKSPACE/patches/electrode-web-embedded.patch"
           npm ci
           npm run build
       - run: cargo xtask package-pages build/pages --world
