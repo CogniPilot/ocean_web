@@ -152,3 +152,47 @@ export async function loadMicroduckModel(T){
   rollerPose(values,revealScene){skates?.pose(values,revealScene);},
   dispose(){materials.forEach(material=>material.dispose());fallback.dispose();skates?.dispose();}};
 }
+
+// Keep these materials for the view's lifetime so expiring a replica or its
+// reveal cannot release the last reference to an already linked program.
+export async function warmMicroduckPrograms(T,renderer,scene,camera,prepareSpawn,signal){
+  const robot=await loadMicroduckModel(T);
+  let disposeSpawn;
+  function dispose(){
+    disposeSpawn?.();
+    robot.dispose();
+  }
+  try{
+    await robot.prepareRollers(signal);
+    signal.throwIfAborted();
+    const warmScene=new T.Scene();
+    scene.traverseVisible(object=>{if(object.isLight)warmScene.add(object.clone(false));});
+    warmScene.environment=scene.environment;
+    warmScene.add(robot.group);
+    // Include both the walking ankle shells and the attached skate meshes.
+    robot.group.traverse(object=>{object.visible=true;object.frustumCulled=false;});
+    const scissor=renderer.getScissor(new T.Vector4());
+    const scissorTest=renderer.getScissorTest(),clipping=renderer.localClippingEnabled;
+    const target=renderer.getRenderTarget();
+    try{
+      // The screen uses a different output color space and tone mapping
+      // from an offscreen target. Draw here without touching any pixels.
+      renderer.setRenderTarget(null);
+      renderer.setScissor(0,0,0,0);
+      renderer.setScissorTest(true);
+      renderer.render(warmScene,camera);
+      disposeSpawn=prepareSpawn([robot.group]);
+      renderer.localClippingEnabled=true;
+      renderer.render(warmScene,camera);
+    }finally{
+      renderer.localClippingEnabled=clipping;
+      renderer.setScissor(scissor);
+      renderer.setScissorTest(scissorTest);
+      renderer.setRenderTarget(target);
+    }
+  }catch(error){
+    dispose();
+    throw error;
+  }
+  signal.addEventListener('abort',dispose,{once:true});
+}

@@ -344,10 +344,21 @@ async function run(saved=readReset(),carried){
     return {shell,layout};
   });
   const renderer=new T.WebGLRenderer({canvas:$('view'),antialias:true});
+  renderer.debug.checkShaderErrors=mpDebug||['localhost','127.0.0.1','[::1]'].includes(url.hostname);
   renderer.setPixelRatio(Math.min(mobile ? .8 : 1,devicePixelRatio));renderer.toneMapping=T.ACESFilmicToneMapping;
   cleanup(()=>{renderer.dispose();renderer.forceContextLoss();});
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(52,1,.045,objectDrawRange);camera.up.set(0,0,1);
-  const drawSpawnEffects=modelSpawnEffects(T,scene,renderer,signal,'z',cue=>audio.playCue(cue));
+  const {draw:drawSpawnEffects,prepare:prepareSpawn}=modelSpawnEffects(T,scene,renderer,signal,'z',cue=>audio.playCue(cue));
+  let duckPrograms;
+  function warmDuckPrograms(){
+    duckPrograms??=import('./microduck-model.mjs')
+      .then(({warmMicroduckPrograms})=>warmMicroduckPrograms(T,renderer,scene,camera,prepareSpawn,signal))
+      .catch(error=>{
+        duckPrograms=undefined;
+        if(!signal.aborted)console.warn('Preparing MicroDuck graphics:',error);
+      });
+    return duckPrograms;
+  }
   const clouds=harborClouds(T,scene);
   const islandReady=Promise.resolve(loadVehicleShell('island/harbor-island')).then(()=>
     coast(T,scene,vehicleShell('island/harbor-island'),renderer.capabilities.isWebGL2 || renderer.extensions.has('ANGLE_instanced_arrays')));
@@ -1498,7 +1509,7 @@ async function run(saved=readReset(),carried){
     $('online').textContent='Joining…';
     try{
       const network=fleetNetwork();
-      const transport=await fleetSignaling(network);
+      const [transport]=await Promise.all([fleetSignaling(network),warmDuckPrograms()]);
       if(signal.aborted||attempt!==joinAttempt)return;
       const reservation=landingSeat??(!namedRoom?await optionalFleetSeat(lobby(),roomName,preferredFleet):null);
       landingSeat=null;
@@ -5472,6 +5483,11 @@ async function run(saved=readReset(),carried){
     }
   }
   restoreCamera();
+  if(selectedRole==='microduck'||joinRoomOnLoad||carried?.online){
+    reportStartup('Preparing MicroDuck graphics',.74);
+    await warmDuckPrograms();
+    signal.throwIfAborted();
+  }
   let roomRequestedAt,roomOpenedAt;
   function joinForStartup(){
     roomRequestedAt=performance.now();

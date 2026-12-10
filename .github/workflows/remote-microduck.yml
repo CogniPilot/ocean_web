@@ -22,8 +22,11 @@ on:
       - viewer/fleet.mjs
       - viewer/fleet-motion-stats.mjs
       - viewer/fleet-state.mjs
+      - viewer/microduck-model.mjs
       - viewer/microduck-play.mjs
       - viewer/microduck-presentation.mjs
+      - viewer/microduck-skates.mjs
+      - viewer/model-spawn.mjs
       - viewer/sailing-live.mjs
       - viewer/vehicle-catalog.mjs
       - viewer/vehicle-presentation.mjs

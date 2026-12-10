@@ -4,6 +4,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {withSite,vehiclePage} from './check-timing-panel.mjs';
 import {oceanVehicles} from '../viewer/vehicle-catalog.mjs';
+import {stateAction} from '../viewer/fleet-state.mjs';
 
 const [directory,engine='chromium']=process.argv.slice(2);
 if(!directory)throw Error('Usage: node scripts/check-remote-microduck.mjs SITE [ENGINE]');
@@ -48,10 +49,50 @@ async function startMotionTrace(browser,outputDirectory,pairing){
   };
 }
 
+function observeReplicaPrograms(poseAction){
+  const postMessage=BroadcastChannel.prototype.postMessage;
+  BroadcastChannel.prototype.postMessage=function(message){
+    if(globalThis.suspendRemoteDuckPose&&this.name.startsWith('ocean-web/')&&
+      message?.type==='data'&&message.action===poseAction)return;
+    return postMessage.call(this,message);
+  };
+
+  const gl=WebGL2RenderingContext.prototype;
+  const {shaderSource,attachShader,linkProgram}=gl;
+  const sources=new WeakMap(),programs=new WeakMap(),links=new Map();
+  gl.shaderSource=function(shader,source){
+    if(source.includes('varying float spawnLevel;'))sources.set(shader,source);
+    shaderSource.call(this,shader,source);
+  };
+  gl.attachShader=function(program,shader){
+    const source=sources.get(shader);
+    if(source){
+      const pair=programs.get(program)??{};
+      const stage=source.includes('uniform float scanUpper, scanLower, scanHeight, scanTime;')?'fragment':'vertex';
+      pair[stage]=source;
+      programs.set(program,pair);
+    }
+    attachShader.call(this,program,shader);
+  };
+  gl.linkProgram=function(program){
+    const pair=programs.get(program);
+    if(pair?.vertex&&pair.fragment){
+      const key=pair.vertex+'\n'+pair.fragment;
+      const variant=pair.fragment.includes('float scanDistance=')?'wire':'surface';
+      const result=links.get(key)??{variant,count:0};
+      result.count++;
+      links.set(key,result);
+    }
+    linkProgram.call(this,program);
+  };
+  globalThis.remoteDuckScanLinks=()=>[...links.values()];
+}
+
 await withSite(directory,async (browser,site)=>{
   const model=await fetch(new URL('microduck/microduck.glb',site),{method:'HEAD'});
   if(!model.ok)throw Error('The packaged MicroDuck model is unavailable (HTTP '+model.status+')');
   const context=await browser.newContext({viewport:{width:480,height:300}});
+  await context.addInitScript(observeReplicaPrograms,stateAction);
   await context.addInitScript(()=>localStorage.setItem('ocean-web-network-v1',JSON.stringify({
     discoveryRelays:['ws://127.0.0.1:9/signal'],stunServers:[]
   })));
@@ -80,6 +121,13 @@ await withSite(directory,async (browser,site)=>{
   }
   const seesDuck=()=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot})=>
     robot?.group.parent&&robot.group.visible&&robot.group.children.some(body=>body.children.some(part=>part.isMesh)));
+  const noDuck=()=>![...(globalThis.oceanRemotePresentations?.values()??[])].some(replica=>replica.model==='microduck');
+  const duckScanFinished=()=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot})=>{
+    if(!robot?.group.parent||!robot.group.visible)return false;
+    let scanning=false;
+    robot.group.traverse(part=>{if(part.userData.spawnWire)scanning=true;});
+    return !scanning;
+  });
   const jawReaches=({minimum,maximum})=>[...(globalThis.oceanRemotePresentations?.values()??[])].some(({robot})=>{
     const jaw=robot?.group.getObjectByName('MicroDuck jaw pivot');
     if(!jaw)return false;
@@ -195,8 +243,20 @@ await withSite(directory,async (browser,site)=>{
       }
     }
     console.log(await observer.locator('#fleetConnectionDetails').textContent());
+    await duck.evaluate(()=>{globalThis.suspendRemoteDuckPose=true;});
+    try{
+      await observer.waitForFunction(noDuck,null,{timeout:30000});
+    }finally{
+      await duck.evaluate(()=>{globalThis.suspendRemoteDuckPose=false;});
+    }
+    await observer.waitForFunction(seesDuck,null,{timeout:30000});
+    await observer.waitForFunction(duckScanFinished,null,{timeout:30000});
+    const scanLinks=await observer.evaluate(()=>globalThis.remoteDuckScanLinks());
+    if(!['wire','surface'].every(variant=>scanLinks.some(link=>link.variant===variant))||
+      scanLinks.some(link=>link.count!==1))throw Error('Remote MicroDuck scan programs linked again after expiry: '+JSON.stringify(scanLinks));
+    console.log('Remote MicroDuck scan programs linked once across expiry and recreation with '+other);
     await duck.close();
-    await observer.waitForFunction(()=>![...(globalThis.oceanRemotePresentations?.values()??[])].some(replica=>replica.model==='microduck'),null,{timeout:30000});
+    await observer.waitForFunction(noDuck,null,{timeout:30000});
     await observer.close();
     console.log('Remote MicroDuck renders, opens and closes its jaw, sends footsteps, shows and removes skates, and clears with '+other);
   }

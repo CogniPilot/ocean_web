@@ -152,7 +152,12 @@ export function modelSpawnEffects(T,scene,renderer,signal,upAxis='z',playCue){
     models.clear();scenes.delete(scene);
     renderer.localClippingEnabled=previousClipping;
   },{once:true});
-  return now=>{
+  function prepare(roots){
+    const effect=begin(roots);
+    effect?.update(.45);
+    return ()=>effect?.dispose();
+  }
+  function draw(now){
     let clipping=previousClipping;
     for(const [root,entry] of models){
       if(!root.parent){
@@ -180,5 +185,6 @@ export function modelSpawnEffects(T,scene,renderer,signal,upAxis='z',playCue){
       clipping=true;
     }
     renderer.localClippingEnabled=clipping;
-  };
+  }
+  return {draw,prepare};
 }
