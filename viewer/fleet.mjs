@@ -778,7 +778,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       }
       if(!replica){
         replica=vehicle.presentation.createReplica({T,scene,id:peerId,model:record.model,periodMs:posePeriod,
-          onEffect:onPresentationEffect,acceptVehicle,renderVehicle,disposeVehicle:id=>remove(id,false)});
+          onEffect:(...args)=>onPresentationEffect?.(...args),acceptVehicle,renderVehicle,disposeVehicle:id=>remove(id,false)});
         replica.model=record.model;
         remotePresentations.set(peerId,replica);
       }
@@ -1351,10 +1351,10 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
   }
   function detachView(){
     setResetHandler(undefined);
-    status=weather=crew=laps=onImagingHit=chat=onFinish=onKicked=onDuckFootstep=undefined;
+    status=weather=crew=laps=onImagingHit=chat=onFinish=onKicked=onPresentationEffect=undefined;
   }
   function attachView(bindings){
-    ({scene,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked,onDuckFootstep}=bindings);
+    ({scene,status,weather,crew,laps,onImagingHit,chat,onFinish,onKicked,onPresentationEffect}=bindings);
     repositoryModels.attachScene(scene);
     for(const peer of peers.values()){
       for(const part of [peer.mesh?.group,peer.sub,peer.drone,peer.motorboat,peer.modelView?.group]){

@@ -5479,7 +5479,7 @@ async function run(saved=readReset(),carried){
   }
   if(carried){
     remote.resumeClock(carried.phase-(world?.time??model.time));
-    remote.attachView({scene,status:$('online'),weather,crew:$('crew'),laps,onImagingHit:playImagingHit,chat,onFinish:audio.finishGun,onKicked:removedFromFleet,onDuckFootstep:remoteDuckFootstep});
+    remote.attachView({scene,status:$('online'),weather,crew:$('crew'),laps,onImagingHit:playImagingHit,chat,onFinish:audio.finishGun,onKicked:removedFromFleet,onPresentationEffect:remotePresentationEffect});
     chatLog.append(...carried.chatMessages);
     if(chatScope)chatPanel.open=carried.chatOpen;
     npcTraffic?.attachView({scene,surface:npcSurface,windAt:ocean.sampleWind,race,incidentSea:npcIncidentSea,onError:npcError,onFinish:observeNpcFinish,diagnostics:npcDiagnostics});
