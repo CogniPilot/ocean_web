@@ -200,7 +200,6 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
   }
   function useBeak(){if(ride){release=true;return;}if(ropeOffer&&!state.rollers)touchGrab=true;}
   function pickPhase(){return pickAt===undefined?0:(state.time-pickAt)/4;}
-  function canSwitchRollers(){return behavior==='walk'&&tippedAt===undefined&&state.rig[11]>=.85;}
   return {subject,presentation,
     useBeak,callTaxi(){requestAt=state.time;},get aboard(){return !!ride;},
     riderReport(){
@@ -303,9 +302,8 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     presentation.draw(now,{bodyChanged,headChanged,revealScene});
     drawnState=state;
   },status(){
-    const movement=state.rollers?'W/S skate · A/D turn · C crouch · Space mouth':
-      'W/S walk · A/D turn · Shift 2× · C sit · Q/E kick · Space mouth';
-    const keys=movement+(canSwitchRollers()?(state.rollers?' · Z walk':' · Z skates'):'');
+    const keys=state.rollers?'W/S skate · A/D turn · C crouch · Space mouth · Z walk':
+      'W/S walk · A/D turn · Shift 2× · C sit · Q/E kick · Space mouth · Z skates';
     if(failure||modeError)return failure??modeError;
     if(ride)return 'RDD2 rope taxi · Space to open beak and release';
     if(ropeOffer)return state.rollers?'RDD2 waiting · Z to remove skates for ground pick':pickAt!==undefined?'Grabbing the taxi handle':ropeReady?'Handle ready · Space or Grab rope':'RDD2 approaching with rope';
@@ -415,7 +413,7 @@ export async function playMicroduck(T,scene,site,walk,ground,footstep,canAdvance
     const action=requestedAction;
     requestedAction=undefined;
     if(action==='rollers'){
-      if(!canSwitchRollers())return;
+      if(behavior!=='walk'||tippedAt!==undefined||state.rig[11]<.85)return;
       modeError=undefined;
       if(state.rollers){send({rollers:false});return;}
       preparing=true;

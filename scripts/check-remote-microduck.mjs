@@ -12,6 +12,17 @@ await withSite(directory,async (browser,site)=>{
   await context.addInitScript(()=>localStorage.setItem('ocean-web-network-v1',JSON.stringify({
     discoveryRelays:['ws://127.0.0.1:9/signal'],stunServers:[]
   })));
+  // Read the sender's existing gear-switch guard without changing the packaged viewer.
+  await context.route(url=>url.pathname.endsWith('/microduck-play.mjs'),async route=>{
+    const response=await route.fetch();
+    const source=await response.text();
+    const blocked=source.match(/if\(action==='rollers'\)\{\s*if\(([^\r\n]+)\)return;/)?.[1];
+    const ready='  await ready;';
+    if(!response.ok()||!blocked||!source.includes(ready)||source.indexOf(ready)!==source.lastIndexOf(ready))
+      throw Error('Cannot observe the packaged MicroDuck gear-switch guard');
+    const body=source.replace(ready,ready+'\n  if(!controller)globalThis.skateSwitchReady=()=>!('+blocked+');');
+    await route.fulfill({response,body});
+  });
   async function join(vehicle,room){
     const tab=await context.newPage();
     const url=new URL(vehiclePage(site,oceanVehicles.find(entry=>entry.id===vehicle)));
@@ -36,7 +47,8 @@ await withSite(directory,async (browser,site)=>{
   async function setSkates(duck,observer,equipped){
     await duck.bringToFront();
     await duck.evaluate(()=>document.activeElement?.blur());
-    await duck.waitForFunction(cue=>document.hasFocus()&&document.querySelector('#readout')?.textContent.endsWith(cue),
+    await duck.waitForFunction(cue=>document.hasFocus()&&globalThis.skateSwitchReady?.()&&
+      document.querySelector('#readout')?.textContent.endsWith(cue),
       equipped?'Z skates':'Z walk',{timeout:30000});
     await duck.keyboard.press('z');
     await duck.waitForFunction(mode=>document.querySelector('#readout')?.textContent.includes(mode),
