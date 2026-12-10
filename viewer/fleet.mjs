@@ -22,7 +22,7 @@ import {vehicleCatalog,vehicleForRole} from './vehicle-catalog.mjs';
 import {fleetNetwork,fleetTurnLoader,suggestFleetRelays} from './fleet-network.mjs';
 import {sailContactSlots,drawSailContact,sailCollisionRank} from './sail-contact-data.mjs';
 import {blendSailView,sailViewPeriod,sailViewFarPeriod} from './fleet-sail-view.mjs';
-import {mpDebug,mpLog} from './fleet-debug.mjs';
+import {mpDebug,mpLog,mpPoseLog} from './fleet-debug.mjs';
 import {readRaceLeg} from './race-panel.mjs';
 const channels=4;
 const visiblePeerLimit=9;
@@ -152,9 +152,13 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       playerGeneration++;playerSequence=0;playerModel=model;playerSampleAt=undefined;
     }
     if(sampledAt!==playerSampleAt){playerSequence++;playerSampleAt=sampledAt;}
-    const frame=packStateFrame([{entity:'player',model,revision:schema.revision,generation:playerGeneration,
-      sequence:playerSequence,sampledAt,payload}]);
-    if(frame)action.send(frame,{target}).catch(()=>{});
+    const record={entity:'player',model,revision:schema.revision,generation:playerGeneration,
+      sequence:playerSequence,sampledAt,payload};
+    const frame=packStateFrame([record]);
+    if(frame){
+      mpPoseLog('send',selfId,record);
+      action.send(frame,{target}).catch(()=>{});
+    }
   }
   function removePresentation(id){
     const replica=remotePresentations.get(id);
@@ -775,6 +779,7 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
       }
       acceptedPlayers.set(peerId,record);
       replica.accept(record,now);
+      mpPoseLog('receive',peerId,record,now);
     };report();
   }
   function acceptVehicle(peerId,record,now){
@@ -942,8 +947,11 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     if(!workerPose&&poseDue(now,kind,poseTime))
       publishPose(now,{s,cat,extra,sub,drone,kind,aircraft,motor,motorState,mastRotation,subRPM,poseTime,engineBoat,engineBoatState,localRig,sailView});
     const view={s,sub,drone,kind,radarTime,cameraPosition};
-    for(const [id,replica] of remotePresentations)
-      if(replica.render?.(now,view)===false)removePresentation(id);
+    for(const [id,replica] of remotePresentations){
+      if(replica.render?.(now,view)!==false)continue;
+      mpPoseLog('expire',id,acceptedPlayers.get(id),now);
+      removePresentation(id);
+    }
   }
   function renderVehicle(id,now,{s,sub,drone,kind,radarTime,cameraPosition}){
     const peer=peers.get(id);

@@ -29,6 +29,7 @@ await withSite(directory,async (browser,site)=>{
     url.searchParams.set('room',room);
     url.searchParams.set('join','1');
     url.searchParams.set('mpdebug','1');
+    url.searchParams.set('mpposetrace','1');
     url.searchParams.set('netstats','1');
     await tab.goto(url.href,{waitUntil:'domcontentloaded'});
     await tab.locator('#startupScreen').waitFor({state:'hidden',timeout:360000});

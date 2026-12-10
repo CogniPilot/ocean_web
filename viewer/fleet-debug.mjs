@@ -6,7 +6,9 @@
 // logged up to 160 characters, with anything that looks like an address cut out.
 // Lines go to the console, to a panel on the page for phones, and to
 // globalThis.oceanMultiplayerLog.
-const enabled=new URLSearchParams(globalThis.location?.search??'').get('mpdebug')==='1';
+const debugParameters=new URLSearchParams(globalThis.location?.search??'');
+const enabled=debugParameters.get('mpdebug')==='1';
+const poseTrace=enabled&&debugParameters.get('mpposetrace')==='1';
 /** True when the page was opened with ?mpdebug=1. */
 export const mpDebug=enabled;
 const lines=[],started=globalThis.performance?.now()??0;
@@ -66,6 +68,14 @@ export function mpLog(...parts){
   if(lines.length>4000)lines.shift();
   console.log(line);
   show();
+}
+
+// Keep packet-rate logging out of the on-screen signaling panel.
+export function mpPoseLog(event,peer,record,now){
+  if(!poseTrace||!record)return;
+  const {model,generation,sequence,sampledAt}=record;
+  console.debug('[mp pose]',event,peer?.slice(0,6),model,generation,sequence,
+    'sample',sampledAt.toFixed(1),'local',(now??performance.now()).toFixed(1));
 }
 
 const count=(tally,key)=>{tally[key]=(tally[key]??0)+1;};
