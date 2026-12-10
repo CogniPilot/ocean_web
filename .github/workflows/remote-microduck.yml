@@ -6,8 +6,14 @@ on:
       - .github/workflows/remote-microduck.yml
       - scripts/check-remote-microduck.mjs
       - viewer/fleet.mjs
+      - viewer/fleet-motion-stats.mjs
+      - viewer/fleet-state.mjs
       - viewer/microduck-play.mjs
+      - viewer/microduck-presentation.mjs
       - viewer/sailing-live.mjs
+      - viewer/vehicle-catalog.mjs
+      - viewer/vehicle-presentation.mjs
+      - xtask/src/pages-files.txt
 permissions:
   contents: read
 concurrency:

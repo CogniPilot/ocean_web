@@ -51,6 +51,7 @@ fleet-debug.mjs
 fleet-directory.mjs
 fleet-identity.mjs
 fleet-menu.mjs
+fleet-motion-stats.mjs
 fleet-name.mjs
 fleet-nameplates.mjs
 fleet-network.mjs
@@ -60,6 +61,7 @@ fleet-room.mjs
 fleet-sail-view.mjs
 fleet-sea-clock.mjs
 fleet-seat.mjs
+fleet-state.mjs
 fleet-timeline.mjs
 fleet.mjs
 fleet-repository-catalog.mjs
@@ -288,6 +290,7 @@ microduck-model.mjs
 microduck-patrol.mjs
 microduck-physics.mjs
 microduck-play.mjs
+microduck-presentation.mjs
 microduck-runtime.mjs
 microduck-skates.mjs
 microduck-tof.mjs
@@ -380,6 +383,7 @@ training-rig-overlay.mjs
 training-wave-view.mjs
 vehicle-assets.mjs
 vehicle-catalog.mjs
+vehicle-presentation.mjs
 vehicle-training-tasks.mjs
 vehicle.js
 vendor/OBSCENITY-LICENSE
