@@ -700,12 +700,19 @@ export function fleet(T,scene,roomName,status,weather,crew,laps,onImagingHit,cha
     };
     action=room.makeAction(stateAction,{latest:true});
     const stateSchema=room.makeAction('state-schema');
-    stateSchema.onMessage=(version,{peerId})=>{
+    const stateSchemaAck=room.makeAction('schema-ack');
+    function acceptStateSchema(version,peerId){
       const entry=statePeers.get(peerId);
-      if(room!==active||!entry||typeof version!=='string'||version.length>256||version===entry.version)return;
+      if(room!==active||!entry||typeof version!=='string'||!version||version.length>256)return false;
       entry.version=version;
-      stateSchema.send(fleetProtocol,{target:peerId}).catch(()=>{});
+      return true;
+    }
+    // One side can lose its application link while the other retains the
+    // same version. Reply to every announcement, without echoing replies.
+    stateSchema.onMessage=(version,{peerId})=>{
+      if(acceptStateSchema(version,peerId))stateSchemaAck.send(fleetProtocol,{target:peerId}).catch(()=>{});
     };
+    stateSchemaAck.onMessage=(version,{peerId})=>{acceptStateSchema(version,peerId);};
     room.checkStateSchemas=now=>{
       const incompatible=[];
       for(const [id,entry] of statePeers){

@@ -127,10 +127,8 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
   const {fleetRelays}=await import('../viewer/fleet-directory.mjs');
   const replacementUrl='wss://community.example.invalid/ocean';
   const reachable=replacement?replacementUrl:new URL(fleetRelays.at(-1)).href;
-  const modules=new Set(['/fleet-room.mjs','/fleet-state.mjs','/fleet-timeline.mjs',
-    '/fleet-debug.mjs','/fleet-directory.mjs','/fleet-network.mjs','/fleet-identity.mjs',
-    '/vendor/trystero.mjs','/vendor/trystero-torrent.mjs','/vendor/names.js','/vendor/three.module.mjs',
-    '/fleet-repository-catalog.mjs','/fleet-repository-worker.mjs','/fleet-repository-models.mjs','/fleet-repository-menu.mjs','/worker-profile.mjs','/model-spawn.mjs']);
+  const manifest=await readFile(join(__dirname,'../xtask/src/pages-files.txt'),'utf8');
+  const modules=new Set(manifest.split(/\r?\n/).filter(file=>/\.m?js$/.test(file)).map(file=>'/'+file));
   const turn=turnUrl?{urls:[turnUrl],username:'fleet-test',credential:'fleet-test-password'}:null;
   const server=createServer(async(req,res)=>{
     if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Fleet WebRTC test</title>');return;}
@@ -145,9 +143,10 @@ async function verify(engine,{turnUrl,turnProvider,pageUrl,secondPageUrl,relayOn
       }catch{res.writeHead(502).end();}
       return;
     }
-    if(!modules.has(req.url)){res.writeHead(404).end();return;}
+    const {pathname}=new URL(req.url,'http://localhost');
+    if(!modules.has(pathname)){res.writeHead(404).end();return;}
     let body;
-    try{body=await readFile(join(__dirname,'../viewer',req.url));}catch(error){
+    try{body=await readFile(join(__dirname,'../viewer',pathname));}catch(error){
       console.error('The test server could not read '+req.url+': '+error.code);
       res.writeHead(500).end();return;
     }

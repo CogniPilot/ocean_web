@@ -174,6 +174,10 @@ try{
   receiver.onPeerLeave('pilot');receiver.onPeerJoin('pilot');
   const rebootPose=new Float32Array(subPose);rebootPose.set(rpm,9);
   inject('sub',1,1,1,rebootPose);
+  showSub();
+  assert.equal(proxy.userData.thrusterRPM,undefined,'Do not decode state before the reconnect handshake');
+  await deliver();
+  inject('sub',1,1,1,rebootPose);
   showSub();assert.deepEqual(proxy.userData.thrusterRPM,rpm);
   for(const on of [false,true]){
     receiver.actions.get('sub-lamp').onMessage(on,{peerId:'pilot'});
